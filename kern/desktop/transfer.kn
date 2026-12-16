@@ -11,6 +11,9 @@ task {
   var used;
   var slot;
   var destination;
+  buf index_[192];
+  var cursor;
+
   proc changed() {
     if used >= 4 && load32(wire,0) == 4 { fail("Workspace changed. Reopen the picker."); }
     fail("Search changed. Search again before opening a thread.");
@@ -105,10 +108,124 @@ task {
     return 0;
   }
 
+  # Mode 5 consumes the renderer's recovery snapshot. Return only offsets
+  # and metadata. Drafts remain in the caller's immutable byte string.
+  proc field_number(end,separator) {
+    let start = cursor;
+    let stop = findbyte(wire,start,end-start,separator);
+    if stop == end || stop == start { fail("Invalid workspace editor row."); }
+    try let x = parse64(wire,start,stop-start) else { fail("Invalid workspace editor number."); }
+    cursor = stop+1;
+    return x;
+  }
+
+  proc validate_text(start,n,a,c) {
+    let end = start+n;
+    if n < 0 || end > used || a < 0 || a > n || c < 0 || c > n {
+      fail("Invalid workspace editor identity or range.");
+    }
+    if utf8(wire,start,n) != end || findbyte(wire,start,n,0) != end ||
+       (a < n && wire[start+a] >= 128 && wire[start+a] < 192) ||
+       (c < n && wire[start+c] >= 128 && wire[start+c] < 192) {
+      fail("Invalid workspace draft.");
+    }
+    return 0;
+  }
+
+  proc read_editor(i,total) {
+    var end = cursor+160;
+    if end > used { end = used; }
+    let project = field_number(end,32);
+    let thread = field_number(end,32);
+    let parent = field_number(end,32);
+    let pane = field_number(end,32);
+    let a = field_number(end,32);
+    let c = field_number(end,32);
+    let n = field_number(end,10);
+    if project < 1 || thread < 1 || parent < 0 || pane != i+1 || n < 0 || n > 262144-total {
+      fail("Invalid workspace editor identity or range.");
+    }
+    var j = 0;
+    while j < i {
+      if bitcast_i64(load64(index_,48*j+8)) == thread { fail("Duplicate workspace thread."); }
+      j = j+1;
+    }
+    validate_text(cursor,n,a,c);
+    let p = 48*i;
+    store64(index_,p,u64(project));
+    store64(index_,p+8,u64(thread));
+    store64(index_,p+16,u64(parent));
+    store32(index_,p+24,pane);
+    store32(index_,p+28,a);
+    store32(index_,p+32,c);
+    store32(index_,p+36,cursor-4);
+    store32(index_,p+40,n);
+    cursor = cursor+n;
+    return total+n;
+  }
+
+  proc snapshot() {
+    if used < 6 || used > 262790 { fail("Invalid editor snapshot length."); }
+    cursor = 4;
+    panes = field_number(6,10);
+    if panes < 1 || panes > 4 { fail("Expected one through four workspace editors."); }
+    var total = 0;
+    var i = 0;
+    while i < panes {
+      total = read_editor(i,total);
+      i = i+1;
+    }
+    if cursor != used { fail("Trailing workspace draft data."); }
+    i = 0;
+    while i < panes {
+      store32(index_,48*i+44,262144-total+load32(index_,48*i+40));
+      i = i+1;
+    }
+    write(1,index_,0,48*panes);
+    return 0;
+  }
+
+  # Mode 6 encodes one private edit. A replacement collapses both ends
+  # to its UTF-8 byte length. An empty draft clears only this owner.
+  proc checkpoint() {
+    if used < 48 { fail("Missing editor checkpoint."); }
+    let n = used-48;
+    let room = load32(wire,40);
+    if n > room { fail("Recovered text exceeds the open editor budget."); }
+    let project = wire_number(4);
+    let thread = wire_number(12);
+    let parent = wire_number(20);
+    let pane = load32(wire,28);
+    let replace = load32(wire,44);
+    if project < 1 || thread < 1 || parent < 0 || pane < 1 || pane > 4 || replace > 1 {
+      fail("Invalid workspace editor identity or range.");
+    }
+    var a = load32(wire,32);
+    var c = load32(wire,36);
+    if replace == 1 { a = n; c = n; }
+    validate_text(48,n,a,c);
+    var p = put(index_,0,"clear ");
+    if n > 0 { p = put(index_,0,"put "); }
+    p = putnum(index_,p,project);
+    p = putnum(index_,put(index_,p," "),thread);
+    p = putnum(index_,put(index_,p," "),parent);
+    p = putnum(index_,put(index_,p," "),pane);
+    if n > 0 {
+      p = putnum(index_,put(index_,p," "),a);
+      p = putnum(index_,put(index_,p," "),c);
+      p = putnum(index_,put(index_,p," "),n);
+    }
+    index_[p] = 10;
+    write(1,index_,0,p+1);
+    return 0;
+  }
+
   proc main() {
     receive();
     if used < 4 { return changed(); }
     let mode = load32(wire,0);
+    if mode == 5 { return snapshot(); }
+    if mode == 6 { return checkpoint(); }
     if used < 72 { return changed(); }
     panes = load32(wire,4);
     slot = load32(wire,8)-1;

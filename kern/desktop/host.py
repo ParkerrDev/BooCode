@@ -236,7 +236,7 @@ class Window:
         return None
 
     def request(self, key, mods, x, y, value):
-        data = value.encode()
+        data = value if key == 105 else value.encode()
         if 21 <= key <= 24:
             if not -65536 <= x <= 65536 or not -65536 <= y <= 65536:
                 raise ValueError("divider coordinate outside supported range")
@@ -294,8 +294,8 @@ class Window:
             raise ValueError("Incomplete editor state.")
         return data
 
-    def editors(self):
-        self.request(30, 0, 0, 0, "")
+    def editors(self, slot=0):
+        self.request(30, slot, 0, 0, "")
         prefix = self.task.stdout.read(4)
         size = int.from_bytes(prefix, "little")
         if len(prefix) != 4 or not 2 <= size <= 262786:
@@ -304,6 +304,23 @@ class Window:
         if len(data) != size:
             raise ValueError("Incomplete private editor data.")
         return data
+
+    def change_editor(self, before, text):
+        old, new = before.text.encode(), text.encode()
+        if max(len(old), len(new)) > 262144:
+            return False
+        try:
+            header = struct.pack("<3q4I", before.project, before.thread, before.parent,
+                                 before.pane, before.anchor, before.caret, len(old))
+        except struct.error:
+            return False
+        self.request(105, 0, 0, 0, header + old + new)
+        status = self.task.stdout.read(1)
+        if status == b"\x02":
+            self.receive()
+        elif status not in (b"\x00", b"\x01"):
+            raise ValueError("Incomplete delivery edit response.")
+        return status != b"\x00"
 
     def record(self, row=0):
         self.request(33, row, 0, 0, "")

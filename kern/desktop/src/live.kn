@@ -138,6 +138,11 @@
     }
     let size_ = load32(packet, 16);
     let key = load32(packet, 0);
+    if key == 105 {
+      if size_ > 524328 { fail("private editor packet too large"); }
+      take_state(0,size_);
+      return 1;
+    }
     if key == 83 {
       if size_ > len(calls_input) { fail("tool history packet too large"); }
       got = 0;
@@ -258,6 +263,38 @@
     return 0;
   }
 
+  proc clear_submission(r, n) {
+    edit_run[r] = 0;
+    anchors[r] = 0;
+    carets[r] = n;
+    replace_range(r, 2, 0, 0, 2);
+    return 0;
+  }
+
+  # Event 105 carries the expected header and text followed by the
+  # proposed text. Only clear and restore are delivery transitions.
+  # Refusal and an empty no-op leave focus, composition and history intact.
+  proc delivery_change(end) {
+    if end < 40 || find_table(put(name,0,"activation")) < 0 { return 0; }
+    let r = load32(out,24)-1;
+    if editor_owner(0,r) == 0 { return 0; }
+    let cell = draft_cell(r);
+    let n = load32(out,36);
+    if n > end-40 || n != cb[cell] || anchors[r] != load32(out,28) ||
+       carets[r] != load32(out,32) || cmpbytes(ar,ca[cell],out,40,n) != 0 { return 0; }
+    let incoming = end-40-n;
+    if n == 0 && incoming == 0 { return 1; }
+    if n > 0 && incoming > 0 { return 0; }
+    if fits_edit(r,incoming) == 0 { return 0; }
+    if incoming > 0 && (utf8(out,40,incoming) != end || findbyte(out,40,incoming,0) != end) {
+      return 0;
+    }
+    if im_ticket > 0 { im_reset(6,0); }
+    if n > 0 { clear_submission(r,n); }
+    else { install_draft(r,40,incoming,incoming,incoming); }
+    return 2;
+  }
+
   proc live_event() {
     let key = load32(packet, 0);
     let mods = load32(packet, 4);
@@ -303,10 +340,7 @@
       let cell = draft_cell(r);
       if anchors[r] != x || carets[r] != y || cb[cell] != n ||
          cmpbytes(ar, ca[cell], drafts, 0, n) != 0 { return 0; }
-      edit_run[r] = 0;
-      anchors[r] = 0;
-      carets[r] = n;
-      replace_range(r, 2, 0, 0, 2);
+      clear_submission(r,n);
       return 1;
     }
     if key == 44 || key == 65 {
@@ -446,6 +480,17 @@
           if load32(packet, 4) == 1 { export_changes(); }
         }
       }
+      if key == 105 {
+        let result = delivery_change(load32(packet,16));
+        out[0] = result;
+        write(1,out,0,1);
+        if result == 2 {
+          compact_drafts(base);
+          reply_pending = 0;
+          refresh();
+          frame_out();
+        }
+      }
       if key == 30 { export_editors(); }
       if key == 33 { shelf_record(load32(packet, 4)); }
       if key == 34 { pointer_query(); }
@@ -470,7 +515,7 @@
         }
       }
       if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
-         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && key != 113 &&
+         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && key != 113 && key != 105 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;
         if live_event() == 1 {

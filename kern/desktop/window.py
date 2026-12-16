@@ -22,6 +22,7 @@ import limits
 from paint import Painter
 from recovery import Autosave, Recovery
 from reply import Reply
+from delivery_editor import current_editor
 from outbox import BUTTONS, Outbox, Schedule, editors, message, programs, refreshed
 from queue_page import QueueAction, QueuePage, StaleQueue
 from project_form import ProjectForm, ProjectPage, check_format, fields
@@ -270,7 +271,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         def start(error):
             if error and command not in ("stop", "undo", "poll"):
                 if command == "tick":
-                    schedule.due.pop(editors(original.editors())[slot - 1].thread, None)
+                    schedule.due.pop(current_editor(original, slot).thread, None)
                     error = f"Send paused. Undo or choose Send now after saving. {error}"
                 resume(error)
                 return
@@ -279,7 +280,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             if command == "attach":
                 future = worker.submit(outbox.attach, original.editors())
             else:
-                editor = editors(original.editors())[slot - 1]
+                editor = current_editor(original, slot)
                 if command == "poll":
                     future = worker.submit(outbox.poll, editor, schedule.needs_binding(editor.thread))
                 else:
@@ -542,7 +543,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 removing = request[0] in (3, 4, 6) or (request[0] == 5 and len(display.window.scroll) == 4)
             if removing:
                 slot = request[1] if request else display.window.active
-                if schedule.in_flight(editors(display.window.editors())[slot - 1].thread):
+                if schedule.in_flight(current_editor(display.window, slot).thread):
                     notify("Undo or stop the send before replacing this pane.")
                     return True
 
@@ -1112,7 +1113,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
                 return delivery("submit", window.active)
             if keyval == Gdk.KEY_Escape:
-                command = schedule.escape(editors(window.editors())[window.active - 1].thread)
+                command = schedule.escape(current_editor(window, window.active).thread)
                 if command:
                     return delivery(command, window.active)
         if shift and keyval == Gdk.KEY_Return:

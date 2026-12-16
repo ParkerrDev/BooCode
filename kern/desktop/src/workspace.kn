@@ -225,11 +225,47 @@
     return flush();
   }
 
+  # Poll and send read just one editor without crossing the worker pipe.
+  # Same 48-byte descriptor as transfer mode 5, followed by one draft.
+  proc export_editor(r,project,parent) {
+    if r < 0 || r >= tb_rows[st_panes] {
+      store32(out,0,0);
+      op = 4;
+      return flush();
+    }
+    var room = len(drafts);
+    var i = 0;
+    while i < tb_rows[st_panes] {
+      if i != r { room = room-cb[draft_cell(i)]; }
+      i = i+1;
+    }
+    let cell = draft_cell(r);
+    let n = cb[cell];
+    if n > room { fail("too much editor text"); }
+    var b = 0;
+    if is_null(st_panes,r,parent) == 0 { b = int_cell(st_panes,r,parent); }
+    store32(out,0,48+n);
+    store64(out,4,u64(int_cell(st_panes,r,project)));
+    store64(out,12,u64(pane_thread(r)));
+    store64(out,20,u64(b));
+    store32(out,28,pane_number(r));
+    store32(out,32,anchors[r]);
+    store32(out,36,carets[r]);
+    store32(out,40,48);
+    store32(out,44,n);
+    store32(out,48,room);
+    copybytes(out,52,ar,ca[cell],n);
+    op = 52+n;
+    return flush();
+  }
+
   # Private recovery rows use the same P T B S A C N protocol as session.
   # Only local editors are included. No transcript is sent to recovery.
   proc export_editors() {
     let project = column(st_panes, put(name, 0, "project"));
     let parent = column(st_panes, put(name, 0, "parent"));
+    let selected = load32(packet,4);
+    if selected > 0 { return export_editor(selected-1,project,parent); }
     op = putnum(out, 4, tb_rows[st_panes]);
     out[op] = 10;
     op = op + 1;
@@ -254,6 +290,32 @@
     }
     store32(out, 0, op - 4);
     return flush();
+  }
+
+  # Common 40-byte editor header in out. The pane number is one-based.
+  proc editor_owner(p, r) {
+    if r < 0 || r >= tb_rows[st_panes] { return 0; }
+    let project = column(st_panes, put(name,0,"project"));
+    let parent = column(st_panes, put(name,0,"parent"));
+    var b = 0;
+    if is_null(st_panes,r,parent) == 0 { b = int_cell(st_panes,r,parent); }
+    if bitcast_i64(load64(out,p)) != int_cell(st_panes,r,project) ||
+       bitcast_i64(load64(out,p+8)) != pane_thread(r) || bitcast_i64(load64(out,p+16)) != b {
+      return 0;
+    }
+    return 1;
+  }
+
+  proc install_draft(r, p, n, anchor, caret) {
+    let cell = draft_cell(r);
+    copybytes(ar,base_ap,out,p,n);
+    ca[cell] = base_ap;
+    cb[cell] = n;
+    base_ap = base_ap+n;
+    anchors[r] = anchor;
+    carets[r] = caret;
+    clear_edits(r);
+    return 0;
   }
 
   proc restore_editor(slot_, anchor, caret) {
