@@ -80,6 +80,7 @@
     fill(cur, c_surface);
     text_at(3, s, n);
     nwrap[made] = 1;
+    takes_input(made);
     up();
     return up();
   }
@@ -95,6 +96,7 @@
     } else {
       text_at(3, s, n);
       nwrap[made] = 1;
+      takes_input(made);
     }
     return up();
   }

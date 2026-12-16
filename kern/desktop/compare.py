@@ -8,6 +8,9 @@ path prefixes (all boxes without any) against BOXES, exactly, in thousandths
 of a point, and the widest line of each wrapping text against the text size
 Rune reported for it. A prefix starting with = names one path only.
 
+Where BOXES holds a hits table, also checks the element that takes pointer
+input at each point of its grid, by path.
+
 With --rects, also checks the window's paint records against Rune's rect
 instances in RECTS: each record must be the next of Rune's in paint order,
 skipping only rects the window does not draw yet, exactly N of them.
@@ -55,12 +58,55 @@ def kern_run(binary, state):
     if done.returncode != 0:
         sys.exit(f"{binary} failed ({done.returncode}): {done.stderr.decode(errors='replace')}")
     lines = done.stdout.decode().splitlines()
-    records = []
+    records, hits = [], []
     for line in lines:
         if line.startswith("P\t"):
             bits = [int(v) for v in line.split("\t")[1:]]
             records.append([struct.unpack("<f", struct.pack("<I", b))[0] for b in bits])
-    return [l for l in lines if not l.startswith("P\t")], records
+        elif line.startswith("H\t"):
+            hits.append([int(v) for v in line.split("\t")[1:]])
+    elements = [l for l in lines if not l.startswith(("P\t", "H\t"))]
+    return elements, records, hits
+
+
+def kern_paths(lines):
+    """Each node's Rune path, in node order."""
+    paths, children = [], {}
+    for line in lines:
+        parent, _, key = line.split("\t")[:3]
+        parent = int(parent)
+        index = children.get(parent, 0)
+        children[parent] = index + 1
+        name = segment(None if key == "~" else key, index)
+        paths.append(name if parent < 0 else paths[parent] + "/" + name)
+    return paths
+
+
+def points(runs, paths):
+    """The path (or None) at each grid point of a list of runs."""
+    at = {}
+    for y, x, count, n in runs:
+        for i in range(count):
+            at[(x + 8 * i, y)] = paths[n] if n >= 0 else None
+    return at
+
+
+def rune_hits(path):
+    """Rune's hit runs and the path of each element number."""
+    text = open(path).read()
+    paths = {int(m.group(1)): json.loads(m.group(2)) for m in ROW.finditer(text)}
+    body = text.partition("table hits {")[2].partition("}")[0].strip().splitlines()[1:]
+    runs = [[int(v) for v in line.split()] for line in body]
+    return runs, [paths.get(i) for i in range(max(paths) + 1)]
+
+
+def check_hits(ours, theirs):
+    """Prints the first differing points; returns how many differ."""
+    bad = [p for p in theirs if ours.get(p, "missing") != theirs[p]]
+    bad += [p for p in ours.keys() - theirs.keys()]
+    for x, y in sorted(bad)[:12]:
+        print(f"  hit at {x},{y}\n    rune {theirs.get((x, y))}\n    kern {ours.get((x, y))}")
+    return len(bad)
 
 
 def kern_boxes(lines):
@@ -171,7 +217,7 @@ def main():
     cli.add_argument("--paint")
     cli.add_argument("prefixes", nargs="*")
     args = cli.parse_args()
-    lines, records = kern_run(args.binary, args.state)
+    lines, records, our_hits = kern_run(args.binary, args.state)
     if args.paint:
         with open(args.paint, "wb") as f:
             for r in records:
@@ -184,13 +230,19 @@ def main():
     total = len(pick(their_boxes))
     texts = len(pick(their_widths))
     report = f"{total - boxes} of {total} boxes and {texts - widths} of {texts} wrapped text widths match"
+    hits = 0
+    runs, rune_paths = rune_hits(args.reference)
+    if runs:
+        theirs = points(runs, rune_paths)
+        hits = check_hits(points(our_hits, kern_paths(lines)), theirs)
+        report += f"; {len(theirs) - hits} of {len(theirs)} hit points match"
     paint = 0
     if args.rects:
         rects = rune_rects(args.rects)
         paint, drawn = check_rects(records, rects, args.undrawn)
         report += f"; {drawn} of {len(rects)} rects drawn and matched"
     print(f"{args.reference}: {report}")
-    sys.exit(1 if boxes or widths or paint else 0)
+    sys.exit(1 if boxes or widths or hits or paint else 0)
 
 
 if __name__ == "__main__":

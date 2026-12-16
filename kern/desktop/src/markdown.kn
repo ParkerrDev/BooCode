@@ -130,6 +130,8 @@
     inline_runs(s, e);
     ntext_s[cur] = at;
     ntext_n[cur] = ap - at;
+    # Markdown::selectable: the text takes selection drags.
+    takes_input(cur);
     nface[cur] = -1;
     nline[cur] = f32(22);
     nwrap[cur] = 1;
@@ -156,6 +158,7 @@
     text_at(6, s, n);
     full_w(made);
     nwrap[made] = 1;
+    takes_input(made);
     up();
     return 24;
   }

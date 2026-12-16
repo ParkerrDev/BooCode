@@ -179,6 +179,7 @@
     keyed(cur, putnum(ar, put(ar, ap, "turn-map-"), thread));
     node(6);
     keyed(cur, put(ar, ap, "turns"));
+    takes_input(cur);
     nw[cur] = wide;
     nh[cur] = tall_ + f32(10);
     if gutter >= f32(48) {

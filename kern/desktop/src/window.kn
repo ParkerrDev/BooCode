@@ -57,5 +57,6 @@
       build();
     }
     emit();
-    return paint();
+    paint();
+    return hits();
   }

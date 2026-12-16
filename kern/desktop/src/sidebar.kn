@@ -18,6 +18,8 @@
   proc rail_title() {
     row();
     keyed(cur, put(ar, ap, "rail-title"));
+    # frame.rs band: the window drags from here.
+    takes_input(cur);
     height(cur, 52);
     gap(cur, 9);
     center_y(cur);

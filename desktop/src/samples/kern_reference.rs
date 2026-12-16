@@ -48,6 +48,37 @@ fn boxes(rt: &Runtime<Studio>) -> Result<String> {
     Ok(out)
 }
 
+/// The element (its number in `boxes`, -1 for none) that takes pointer input
+/// at each point of a grid 8 points apart, offset 4: runs along each grid row
+/// of `count` points from `x`.
+fn hits(rt: &Runtime<Studio>, size: (u32, u32)) -> Result<String> {
+    let elements = rt.elements();
+    let index: std::collections::HashMap<&str, usize> =
+        elements.iter().enumerate().map(|(n, e)| (e.path.as_str(), n)).collect();
+    let pick = rune::Pick::new().interactive(true);
+    let mut out = String::from("\ntable hits {\n  y x count n\n");
+    for y in (4..size.1).step_by(8) {
+        let mut run: Option<(u32, u32, i64)> = None;
+        for x in (4..size.0).step_by(8) {
+            let at = rt.element_at_with(f32::from(u16::try_from(x)?), f32::from(u16::try_from(y)?), pick);
+            let n = at.and_then(|p| index.get(p.path()).copied()).map_or(Ok(-1), i64::try_from)?;
+            run = match run {
+                Some((start, count, m)) if m == n => Some((start, count.saturating_add(1), m)),
+                Some((start, count, m)) => {
+                    writeln!(out, "  {y} {start} {count} {m}")?;
+                    Some((x, 1, n))
+                }
+                None => Some((x, 1, n)),
+            };
+        }
+        if let Some((start, count, m)) = run {
+            writeln!(out, "  {y} {start} {count} {m}")?;
+        }
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
 /// How each text element was set and how big Rune laid it out, for checking
 /// the Kern text model; not compared by the check.
 fn texts(rt: &Runtime<Studio>) -> Result<String> {
@@ -289,7 +320,7 @@ fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
     )?;
     std::fs::write(
         dir.join(format!("{name}.boxes.kn")),
-        head + &boxes(&rt)? + &texts(&rt)?,
+        head + &boxes(&rt)? + &texts(&rt)? + &hits(&rt, size)?,
     )?;
     std::fs::write(dir.join(format!("{name}.instances")), instances(&rt))?;
     atlases(&mut rt, dir, name)?;

@@ -6,8 +6,9 @@ what Rune laid out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
 Run `./check`. It builds the Kern task and compares every box of the
-window, the widest line of every wrapping text and every rect the window
-paints, for each sample scene. With `P3_KERN_FRAMES` set to the folder the generator wrote, it also draws
+window, the widest line of every wrapping text, the element that takes
+pointer input at each point of a grid and every rect the window paints,
+for each sample scene. With `P3_KERN_FRAMES` set to the folder the generator wrote, it also draws
 each scene through Kern's CPU renderer (see Rendering).
 
 ## How it works
@@ -31,6 +32,7 @@ widths with the reference.
 | `emit.kn` | Rune element rects | Rounds each box to a 64th of a point and prints it |
 | `color.kn` | rune-core `Color` (`srgb`, `alpha`, `mix`, sRGB transfer), `theme.rs` `Colors::current` | Color slots in linear light and the palette's |
 | `paint.kn` | rune `paint/build/primitives.rs` (fill and border), `bands.rs` (rings), `helpers.rs` (caret) | The rect instances of every box that fills or strokes, in paint order, with their clips |
+| `hit.kn` | rune `pick.rs` `element_at_with` with `Pick::interactive` | The topmost element taking pointer input at each point of the grid |
 | `controls.kn` | `controls.rs` | `button`, `small`, `named`, `scroll` |
 | `identity.kn` | `identity.rs` | Monograms and provider marks |
 | `sidebar.kn` | `sidebar.rs`, `assets/brand.rs`, `grid.rs` edge | The project rail |
@@ -53,7 +55,7 @@ P3_KERN_REFERENCE=kern/desktop/reference cargo test -p omarchycode-desktop kern_
 | File | Contents |
 | --- | --- |
 | `SCENE.kn` | The sample state as forms tables: window, palette, projects, threads, providers, panes, messages |
-| `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles |
+| `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles; then the element taking pointer input at each point of a grid 8 points apart (offset 4), as runs along each row |
 | `SCENE.rects.kn` | Rune's rect instances in paint order, every field in millionths |
 | `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, the faces table, and the height of a message line holding inline code |
 
@@ -135,6 +137,7 @@ only.
 | Markdown in replies (subset) | rune-kit `Markdown::render` for paragraphs, `**strong**`, `` `code` `` and fenced code | `./check` |
 | Turn map | `minimap.rs` `Strip`, `with_minimap`; `minimap/controls.rs` `minimap`, `marks`, `track`, `turn_arrow` | `./check` |
 | Drawing a frame from Rune's paint instances | the GPU renderer, through Kern's `rune/paint` | `P3_KERN_FRAMES=... ./check`, every pixel within 2 in linear light |
+| Hit testing | rune `pick.rs` interactive picking; the presses, drags, focus and selectable text the ported views attach | `./check`, all 19,824 grid points (chat) and 6,800 (compact) |
 | Rect paint: fills, borders, radii, ring bands, clips, the caret | the `.fill`, `.border` and `.radius` of the ported views; rune paint `primitives.rs`, `bands.rs`, `helpers.rs` caret; rune-core `Color`; `theme.rs` | `./check`, 25 of 27 rects (chat) and 12 of 14 (compact) |
 
 All three scenes match in full: 282, 282 and 127 boxes.
@@ -142,7 +145,7 @@ All three scenes match in full: 282, 282 and 127 boxes.
 Not yet: split panes, tabs and pane headers, the blank draft and welcome
 views, edited and redone messages, saved work, attachments and quotes,
 markdown beyond the subset (headings, lists, quotes, links, emphasis,
-tables), the inspector, pages and popups, hit testing and actions, inline
+tables), the inspector, pages and popups, actions (what a press does), inline
 code backgrounds (they need each run's place in its line and the mono
 face's vertical metrics), the caret past a draft's start, glyph and icon
 records, and a running window.

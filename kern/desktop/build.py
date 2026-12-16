@@ -18,6 +18,7 @@ FRAGMENTS = (
     "emit",
     "color",
     "paint",
+    "hit",
     "controls",
     "identity",
     "sidebar",

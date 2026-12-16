@@ -9,6 +9,7 @@
     height(cur, 34);
     center_y(cur);
     radius(cur, f32(7));
+    takes_input(cur);
     gap(cur, 8);
     return padx(cur, 9);
   }

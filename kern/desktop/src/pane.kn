@@ -91,6 +91,7 @@
     let c = column(st_window, put(name, 0, "draft"));
     node(5);
     keyed(cur, put(ar, pane_key(n), "/prompt"));
+    takes_input(cur);
     full_w(cur);
     nface[cur] = 1;
     nline[cur] = f32(22);
@@ -211,6 +212,8 @@
     let pn = cell_n;
     col();
     keyed(cur, pane_key(n));
+    # A press on the pane's background focuses it.
+    takes_input(cur);
     width(cur, 0);
     min_w0(cur);
     shrink(cur);

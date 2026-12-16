@@ -1,0 +1,72 @@
+  # Hit testing: rune pick.rs Runtime::element_at_with(x, y,
+  # Pick::interactive): the topmost element taking pointer input at a point
+  # (a press, a drag, focus, selectable text), within its clip.
+
+  # Takes pointer input (El::on_press, window_drag, on_background_press,
+  # focusable text, selectable text).
+  proc takes_input(n) {
+    nhit[n] = 1;
+    return 0;
+  }
+
+  # The node at (x, y), or -1: the last in paint order whose box and clip
+  # hold the point.
+  proc pick(x: f32, y: f32) {
+    var n = nodes - 1;
+    while n >= 0 {
+      if nhit[n] == 1 && x >= nfx[n] && x < nfx[n] + nfw[n] && y >= nfy[n] && y < nfy[n] + nfh[n]
+        && x >= ncx0[n] && x < ncx1[n] && y >= ncy0[n] && y < ncy1[n] {
+        return n;
+      }
+      n = n - 1;
+    }
+    return -1;
+  }
+
+  proc hit_run(y, x, count, n) {
+    if op > len(out) - 8192 {
+      flush();
+    }
+    out[op] = 72;
+    out[op + 1] = 9;
+    op = putnum(out, op + 2, y);
+    out[op] = 9;
+    op = putnum(out, op + 1, x);
+    out[op] = 9;
+    op = putnum(out, op + 1, count);
+    out[op] = 9;
+    op = putnum(out, op + 1, n);
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  # The pick at every point of a grid 8 points apart, offset 4, printed as
+  # runs along each row: H, y, the first x, how many points, the node.
+  proc hits() {
+    let w = i64(floor64(f64(win_points(put(name, 0, "width")))));
+    let h = i64(floor64(f64(win_points(put(name, 0, "height")))));
+    var y = 4;
+    while y < h {
+      var start = 4;
+      var count = 0;
+      var last = -2;
+      var x = 4;
+      while x < w {
+        let n = pick(f32(x), f32(y));
+        if n != last && count > 0 {
+          hit_run(y, start, count, last);
+          start = x;
+          count = 0;
+        }
+        last = n;
+        count = count + 1;
+        x = x + 8;
+      }
+      if count > 0 {
+        hit_run(y, start, count, last);
+      }
+      y = y + 8;
+    }
+    return flush();
+  }

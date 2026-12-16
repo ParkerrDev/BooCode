@@ -29,6 +29,7 @@
     nstroke[n] = -1;
     nbw[n] = f32(0);
     nrad[n] = f32(0);
+    nhit[n] = 0;
     return 0;
   }
 
