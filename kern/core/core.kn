@@ -158,7 +158,15 @@ task {
   words hmsg[17];
   words hver[17];
   words hact[17];
+  words hproj[17];
   var nthreads;
+  # Merges (thread, the thread merged in, its last message), and where
+  # merged titles are written: the input buffer past the input.
+  words xthr[17];
+  words xsrc[17];
+  words xend[17];
+  var nmerges;
+  var scratch;
   words gthr[1024];
   words grole[1024];
   words gbs[1024];
@@ -3697,19 +3705,10 @@ task {
     return 1;
   }
 
-  # create and copy_prefix: thread th becomes a branch of message k's
-  # thread with action act, holding copies of its messages up to cutoff.
-  proc fork_thread(th,k,act,cutoff) {
-    let from=gthr[k];
-    htis[th]=htis[from];
-    htil[th]=htil[from];
-    hrun[th]=0;
-    hroot[th]=from;
-    if hact[from]!=0 { hroot[th]=hroot[from]; }
-    horig[th]=from;
-    hmsg[th]=k;
-    hver[th]=gver[k];
-    hact[th]=act;
+  # copy_prefix: thread th gets copies of thread from's messages up to
+  # cutoff, in order. Copies get ids past cutoff, so a thread merged
+  # into its own snapshot is copied once, as SQLite does.
+  proc copy_upto(from,th,cutoff) {
     let end=nmsgs;
     var j=1;
     while j<=end {
@@ -3725,6 +3724,24 @@ task {
       }
       j=j+1;
     }
+    return 0;
+  }
+
+  # create and copy_prefix: thread th becomes a branch of message k's
+  # thread with action act, holding copies of its messages up to cutoff.
+  proc fork_thread(th,k,act,cutoff) {
+    let from=gthr[k];
+    htis[th]=htis[from];
+    htil[th]=htil[from];
+    hrun[th]=0;
+    hproj[th]=hproj[from];
+    hroot[th]=from;
+    if hact[from]!=0 { hroot[th]=hroot[from]; }
+    horig[th]=from;
+    hmsg[th]=k;
+    hver[th]=gver[k];
+    hact[th]=act;
+    copy_upto(from,th,cutoff);
     return 0;
   }
 
@@ -3765,6 +3782,119 @@ task {
     return 1;
   }
 
+  # The newest message of thread th, or 0.
+  proc last_in(th) {
+    var k=nmsgs;
+    while k>=1 {
+      if gthr[k]==th { return k; }
+      k=k-1;
+    }
+    return 0;
+  }
+
+  # Writes thread th's title at scratch.
+  proc title_at(th) {
+    if scratch+1024>len(inp) { fail("branch_start: title arena full"); }
+    if htil[th]<0 {
+      let k=put(lit,0,"New thread");
+      copybytes(inp,scratch,lit,0,k);
+      scratch=scratch+k;
+      return 0;
+    }
+    copybytes(inp,scratch,inp,htis[th],htil[th]);
+    scratch=scratch+htil[th];
+    return 0;
+  }
+
+  # Thread th's title becomes "A + B" from threads ta and tb, cut to 96
+  # characters.
+  proc merge_title(th,ta,tb) {
+    let start=scratch;
+    title_at(ta);
+    let k=put(lit,0," + ");
+    copybytes(inp,scratch,lit,0,k);
+    scratch=scratch+k;
+    title_at(tb);
+    var i=start;
+    var chars=0;
+    while i<scratch && chars<96 {
+      i=i+clen(i);
+      chars=chars+1;
+    }
+    htis[th]=start;
+    htil[th]=i-start;
+    return 0;
+  }
+
+  # Puts back what a failed snapshot added: threads, messages, merges.
+  proc drop_snapshot(kept_threads,kept_msgs,kept_merges) {
+    nthreads=kept_threads;
+    nmsgs=kept_msgs;
+    nmerges=kept_merges;
+    return 0;
+  }
+
+  # snapshot_branch: thread ta copied whole into a new branch; with tb
+  # (has_b 1), thread tb's messages follow under the title "A + B".
+  proc snapshot_at(ta,has_b,tb) {
+    let id=last_in(ta);
+    if id==0 {
+      o=put(out,o,"No saved messages to fork");
+      return 0;
+    }
+    if nthreads==len(htis)-1 { fail("branch_start: too many threads"); }
+    let kept_threads=nthreads;
+    let kept_msgs=nmsgs;
+    nthreads=nthreads+1;
+    let th=nthreads;
+    fork_thread(th,id,1,id);
+    if has_b==1 {
+      if tb<1 || tb>nthreads {
+        o=put(out,o,"Query returned no rows");
+        return drop_snapshot(kept_threads,kept_msgs,nmerges);
+      }
+      if ta==tb || hproj[ta]!=hproj[tb] {
+        o=put(out,o,"Choose another conversation in the same folder");
+        return drop_snapshot(kept_threads,kept_msgs,nmerges);
+      }
+      let end=last_in(tb);
+      if end==0 {
+        o=put(out,o,"No saved messages to fork");
+        return drop_snapshot(kept_threads,kept_msgs,nmerges);
+      }
+      copy_upto(tb,th,end);
+      merge_title(th,ta,tb);
+      xthr[nmerges]=th;
+      xsrc[nmerges]=tb;
+      xend[nmerges]=end;
+      nmerges=nmerges+1;
+    }
+    o=put(out,o,"ok ");
+    o=putnum(out,o,th);
+    o=put(out,o," -");
+    return 1;
+  }
+
+  # `M ORIGIN OTHER` from ORIGIN at i, OTHER a thread or -. Where the
+  # line ends, or -1.
+  proc merge_op(i,e) {
+    let ke=tok_end(i,e);
+    if read_int(i,ke)==0 || ke>=e || inp[ke]!=32 { return -1; }
+    let ta=iv;
+    let be=tok_end(ke+1,e);
+    if be>=e || inp[be]!=10 { return -1; }
+    var has_b=0;
+    var tb=0;
+    if same(ke+1,be,put(lit,0,"-"))==0 {
+      if read_int(ke+1,be)==0 { return -1; }
+      has_b=1;
+      tb=iv;
+    }
+    let done=snapshot_at(ta,has_b,tb);
+    if done>=0 { chr(10); }
+    return be+1;
+  }
+
   # `B K V REPLACEMENT RESEND` from K at i. Where the line ends, or -1.
   proc fork_op(i,e) {
     let ke=tok_end(i,e);
@@ -3790,22 +3920,26 @@ task {
     return re+1;
   }
 
-  # `A ROLE BODY` from ROLE at i: a message of thread 1, as a provider
+  # `A T ROLE BODY` from T at i: a message of thread T, as a provider
   # turn adds one. Where the line ends, or -1.
   proc add_message(i,e) {
-    let k=tok_end(i,e);
+    let te=tok_end(i,e);
+    if read_int(i,te)==0 || iv<1 || iv>nthreads || te>=e || inp[te]!=32 { return -1; }
+    let th=iv;
+    let k=tok_end(te+1,e);
+    let r=te+1;
     var role=0;
-    if k==i+1 {
-      if inp[i]==117 { role=1; }
-      if inp[i]==97 { role=2; }
-      if inp[i]==101 { role=3; }
+    if k==r+1 {
+      if inp[r]==117 { role=1; }
+      if inp[r]==97 { role=2; }
+      if inp[r]==101 { role=3; }
     }
     if role==0 || k>=e || inp[k]!=32 { return -1; }
     let j=read_piece(k+1,e);
     if j<0 || pc_l<0 || j>=e || inp[j]!=10 { return -1; }
     if nmsgs+1==len(gthr) { fail("branch_start: too many messages"); }
     nmsgs=nmsgs+1;
-    gthr[nmsgs]=1;
+    gthr[nmsgs]=th;
     grole[nmsgs]=role;
     gbs[nmsgs]=pc_s;
     gbl[nmsgs]=pc_l;
@@ -3826,6 +3960,19 @@ task {
     if i+1>=e || inp[i+1]!=32 { return -1; }
     if op==65 { return add_message(i+2,e); }
     if op==66 { return fork_op(i+2,e); }
+    if op==77 { return merge_op(i+2,e); }
+    if op==78 {
+      let nend=tok_end(i+2,e);
+      if read_int(i+2,nend)==0 || iv<1 || iv>2 || nend>=e || inp[nend]!=10 { return -1; }
+      if nthreads==len(htis)-1 { fail("branch_start: too many threads"); }
+      nthreads=nthreads+1;
+      htis[nthreads]=0;
+      htil[nthreads]=-1;
+      hrun[nthreads]=0;
+      hproj[nthreads]=iv;
+      hact[nthreads]=0;
+      return nend+1;
+    }
     if op==84 {
       let j=read_piece(i+2,e);
       if j<0 || pc_l<0 || j>=e || inp[j]!=10 { return -1; }
@@ -3844,12 +3991,12 @@ task {
     return j+1;
   }
 
-  # The family of thread 1 (it and the branches whose root it is), then
-  # every message with its revisions.
-  proc branch_state() {
-    var th=1;
+  # Each thread that is not a branch with its family (it and the
+  # branches whose root it is), as Store::branches lists one.
+  proc family_of(root) {
+    var th=root;
     while th<=nthreads {
-      if th==1 || hroot[th]==1 {
+      if th==root || (hact[th]!=0 && hroot[th]==root) {
         o=putnum(out,o,th);
         chr(32);
         if htil[th]<0 { o=put(out,o,"10:New thread"); } else { piece(htis[th],htil[th]); }
@@ -3867,6 +4014,16 @@ task {
         chr(10);
       }
       th=th+1;
+    }
+    return 0;
+  }
+
+  # Every family, then every message with its revisions, then the merges.
+  proc branch_state() {
+    var root=1;
+    while root<=nthreads {
+      if hact[root]==0 { family_of(root); }
+      root=root+1;
     }
     var k=1;
     while k<=nmsgs {
@@ -3900,6 +4057,17 @@ task {
       chr(10);
       k=k+1;
     }
+    var x=0;
+    while x<nmerges {
+      o=put(out,o,"merge ");
+      o=putnum(out,o,xthr[x]);
+      chr(32);
+      o=putnum(out,o,xsrc[x]);
+      chr(32);
+      o=putnum(out,o,xend[x]);
+      chr(10);
+      x=x+1;
+    }
     return 0;
   }
 
@@ -3910,9 +4078,12 @@ task {
     nthreads=1;
     nmsgs=0;
     nrevs=0;
+    nmerges=0;
+    scratch=used;
     htis[1]=0;
     htil[1]=-1;
     hrun[1]=0;
+    hproj[1]=1;
     hact[1]=0;
     var i=s;
     while i<e {

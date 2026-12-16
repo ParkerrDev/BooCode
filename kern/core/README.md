@@ -35,7 +35,7 @@ thousands of cases.
 | `legacy_interface` | `src/interface.rs` `Store::interface` with nothing saved: the old window file `desktop-1.json` (`Legacy`, `WindowModels`, `LegacyDisplay`) through `src/session.rs` `read` | 474 |
 | `message_edit` | `src/branches.rs` `revise`, `point`; `src/store.rs` `Store::edit`, `undo`, `redo`, `revise_if_unchanged` and the title an edit of the first message sets | 519 |
 | `draft_manage` | `src/drafts/edit.rs` `Store::manage_drafts` (`list`, `save`, `revise`, `remove`, `insert`, `undo`, `forget`): editing a project's drafts with one undo per project | 651 |
-| `branch_start` | `src/branches.rs` `Store::branch` (`point`, `retry`, `create`, `copy_prefix`, the edit of the copied message) and `Store::branches`, with `Store::edit` before it: forks, resends and regenerates | 639 |
+| `branch_start` | `src/branches.rs` `Store::branch` (`point`, `retry`, `create`, `copy_prefix`, the edit of the copied message), `Store::snapshot_branch` and `Store::branches`, with `Store::edit` before them: forks, resends, regenerates and merged snapshots | 658 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -248,8 +248,17 @@ range, a missing surrogate check) each fail the check.
   `branches(1, 0)`: thread 1 and the branches whose root it is, so the
   root a branch of a branch inherits shows. Copies of attachments,
   citations and provider transfers are the store slice's: the fixture
-  has none. One mutant survives and is equivalent: a thread's first user
-  message is already a user message.
+  has none. `snapshot_branch` copies a whole thread and, merging a
+  second thread of the same project and folder, appends its messages
+  and names the branch "A + B", cut to 96 characters. That title is new
+  text, so Kern writes it into the input buffer past the input and keeps
+  it as a slice like every other title. A thread may be merged into its
+  own snapshot when the second id is the one the snapshot takes; SQLite
+  then copies its rows once, and so does Kern. The cases put threads in
+  both projects, though not in folders (the folder check is the same
+  comparison). Two mutants survive and are equivalent: a thread's first
+  user message is already a user message, and the copy loop's bound,
+  since copies get ids past the cutoff.
 - The three built-in palettes are a native Kern `table` converted from the
   constants in `src/appearance.rs`, so a palette is a row number.
 - Theme files are read line by line with `findbyte`; Unicode `trim` on keys

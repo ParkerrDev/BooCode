@@ -30,20 +30,26 @@ struct Fixture {
 }
 
 impl Fixture {
+    /// A store with projects 1 and 2 and thread 1 in project 1.
     fn new(n: usize) -> Option<Self> {
         let state = PathBuf::from(std::env::var_os(STATE)?);
         std::env::set_current_dir(&state).ok()?;
         let dir = state.join(format!("forks-{n}"));
+        let other = state.join(format!("forks-{n}-other"));
+        fs::create_dir_all(&other).ok()?;
         let store = Store::at(&dir).ok()?;
+        let second = store.project("other", &[other.to_str()?.to_owned()]).ok()?;
         let thread = store.thread_with_model(1, "Codex", None, None).ok()?;
         let db = open_db(&dir)?;
-        (thread == 1).then_some(Self { store, db })
+        (thread == 1 && second == 2).then_some(Self { store, db })
     }
 
-    /// One line after its letter: `T TITLE` names thread 1, `A ROLE BODY`
-    /// adds a message to it (`u`, `a` or `e`), `X` and `Y` make it run or
-    /// stop, `E K BODY` edits message K and `B K V REPLACEMENT RESEND`
-    /// branches at it. Returns the result to print, if any, and the rest.
+    /// One line after its letter: `T TITLE` names thread 1, `N P` starts
+    /// a thread in project P, `A T ROLE BODY` adds a message to thread T
+    /// (`u`, `a` or `e`), `X` and `Y` make thread 1 run or stop, `E K
+    /// BODY` edits message K, `B K V REPLACEMENT RESEND` branches at it
+    /// and `M ORIGIN OTHER` snapshots a thread, merging another or `-`.
+    /// Returns the result to print, if any, and the rest.
     fn step<'s>(&self, op: &str, rest: &'s str) -> Option<(Option<String>, &'s str)> {
         if op == "X" || op == "Y" {
             let status = if op == "X" { "running" } else { "idle" };
@@ -57,31 +63,58 @@ impl Fixture {
                 self.db.execute("UPDATE threads SET title=? WHERE id=1", [title]).ok()?;
                 Some((None, rest))
             }
-            "A" => {
-                let (role, rest) = token(rest);
-                let role = match role {
-                    "u" => "user",
-                    "a" => "assistant",
-                    "e" => "error",
-                    _ => return None,
-                };
-                let (body, rest) = take(rest.strip_prefix(' ')?)?;
-                self.db
-                    .execute(
-                        "INSERT INTO messages(thread,role,body) VALUES(1,?,?)",
-                        params![role, body],
-                    )
-                    .ok()?;
+            "N" => {
+                let (project, rest) = token(rest);
+                let project: i64 = project.parse().ok()?;
+                (1..=2).contains(&project).then_some(())?;
+                self.store.thread_with_model(project, "Codex", None, None).ok()?;
                 Some((None, rest))
             }
+            "A" => self.add(rest),
             "E" => {
                 let (k, rest) = token(rest);
                 let (body, rest) = take(rest.strip_prefix(' ')?)?;
                 Some((Some(said(self.store.edit(k.parse().ok()?, body))), rest))
             }
             "B" => self.branch(rest),
+            "M" => {
+                let (origin, rest) = token(rest);
+                let (other, rest) = token(rest.strip_prefix(' ')?);
+                let other = if other == "-" { None } else { Some(other.parse().ok()?) };
+                let text = match self.store.snapshot_branch(origin.parse().ok()?, other) {
+                    Ok(start) => format!("ok {} -", start.thread),
+                    Err(error) => error.to_string(),
+                };
+                Some((Some(text), rest))
+            }
             _ => None,
         }
+    }
+
+    /// `T ROLE BODY`: a message of thread T, which must exist.
+    fn add<'s>(&self, rest: &'s str) -> Option<(Option<String>, &'s str)> {
+        let (thread, rest) = token(rest);
+        let thread: i64 = thread.parse().ok()?;
+        let known: bool = self
+            .db
+            .query_row("SELECT EXISTS(SELECT 1 FROM threads WHERE id=?)", [thread], |r| r.get(0))
+            .ok()?;
+        known.then_some(())?;
+        let (role, rest) = token(rest.strip_prefix(' ')?);
+        let role = match role {
+            "u" => "user",
+            "a" => "assistant",
+            "e" => "error",
+            _ => return None,
+        };
+        let (body, rest) = take(rest.strip_prefix(' ')?)?;
+        self.db
+            .execute(
+                "INSERT INTO messages(thread,role,body) VALUES(?,?,?)",
+                params![thread, role, body],
+            )
+            .ok()?;
+        Some((None, rest))
     }
 
     /// `K V REPLACEMENT RESEND`: V a version or `-`, the replacement a
@@ -109,12 +142,43 @@ impl Fixture {
         Some((Some(text), rest))
     }
 
-    /// The family of thread 1 (`THREAD TITLE ORIGIN MESSAGE VERSION
-    /// ACTION`), then every message (`ID THREAD ROLE BODY VERSION SOURCE
-    /// [REVISIONS]`).
+    /// Each thread that is not a branch with its family, every message,
+    /// then the merges (`merge THREAD SOURCE THROUGH`).
     fn state(&self, out: &mut String) -> Option<()> {
+        let mut roots = self.db.prepare(
+            "SELECT id FROM threads WHERE id NOT IN (SELECT thread FROM conversation_branches) ORDER BY id",
+        ).ok()?;
+        let roots: Vec<i64> = roots
+            .query_map([], |r| r.get(0))
+            .ok()?
+            .collect::<rusqlite::Result<_>>()
+            .ok()?;
+        for root in roots {
+            self.family(root, out)?;
+        }
+        self.messages(out)?;
+        let mut merges = self.db.prepare("SELECT thread,source,through FROM thread_merges ORDER BY thread").ok()?;
+        let merges: Vec<(i64, i64, i64)> = merges
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .ok()?
+            .collect::<rusqlite::Result<_>>()
+            .ok()?;
+        for (thread, source, through) in merges {
+            out.push_str("merge");
+            for value in [thread, source, through] {
+                out.push(' ');
+                out.push_str(&value.to_string());
+            }
+            out.push('\n');
+        }
+        Some(())
+    }
+
+    /// One family as `Store::branches` lists it: `THREAD TITLE ORIGIN
+    /// MESSAGE VERSION ACTION`.
+    fn family(&self, root: i64, out: &mut String) -> Option<()> {
         let opt = |v: Option<i64>| v.map_or_else(|| "-".to_owned(), |v| v.to_string());
-        for branch in self.store.branches(1, 0).ok()? {
+        for branch in self.store.branches(root, 0).ok()? {
             out.push_str(&branch.thread.to_string());
             out.push(' ');
             piece(out, Some(&branch.title));
@@ -126,6 +190,11 @@ impl Fixture {
             out.push_str(&branch.action);
             out.push('\n');
         }
+        Some(())
+    }
+
+    /// Every message: `ID THREAD ROLE BODY VERSION SOURCE [REVISIONS]`.
+    fn messages(&self, out: &mut String) -> Option<()> {
         let mut stmt = self
             .db
             .prepare(
@@ -210,11 +279,33 @@ impl Script {
         self
     }
 
-    fn add(mut self, role: &str, body: &str) -> Self {
+    fn add(self, role: &str, body: &str) -> Self {
+        self.add_to(1, role, body)
+    }
+
+    fn add_to(mut self, thread: i64, role: &str, body: &str) -> Self {
         self.0.push_str("A ");
+        self.0.push_str(&thread.to_string());
+        self.0.push(' ');
         self.0.push_str(role);
         self.0.push(' ');
         piece(&mut self.0, Some(body));
+        self.0.push('\n');
+        self
+    }
+
+    fn thread(mut self, project: i64) -> Self {
+        self.0.push_str("N ");
+        self.0.push_str(&project.to_string());
+        self.0.push('\n');
+        self
+    }
+
+    fn merge(mut self, origin: i64, other: Option<i64>) -> Self {
+        self.0.push_str("M ");
+        self.0.push_str(&origin.to_string());
+        self.0.push(' ');
+        self.0.push_str(&other.map_or_else(|| "-".to_owned(), |v| v.to_string()));
         self.0.push('\n');
         self
     }
@@ -293,6 +384,19 @@ fn fixed() -> Vec<String> {
         s().branch(4, None, Some(&"u".repeat(131_072)), true).branch(4, None, Some(&"u".repeat(131_073)), true),
         d().title("").add("u", "q").branch(1, None, None, false).title("Later").branch(1, None, None, false),
         d().branch(1, None, None, false),
+        s().thread(1).add_to(2, "u", "other question").add_to(2, "a", "other answer").merge(1, Some(2))
+            .merge(2, Some(1)).merge(1, None).merge(2, None),
+        s().thread(2).add_to(2, "u", "far").merge(1, Some(2)).thread(1).merge(1, Some(3)).add_to(3, "u", "near")
+            .merge(1, Some(3)).merge(3, Some(3)).merge(1, Some(99)).merge(1, Some(0)).merge(99, Some(1))
+            .merge(99, None),
+        s().merge(1, Some(2)).merge(2, Some(1)).merge(1, Some(4)).merge(4, Some(1)),
+        s().title(&"t".repeat(95)).thread(1).add_to(2, "u", "q").merge(1, Some(2)).merge(2, Some(1)),
+        s().title(&"é".repeat(90)).thread(1).add_to(2, "u", "q").merge(1, Some(2)).merge(2, Some(1))
+            .branch(5, None, Some("renamed"), false).merge(3, Some(2)),
+        s().run(true).thread(1).add_to(2, "a", "x").merge(1, Some(2)).branch(1, None, None, true)
+            .merge(2, Some(2)),
+        s().thread(1).add_to(2, "u", "q").merge(2, Some(1)).merge(3, Some(3)).branch(7, None, Some("z"), false)
+            .merge(4, Some(1)),
     ]
     .into_iter()
     .map(|script| script.0)
@@ -303,9 +407,11 @@ fn fixed() -> Vec<String> {
 /// Scripts Rust refuses to run: Kern must refuse them too.
 fn broken() -> Vec<String> {
     [
-        "B 1 - - 2\n", "B x - - 0\n", "B 1 x - 0\n", "A q 1:x\n", "Q\n", "B 1 - - 0", "E x 1:a\n",
-        "T 1:a", "X 1\n", "A u -\n", "B 1 - 1:a\n", "\n", "A u 1:q\nB 1 - - 01\n",
-        "A u 1:q\nB 1 - - 10\n",
+        "B 1 - - 2\n", "B x - - 0\n", "B 1 x - 0\n", "A 1 q 1:x\n", "Q\n", "B 1 - - 0", "E x 1:a\n",
+        "T 1:a", "X 1\n", "A 1 u -\n", "B 1 - 1:a\n", "\n", "A 1 u 1:q\nB 1 - - 01\n",
+        "A 1 u 1:q\nB 1 - - 10\n", "A 2 u 1:q\n", "N 3\n", "N 0\n", "M 1\n", "M 1 x\n", "M x -\n",
+        "N 1\nA 2 u 1:q\nA 3 u 1:q\n", "A u 1:q\n", "N 01\nA 2 u 1:q\n", "N +2\nA 2 u 1:q\nM 1 2\n",
+        "N 1 \n", "N\n",
     ]
     .iter()
     .map(|s| (*s).to_owned())
@@ -326,9 +432,12 @@ fn random(seed: u64, count: usize) -> Vec<String> {
         for _ in 0..rng.below(8).saturating_add(1) {
             let k = i64::try_from(rng.below(12)).unwrap_or(0);
             let body = rng.pick(&bodies);
-            script = match rng.below(8) {
+            let other = i64::try_from(rng.below(5)).ok().filter(|_| rng.below(4) != 0);
+            script = match rng.below(11) {
                 0 => script.edit(k, body),
                 1 => script.run(rng.below(2) == 0),
+                2 => script.thread(if rng.below(3) == 0 { 2 } else { 1 }).add_to(2, rng.pick(&roles), body),
+                3 => script.merge(i64::try_from(rng.below(5)).unwrap_or(1), other),
                 _ => {
                     let v = i64::try_from(rng.below(3)).ok().filter(|_| rng.below(3) == 0);
                     let replacement = (rng.below(2) == 0).then_some(body);
