@@ -64,7 +64,7 @@ def trace(scene, rows):
 
 def parity(scene):
     starts = [i for i, row in enumerate(FROZEN) if row[0] == "begin"]
-    assert len(starts) == 6 and len(FROZEN) == 43
+    assert len(starts) == 11 and len(FROZEN) == 74
     for i, j in zip(starts, starts[1:]+[len(FROZEN)]):
         trace(scene, FROZEN[i:j])
 

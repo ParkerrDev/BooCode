@@ -743,9 +743,15 @@ joined emoji, stale callbacks, one-use tickets, clipping, undo and redo.
 
 [The capture](ime_reference.py) compiles the locked Rune `30b9bd6`
 TextEdit and its runtime caret function without a window. [The replay](ime_test.py)
-checks [33 states](reference/ime/events.kn) across five traces, including
-reversed selection, kana coalescing, CRLF and lone CR, empty updates,
-cancellation and undo. Additional offscreen tests cover renderer and
+checks [74 states](reference/ime/events.kn) across eleven traces. These
+cover reversed selections, kana coalescing, CRLF and lone CR, empty
+updates, cancellation and undo. Committing the selected text unchanged
+collapses the selection without adding an undo step. Reversing the
+preedit cursor keeps the same text, moves the caret to the second
+endpoint and removes the forward target. The desktop preserves this
+direction because Rune's ordered display range alone cannot recover it.
+
+Additional offscreen tests cover renderer and
 pane changes, stale callbacks, malformed packets, grapheme joins,
 scroll reveal, clipped candidate positions under fallback painting, the
 exact 128 KiB draft limit and unchanged store and handover bytes.
