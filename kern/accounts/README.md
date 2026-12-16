@@ -50,6 +50,7 @@ Rejections return status 2 and a diagnostic on stderr.
 | `update NAME VERSION` | Replace one definition from stdin, preserving its name and visibility |
 | `hide NAME VERSION`, `show NAME VERSION` | Change picker availability without deleting history or configuration |
 | `codex-links` | Return the Codex profiles, including hidden ones, in configuration order |
+| `limits-profiles` | Read the private usage plan and public profile list under one shared lock |
 | `link-codex NAME VERSION` | Set one absolute home from a length-prefixed path on stdin |
 | `unlink-codex NAME VERSION` | Remove the folder association without touching the directory |
 | `selection THREAD` | Inspect the saved provider and the effect of choosing another one |
@@ -95,6 +96,14 @@ notification file, UI binding or execution of custom commands here.
 `id version name enabled home`. The ID is the position in the full list.
 Only an exact `codex` command qualifies. A null home appears as `~`. A
 home is private metadata. Keep this response out of logs and screenshots.
+
+`limits-profiles` emits a private JSON line followed by the exact output
+of `list`. Each array in the line holds the five `codex-links` values
+and an initial usage state. State 0 means unlinked and 1 requests a
+read. State 8 skips all profiles sharing the same non-null Codex home,
+including hidden ones, to avoid counting usage twice. The desktop compares
+the private line byte for byte before each read and when publishing updates.
+Only the public list goes to the renderer.
 
 For `link-codex`, send a little-endian u32 byte count and the absolute
 UTF-8 directory name, up to 4095 bytes. Components must occupy 1 to 255

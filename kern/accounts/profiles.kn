@@ -134,10 +134,14 @@
     return hidden_row(metadata[14*r],metadata[14*r+1]);
   }
 
+  proc codex_command(at,n) {
+    return profile_same(at,at+n,put(lit,0,"codex"));
+  }
+
   proc profile_mode() {
     let end=pf[2]+pf[3];
     if profile_same(pf[2],end,put(lit,0,"claude"))==1 { return 1; }
-    if profile_same(pf[2],end,put(lit,0,"codex"))==1 { return 2; }
+    if codex_command(pf[2],pf[3])==1 { return 2; }
     return 0;
   }
 
@@ -322,6 +326,49 @@
     return flush();
   }
 
+  # An imported home can belong to several profiles. Exclude every
+  # occurrence from pooled usage, even when one profile is hidden.
+  # Limits page states: 0 unlinked, 1 ready to read, 8 unavailable after a change.
+  proc usage_state(row) {
+    if metadata[14*row+7]==0 { return 0; }
+    let at=metadata[14*row+5];
+    let n=metadata[14*row+6];
+    var i=0;
+    while i<definitions {
+      let base=14*i;
+      if i!=row && metadata[base+7]==1 && metadata[base+6]==n &&
+         codex_command(metadata[base+2],metadata[base+3])==1 &&
+         cmpbytes(arena,at,arena,metadata[base+5],n)==0 { return 8; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # One JSON line for the private reader, then the public page table.
+  # Keep both projections under the same shared lock.
+  proc limits_profiles() {
+    emit(91);
+    var first=1;
+    var r=0;
+    while r<definitions {
+      load_profile(r);
+      if profile_mode()==2 {
+        if first==0 { emit(44); }
+        first=0;
+        emit(91); emit_int(r+1); emit(44); emit_int(versions_meta[r]); emit(44);
+        emit_text(pf[0],pf[1]); emit(44);
+        if disabled_at(r)<0 { emit(49); } else { emit(48); }
+        emit(44);
+        if pf[7]==0 { room(4); out_n=put(out,out_n,"null"); } else { emit_text(pf[5],pf[6]); }
+        emit(44); emit_int(usage_state(r));
+        emit(93);
+      }
+      r=r+1;
+    }
+    emit(93); emit(10); flush();
+    return list_profiles(0,-1);
+  }
+
   # The caller authorizes and canonicalizes. Never open a supplied path.
   proc codex_home_input() {
     let end=read_up_to(0,4100);
@@ -385,17 +432,19 @@
   }
 
   # 1 list, 2 picker, 3 export, 4 resolve, 5 import, 6 add, 7 update,
-  # 8 hide, 9 show, 10 get, 11 codex-links, 12 link-codex, 13 unlink-codex.
+  # 8 hide, 9 show, 10 get, 11 codex-links, 12 link-codex, 13 unlink-codex,
+  # 14 limits-profiles.
   proc metadata_cmd(kind) {
     var n=0;
     if kind>=5 && kind<=7 { n=read_up_to(0,1048582); }
     if kind==12 { n=codex_home_input(); }
     if kind==13 { n=-1; }
-    if (kind>=5 && kind<=9) || kind>=12 { begin_write(); check_log_tail(); }
+    if (kind>=5 && kind<=9) || kind==12 || kind==13 { begin_write(); check_log_tail(); }
     else { read_lock(); log_load(); }
-    if kind==11 { check_log_tail(); }
+    if kind==11 || kind==14 { check_log_tail(); }
     if load_definitions()!=0 { return 2; }
     if kind==11 { return codex_links(); }
+    if kind==14 { return limits_profiles(); }
     if kind==1 || kind==2 { return list_profiles(kind-1,-1); }
     if kind==3 {
       emit(61);
@@ -441,6 +490,7 @@
 
   proc profile_operation(k) {
     if argc()==3 {
+      if is(want,k,"limits-profiles") { return 14; }
       if is(want,k,"codex-links") { return 11; }
       if is(want,k,"list") { return 1; }
       if is(want,k,"picker") { return 2; }

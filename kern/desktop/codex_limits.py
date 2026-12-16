@@ -13,9 +13,6 @@ import time
 
 from host import HERE
 
-ACCOUNTS = b"table limit_accounts {\nkind name enabled signed_in plan status credits expires\n"
-WINDOWS = b"table limit_windows {\nowner label used minutes reset credit\n"
-END = b"}\n"
 CHANGED = "Account settings changed. Press Ctrl+R to reload."
 
 
@@ -38,24 +35,27 @@ class Link:
     name: str
     enabled: int
     home: str | None = field(repr=False)
+    state: int
 
 
-def links(data):
-    # The native table uses JSON string cells and ~ for a missing path.
-    lines = data.decode().split("\n")
-    if (lines[:2] != ["table codex_links {", "id version name enabled home"]
-            or lines[-2:] != ["}", ""] or len(lines) > 68):
-        raise ValueError("Invalid Codex profile table.")
+def split_profiles(data):
+    private, _, public = data.partition(b"\n")
+    if not public.startswith(b"id version name command enabled supported lean\n"):
+        raise ValueError("Invalid profile list.")
+    return private, public
+
+
+def profiles(private):
+    records = json.loads(private)
+    if not isinstance(records, list) or len(records) > 64:
+        raise ValueError("Invalid Codex profile list.")
     rows = []
-    for line in lines[2:-2]:
-        number, version, text = line.split(" ", 2)
-        name, end = json.JSONDecoder().raw_decode(text)
-        enabled, path = text[end+1:].split(" ", 1)
-        home = None if path == "~" else json.loads(path)
-        if (not isinstance(name, str) or not name or enabled not in ("0", "1")
+    for number, version, name, enabled, home, state in records:
+        if (not isinstance(name, str) or not name or enabled not in (0, 1)
+                or state not in (0, 1, 8) or (state == 0) != (home is None)
                 or home is not None and not isinstance(home, str)):
             raise ValueError("Invalid Codex profile.")
-        rows.append(Link(int(number), int(version), name, int(enabled), home))
+        rows.append(Link(number, version, name, enabled, home, state))
     return tuple(rows)
 
 
@@ -103,7 +103,7 @@ class Live:
                 return State.MOVED
         except (ValueError, OSError, RuntimeError):
             return State.MOVED
-        return State.READING
+        return State(row.state)
 
     def close(self):
         self.pool.shutdown(wait=True, cancel_futures=True)
@@ -127,44 +127,18 @@ def request(live, row, cancel):
             15: State.TIMEOUT}.get(child.returncode, State.UNAVAILABLE), b""
 
 
-def tables(rows, results):
-    sources = bytearray(b"table limit_sources {\nid version state\n")
-    accounts = bytearray(ACCOUNTS)
-    windows = bytearray(WINDOWS)
-    owner = 0
-    for link, (state, data) in zip(rows, results, strict=True):
-        sources.extend(f"{link.number} {link.version} {int(state)}\n".encode())
-        if state != State.READY:
-            continue
-        lines = [line.strip() for line in data.split(b"\n")]
-        if (lines[:2] != ACCOUNTS.splitlines() or lines[3:6] != [b"}", *WINDOWS.splitlines()]
-                or lines[-2:] != [b"}", b""] or not 8 <= len(lines) <= 10):
-            raise ValueError("Invalid limits response.")
-        owner += 1
-        accounts.extend(lines[2] + b"\n")
-        for line in lines[6:-2]:
-            if not line.startswith(b"1 "):
-                raise ValueError("Invalid limits account.")
-            windows.extend(str(owner).encode() + line[1:] + b"\n")
-    return bytes(sources+END), bytes(accounts+END+windows+END)
-
-
 class Batch:
     """One cancellable read per linked home, outside the UI and delivery workers."""
     def __init__(self, live, lookup):
         self.live, self.lookup = live, lookup
-        self.rows = links(lookup())
+        self.plan, _ = split_profiles(lookup())
+        self.rows = profiles(self.plan)
         self.stop = Event()
         self.future = None
         self.updates = SimpleQueue()
         self.next_check = None
-        states = [live.state(row) for row in self.rows]
+        self.results = [(live.state(row), b"") for row in self.rows]
         live.initial = False
-        # Repeated imported paths must not inflate a pooled window.
-        for i, row in enumerate(self.rows):
-            if row.home is not None and sum(other.home == row.home for other in self.rows) > 1:
-                states[i] = State.MOVED
-        self.results = [(state, b"") for state in states]
 
     def start(self):
         if any(s == State.READING for s, _ in self.results):
@@ -178,8 +152,10 @@ class Batch:
         return self.next_check is not None and time.monotonic() >= self.next_check
 
     def validate(self):
-        if self.rows != links(self.lookup()):
+        plan, public = split_profiles(self.lookup())
+        if self.plan != plan:
             raise ValueError(CHANGED)
+        return public
 
     def _read(self):
         values = list(self.results)

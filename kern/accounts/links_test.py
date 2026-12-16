@@ -1,6 +1,7 @@
 """Exercise versioned Codex homes using only synthetic metadata."""
 from contextlib import ExitStack
 import fcntl
+import json
 import struct
 
 from check import (HERE, TOOL, WORK, checkpoint, fixture, image, parse, process,
@@ -56,6 +57,11 @@ def links(db):
     listed = rows(db, "list")
     assert tuple(r[:4] for r in t.rows) == tuple(
         (i, v, name, enabled) for i, v, name, cmd, enabled, *_ in listed if cmd == "codex")
+    private, public = request(db, "limits-profiles").split(b"\n", 1)
+    assert public == request(db, "list")
+    homes = [r[-1] for r in t.rows]
+    assert json.loads(private) == [[*r, 0 if r[-1] is None else 8 if homes.count(r[-1]) > 1 else 1]
+                                   for r in t.rows]
     return t.rows
 
 
@@ -126,6 +132,12 @@ def restrictions():
     assert links(db)[-1][-1] is None
     checkpoint(db)
     assert request(db, "get", "Both", "1") == configs[6]
+    db = fixture(WORK, "links-shared", MAGIC)
+    shared = [profile("A", home=FIRST), profile("B", home=SECOND), profile("C", home=FIRST),
+              profile("D", "claude", home=SECOND), profile("E", home=FIRST)]
+    request(db, "import", data=b"=" + b"".join(p[1:] for p in shared))
+    request(db, "hide", "A", "1")
+    assert len(links(db)) == 4
     db = fixture(WORK, "links-none", MAGIC)
     request(db, "import", data=profile("Codex", "other"))
     assert links(db) == ()
@@ -179,6 +191,7 @@ def restart():
         assert image(db) == complete
     path.write_bytes(complete[:-1] + bytes([complete[-1] ^ 1]))
     request(db, "codex-links", error=b"store: suspect final record")
+    request(db, "limits-profiles", error=b"store: suspect final record")
     unlink(db, "Codex", 1, b"store: suspect final record")
     path.write_bytes(complete)
     checkpoint(db)

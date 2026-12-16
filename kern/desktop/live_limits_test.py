@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from catalog_test import click
-from codex_limits import CHANGED, Live, State, links
+from codex_limits import CHANGED, Live, State, profiles, split_profiles
 from host import HERE, connect
 from limits import limits_page
 from limits_profiles_test import profile, query, reject
@@ -103,7 +103,7 @@ def attach(scene, row, folder):
 
 
 def rows(scene):
-    return links(query(scene, "codex-links"))
+    return profiles(split_profiles(query(scene, "limits-profiles"))[0])
 
 
 def isolation(root):
@@ -141,6 +141,27 @@ def isolation(root):
         with closing(limits_page(scene, live)) as moved:
             assert moved.batch.results[0] == (State.MOVED, b"")
             assert not (replacement/"calls").exists()
+
+
+def shared(root):
+    scene = fixture(root, "shared")
+    folder = mock(root, "same home 雪", "25")
+    raw = str(folder).encode()
+    home = str(len(raw)).encode() + b":" + raw
+    records = [profile(name).replace(b"[] -", b"[] " + home) for name in ("First", "Second")]
+    query(scene, "import", data=b"=" + b"".join(records))
+    query(scene, "hide", "First", "1")
+    with closing(Live(PEER, home=root)) as live:
+        with closing(limits_page(scene, live)) as page:
+            assert page.batch.results == [(State.MOVED, b"")] * 2
+            assert page.batch.future is None and not (folder / "calls").exists()
+            assert raw not in page.snapshot
+            query(scene, "unlink-codex", "First", "2")
+            reject(scene, CHANGED, page.batch.validate)
+        with closing(limits_page(scene, live)) as page:
+            with closing(refresh(page)) as result:
+                assert [status for status, _ in result.batch.results] == [State.UNLINKED, State.READY]
+                assert "75% left" in labels(show(result))
 
 
 def cancelled(root):
@@ -216,6 +237,7 @@ with TemporaryDirectory() as directory:
     for viewport in [(480, 360), (1420, 860)]:
         flow(base, viewport)
     isolation(base)
+    shared(base)
     cancelled(base)
     capacity(base)
     cli()

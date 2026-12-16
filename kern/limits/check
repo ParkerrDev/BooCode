@@ -14,6 +14,7 @@ python3 -B build.py
 "$KERN" build ../limits/report.kn --io --include ../limits -o build/limits-report
 python3 -B ../branch/build.py build/store
 python3 -B ../accounts/build.py build/accounts
+timeout 30s python3 -B limits_page_test.py build/limits-page
 timeout 60s python3 -B limits_test.py
 timeout 60s python3 -B limits_profiles_test.py
 python3 -B ../limits/report_test.py "$PWD/build/limits-report" "$@"

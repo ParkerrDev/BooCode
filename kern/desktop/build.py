@@ -203,6 +203,8 @@ def main():
     path = out / "desktop.kn"
     path.with_suffix(".faces").write_bytes(pack_faces())
     path.write_text(source())
+    subprocess.run([kern, "build", HERE / "limits_page.kn", "--io", "--opt",
+                    "-o", out / "limits-page"], check=True, timeout=30)
     subprocess.run([kern, "build", HERE / "transfer.kn", "--io", "-o", out / "transfer"],
                    check=True, timeout=30)
     done = subprocess.run([kern, "build", str(path), "--io", "--include", os.environ["KERN_TREE"],

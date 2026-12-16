@@ -1,0 +1,181 @@
+# Frame one limits page from a locked profile list and either a snapshot
+# or up to 64 display-only readings. Linked home paths stay with the reader.
+task {
+  # 20 header bytes, 512 KiB profiles, 64 records of 20 + 4096, one excess.
+  buf wire[787733];
+  buf page[800000];
+  buf bands[262272];
+  buf label[96];
+  var used;
+  var pos;
+  var stop;
+  var first;
+  var last;
+  var op;
+  var bp;
+  var owners;
+  var supplied;
+  words starts[64];
+  words ends[64];
+
+  proc reject() { fail("Invalid limits response."); }
+  proc newline(end) { page[end] = 10; op = end+1; return 0; }
+  proc close_table() { page[op] = 125; return newline(op+1); }
+  proc space(b) { if b == 32 || (b >= 9 && b <= 13) { return 1; } return 0; }
+
+  proc next_line() {
+    first = pos;
+    while pos < stop && wire[pos] != 10 { pos = pos+1; }
+    if pos == stop { return reject(); }
+    last = pos;
+    pos = pos+1;
+    while first < last && space(wire[first]) == 1 { first = first+1; }
+    while first < last && space(wire[last-1]) == 1 { last = last-1; }
+    return 0;
+  }
+
+  proc expect(n) {
+    next_line();
+    if last-first != n { return reject(); }
+    var i = 0;
+    while i < n {
+      if wire[first+i] != label[i] { return reject(); }
+      i = i+1;
+    }
+    return 0;
+  }
+
+  proc account_columns() { return put(label,0,"kind name enabled signed_in plan status credits expires"); }
+  proc window_columns() { return put(label,0,"owner label used minutes reset credit"); }
+  proc header(n) {
+    copybytes(page,op,label,0,n);
+    return newline(op+n);
+  }
+
+  proc reading() {
+    expect(put(label,0,"table limit_accounts {"));
+    expect(account_columns());
+    next_line();
+    if first == last { return reject(); }
+    copybytes(page,op,wire,first,last-first);
+    newline(op+last-first);
+    expect(put(label,0,"}"));
+    expect(put(label,0,"table limit_windows {"));
+    expect(window_columns());
+    owners = owners+1;
+    var count = 0;
+    while pos < stop {
+      next_line();
+      if last-first == 1 && wire[first] == 125 && pos == stop { return 0; }
+      if count == 2 || last-first < 3 || wire[first] != 49 || wire[first+1] != 32 {
+        fail("Invalid limits account.");
+      }
+      bp = putnum(bands,bp,owners);
+      copybytes(bands,bp,wire,first+1,last-first-1);
+      bp = bp+last-first-1;
+      bands[bp] = 10;
+      bp = bp+1;
+      count = count+1;
+    }
+    return reject();
+  }
+
+  # Write sources first. Index each ready record for the later account pass.
+  proc sources(count) {
+    newline(put(page,op,"table limit_sources {"));
+    newline(put(page,op,"id version state"));
+    var i = 0;
+    var previous = 0;
+    while i < count {
+      if pos+20 > used { return reject(); }
+      let id = load32(wire,pos);
+      let version = bitcast_i64(load64(wire,pos+4));
+      let state = load32(wire,pos+12);
+      let size = load32(wire,pos+16);
+      pos = pos+20;
+      if id <= previous || id > 64 || version < 0 || state > 8 || size > 4096 ||
+         pos+size > used || (state == 2 && size == 0) || (state != 2 && size > 0) { return reject(); }
+      previous = id;
+      if state != 0 { supplied = 1; }
+      op = putnum(page,op,id);
+      page[op] = 32;
+      op = putnum(page,op+1,version);
+      page[op] = 32;
+      newline(putnum(page,op+1,state));
+      starts[i] = pos;
+      pos = pos+size;
+      ends[i] = pos;
+      i = i+1;
+    }
+    if pos != used { return reject(); }
+    return close_table();
+  }
+
+  proc snapshot(count) {
+    newline(put(page,op,"table limit_accounts {"));
+    header(account_columns());
+    var i = 0;
+    while i < count {
+      pos = starts[i];
+      stop = ends[i];
+      if pos < stop { reading(); }
+      i = i+1;
+    }
+    close_table();
+    newline(put(page,op,"table limit_windows {"));
+    header(window_columns());
+    copybytes(page,op,bands,0,bp);
+    op = op+bp;
+    return close_table();
+  }
+
+  proc main() {
+    var more = 1;
+    while more == 1 && used < len(wire) {
+      let n = read(0,wire,used,len(wire)-used);
+      if n == 0 { more = 0; }
+      used = used+n;
+    }
+    if used < 20 { return reject(); }
+    let stamp = load32(wire,0);
+    let target_ = load32(wire,4);
+    let mode_ = load32(wire,8);
+    let rows_ = load32(wire,12);
+    let count = load32(wire,16);
+    if rows_ > 524288 { fail("Profile table exceeds the 512 KiB limits page budget."); }
+    if used == len(wire) || target_ > 65 || mode_ > 2 || rows_+20 > used || count > 64 || (mode_ != 2 && count != 0) {
+      return reject();
+    }
+    pos = 20;
+    stop = pos+rows_;
+    expect(put(label,0,"id version name command enabled supported lean"));
+    if first != 20 || last+1 != pos || wire[stop-1] != 10 { fail("Invalid local profile table."); }
+    pos = stop;
+    op = 5;
+    if mode_ == 2 { sources(count); }
+    else {
+      supplied = mode_;
+      if used-pos > 262144 || (used > pos && mode_ == 0) || (used == pos && mode_ == 1) { return reject(); }
+    }
+    newline(put(page,op,"table limit_profiles {"));
+    copybytes(page,op,wire,20,rows_);
+    op = op+rows_;
+    close_table();
+    newline(put(page,op,"table limit_clock {"));
+    newline(put(page,op,"now supplied accounts"));
+    op = putnum(page,op,stamp);
+    page[op] = 32;
+    op = putnum(page,op+1,supplied);
+    page[op] = 32;
+    newline(putnum(page,op+1,target_));
+    close_table();
+    store32(page,0,op);
+    page[4] = supplied;
+    if mode_ == 1 {
+      copybytes(page,op,wire,pos,used-pos);
+      op = op+used-pos;
+    } else { snapshot(count); }
+    write(1,page,0,op);
+    return 0;
+  }
+}

@@ -6,10 +6,19 @@ import tempfile
 
 from catalog_test import click, paint
 from host import HERE, connect
-from limits import EMPTY, limits_page, unavailable
+from limits import limits_page, unavailable
 from paint import PangoCairo, cairo
 from panes_test import fixture, image
 from statistics_test import check_text, labels, redraw
+
+EMPTY = b"""table limit_accounts {
+kind name enabled signed_in plan status credits expires
+}
+table limit_windows {
+owner label used minutes reset credit
+}
+"""
+
 
 REF = HERE.parent / "limits/reference"
 NOW = 1893456000

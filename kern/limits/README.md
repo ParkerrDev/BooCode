@@ -66,8 +66,11 @@ The deadline is 20 seconds per home. The transport accepts up to 256
 lines per request, 1 MiB per line and 4 MiB in total. The caller holds
 stdin open and closes it to cancel. Exit 10 means signed out, 11 another
 account type, 12 unavailable, 13 no usable reading, 14 cancellation and
-15 timeout. On success stdout contains the two display tables. The host
-renumbers owners and adds `limit_sources` before the profile table.
+15 timeout. On success stdout contains the two display tables. The
+[SlopLang page builder](../desktop/limits_page.kn) renumbers owners in
+ready-account order and adds `limit_sources` before the profile table.
+It accepts at most two windows per reading. A truncated batch, excess
+byte or invalid owner fails before any page bytes are written.
 Each row carries `id version state`. The renderer checks the order,
 version, exact name, visibility and signed-in state before pooling.
 Windows already past reset at load time are omitted. The next credit
@@ -81,16 +84,22 @@ compiles the original Rust projection functions for 111 synthetic
 responses. The [transport tests](probe_test.py) use an isolated
 [protocol child](peer.py). The [desktop tests](../desktop/live_limits_test.py)
 exercise partial results, 64 profiles, refresh, cancellation, stale
-responses and draft isolation. Real service behavior remains unverified.
+responses, duplicate homes and draft isolation. Real service behavior remains unverified.
 
 ## Local profile contract
 
 Build the [accounts executable](../accounts/README.md) alongside the
 desktop, using `python3 -B ../accounts/build.py build/accounts` from
 `kern/desktop` under the same guard as the desktop build. Both checks
-below do this. The [host](../desktop/limits.py) reads `accounts DIR list`
-once per page from the writable workspace. It passes the native table
-as `limit_profiles` before the clock and the two snapshot tables. The
+below do this. For offline pages the [host](../desktop/limits.py) reads
+`accounts DIR list` once per page. Live pages use `accounts DIR limits-profiles`
+to read the same public list and the private usage plan under one lock.
+The account manager marks all profiles sharing a Codex home as unavailable.
+The host checks the plan against the original before each read and refresh.
+Only the public list and display results reach the page builder. It wraps
+the list as `limit_profiles` and appends the clock and snapshot tables.
+Its reply gives the snapshot offset and supplied flag so the host can
+reuse the exact snapshot after a profile change. The
 [renderer](../desktop/src/limits_profiles.kn) accepts up to 64 rows in
 configuration order and filters on the exact command `codex`. Only the
 store supplies picker visibility, profile names for writes and versions.

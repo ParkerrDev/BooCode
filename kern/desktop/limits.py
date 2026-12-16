@@ -1,19 +1,12 @@
 """Carry store metadata and optional usage readings in separate native tables."""
 from dataclasses import dataclass, field
 from pathlib import Path
+from struct import pack
 import subprocess
 import time
 
-from codex_limits import Batch, Live, identity, tables
+from codex_limits import Batch, Live, identity
 from host import Display, HERE, Workspace
-
-EMPTY = b"""table limit_accounts {
-kind name enabled signed_in plan status credits expires
-}
-table limit_windows {
-owner label used minutes reset credit
-}
-"""
 
 
 @dataclass(frozen=True)
@@ -42,10 +35,10 @@ def limits_page(scene, path=None, *, now=None, target=0):
     stamp = int(time.time()) if now is None else now
     if type(stamp) is not int or not 0 <= stamp <= 4294967295:
         raise ValueError("Invalid limits clock.")
-    data = EMPTY
+    data = b""
     if isinstance(path, Live):
-        batch = Batch(path, lambda: _accounts(scene, "codex-links"))
-        page = LimitsPage(scene, EMPTY, True, stamp, target, batch=batch)
+        batch = Batch(path, lambda: _accounts(scene, "limits-profiles"))
+        page = LimitsPage(scene, b"", True, stamp, target, batch=batch)
         batch.start()
         return page
     if isinstance(path, Reports):
@@ -81,23 +74,25 @@ CODEX = b" 5:codex [4:exec 21:--skip-git-repo-check 9:--sandbox 15:workspace-wri
 class LimitsPage(Display):
     def __init__(self, scene, data, supplied, stamp, target=0, *, batch=None):
         self.batch = batch
-        sources = b""
+        rows = batch.validate() if batch else _accounts(scene, "list")
+        payload = bytearray()
         if batch:
-            sources, data = tables(batch.rows, batch.results)
-            if not any(row.home for row in batch.rows):
-                supplied = False
-        self.scene, self.snapshot, self.supplied = scene, data, supplied
-        rows = _accounts(scene, "list")
-        if batch:
-            batch.validate()
-        if len(rows) > 524288:
-            raise ValueError("Profile table exceeds the 512 KiB limits page budget.")
-        if not rows.startswith(b"id version name command enabled supported lean\n"):
-            raise ValueError("Invalid local profile table.")
-        profiles = b"table limit_profiles {\n" + rows + b"}\n"
-        clock = (f"table limit_clock {{\nnow supplied accounts\n"
-                 f"{stamp} {int(supplied)} {target}\n}}\n").encode()
-        super().__init__(scene, page=(HERE / "catalog.kn").read_bytes() + sources + profiles + clock + data)
+            for row, (state, reading) in zip(batch.rows, batch.results, strict=True):
+                payload.extend(pack("<IqII", row.number, row.version, state, len(reading)))
+                payload.extend(reading)
+        elif supplied:
+            payload.extend(data)
+        head = pack("<5I", stamp, target, 2 if batch else int(supplied),
+                    len(rows), len(batch.rows) if batch else 0)
+        result = subprocess.run([HERE / "build/limits-page"], input=head + rows + payload,
+                                capture_output=True, timeout=15)
+        page = result.stdout
+        offset = int.from_bytes(page[:4], "little")
+        if result.returncode or not 5 < offset < len(page) <= 800000 or page[4] > 1:
+            raise ValueError(result.stderr[:256].decode(errors="replace").strip()
+                             or "Invalid limits snapshot.")
+        self.scene, self.snapshot, self.supplied = scene, page[offset:], bool(page[4])
+        super().__init__(scene, page=(HERE / "catalog.kn").read_bytes() + page[5:])
         if self.window.tree[0].key != "limits":
             self.close()
             raise ValueError("Invalid limits snapshot.")
@@ -115,7 +110,7 @@ class LimitsPage(Display):
                 page = limits_page(self.scene, self.batch.live)
             else:
                 self.batch.finish()
-                page = LimitsPage(self.scene, EMPTY, True, int(time.time()), batch=self.batch)
+                page = LimitsPage(self.scene, b"", True, int(time.time()), batch=self.batch)
             if page.window.action(80, *position)[0] != "redraw":
                 raise ValueError("Could not restore the account selection.")
             # Transfer sole responsibility for stopping in-flight readers.
