@@ -37,11 +37,11 @@ thousands of cases.
 | `draft_manage` | `src/drafts/edit.rs` `Store::manage_drafts` (`list`, `save`, `revise`, `remove`, `insert`, `undo`, `forget`): editing a project's drafts with one undo per project | 651 |
 | `branch_start` | `src/branches.rs` `Store::branch` (`point`, `retry`, `create`, `copy_prefix`, the edit of the copied message), `Store::snapshot_branch` and `Store::branches`, with `Store::edit` before them: forks, resends, regenerates and merged snapshots | 658 |
 
-`kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
-and the seven `text/props/*.kn` property functions, found through
-`KERN_TREE`, followed by `core.kn`, then compares every rule. Build errors
-name lines of that joined file, so subtract the length of the Kern files to
-find the line in `core.kn`.
+`kern/core/check` builds `core.kn` with `--include "$KERN_TREE"`, so its
+`include` lines bring in Kern's `text/case.kn` (the Unicode case tables)
+and the seven `text/props/*.kn` property functions from the Kern
+checkout, then compares every rule. Build errors name the file and line
+the text was written in.
 
 A piece counts as ported when `check` passes every frozen case, including
 malformed UTF-8, empty and oversized inputs.
@@ -94,8 +94,9 @@ range, a missing surrogate check) each fail the check.
 - Task code over byte buffers is enough for the rule itself: `rfindbyte`,
   byte loops, `put` and `copybytes` cover it in 25 lines.
 - About 70 of its 100 lines are not the rule: reading the stream, framing and
-  UTF-8 validation. Every piece repeats them because Kern has no way to share
-  code between files.
+  UTF-8 validation. Every piece repeated them while Kern had no way to share
+  code between files; one program for all rules removed the repeats, and
+  Kern's `include` (Kern `364b3e32`) now brings in Kern's own text files.
 - Procedures take only numbers, so text helpers name their buffer directly.
   One input arena plus slices (offset, length) works for read-only text.
 - `is(b,n,"literal")` compares only at offset 0. Rules that compare a slice
@@ -281,7 +282,7 @@ range, a missing surrogate check) each fail the check.
 | A pure function that reads a table at a searched row exceeds the verifier's capacity (E01) for tables of a few hundred rows | open: properties compile to comparison trees instead |
 | JSON into records cannot reject unknown or duplicate members, tell null from absent for arrays, or decode arrays of strings (Kern's `json`, owned by the provider agent) | null from absent closed by Kern `e02f0a54` (a `present` field); the rest open, worked around with a scanner in `providers_file` and `interface_read` |
 | JSON operations build only for x86-64 (AArch64 gives E09) | open |
-| No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's text files |
+| No code sharing between Kern files | closed by Kern `364b3e32` (`include` with `--include DIR`); `check` includes Kern's text files instead of joining them with `cat` |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |
 | A procedure called as a statement that returns nonzero stops the task with the generic "I/O, range or overflow" message, which does not name the call | open |
 | `len`, `open` and `close` are reserved in tasks and report only "E03 expected a name" | open |

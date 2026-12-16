@@ -2,6 +2,16 @@
 # cases on standard input and writes one framed result per case: a
 # little-endian u32 length, then a tag (= value, - none, ! not UTF-8) and
 # the value. Fields live in inp and are named by start and byte length.
+# Kern's Unicode case tables and character properties come first, from
+# the Kern checkout given with --include.
+include "text/case.kn"
+include "text/props/alphabetic.kn"
+include "text/props/lowercase.kn"
+include "text/props/uppercase.kn"
+include "text/props/cased.kn"
+include "text/props/case_ignorable.kn"
+include "text/props/numeric.kn"
+include "text/props/white_space.kn"
 # The built-in palettes of src/appearance.rs: black, dark and light.
 table palettes {
   background rail surface text muted line accent error
