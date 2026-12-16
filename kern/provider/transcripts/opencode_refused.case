@@ -1,0 +1,7 @@
+{
+ "command": "opencode",
+ "args": [
+  "run"
+ ],
+ "stderr": "permission required: Bash(ls) cannot ask for approval\n"
+}

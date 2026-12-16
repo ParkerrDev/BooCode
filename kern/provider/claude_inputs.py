@@ -291,3 +291,129 @@ write("cancel_tool", [init, assistant(tool_use("Bash", "toolu_wait", command="sl
 write("cancel_partial", [init, delta("Hel")], case=hang, newline=False)
 write("cancel_after_result", [init, delta("Hi"), result("Hi")], case=hang)
 write("cancel_stderr", [init, delta("Hi")], case=dict(hang=True, cancel="hung", stderr="permission required: x cannot ask for approval\n"))
+
+# OpenCode's `run --format json`: steps, text parts, tool parts and errors.
+def oc(**kw):
+    return j(**kw)
+def oc_case(*args, **extra):
+    return dict(command="opencode", args=["run", *args], **extra)
+step_start = oc(type="step_start", part=dict(type="step-start"))
+def oc_text(text):
+    return oc(type="text", part=dict(type="text", text=text))
+def oc_finish(reason="stop", tokens=None, cost=None, **more):
+    part = dict(type="step-finish", reason=reason, **more)
+    if tokens is not None:
+        part["tokens"] = tokens
+    if cost is not None:
+        part["cost"] = cost
+    return oc(type="step_finish", part=part)
+def oc_tool(tool, status, call="call_1", **state):
+    return oc(type="tool_use", part=dict(type="tool", tool=tool, callID=call, state=dict(status=status, **state)))
+oc_tokens = dict(input=10, output=5, reasoning=2, cache=dict(read=100, write=20))
+
+write("opencode_basic", [step_start, oc_text("Hello there."), oc_finish(tokens=oc_tokens, cost=0.0123)], case=oc_case())
+write("opencode_model", [step_start, oc_text("Hi."), oc_finish(tokens=oc_tokens)], case=oc_case("--model", "anthropic/claude-test"))
+write("opencode_model_twice", [step_start, oc_text("Hi."), oc_finish(reason="end_turn")], case=oc_case("--model", "a", "--model", "b"))
+write("opencode_steps", [
+    step_start,
+    oc_tool("bash", "completed", call="call_ls", input=dict(command="ls"), metadata=dict(exit=0), time=dict(start=1000, end=1250)),
+    oc_finish(reason="tool-calls", tokens=dict(input=7, output=3), cost=0.5),
+    step_start,
+    oc_text("Done."),
+    oc_finish(tokens=dict(input=11, output=4, reasoning=1, cache=dict(read=9)), cost=0.25),
+], case=oc_case())
+write("opencode_two_texts", [step_start, oc_text("first"), oc_text("second"), oc_finish()], case=oc_case())
+write("opencode_tools", [
+    step_start,
+    oc_tool("read", "pending", call="c_pending", input=dict(path="/src/a.rs")),
+    oc_tool("read", "running", call="c_running", input=dict(filePath="C:\\src\\b.rs")),
+    oc_tool("edit", "completed", call="c_edit", input=dict(path=None, filePath="/x/ignored.rs")),
+    oc_tool("write", "completed", call="c_write", input=dict(path=7)),
+    oc_tool("write", "denied", call="c_denied", input=dict(filePath="/q/what?.rs")),
+    oc_tool("read", "cancelled", call="c_cancelled", input=dict(filePath="/l/" + "n" * 161)),
+    oc_tool("Read", "error", call="c_error", input=dict(filePath="/l/" + "n" * 160)),
+    oc_tool("grep", "failed", call="c_failed", input=dict(path="/s/x.rs")),
+    oc_tool("shell", "completed", call="c_shell2", metadata=dict(exit=2), time=dict(start=5, end=5)),
+    oc_tool("bash", "completed", call="c_bash_neg", metadata=dict(exit=-1)),
+    oc_tool("bash", "completed", call="c_nested", metadata=dict(metadata=dict(exit=3), exit=0)),
+    oc_tool("bash", "completed", call="c_nested_null", metadata=dict(metadata=None, exit=4)),
+    oc_tool("bash", "completed", call="c_float", metadata=dict(exit=1.0)),
+    oc_tool("bash", "completed", call="c_minus_zero", metadata=json.loads('{"exit": 0}') | {"exit": 0}),
+    oc_tool("bash", "running", call="c_running_exit", metadata=dict(exit=5)),
+    oc_tool(" bash ", "completed", call="c_spaced", metadata=dict(exit=6)),
+    oc_tool("Bash", "completed", call="c_upper", metadata=dict(exit=7)),
+    oc_tool("bash", "completed", call="c_big", metadata=dict(exit=9223372036854775807)),
+    oc_tool("bash", "completed", call="c_past", metadata=dict(exit=9223372036854775808)),
+    oc_tool("bash", "completed", call="c_string", metadata=dict(exit="1")),
+    oc_tool("bash", "completed", call="c_meta_list", metadata=[1]),
+    oc_tool("task", "completed", call="c_back", time=dict(start=9, end=3)),
+    oc_tool("task", "completed", call="c_long", time=dict(start=0, end=4294967296)),
+    oc_tool("task", "completed", call="c_edge", time=dict(start=1, end=4294967296)),
+    oc_tool("task", "completed", call="c_half", time=dict(start=1)),
+    oc(type="tool_use", part=dict(type="tool", tool="list", callID="", id="part_7", state=dict(status="completed"))),
+    oc(type="tool_use", part=dict(type="tool", tool="list", id="part_8", state=dict(status="completed"))),
+    oc_text("Tools done."),
+    oc_finish(),
+], case=oc_case())
+write("opencode_minus_zero_exit", [step_start, '{"type":"tool_use","part":{"tool":"bash","callID":"c_mz","state":{"status":"completed","metadata":{"exit":-0}}}}', oc_text("ok"), oc_finish()], case=oc_case())
+write("opencode_tool_unknown", [step_start, oc_tool("read", "waiting")], case=oc_case())
+write("opencode_tool_no_id", [step_start, oc(type="tool_use", part=dict(tool="read", callID="", state=dict(status="completed")))], case=oc_case())
+write("opencode_tool_no_name", [step_start, oc(type="tool_use", part=dict(tool="", callID="c", state=dict(status="completed")))], case=oc_case())
+write("opencode_tool_no_state", [step_start, oc(type="tool_use", part=dict(tool="read", callID="c"))], case=oc_case())
+write("opencode_tool_no_part", [step_start, oc(type="tool_use")], case=oc_case())
+write("opencode_tool_no_status", [step_start, oc(type="tool_use", part=dict(tool="read", callID="c", state=dict(status=1)))], case=oc_case())
+write("opencode_stopped_early", [step_start, oc_text("Partial"), oc_finish(reason="length")], case=oc_case())
+write("opencode_reason_missing", [step_start, oc_text("Partial"), oc(type="step_finish", part=dict(type="step-finish"))], case=oc_case())
+write("opencode_error", [step_start, oc(type="error", error=dict(name="APIError", data=dict(message="secret")))], case=oc_case())
+write("opencode_no_finish", [step_start, oc_text("Hello")], case=oc_case())
+write("opencode_in_step", [step_start, oc_text("Hello"), oc_finish(), step_start], case=oc_case())
+write("opencode_text_after_finish", [step_start, oc_text("Hello"), oc_finish(), oc_text("more")], case=oc_case())
+write("opencode_tool_after_finish", [step_start, oc_text("Hello"), oc_finish(), oc_tool("read", "running", call="c_late")], case=oc_case())
+write("opencode_empty_text", [step_start, oc_text(""), oc_finish()], case=oc_case())
+write("opencode_blank_reply", [step_start, oc_text(" \n\u3000"), oc_finish()], case=oc_case())
+write("opencode_nul_reply", [step_start, oc_text("a\u0000b"), oc_finish()], case=oc_case())
+write("opencode_no_type", [step_start, '{"part":{"text":"x"}}'], case=oc_case())
+write("opencode_array_line", [step_start, "[1,2]"], case=oc_case())
+write("opencode_invalid_line", [step_start, '{"type":'], case=oc_case())
+write("opencode_ignored", [step_start, oc(type="reasoning", part=dict(text="hmm")), "", "   ", oc(type="step-other"), oc_text("Hi"), oc_finish()], case=oc_case())
+write("opencode_usage", [
+    step_start, oc_text("a"), oc_finish(tokens=dict(input=1), cost=1),
+    step_start, oc_text("b"), oc_finish(tokens="many", cost=2),
+    step_start, oc_text("c"), oc_finish(tokens=dict(input=3, output=4, cache=5), cost=0),
+    step_start, oc_text("d"), oc_finish(tokens=dict(input=18446744073709551615, output=18446744073709551615, reasoning=1), cost=-1),
+    step_start, oc_text("e"), oc_finish(tokens=dict(input=1.5, output=1), cost="1"),
+    step_start, oc_text("f"), oc_finish(tokens=dict(input=5, output=6, cache=dict(read=-1, write=2.5)), cost=1e-3),
+], case=oc_case())
+write("opencode_usage_none", [step_start, oc_text("a"), oc_finish(cost=0.5)], case=oc_case())
+write("opencode_cost_only_late", [
+    step_start, oc_text("a"), oc_finish(reason="tool-calls", tokens=dict(input=2, output=2)),
+    step_start, oc_text("b"), oc_finish(tokens=dict(input=3, output=3), cost=0.75),
+], case=oc_case())
+write("opencode_exit_failure", [step_start, oc_text("Hi"), oc_finish()], case=oc_case(exit=1, stderr="bad\n"))
+write("opencode_refused", [step_start, oc_text("Hi"), oc_finish()], case=oc_case(stderr="permission required: Bash(ls) cannot ask for approval\n"))
+write("opencode_reply_limit", [step_start, oc_text("@A@"), oc_text("@B@"), oc_finish()], case=oc_case(expand=[["@A@", "a", 2097148], ["@B@", "b", 2]]))
+write("opencode_reply_over", [step_start, oc_text("@A@"), oc_text("@B@"), oc_finish()], case=oc_case(expand=[["@A@", "a", 2097148], ["@B@", "b", 3]], chunk=65536))
+# Later duplicates replace earlier ones, a member of the wrong kind counts
+# as missing, and positive costs add up past the largest double.
+write("opencode_duplicates", [
+    step_start,
+    '{"type":"tool_use","part":{"tool":"\\u0001bash\\u0002","callID":5,"id":"d_label","state":{"status":"completed","metadata":{"exit":1}}}}',
+    '{"type":"tool_use","part":{"tool":"bash","callID":"d_exit","state":{"status":"completed","metadata":{"exit":1,"exit":"x"}}}}',
+    '{"type":"tool_use","part":{"tool":"bash","callID":"d_inner","state":{"status":"completed","metadata":{"metadata":{"exit":2},"metadata":5,"exit":3}}}}',
+    '{"type":"tool_use","part":{"tool":"task","callID":"d_time","state":{"status":"completed","time":{"start":1,"end":5,"end":"x"}}}}',
+    '{"type":"tool_use","part":{"tool":"read","callID":"d_path","state":{"status":"running","input":{"path":"/a/b.rs","path":null,"filePath":"/c/d.rs"}}}}',
+    '{"type":"tool_use","part":{"tool":"read","callID":"d_status","state":{"status":"completed","status":"denied","input":{"filePath":"/e/f.rs"}}}}',
+    '{"type":"tool_use","part":{"tool":"read","callID":"d_state","state":{"status":"waiting"},"state":{"status":"running"}}}',
+    oc_text("x"),
+    '{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":5,"input":-1,"output":1},"cost":2}}',
+    '{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":1,"output":1,"cache":{"read":5,"read":"x","write":2},"cache":{"write":3}},"cost":1e308}}',
+    '{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":1,"output":1},"cost":1e308,"cost":"x"}}',
+    '{"type":"step_finish","part":{"reason":"stop","reason":"tool-calls","tokens":{"input":1,"output":1},"cost":1.5e308}}',
+    oc_text("y"),
+    '{"type":"step_finish","part":{"reason":"tool-calls","reason":"stop","tokens":{"input":2,"output":2},"cost":1e-320}}',
+], case=oc_case("--model", "mé"))
+write("opencode_part_number", [step_start, '{"type":"tool_use","part":5}'], case=oc_case())
+write("opencode_state_null", [step_start, '{"type":"tool_use","part":{"tool":"read","callID":"c","state":null}}'], case=oc_case())
+write("opencode_type_number", [step_start, '{"type":5}'], case=oc_case())
+write("opencode_text_number", [step_start, '{"type":"text","part":{"text":5}}'], case=oc_case())
+write("opencode_text_part_list", [step_start, '{"type":"text","part":["text"]}'], case=oc_case())

@@ -1,0 +1,4 @@
+{"type":"step_start","part":{"type":"step-start"}}
+{"type":"tool_use","part":{"tool":"bash","callID":"c_mz","state":{"status":"completed","metadata":{"exit":-0}}}}
+{"type":"text","part":{"type":"text","text":"ok"}}
+{"type":"step_finish","part":{"type":"step-finish","reason":"stop"}}

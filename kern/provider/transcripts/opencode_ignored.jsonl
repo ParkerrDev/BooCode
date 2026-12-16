@@ -1,0 +1,7 @@
+{"type":"step_start","part":{"type":"step-start"}}
+{"type":"reasoning","part":{"text":"hmm"}}
+
+   
+{"type":"step-other"}
+{"type":"text","part":{"type":"text","text":"Hi"}}
+{"type":"step_finish","part":{"type":"step-finish","reason":"stop"}}

@@ -1,0 +1,5 @@
+{"event":"preview","text":"Hello there."}
+{"event":"usage","rows":1}
+{"event":"model_usage","uncached":10,"cached":100,"cache_write":20,"output":7,"reasoning":2,"cost":4578244089034385549}
+{"event":"confirmed","text":"Hello there."}
+{"event":"reply","text":"Hello there."}

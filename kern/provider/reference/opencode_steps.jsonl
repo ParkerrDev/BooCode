@@ -1,0 +1,6 @@
+{"event":"tool","name":"bash","state":"completed","detail":"Exit 0","elapsed":250,"id":"call_ls"}
+{"event":"preview","text":"Done."}
+{"event":"usage","rows":1}
+{"event":"model_usage","uncached":18,"cached":9,"cache_write":0,"output":8,"reasoning":1,"cost":4604930618986332160}
+{"event":"confirmed","text":"Done."}
+{"event":"reply","text":"Done."}

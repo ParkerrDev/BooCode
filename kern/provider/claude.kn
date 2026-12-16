@@ -1,17 +1,17 @@
 # Run one provider command line and report what it produced.
 #
-# This ports P3's `communicate` in src/provider.rs, with `read` and
-# `Answer::claude` in src/provider/native.rs for Claude's stream-json
-# format, and `decode`, `stream`, `ended` and `refused` for every other
-# command line. Usage:
+# This ports P3's `communicate` in src/provider.rs, with `read`,
+# `Answer::claude` and `Answer::opencode` in src/provider/native.rs for
+# Claude's stream-json and OpenCode's JSON formats, and `decode`, `stream`,
+# `ended` and `refused` for every other command line. Usage:
 #
 #   claude PROGRAM ARGS... < PROMPT
 #
 # PROGRAM is the provider profile's command, found on PATH as P3 finds it,
 # and ARGS are its arguments. "claude -p" with up to three of "--model M"
-# and "--effort E" runs with the stream-json flags, and each stream-json
-# line becomes thread events. Any other command line streams its output as
-# text. The program starts in a new process group and gets the prompt on
+# and "--effort E" runs with the stream-json flags, "opencode run" with up
+# to three of "--model M" runs with "--format json", and each line becomes
+# thread events. Any other command line streams its output as text. The program starts in a new process group and gets the prompt on
 # its input while both output streams are read. Every event is written to
 # standard output as one JSON object per line, ending with the reply or the
 # error that P3 would show. Append text/props/white_space.kn from the Kern
@@ -35,6 +35,18 @@ layout Spent {
   name: Text, inputTokens: u64, outputTokens: u64, cacheReadInputTokens: u64,
   cacheCreationInputTokens: u64, costUSD: Value, present: u64
 }
+layout OCache { read: u64, write: u64 }
+layout OTokens { input: u64, output: u64, reasoning: u64, cache: OCache, present: u64 }
+layout OPart {
+  text: Text, reason: Text, tokens: OTokens, cost: Value, tool: Text,
+  callID: Text, id: Text, state: Value, present: u64
+}
+layout OEvent { type: Text, part: OPart, present: u64 }
+layout OInput { path: Value, filePath: Value, present: u64 }
+layout OTime { start: u64, end: u64, present: u64 }
+layout OState { status: Text, input: OInput, metadata: Value, time: OTime, present: u64 }
+layout Meta { metadata: Value, exit: i64, present: u64 }
+layout Exit { exit: i64, present: u64 }
 layout Totals { input_tokens: u64, output_tokens: u64, cache_read_input_tokens: u64, cache_creation_input_tokens: u64, present: u64 }
 layout Out {
   event: Text, tokens: u64, text: Text, name: Text, state: Text, detail: Text,
@@ -68,9 +80,14 @@ task {
   buf spent: Spent[8];
   buf totals: Totals[1];
   buf outrec: Out[1];
+  buf oev: OEvent[1];
+  buf ostate: OState[1];
+  buf metas: Meta[1];
+  buf exits: Exit[1];
   words cursor1[1];
   words cursor2[1];
   words cursor3[1];
+  words cursor4[1];
   words ids[4];
   # Provider stdin, stdout and stderr, then the cancel descriptor.
   words fds[4];
@@ -110,6 +127,18 @@ task {
   var sent;
   # The exit status: a code, or 256 plus the signal.
   var exit_status;
+  # 1 for Claude's stream-json, 2 for OpenCode's JSON, 0 for text.
+  var format;
+  # OpenCode: inside a step, and the steps' added usage.
+  var in_step;
+  var oc_spent;
+  var oc_uncached:u64;
+  var oc_cached:u64;
+  var oc_write:u64;
+  var oc_output:u64;
+  var oc_reasoning:u64;
+  var oc_has_cost;
+  var oc_cost:f64;
 
   # Kill the provider's whole process group, as execute does after a fault.
   proc halt() {
@@ -654,6 +683,7 @@ task {
     if state == 1 { s = put(otext, e, "completed"); }
     if state == 2 { s = put(otext, e, "failed"); }
     if state == 3 { s = put(otext, e, "interrupted"); }
+    if state == 4 { s = put(otext, e, "declined"); }
     outrec[0].state.start = e;
     outrec[0].state.length = s - e;
     outrec[0].detail.start = s;
@@ -662,17 +692,20 @@ task {
     return 0;
   }
 
-  proc tool_id(s, n) {
+  # The id ends a tool event. mask is 185 without the elapsed time, 249
+  # with it.
+  proc tool_id(s, n, mask:u64) {
     copybytes(otext, ot, arena2, s, n);
     outrec[0].id.start = ot;
     outrec[0].id.length = n;
     ot = ot + n;
-    outrec[0].present = 185u;
+    outrec[0].present = mask;
     return flush();
   }
 
-  # Tool::include_file: the last path component of a file tool's path.
-  proc include_file(i) {
+  # Tool::include_file: the last path component of a file tool's path, a
+  # string of fl bytes at fs in arena2.
+  proc include_path(fs, fl) {
     var m = put(tmp, 0, "read");
     var hit = same_out(label_at, label_n, m);
     m = put(tmp, 0, "Read");
@@ -685,8 +718,6 @@ task {
     hit = hit + same_out(label_at, label_n, m);
     m = put(tmp, 0, "Write");
     hit = hit + same_out(label_at, label_n, m);
-    let fs = parts[i].input.file_path.start;
-    let fl = parts[i].input.file_path.length;
     if hit == 0 || fl < 0 { return 0; }
     var from = fs;
     let slash = rfindbyte(arena2, fs, fl, 47);
@@ -703,6 +734,10 @@ task {
     return 0;
   }
 
+  proc include_file(i) {
+    return include_path(parts[i].input.file_path.start, parts[i].input.file_path.length);
+  }
+
   proc tool_use(i) {
     let ns = parts[i].name.start;
     let nn = parts[i].name.length;
@@ -713,7 +748,7 @@ task {
     outrec[0].name.length = label_n;
     include_file(i);
     if parts[i].id.length <= 0 { fault = 1; return 1; }
-    return tool_id(parts[i].id.start, parts[i].id.length);
+    return tool_id(parts[i].id.start, parts[i].id.length, 185u);
   }
 
   proc tool_result(i) {
@@ -729,7 +764,7 @@ task {
     outrec[0].name.start = ot;
     outrec[0].name.length = e - ot;
     ot = e;
-    return tool_id(parts[i].tool_use_id.start, parts[i].tool_use_id.length);
+    return tool_id(parts[i].tool_use_id.start, parts[i].tool_use_id.length, 185u);
   }
 
   # The parts of an assistant (2) or user (3) message, at most 4096.
@@ -791,6 +826,299 @@ task {
     return 0;
   }
 
+  # ---- OpenCode ----
+
+  proc sat(a:u64, b:u64):u64 {
+    if b > 18446744073709551615u - a { return 18446744073709551615u; }
+    return a + b;
+  }
+
+  # Copy n bytes of arena1 to the end of arena2, where label, include_path
+  # and tool_id read, and return where they start.
+  proc to_arena2(s, n) {
+    let c = cursor2[0];
+    copybytes(arena2, c, arena1, s, n);
+    cursor2[0] = c + n;
+    return c;
+  }
+
+  # opencode_tool's status: 0 running, 1 completed, 2 failed, 3 interrupted,
+  # 4 declined, or -1 after a fault.
+  proc oc_status() {
+    let s = ostate[0].status.start;
+    let n = ostate[0].status.length;
+    if n <= 0 { fault = 1; return -1; }
+    var m = put(tmp, 0, "completed");
+    if same2(s, n, m) == 1 { return 1; }
+    m = put(tmp, 0, "pending");
+    if same2(s, n, m) == 1 { return 0; }
+    m = put(tmp, 0, "running");
+    if same2(s, n, m) == 1 { return 0; }
+    m = put(tmp, 0, "denied");
+    if same2(s, n, m) == 1 { return 4; }
+    m = put(tmp, 0, "cancelled");
+    if same2(s, n, m) == 1 { return 3; }
+    m = put(tmp, 0, "error");
+    if same2(s, n, m) == 1 { return 2; }
+    m = put(tmp, 0, "failed");
+    if same2(s, n, m) == 1 { return 2; }
+    fault = 20;
+    return -1;
+  }
+
+  # input.path, or input.filePath when path is absent, when it is a string.
+  proc oc_path() {
+    if bit(ostate[0].input.present, 1u) != 0u {
+      if ostate[0].input.path.kind != 1 { return 0; }
+      return include_path(ostate[0].input.path.start, ostate[0].input.path.length);
+    }
+    if bit(ostate[0].input.present, 2u) == 0u || ostate[0].input.filePath.kind != 1 { return 0; }
+    return include_path(ostate[0].input.filePath.start, ostate[0].input.filePath.length);
+  }
+
+  # The exit code of creation::metadata: metadata.metadata.exit, or
+  # metadata.exit when metadata has no metadata member. 1 with the code in
+  # exits[0], 0 for none.
+  proc oc_code() {
+    if bit(ostate[0].present, 4u) == 0u || ostate[0].metadata.kind != 5 { return 0; }
+    cursor3[0] = 0;
+    try let k = json(metas, sorted, cursor3, arena2, ostate[0].metadata.start, ostate[0].metadata.length) else {
+      quit(); fail("tool metadata did not decode");
+    }
+    if k != 1 { quit(); fail("tool metadata did not decode"); }
+    if bit(metas[0].present, 1u) == 0u {
+      exits[0].exit = metas[0].exit;
+      if bit(metas[0].present, 2u) == 0u { return 0; }
+      return 1;
+    }
+    if metas[0].metadata.kind != 5 { return 0; }
+    cursor4[0] = 0;
+    try let j = json(exits, tmp, cursor4, sorted, metas[0].metadata.start, metas[0].metadata.length) else {
+      quit(); fail("tool metadata did not decode");
+    }
+    if j != 1 || bit(exits[0].present, 1u) == 0u { return 0; }
+    return 1;
+  }
+
+  # A completed shell or bash tool shows "Exit N" and fails unless N is 0.
+  proc oc_exit(state) {
+    if state != 1 { return 0; }
+    var m = put(tmp, 0, "shell");
+    var hit = same_out(outrec[0].name.start, outrec[0].name.length, m);
+    m = put(tmp, 0, "bash");
+    hit = hit + same_out(outrec[0].name.start, outrec[0].name.length, m);
+    if hit == 0 || oc_code() == 0 { return 0; }
+    let code = exits[0].exit;
+    if code != 0 {
+      let f = put(otext, ot, "failed");
+      outrec[0].state.start = ot;
+      outrec[0].state.length = f - ot;
+      ot = f;
+    }
+    var d = put(otext, ot, "Exit ");
+    d = putnum(otext, d, code);
+    outrec[0].detail.start = ot;
+    outrec[0].detail.length = d - ot;
+    ot = d;
+    return 0;
+  }
+
+  # time.end minus time.start when it fits a u32: 1 with it set, else 0.
+  proc oc_elapsed() {
+    if bit(ostate[0].time.present, 3u) != 3u { return 0; }
+    let a = ostate[0].time.start;
+    let b = ostate[0].time.end;
+    if b < a || b - a > 4294967295u { return 0; }
+    outrec[0].elapsed = b - a;
+    return 1;
+  }
+
+  # opencode_tool: a tool_use part as one tool event.
+  proc oc_tool() {
+    if bit(oev[0].part.present, 128u) == 0u { fault = 19; return 19; }
+    if oev[0].part.state.kind != 5 { fault = 1; return 1; }
+    cursor2[0] = 0;
+    try let k = json(ostate, arena2, cursor2, arena1, oev[0].part.state.start, oev[0].part.state.length) else {
+      quit(); fail("a tool state did not decode");
+    }
+    if k != 1 { quit(); fail("a tool state did not decode"); }
+    let state = oc_status();
+    if state < 0 { return fault; }
+    let nn = oev[0].part.tool.length;
+    if nn <= 0 { fault = 1; return 1; }
+    tool_head(state);
+    label(to_arena2(oev[0].part.tool.start, nn), nn);
+    outrec[0].name.start = label_at;
+    outrec[0].name.length = label_n;
+    oc_path();
+    oc_exit(state);
+    var mask = 185u;
+    if oc_elapsed() == 1 { mask = 249u; }
+    var cs = oev[0].part.callID.start;
+    var cn = oev[0].part.callID.length;
+    if cn <= 0 {
+      cs = oev[0].part.id.start;
+      cn = oev[0].part.id.length;
+    }
+    if cn <= 0 { fault = 1; return 1; }
+    return tool_id(to_arena2(cs, cn), cn, mask);
+  }
+
+  # The one usage row after a finished step: the requested model and the
+  # steps' tokens and positive costs added up.
+  proc emit_spend() {
+    let e = put(otext, 0, "model_usage");
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    var mask = 1u;
+    if mlen >= 0 {
+      copybytes(otext, e, model, 0, mlen);
+      outrec[0].model.start = e;
+      outrec[0].model.length = mlen;
+      mask = mask + 512u;
+    }
+    if oc_spent == 1 {
+      outrec[0].uncached = oc_uncached;
+      outrec[0].cached = oc_cached;
+      outrec[0].cache_write = oc_write;
+      outrec[0].output = oc_output;
+      outrec[0].reasoning = oc_reasoning;
+      mask = mask + 31744u;
+    }
+    if oc_has_cost == 1 {
+      outrec[0].cost = to_bits(oc_cost);
+      mask = mask + 32768u;
+    }
+    outrec[0].present = mask;
+    return flush();
+  }
+
+  # Answer::spend with statistics::opencode_step: a step's tokens need
+  # input and output, its cost counts only when positive.
+  proc oc_spend() {
+    if bit(oev[0].part.tokens.present, 3u) == 3u {
+      let reasoning = oev[0].part.tokens.reasoning;
+      oc_spent = 1;
+      oc_uncached = sat(oc_uncached, oev[0].part.tokens.input);
+      oc_cached = sat(oc_cached, oev[0].part.tokens.cache.read);
+      oc_write = sat(oc_write, oev[0].part.tokens.cache.write);
+      oc_output = sat(oc_output, sat(oev[0].part.tokens.output, reasoning));
+      oc_reasoning = sat(oc_reasoning, reasoning);
+      if oev[0].part.cost.kind == 2 {
+        let n = oev[0].part.cost.length;
+        copybytes(arena2, 0, arena1, oev[0].part.cost.start, n);
+        let r = dollars(2, 0, n);
+        if r < 0 { fault = 5; return 5; }
+        if r == 1 && cost > f64(0) {
+          oc_cost = oc_cost + cost;
+          oc_has_cost = 1;
+        }
+      }
+    }
+    if finished == 0 { return 0; }
+    emit_rows(1);
+    return emit_spend();
+  }
+
+  proc oc_finish() {
+    let s = oev[0].part.reason.start;
+    let n = oev[0].part.reason.length;
+    if n <= 0 { fault = 1; return 1; }
+    var ends = 0;
+    var m = put(tmp, 0, "stop");
+    if same1(s, n, m) == 1 { ends = 1; }
+    m = put(tmp, 0, "end_turn");
+    if same1(s, n, m) == 1 { ends = 1; }
+    m = put(tmp, 0, "tool-calls");
+    if ends == 0 && same1(s, n, m) == 0 { fault = 21; return 21; }
+    finished = ends;
+    in_step = 0;
+    return oc_spend();
+  }
+
+  # Two line feeds between texts, shown and kept like any text.
+  proc emit_gap() {
+    let e = put(otext, 0, "preview");
+    otext[e] = 10;
+    otext[e + 1] = 10;
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = 2;
+    outrec[0].present = 5u;
+    return flush();
+  }
+
+  proc oc_text() {
+    let s = oev[0].part.text.start;
+    let n = oev[0].part.text.length;
+    if n <= 0 { fault = 1; return 1; }
+    finished = 0;
+    if rlen > 0 {
+      emitted = emitted + 2;
+      if emitted > 2097152 { fault = 3; return 3; }
+      emit_gap();
+      reply[rlen] = 10;
+      reply[rlen + 1] = 10;
+      rlen = rlen + 2;
+    }
+    let r = preview(s, n);
+    if r != 0 { return r; }
+    copybytes(reply, rlen, arena1, s, n);
+    rlen = rlen + n;
+    return 0;
+  }
+
+  # Answer::opencode for one decoded line.
+  proc oc_event() {
+    let s = oev[0].type.start;
+    let n = oev[0].type.length;
+    if n <= 0 { fault = 1; return 1; }
+    var m = put(tmp, 0, "step_start");
+    if same1(s, n, m) == 1 {
+      in_step = 1;
+      finished = 0;
+      return 0;
+    }
+    m = put(tmp, 0, "step_finish");
+    if same1(s, n, m) == 1 { return oc_finish(); }
+    m = put(tmp, 0, "tool_use");
+    if same1(s, n, m) == 1 {
+      finished = 0;
+      return oc_tool();
+    }
+    m = put(tmp, 0, "text");
+    if same1(s, n, m) == 1 { return oc_text(); }
+    m = put(tmp, 0, "error");
+    if same1(s, n, m) == 1 { fault = 22; return 22; }
+    return 0;
+  }
+
+  # A line the decoder did not take. It checks the whole line first, so
+  # wrong shape (74) is valid JSON that is not an object, and the rest is
+  # JSON serde_json rejects.
+  proc undecoded(why) {
+    if why == 74 { fault = 1; return 1; }
+    if why == 28 { quit(); fail("a line does not fit the text arena"); }
+    fault = 5;
+    return 5;
+  }
+
+  # 1 when the first byte after white space opens an object.
+  proc object_at(at) {
+    var i = at;
+    while data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13 { i = i + 1; }
+    if data[i] == 123 { return 1; }
+    return 0;
+  }
+
+  proc oc_line(at, n) {
+    cursor1[0] = 0;
+    try let k = json(oev, arena1, cursor1, data, at, n) else { return undecoded(errno()); }
+    if k != 1 || object_at(at) == 0 { fault = 1; return 1; }
+    return oc_event();
+  }
+
   # 1 stream_event, 2 assistant, 3 user, 4 result, 5 system,
   # 6 command_lifecycle, 0 anything else.
   proc classify(s, n) {
@@ -809,18 +1137,12 @@ task {
     return 0;
   }
 
-  # Answer::claude for one nonblank line.
+  # Answer::claude or Answer::opencode for one nonblank line.
   proc event(at, n) {
+    if format == 2 { return oc_line(at, n); }
     cursor1[0] = 0;
-    try let k = json(ev, arena1, cursor1, data, at, n) else {
-      if errno() == 74 { fault = 1; return 1; }
-      if errno() == 28 { quit(); fail("a line does not fit the text arena"); }
-      fault = 5;
-      return 5;
-    }
-    var i = at;
-    while data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13 { i = i + 1; }
-    if k != 1 || data[i] != 123 { fault = 1; return 1; }
+    try let k = json(ev, arena1, cursor1, data, at, n) else { return undecoded(errno()); }
+    if k != 1 || object_at(at) == 0 { fault = 1; return 1; }
     let tn = ev[0].type.length;
     if tn <= 0 { fault = 1; return 1; }
     let kind = classify(ev[0].type.start, tn);
@@ -885,7 +1207,7 @@ task {
     }
     used = 0;
     if consumed >= 33554433 { fault = 7; return 7; }
-    if finished == 0 || reply_blank() == 1 || findbyte(reply, 0, rlen, 0) < rlen { fault = 8; return 8; }
+    if finished == 0 || in_step == 1 || reply_blank() == 1 || findbyte(reply, 0, rlen, 0) < rlen { fault = 8; return 8; }
     return 0;
   }
 
@@ -1207,6 +1529,10 @@ task {
     if fault == 16 { m = put(otext, e, "Stopped"); }
     if fault == 17 { m = put(otext, e, "Provider reply exceeded 2 MiB"); }
     if fault == 18 { m = ended(e); }
+    if fault == 19 { m = put(otext, e, "Provider pipe unavailable"); }
+    if fault == 20 { m = put(otext, e, "Unknown OpenCode tool state"); }
+    if fault == 21 { m = put(otext, e, "OpenCode stopped early"); }
+    if fault == 22 { m = put(otext, e, "OpenCode failed. Check account, model and project settings."); }
     if fault == 15 {
       m = put(otext, e, "Could not launch the provider (os error ");
       m = putnum(otext, m, fault_a);
@@ -1269,10 +1595,18 @@ task {
       i = i + 1;
     }
     if argn < 3 || argn % 2 == 0 { shape = 0; }
-    if shape == 2 { quit(); fail("the OpenCode format is not ported yet"); }
+    format = shape;
     if shape == 0 {
       plain = 1;
       slen = at;
+      return 0;
+    }
+    if shape == 2 {
+      at = put(spec, at, "--format");
+      spec[at] = 0;
+      at = put(spec, at + 1, "json");
+      spec[at] = 0;
+      slen = at + 1;
       return 0;
     }
     at = put(spec, at, "--output-format");

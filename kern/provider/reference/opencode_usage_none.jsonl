@@ -1,0 +1,5 @@
+{"event":"preview","text":"a"}
+{"event":"usage","rows":1}
+{"event":"model_usage"}
+{"event":"confirmed","text":"a"}
+{"event":"reply","text":"a"}

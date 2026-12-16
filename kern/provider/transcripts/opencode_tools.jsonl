@@ -1,0 +1,30 @@
+{"type":"step_start","part":{"type":"step-start"}}
+{"type":"tool_use","part":{"type":"tool","tool":"read","callID":"c_pending","state":{"status":"pending","input":{"path":"/src/a.rs"}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"read","callID":"c_running","state":{"status":"running","input":{"filePath":"C:\\src\\b.rs"}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"edit","callID":"c_edit","state":{"status":"completed","input":{"path":null,"filePath":"/x/ignored.rs"}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"write","callID":"c_write","state":{"status":"completed","input":{"path":7}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"write","callID":"c_denied","state":{"status":"denied","input":{"filePath":"/q/what?.rs"}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"read","callID":"c_cancelled","state":{"status":"cancelled","input":{"filePath":"/l/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"Read","callID":"c_error","state":{"status":"error","input":{"filePath":"/l/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"grep","callID":"c_failed","state":{"status":"failed","input":{"path":"/s/x.rs"}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"shell","callID":"c_shell2","state":{"status":"completed","metadata":{"exit":2},"time":{"start":5,"end":5}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"c_bash_neg","state":{"status":"completed","metadata":{"exit":-1}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"c_nested","state":{"status":"completed","metadata":{"metadata":{"exit":3},"exit":0}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"c_nested_null","state":{"status":"completed","metadata":{"metadata":null,"exit":4}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"c_float","state":{"status":"completed","metadata":{"exit":1.0}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"c_minus_zero","state":{"status":"completed","metadata":{"exit":0}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"c_running_exit","state":{"status":"running","metadata":{"exit":5}}}}
+{"type":"tool_use","part":{"type":"tool","tool":" bash ","callID":"c_spaced","state":{"status":"completed","metadata":{"exit":6}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"Bash","callID":"c_upper","state":{"status":"completed","metadata":{"exit":7}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"c_big","state":{"status":"completed","metadata":{"exit":9223372036854775807}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"c_past","state":{"status":"completed","metadata":{"exit":9223372036854775808}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"c_string","state":{"status":"completed","metadata":{"exit":"1"}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"c_meta_list","state":{"status":"completed","metadata":[1]}}}
+{"type":"tool_use","part":{"type":"tool","tool":"task","callID":"c_back","state":{"status":"completed","time":{"start":9,"end":3}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"task","callID":"c_long","state":{"status":"completed","time":{"start":0,"end":4294967296}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"task","callID":"c_edge","state":{"status":"completed","time":{"start":1,"end":4294967296}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"task","callID":"c_half","state":{"status":"completed","time":{"start":1}}}}
+{"type":"tool_use","part":{"type":"tool","tool":"list","callID":"","id":"part_7","state":{"status":"completed"}}}
+{"type":"tool_use","part":{"type":"tool","tool":"list","id":"part_8","state":{"status":"completed"}}}
+{"type":"text","part":{"type":"text","text":"Tools done."}}
+{"type":"step_finish","part":{"type":"step-finish","reason":"stop"}}

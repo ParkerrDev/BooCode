@@ -12,13 +12,15 @@ The check builds [claude.kn](claude.kn) and [codex.kn](codex.kn), runs each on e
 
 | Piece | Rust source | Kern | Proved by |
 | --- | --- | --- | --- |
-| Running Claude Code with stream-json: start it in its own process group, write the prompt while reading both output streams, cap standard error at 8 MiB, require a zero exit, report a refused approval | `communicate`, `refused` in `src/provider.rs` | `run`, `feed`, `pump`, `drain`, `refused`, `main` in [claude.kn](claude.kn) | 108 transcripts |
+| Running Claude Code with stream-json, or OpenCode with JSON: start it in its own process group, write the prompt while reading both output streams, cap standard error at 8 MiB, require a zero exit, report a refused approval | `communicate`, `refused` in `src/provider.rs` | `run`, `feed`, `pump`, `drain`, `refused`, `main` in [claude.kn](claude.kn) | 148 transcripts |
 | Cancelling a turn: before the provider starts, or while it runs, after which its whole process group is killed and the turn ends with `Stopped` | `execute`, `cancelled` in `src/provider.rs` | `cancel_fd`, `cancelled`, `run`, `stop` | `cancel_*` |
 | Reading the stream: lines of at most 32 MiB in all, tokio's UTF-8 errors, Unicode blank lines, 262,144 lines at most | `read` in `src/provider/native.rs` | `split`, `line`, `check_utf8`, `blank`, `finish_stream` | `bad_utf8*`, `blank_lines`, `stream_limit*`, `*_events*` |
 | Claude events: context of the first request, previews within 2 MiB, tool calls and results, the result, the model from `init`, data after the result | `Answer::claude`, `claude_tool`, `first_request`, `Answer::finish` | `event`, `stream_event`, `first_request`, `content`, `tool_use`, `tool_result`, `result`, `system` | `basic`, `tools`, `context_*`, `start_with_delta`, `result_*`, `*_reply` |
-| Tool labels and file names | `label`, `Tool::include_file` in `src/work/tool.rs` | `label`, `include_file` | `tools` |
+| OpenCode events: steps, texts joined by a blank line within 2 MiB, tool parts with their state, file, exit code and duration, an error, a stop for any other reason, and a reply only after a finished step | `Answer::opencode`, `opencode_tool`, `elapsed`, `Answer::finish`; `metadata` in `src/provider/native/creation.rs` | `oc_line`, `oc_event`, `oc_text`, `oc_finish`, `oc_tool`, `oc_status`, `oc_path`, `oc_code`, `oc_exit`, `oc_elapsed` | 40 `opencode_*` transcripts |
+| OpenCode usage: each step's tokens, with reasoning added to output, cache reads and writes, and positive costs, added up across steps and shown after each finished one with the requested model | `Answer::spend`, `requested_model`; `opencode_step` in `src/statistics/parse.rs`; `Tokens::add` | `oc_spend`, `sat`, `emit_spend` | `opencode_basic`, `_steps`, `_usage*`, `_cost_only_late`, `_duplicates`, `_model*` |
+| Tool labels and file names | `label`, `Tool::include_file` in `src/work/tool.rs` | `label`, `include_path` | `tools`, `opencode_tools` |
 | Usage per model or for the turn, and costs read as serde_json reads them | `claude_result`, `dollars` in `src/statistics/parse.rs`; `f64_from_parts` in serde_json 1.0.157 without `float_roundtrip` | `usage`, `models`, `dollars`, `as_f64`, [pow10.kn](pow10.kn) | `usage_*`, `costs_*` |
-| Format detection and the stream-json flags: the profile's command compared as written and found on PATH, `claude -p` with its pairs as stream-json, `opencode run` (refused), every other command line as plain text; `bs` and P3's own command are refused | `Format::detect`, `Format::flags`, `requested_model`, `executable` | `program`, `command` | the fake checks its arguments; `claude_*`, `opencode_*`, `codex_exec`, `grok_prompt` in `plain`; `check` refuses 9 command lines |
+| Format detection and the stream-json flags: the profile's command compared as written and found on PATH, `claude -p` with its pairs as stream-json, `opencode run` with its `--model` pairs as OpenCode's JSON, every other command line as plain text; `bs` and P3's own command are refused | `Format::detect`, `Format::flags`, `requested_model`, `executable` | `program`, `command` | the fake checks its arguments; `opencode_model*`; `claude_*`, `opencode_*`, `codex_exec`, `grok_prompt` in `plain`; `check` refuses 8 command lines |
 | Plain-text command lines: the prompt on standard input, the output read 8 KiB at a time into at most 2 MiB and shown as text once it is valid UTF-8, with tokio's UTF-8 errors counted from the first byte not shown | `communicate`, `decode`, `stream` in `src/provider.rs` | `pump_plain`, `emit_text` | 50 outputs in [transcripts/plain](transcripts/plain) |
 | How a plain run ends: a failed exit or a blank reply becomes `Provider ended (STATUS). HINT`, with the status as Rust's `ExitStatus` shows it, signal names included, and the last line of standard error that is not blank, lossy and within 512 characters; then a refused approval | `ended`, `refused`; `ExitStatus`'s `Display` in Rust's std | `ended`, `signal_name`, `last_line`, `diag_blank`, `lossy`, `refused` | `empty`, `blank`, `exit*`, `signal_*`, `hint_*`, `refused*` |
 | Codex's app server: the `initialize`, `thread/start` and `turn/start` requests with the model, effort and service tier, the thread and turn ids, sorted keys and serde_json's string escapes | `communicate`, `start`, `setting`, `requested_model`, `Session::response`, `Session::inputs` in `src/provider/codex.rs` | `send_init`, `send_start`, `send_turn`, `response`, `keep_thread`, `keep_turn` in [codex.kn](codex.kn) | 92 scripts; every request line is compared |
@@ -32,7 +34,7 @@ The check builds [claude.kn](claude.kn) and [codex.kn](codex.kn), runs each on e
 
 ## How the reference is made
 
-[fake/claude](fake/claude) stands in for the Claude Code command line. It checks its arguments and prompt, then replays a transcript from [transcripts](transcripts) in chunks of random size, with optional standard error, exit status or signal from the transcript's `.case` file, or waits with its streams open until it is killed. No live account is used.
+[fake/claude](fake/claude) stands in for the Claude Code and OpenCode command lines, and for any plain one. It checks its arguments, with the flags P3 adds for the case's `command`, and its prompt, then replays a transcript from [transcripts](transcripts) in chunks of random size, with optional standard error, exit status or signal from the transcript's `.case` file, or waits with its streams open until it is killed. No live account is used.
 
 `src/provider/kern_reference.rs` runs every transcript through the real `communicate` and `native::read` with the fake as a child process. It writes each output event as one JSON line, ending with the reply or the error text, to [reference](reference). Strings longer than 4096 bytes are stored as their length and FNV-1a hash. Without `P3_KERN_REFERENCE=write` the test compares instead, so `cargo test` fails when the Rust behavior drifts from the frozen reference.
 
@@ -77,8 +79,8 @@ For Claude:
 - The prompt holds at most 16 MiB and one argument 128 KiB.
 - One event's JSON holds at most 64 MiB, so a 32 MiB tool id made of control characters cannot be written.
 - A `modelUsage` object is sorted in a 64 MiB buffer with 8,388,608 words of workspace, about 700,000 members.
-- An empty argument, as in `--tools ""`, cannot be passed yet (see gaps).
-- The OpenCode format, the brainshell (`bs`) structured path and P3's own command are refused, and the notice hooks and pull request checks are not ported yet.
+- An empty argument, as in `--tools ""` or `opencode run --model ""`, cannot be passed yet (see gaps).
+- The brainshell (`bs`) structured path and P3's own command are refused, and the notice hooks and pull request checks are not ported yet.
 - A plain provider that dies by a signal whose default action dumps core is refused after it is stopped, because `reap` does not say whether it dumped core and Rust's status text says so.
 - The runner runs a watched turn. A request without a watch, which only the account check sends, skips Format::detect and has 20 seconds; it is not ported.
 - The time limit is P3's 3600 seconds and is not covered by the reference. Rust checks for a cancellation every 50 ms and the runner at once, which no case can observe.
@@ -108,5 +110,5 @@ Both runners share their process and line code by copy for now (`bad_length`, `c
 
 1. Let a spawn spec carry empty arguments, then accept `--tools ""`, and let `reap` report a core dump; both wait for another agent's uncommitted changes to the Kern process files.
 2. Cover the time limit with a reference that does not need an hour.
-3. Port the OpenCode format, then Grok and the structured RPC providers, which can reuse [serde.kn](serde.kn) for their own invalid lines.
+3. Port Grok and the structured RPC providers, which can reuse [serde.kn](serde.kn) for their own invalid lines.
 4. Port the brainshell decoder for `bs`, then `execute`'s dispatch between the runners.

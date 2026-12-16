@@ -5,6 +5,7 @@ FAKE_TRANSCRIPT names a .jsonl file, or a .out file of plain output for a
 command line that is not stream-json. A .case file beside it may hold a JSON
 object with these optional keys:
 
+  command    the profile's command; "opencode" expects OpenCode's JSON flags
   args       arguments expected before the stream-json flags (default ["-p"]),
              or all the arguments for a .out file (default none)
   prompt     the exact standard input expected (default "Say hello.")
@@ -66,6 +67,8 @@ def main():
     case = load(path)
     if path.endswith(".out"):
         want = case.get("args", [])
+    elif case.get("command") == "opencode":
+        want = case.get("args", ["run"]) + ["--format", "json"]
     else:
         want = case.get("args", ["-p"]) + FLAGS
     if sys.argv[1:] != want:

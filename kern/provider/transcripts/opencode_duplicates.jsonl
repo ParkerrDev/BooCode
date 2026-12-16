@@ -1,0 +1,15 @@
+{"type":"step_start","part":{"type":"step-start"}}
+{"type":"tool_use","part":{"tool":"\u0001bash\u0002","callID":5,"id":"d_label","state":{"status":"completed","metadata":{"exit":1}}}}
+{"type":"tool_use","part":{"tool":"bash","callID":"d_exit","state":{"status":"completed","metadata":{"exit":1,"exit":"x"}}}}
+{"type":"tool_use","part":{"tool":"bash","callID":"d_inner","state":{"status":"completed","metadata":{"metadata":{"exit":2},"metadata":5,"exit":3}}}}
+{"type":"tool_use","part":{"tool":"task","callID":"d_time","state":{"status":"completed","time":{"start":1,"end":5,"end":"x"}}}}
+{"type":"tool_use","part":{"tool":"read","callID":"d_path","state":{"status":"running","input":{"path":"/a/b.rs","path":null,"filePath":"/c/d.rs"}}}}
+{"type":"tool_use","part":{"tool":"read","callID":"d_status","state":{"status":"completed","status":"denied","input":{"filePath":"/e/f.rs"}}}}
+{"type":"tool_use","part":{"tool":"read","callID":"d_state","state":{"status":"waiting"},"state":{"status":"running"}}}
+{"type":"text","part":{"type":"text","text":"x"}}
+{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":5,"input":-1,"output":1},"cost":2}}
+{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":1,"output":1,"cache":{"read":5,"read":"x","write":2},"cache":{"write":3}},"cost":1e308}}
+{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":1,"output":1},"cost":1e308,"cost":"x"}}
+{"type":"step_finish","part":{"reason":"stop","reason":"tool-calls","tokens":{"input":1,"output":1},"cost":1.5e308}}
+{"type":"text","part":{"type":"text","text":"y"}}
+{"type":"step_finish","part":{"reason":"tool-calls","reason":"stop","tokens":{"input":2,"output":2},"cost":1e-320}}

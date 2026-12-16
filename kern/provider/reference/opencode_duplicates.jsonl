@@ -1,0 +1,14 @@
+{"event":"tool","name":"bash","state":"failed","detail":"Exit 1","id":"d_label"}
+{"event":"tool","name":"bash","state":"completed","detail":"","id":"d_exit"}
+{"event":"tool","name":"bash","state":"completed","detail":"","id":"d_inner"}
+{"event":"tool","name":"task","state":"completed","detail":"","id":"d_time"}
+{"event":"tool","name":"read","state":"running","detail":"","id":"d_path"}
+{"event":"tool","name":"read","state":"declined","detail":"f.rs","id":"d_status"}
+{"event":"tool","name":"read","state":"running","detail":"","id":"d_state"}
+{"event":"preview","text":"x"}
+{"event":"preview","text":"\n\n"}
+{"event":"preview","text":"y"}
+{"event":"usage","rows":1}
+{"event":"model_usage","model":"mé","uncached":5,"cached":0,"cache_write":3,"output":5,"reasoning":0,"cost":9218868437227405312}
+{"event":"confirmed","text":"x\n\ny"}
+{"event":"reply","text":"x\n\ny"}

@@ -1,0 +1,8 @@
+{
+ "command": "opencode",
+ "args": [
+  "run"
+ ],
+ "exit": 1,
+ "stderr": "bad\n"
+}

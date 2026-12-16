@@ -1,0 +1,6 @@
+{"type":"step_start","part":{"type":"step-start"}}
+{"type":"text","part":{"type":"text","text":"a"}}
+{"type":"step_finish","part":{"type":"step-finish","reason":"tool-calls","tokens":{"input":2,"output":2}}}
+{"type":"step_start","part":{"type":"step-start"}}
+{"type":"text","part":{"type":"text","text":"b"}}
+{"type":"step_finish","part":{"type":"step-finish","reason":"stop","tokens":{"input":3,"output":3},"cost":0.75}}

@@ -1,0 +1,6 @@
+{"type":"step_start","part":{"type":"step-start"}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"call_ls","state":{"status":"completed","input":{"command":"ls"},"metadata":{"exit":0},"time":{"start":1000,"end":1250}}}}
+{"type":"step_finish","part":{"type":"step-finish","reason":"tool-calls","tokens":{"input":7,"output":3},"cost":0.5}}
+{"type":"step_start","part":{"type":"step-start"}}
+{"type":"text","part":{"type":"text","text":"Done."}}
+{"type":"step_finish","part":{"type":"step-finish","reason":"stop","tokens":{"input":11,"output":4,"reasoning":1,"cache":{"read":9}},"cost":0.25}}

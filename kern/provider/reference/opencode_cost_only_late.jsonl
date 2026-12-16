@@ -1,0 +1,7 @@
+{"event":"preview","text":"a"}
+{"event":"preview","text":"\n\n"}
+{"event":"preview","text":"b"}
+{"event":"usage","rows":1}
+{"event":"model_usage","uncached":5,"cached":0,"cache_write":0,"output":5,"reasoning":0,"cost":4604930618986332160}
+{"event":"confirmed","text":"a\n\nb"}
+{"event":"reply","text":"a\n\nb"}

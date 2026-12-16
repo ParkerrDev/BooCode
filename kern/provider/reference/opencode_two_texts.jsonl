@@ -1,0 +1,7 @@
+{"event":"preview","text":"first"}
+{"event":"preview","text":"\n\n"}
+{"event":"preview","text":"second"}
+{"event":"usage","rows":1}
+{"event":"model_usage"}
+{"event":"confirmed","text":"first\n\nsecond"}
+{"event":"reply","text":"first\n\nsecond"}

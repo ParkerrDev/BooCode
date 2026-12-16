@@ -44,8 +44,7 @@ refuse claude -p --tools ''
 refuse agent run ''
 refuse bs
 refuse bs --help
-refuse opencode run
-refuse opencode run --model m
+refuse opencode run --model ''
 refuse p3code
 refuse tasto x
 # A cancel descriptor that is not a number is refused the same way.
@@ -63,7 +62,7 @@ if [ "$status" -ne 2 ] || ! grep -q "dump core" "$build/refused.out"; then
   echo "expected a refusal for a provider stopped by SIGABRT" >&2
   exit 1
 fi
-echo "9 unsupported command lines, 2 bad cancel descriptors and 1 signal that can dump core refused"
+echo "8 unsupported command lines, 2 bad cancel descriptors and 1 signal that can dump core refused"
 
 # Codex profiles that codex::active rejects never reach the app server.
 refuse_codex() {
