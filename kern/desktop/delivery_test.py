@@ -8,7 +8,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from delivery import Decision, DecisionResult, Delivery, Outcome, Phase, Review, editors
+from delivery import Decision, DecisionResult, Delivery, Outcome, Phase, Review
+from delivery_editor import current_editor
 from delivery_review import ACTION, HEADER, Reviews
 from delivery_preview import FRAME, Preview
 from host import Display, HERE
@@ -58,7 +59,7 @@ class Session:
         self.states = {}
 
     def editor(self, slot=1):
-        return editors(self.w.editors())[slot-1]
+        return current_editor(self.w, slot)
 
     def type(self, text, slot=1):
         self.w.send(29, slot)
