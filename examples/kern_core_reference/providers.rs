@@ -223,11 +223,27 @@ fn sized() -> Vec<Vec<u8>> {
     out
 }
 
+/// Arrays of `count` copies of one element, around the 65,536 records
+/// the Kern reader holds, and the most minimal profiles that fit the
+/// 1 MiB read.
+fn counted() -> Vec<Vec<u8>> {
+    let fill = |element: &str, count: usize| format!("[{}]", vec![element; count].join(","));
+    let mut out = Vec::new();
+    for count in [65_535, 65_536, 65_537, 70_000, 349_000] {
+        out.push(fill("{}", count).into_bytes());
+        out.push(fill("1", count).into_bytes());
+    }
+    out.push(fill(r#"{"name":"","command":""}"#, 41_943).into_bytes());
+    out.push(fill(r#"{"name":"","command":""}"#, 41_944).into_bytes());
+    out
+}
+
 fn provider_inputs() -> Inputs {
     let mut files: Vec<Vec<u8>> = FILES.iter().map(|f| f.as_bytes().to_vec()).collect();
     files.extend(checks().into_iter().map(String::into_bytes));
     files.extend([0, 1, 64, 65].map(|n| many(n).into_bytes()));
     files.extend(sized());
+    files.extend(counted());
     files.extend(malformed());
     files.push(b"[{\"name\":\"a\xff\",\"command\":\"b\"}]".to_vec());
     let pieces = [

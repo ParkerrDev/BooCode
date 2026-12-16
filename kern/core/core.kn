@@ -1648,6 +1648,11 @@ task {
     cursor[0]=used;
     nargs=0;
     try let k=json(rows,inp,cursor,src,0,m) else { return invalid_json(); }
+    # json counts elements past the 65,536 rows without storing them. In
+    # at most 1,048,577 bytes that many elements average under 16 bytes,
+    # and the shortest profile, {"name":"","command":""}, has 24, so one
+    # of them fails as serde fails it.
+    if k>65536 { return invalid_json(); }
     var at=jws(0,m);
     if at>=m || src[at]!=91 { return invalid_json(); }
     at=jws(at+1,m);

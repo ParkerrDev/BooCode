@@ -27,7 +27,7 @@ thousands of cases.
 | `pref_limits` | `src/interface.rs` `Interface::validate` collection limits | 12 |
 | `quote_location` | `src/citation.rs` `Citation::validate` (location, hash and span; `src/work.rs` `valid_turn`) | 53 |
 | `quote_prefix` | `src/citation.rs` `Citation::prefix` and `validate` (text checks, UTF-16 limits, the 128 KiB budget) | 594 |
-| `providers_file` | `src/accounts.rs` `Store::configured`, `builtins`, `validate`; `src/accounts/usage.rs` `valid_id`: reading the old `providers.json` | 535 |
+| `providers_file` | `src/accounts.rs` `Store::configured`, `builtins`, `validate`; `src/accounts/usage.rs` `valid_id`: reading the old `providers.json` | 547 |
 | `model_args` | `src/model.rs` `Profile::apply_model`, `apply_effort`, `apply_speed`, applied in turn order | 6,343 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
@@ -116,6 +116,11 @@ range, a missing surrogate check) each fail the check.
   from a missing `args` in the record) and a top-level object. Arrays of
   strings have no record shape, so each argument is decoded alone. The
   built-in profiles are emitted from literals whose lengths `put` counts.
+  Since Kern `e02f0a54`, `json` returns the element count even past the
+  rows it holds; a file of more than 65,536 elements is answered
+  "Invalid JSON" without reading them, since in 1 MiB some element must
+  be shorter than the shortest profile. Cases at 65,535 to 349,000
+  elements pin it.
 - Provider names must be unique after Rust's `str::to_lowercase`, which
   applies Final_Sigma, so Kern gained Cased and Case_Ignorable (Kern
   `4029d34`).
