@@ -35,7 +35,7 @@ sidebar, panels). P2 is secondary or host-only.
 | SVG icons: path data with M L H V Q C S A Z, absolute and relative, stroked 1.65 wide with round caps on a 24 unit box | `controls.rs` (63 icons), `identity.rs` provider marks | `paint` draws strokes; the compiler's `icon` form reads straight outlines | P1: path parsing, arcs and curve flattening are missing |
 | Markdown documents (`rune_kit_core::Markdown`, `MarkdownStyle`, `markdown::find`, highlights, folding search) | `view.rs` prose, `find/index.rs`, `find/view.rs`, `citations/selection.rs` | none | P1: block scanning first, inline spans later |
 | Color: sRGB from an integer, hex, alpha, mix, luminance | `theme.rs`, `identity.rs`, `statistics.rs`, 17 files | `color` parses hex and interpolates in linear light | P1: luminance check |
-| Motion: curves, easing, transitions, spring off, group opacity, settle | `sidebar.rs`, `picker`, `presets` | `motion` (critically damped spring), Todo's eased tables | P1: cubic Bezier easing |
+| Motion: curves, easing, transitions, spring off, group opacity, settle | `sidebar.rs`, `picker`, `presets` | `motion` (critically damped spring), `easing` (cubic Bezier, steps, tween layers), Todo's eased tables | P1: transitions and group opacity |
 | Accessibility: role, label, polite live region, announcements, values | 12 files set `role`; 3 use `LiveRegion::Polite` | `a11y` resolved control properties | P1 |
 | Intersection reports (minimap visibility) | `minimap.rs` | none | P2 |
 | Canvas shapes for charts and meters (`canvas_with`, `Shape`, `LineCap`) | `statistics/chart.rs`, `meters.rs` | `paint` strokes and fills | P2 |
@@ -74,3 +74,4 @@ interface in the piece's README in the Kern tree. The Kern tree's language was r
 | Virtualized list window | done by another agent: visible and overscan ranges for variable rows | `rune/virtual` | de65d6fa |
 | Word stops and selection | done by another agent | `rune/word` | 8dd0cb57 |
 | Color contrast and legibility | done by another agent | `rune/color` | 400e9086 |
+| Cubic Bezier easing and tweens | done: `ease_cubic`, `ease_steps`, `ease_tween` for `Curve::tween(0.15, Easing::EASE_OUT)` and the appearance fade, with Rune's f32 end progress | `rune/easing` | 200a9bf4 |
