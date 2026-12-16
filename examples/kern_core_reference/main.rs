@@ -15,6 +15,7 @@ use std::{fs, path::Path};
 
 mod cases;
 mod checks;
+mod edits;
 mod links;
 mod names;
 mod prefs;
@@ -123,6 +124,7 @@ fn main() -> anyhow::Result<()> {
     pieces.extend(settings::pieces());
     pieces.extend(typing::pieces());
     pieces.extend(sync::pieces());
+    pieces.extend(edits::pieces());
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);

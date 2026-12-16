@@ -114,6 +114,17 @@ task {
   var pc_s;
   var pc_l;
   var iv;
+  words mbs[3];
+  words mbl[3];
+  words mver[3];
+  words sdepth[6];
+  words stack_s[6144];
+  words stack_l[6144];
+  var popped_s;
+  var popped_l;
+  var tis;
+  var til;
+  var running;
 
   # Found thread links: range, workspace hex offset, thread and label.
   words lstart[64];
@@ -2963,6 +2974,204 @@ task {
     return 1;
   }
 
+  # Message edits (src/branches.rs revise and point): three messages
+  # (user, assistant, user), each with a body, a version and stacks of
+  # earlier texts for undo and redo, and the thread's title.
+
+  # Store::title: the first line of the trimmed text, at most 72
+  # characters. A line ends at a line feed, less a carriage return
+  # before it.
+  proc title_of(t,n) {
+    let a=lstrip(t,t+n);
+    let b=rstrip(a,t+n);
+    var e=findbyte(inp,a,b-a,10);
+    if e<b && e>a && inp[e-1]==13 { e=e-1; }
+    var i=a;
+    var chars=0;
+    while i<e && chars<72 {
+      i=i+clen(i);
+      chars=chars+1;
+    }
+    tis=a;
+    til=i-a;
+    return 0;
+  }
+
+  # Sets message k's body to inp[t,t+n): the version counts a change of
+  # text, and the first user message names the thread.
+  proc set_body(k,t,n) {
+    if teq(mbs[k],mbl[k],t,n)==0 { mver[k]=mver[k]+1; }
+    mbs[k]=t;
+    mbl[k]=n;
+    if k==0 { title_of(t,n); }
+    return 0;
+  }
+
+  # Pushes inp[t,t+n) on message k's undo stack (which 0) or redo stack
+  # (which 1).
+  proc push_text(k,which,t,n) {
+    let base=(k*2+which)*1024;
+    let top=sdepth[k*2+which];
+    if top==1024 { fail("message_edit: too many revisions"); }
+    stack_s[base+top]=t;
+    stack_l[base+top]=n;
+    sdepth[k*2+which]=top+1;
+    return 0;
+  }
+
+  # Pops message k's stack which into popped_s and popped_l: 1, or 0
+  # when it is empty.
+  proc pop_text(k,which) {
+    let top=sdepth[k*2+which];
+    if top==0 { return 0; }
+    let at=(k*2+which)*1024+top-1;
+    popped_s=stack_s[at];
+    popped_l=stack_l[at];
+    sdepth[k*2+which]=top-1;
+    return 1;
+  }
+
+  # point: the thread must not run and the version must match when one
+  # is expected (v>=0).
+  proc point_ok(k,v) {
+    if running==1 {
+      o=put(out,o,"Stop the agent before editing this conversation");
+      return 0;
+    }
+    if v>=0 && mver[k]!=v {
+      o=put(out,o,"Message changed on another client. Reopen it before saving");
+      return 0;
+    }
+    return 1;
+  }
+
+  # revise with Edit::Set: the text checks for the role, then the old
+  # text goes on the undo stack and redo is cleared.
+  proc edit_text(k,v,t,n) {
+    if point_ok(k,v)==0 { return 0; }
+    let e=t+n;
+    let ok=lstrip(t,e)<e && findbyte(inp,t,n,0)==e;
+    if k==1 && (!ok || n>2097152) {
+      o=put(out,o,"Enter a reply up to 2 MiB without NUL characters");
+      return 0;
+    }
+    if k!=1 && (!ok || n>131072) {
+      o=put(out,o,"Enter between 1 and 131072 bytes of text without NUL characters");
+      return 0;
+    }
+    if teq(mbs[k],mbl[k],t,n)==1 {
+      o=put(out,o,"Message is unchanged");
+      return 0;
+    }
+    sdepth[k*2+1]=0;
+    push_text(k,0,mbs[k],mbl[k]);
+    set_body(k,t,n);
+    o=put(out,o,"ok");
+    return 0;
+  }
+
+  # revise with Edit::Undo (which 0) or Edit::Redo (which 1): the popped
+  # text comes back and the old one goes on the other stack.
+  proc step_text(k,v,which) {
+    if point_ok(k,v)==0 { return 0; }
+    if pop_text(k,which)==0 {
+      o=put(out,o,"No further revisions");
+      return 0;
+    }
+    push_text(k,1-which,mbs[k],mbl[k]);
+    set_body(k,popped_s,popped_l);
+    o=put(out,o,"ok");
+    return 0;
+  }
+
+  # A piece or - at i into pc_s and pc_l; then the line feed. Returns
+  # where the line ends, or -1.
+  proc piece_line(i,e) {
+    let j=read_piece(i,e);
+    if j<0 || j>=e || inp[j]!=10 { return -1; }
+    return j+1;
+  }
+
+  # message_edit: the script's operations on a fresh thread, each
+  # result, then each message's body, version and stacks, and the title.
+  proc message_edit(s,n) {
+    let e=s+n;
+    if n<2 || inp[s]!=77 || inp[s+1]!=32 { return 0; }
+    var i=s+2;
+    var k=0;
+    while k<3 {
+      i=read_piece(i,e);
+      if i<0 || pc_l<0 || i>=e { return 0; }
+      if (k<2 && inp[i]!=32) || (k==2 && inp[i]!=10) { return 0; }
+      mbs[k]=pc_s;
+      mbl[k]=pc_l;
+      mver[k]=0;
+      sdepth[k*2]=0;
+      sdepth[k*2+1]=0;
+      i=i+1;
+      k=k+1;
+    }
+    tis=-1;
+    running=0;
+    while i<e {
+      if i+2>e || inp[i+1]!=32 { return 0; }
+      let op=inp[i];
+      let ke=findbyte(inp,i+2,e-i-2,32);
+      if ke>=e || read_int(i+2,ke)==0 { return 0; }
+      let m=iv-1;
+      let ve=findbyte(inp,ke+1,e-ke-1,32);
+      if ve>=e { return 0; }
+      var v=-1;
+      let has_v=same(ke+1,ve,put(lit,0,"-"))==0;
+      if has_v {
+        if read_int(ke+1,ve)==0 { return 0; }
+        v=iv;
+      }
+      i=piece_line(ve+1,e);
+      if i<0 { return 0; }
+      let quiet=op==88 || op==89;
+      if !quiet && (m<0 || m>2) { return 0; }
+      if op==88 { running=1; }
+      if op==89 { running=0; }
+      if op==69 {
+        if pc_l<0 { return 0; }
+        edit_text(m,-1,pc_s,pc_l);
+      }
+      if op==85 { step_text(m,-1,0); }
+      if op==82 { step_text(m,v,1); }
+      if op==73 {
+        if !has_v { return 0; }
+        if pc_l>=0 { edit_text(m,v,pc_s,pc_l); } else { step_text(m,v,0); }
+      }
+      if !quiet && op!=69 && op!=85 && op!=82 && op!=73 { return 0; }
+      if !quiet { chr(10); }
+    }
+    k=0;
+    while k<3 {
+      piece(mbs[k],mbl[k]);
+      chr(32);
+      o=putnum(out,o,mver[k]);
+      var which=0;
+      while which<2 {
+        o=put(out,o," [");
+        var j=0;
+        while j<sdepth[k*2+which] {
+          if j>0 { chr(32); }
+          let at=(k*2+which)*1024+j;
+          piece(stack_s[at],stack_l[at]);
+          j=j+1;
+        }
+        chr(93);
+        which=which+1;
+      }
+      chr(10);
+      k=k+1;
+    }
+    if tis<0 { o=put(out,o,"10:New thread"); } else { piece(tis,til); }
+    chr(10);
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -2986,7 +3195,8 @@ task {
     if id==20 { return interface_read(fs[0],fl[0]); }
     if id==21 { return legacy_interface(fs[0],fl[0],fs[1],fl[1]); }
     if id==22 { return draft_wait(fs[0],fl[0]); }
-    return draft_sync(fs[1],fl[1]);
+    if id==23 { return draft_sync(fs[1],fl[1]); }
+    return message_edit(fs[0],fl[0]);
   }
 
   proc main() {
@@ -3018,6 +3228,7 @@ task {
     if is(name,m,"legacy_interface") { id=21; fields=2; text=0; }
     if is(name,m,"draft_wait") { id=22; }
     if is(name,m,"draft_sync") { id=23; fields=2; }
+    if is(name,m,"message_edit") { id=24; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");

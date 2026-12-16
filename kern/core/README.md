@@ -33,6 +33,7 @@ thousands of cases.
 | `draft_sync` | `src/drafts.rs` `Store::import_drafts`, `merge`, `eligible` and `Store::draft_changes`: draft sync pages between devices | 541 |
 | `draft_wait` | `src/session/drafts.rs` `DraftSave` (`record`, `remaining`, `failed`, `saved`): when a private draft save runs after typing | 1,525 |
 | `legacy_interface` | `src/interface.rs` `Store::interface` with nothing saved: the old window file `desktop-1.json` (`Legacy`, `WindowModels`, `LegacyDisplay`) through `src/session.rs` `read` | 474 |
+| `message_edit` | `src/branches.rs` `revise`, `point`; `src/store.rs` `Store::edit`, `undo`, `redo`, `revise_if_unchanged` and the title an edit of the first message sets | 519 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -198,6 +199,19 @@ range, a missing surrogate check) each fail the check.
   functions run with chosen instants; `failed` reads the clock, so the
   driver sets its state to a retry at the chosen time instead. Times are
   nanoseconds below 2^63, so Kern words hold them.
+- `message_edit` keeps the edit, undo and redo rules: a running thread
+  refuses changes, a body is checked against its role's limit (2 MiB for
+  a reply, 131,072 bytes otherwise, no NUL, not blank), an edit pushes
+  the old text on the undo stack and clears redo, undo and redo move text
+  between the two stacks, the version counts each change of text, and a
+  revision at a stale version is refused. Editing the first user message
+  sets the title: the first line of the trimmed body (a carriage return
+  before its line feed dropped), at most 72 characters. Only provider
+  turns add messages, so the reference inserts three with SQL into a
+  fresh private store per case, registering the store's `reusable` SQL
+  function through the public `validate_body`. One mutant survives and
+  is equivalent: counting a version even when the text is unchanged,
+  since an undone or redone text always differs from the current one.
 - The three built-in palettes are a native Kern `table` converted from the
   constants in `src/appearance.rs`, so a palette is a row number.
 - Theme files are read line by line with `findbyte`; Unicode `trim` on keys
