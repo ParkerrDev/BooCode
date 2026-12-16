@@ -30,6 +30,7 @@ thousands of cases.
 | `providers_file` | `src/accounts.rs` `Store::configured`, `builtins`, `validate`; `src/accounts/usage.rs` `valid_id`: reading the old `providers.json` | 547 |
 | `model_args` | `src/model.rs` `Profile::apply_model`, `apply_effort`, `apply_speed`, applied in turn order | 6,343 |
 | `interface_read` | `src/interface.rs` `read` (serde into `Interface`, then `Interface::validate`) and the body `write` stores | 737 |
+| `legacy_interface` | `src/interface.rs` `Store::interface` with nothing saved: the old window file `desktop-1.json` (`Legacy`, `WindowModels`, `LegacyDisplay`) through `src/session.rs` `read` | 474 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -141,6 +142,16 @@ range, a missing surrogate check) each fail the check.
   scanner reads them and decodes each string alone. Sets sort with a
   bottom-up merge sort over word indexes and `cmpbytes`, which orders
   bytes as Rust orders `String`.
+- `legacy_interface` reads the old window file users already have,
+  `desktop-1.json`, which seeds the settings when the store has none. Its
+  structs skip unknown names and default every field, and the model
+  preferences are flattened beside `imported_t3`: serde then takes them
+  only as an object, still rejects repeated known names and ignores
+  unknown ones. The reference runs the public `Store::interface` on a
+  fresh private store per case, so the T3 import it may add never
+  applies (no T3 configuration is stored); that import belongs to the
+  store slice. A file over 16 MiB is refused by Rust before reading and
+  past Kern's 4 MiB capacity, so neither size is in the cases.
 - Capacities: a body of at most 4 MiB, 524,288 model keys (more than a
   4 MiB body can hold) and an arena of twice the body after the input.
   Past them the task fails with a message rather than answering. One

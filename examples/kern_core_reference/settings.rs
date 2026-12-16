@@ -3,7 +3,9 @@
 //! with `Interface::validate`; `write` stores `serde_json::to_string`.
 
 use crate::cases::{Rule, malformed, mutate};
-use omarchycode::interface::Interface;
+use crate::checks::STATE;
+use omarchycode::{Error, Store, interface::Interface};
+use std::{fs, path::PathBuf};
 
 type Inputs = Vec<Vec<Vec<u8>>>;
 
@@ -193,6 +195,105 @@ fn interface_inputs() -> Inputs {
     out
 }
 
+/// A fresh private store for one legacy case, numbered so no case sees
+/// another's saved settings.
+fn fresh_store() -> Option<Store> {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = PathBuf::from(std::env::var_os(STATE)?).join(format!("legacy-{n}"));
+    Store::at(&dir).ok()
+}
+
+/// `Store::interface` with nothing saved: fields `file` and the bytes of
+/// the old window file `desktop-1.json`, `none` for no file or `dir` for
+/// a folder in its place. The body the store saves, `Invalid JSON`, or
+/// the error.
+fn legacy_interface(fields: &[&[u8]]) -> Option<Vec<u8>> {
+    let store = fresh_store()?;
+    let path = store.directory().join("desktop-1.json");
+    match *fields.first()? {
+        b"file" => fs::write(&path, fields.get(1)?).ok()?,
+        b"dir" => fs::create_dir(&path).ok()?,
+        b"none" => {}
+        _ => return None,
+    }
+    let out = match store.interface() {
+        Ok(snapshot) => serde_json::to_string(&snapshot.value).ok()?,
+        Err(Error::Data(_)) => "Invalid JSON".to_owned(),
+        Err(error) => error.to_string(),
+    };
+    fs::remove_dir_all(store.directory()).ok()?;
+    Some(out.into_bytes())
+}
+
+const LEGACY: [&str; 42] = [
+    "{}",
+    "[]",
+    "[{},{}]",
+    "[{},{},1]",
+    "null",
+    "1",
+    "",
+    r#"{"models":{"favorites":[["b","x"],["a","x"]],"imported_t3":true}}"#,
+    r#"{"models":{"favorites":[["a","b"]],"extra":1}}"#,
+    r#"{"models":{"favorites":[["a","b"]],"favorites":[]}}"#,
+    r#"{"models":{"favorites":[["a","b"]],"imported_t3":false,"imported_t3":true}}"#,
+    r#"{"models":[]}"#,
+    r#"{"models":[[["a","b"]]]}"#,
+    r#"{"models":null}"#,
+    r#"{"models":{"imported_t3":1}}"#,
+    r#"{"models":{"imported_t3":null}}"#,
+    r#"{"models":{"presets":[["a","b"],{"provider":"c","model":"d","effort":null}]}}"#,
+    r#"{"models":{"presets":[{"provider":"a","model":"b","x":1}]}}"#,
+    r#"{"models":{"favorites":null}}"#,
+    r#"{"models":{"order":[["b","x"],["a","x"],["b","x"]],"hidden":[["h","i"]],"custom":[["c","d"]]}}"#,
+    r#"{"models":{"favorites":[["a!","b"]]}}"#,
+    r#"{"models":{"favorites":[["a","b","c"]]}}"#,
+    r#"{"display":{"chat":{"large":true},"wide":"Full","compact":true,"recent":true,"zoom":2}}"#,
+    r#"{"display":{"chat":{"loud":true}}}"#,
+    r#"{"display":{"wide":{"Full":null}}}"#,
+    r#"{"display":[{"large":true},"Full",true,false]}"#,
+    r#"{"display":[{},"Full",true,false,1]}"#,
+    r#"{"display":{"chat":[true,true]}}"#,
+    r#"{"display":{"wide":"Full","wide":"Full"}}"#,
+    r#"{"display":{"compact":null}}"#,
+    r#"{"display":null}"#,
+    r#"{"windows":[1,2,{"x":"y"}],"models":{},"display":{}}"#,
+    r#"{"models":{},"models":{}}"#,
+    r#"{"\u006dodels":{"favorites":[["a","b"]]}}"#,
+    r#"{"models":{"f\u0061vorites":[["a","b"]]}}"#,
+    r#"{"models":{"x":1,"x":2}}"#,
+    r#"{"w":1,"w":2,"display":{"z":1,"z":[2]}}"#,
+    r#" { "display" : { "recent" : true } } "#,
+    r#"{"display":{}} x"#,
+    r#"{"display":{}},"#,
+    r#"{"models":{"presets":[["a","b","HIGH"]]}}"#,
+    r#"{"models":{"custom":[["a","b"]]},"display":{"chat":{"plain":true,"command_send":true}}}"#,
+];
+
+fn legacy_inputs() -> Inputs {
+    let mut files: Vec<Vec<u8>> = LEGACY.iter().map(|f| f.as_bytes().to_vec()).collect();
+    for (name, count) in [("favorites", 1024), ("favorites", 1025), ("order", 257)] {
+        files.push(format!(r#"{{"models":{{"{name}":{}}}}}"#, keys(0, count)).into_bytes());
+    }
+    files.push(b"{\"models\":{\"favorites\":[[\"a\xff\",\"b\"]]}}".to_vec());
+    files.extend(malformed());
+    let full = r#"{"models":{"imported_t3":true,"favorites":[["b","x"],["a","y"]],"order":[["a","y"]],"presets":[["a","y","high"]]},"display":{"chat":{"large":true},"wide":"Full","compact":true,"recent":false}}"#;
+    let pieces = [
+        "\"", ",", "[", "]", "{", "}", ":", "\\", "null", "1", " ", "true", "é", "a",
+    ];
+    files.extend(mutate(0x5eed_0012, 400, full, &pieces));
+    let mut out: Inputs = vec![
+        vec![b"none".to_vec(), Vec::new()],
+        vec![b"dir".to_vec(), Vec::new()],
+    ];
+    out.extend(files.into_iter().map(|f| vec![b"file".to_vec(), f]));
+    out
+}
+
 pub fn pieces() -> Vec<(Rule, Inputs)> {
-    vec![(Rule::text("interface_read", 1, interface_read), interface_inputs())]
+    vec![
+        (Rule::text("interface_read", 1, interface_read), interface_inputs()),
+        (Rule::bytes("legacy_interface", 2, legacy_interface), legacy_inputs()),
+    ]
 }

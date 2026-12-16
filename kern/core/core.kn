@@ -55,7 +55,7 @@ task {
   var dlen;
   var nitems;
   buf whole: Doc[1];
-  words vslot[32];
+  words vslot[56];
   words ka[524288];
   words kal[524288];
   words kb[524288];
@@ -76,6 +76,7 @@ task {
   var widev;
   var compactv;
   var recentv;
+  var body_end;
 
   # Found thread links: range, workspace hex offset, thread and label.
   words lstart[64];
@@ -1931,7 +1932,8 @@ task {
 
   # Interface settings: src/interface.rs keeps Interface as JSON in
   # interface.body. Struct kinds: 0 Interface, 1 ModelPreferences, 2 Chat,
-  # 3 Preset.
+  # 3 Preset, and in the old window file 4 Legacy, 5 WindowModels (the
+  # preferences flattened beside imported_t3) and 6 LegacyDisplay.
 
   # The field a decoded member name [s,e) names in struct kind, or -1.
   proc field_of(kind,s,e) {
@@ -1943,7 +1945,8 @@ task {
       if same(s,e,put(lit,0,"recent"))==1 { return 4; }
       return -1;
     }
-    if kind==1 {
+    if kind==1 || kind==5 {
+      if kind==5 && same(s,e,put(lit,0,"imported_t3"))==1 { return 5; }
       if same(s,e,put(lit,0,"favorites"))==1 { return 0; }
       if same(s,e,put(lit,0,"hidden"))==1 { return 1; }
       if same(s,e,put(lit,0,"custom"))==1 { return 2; }
@@ -1957,6 +1960,18 @@ task {
       if same(s,e,put(lit,0,"plain"))==1 { return 2; }
       return -1;
     }
+    if kind==4 {
+      if same(s,e,put(lit,0,"models"))==1 { return 0; }
+      if same(s,e,put(lit,0,"display"))==1 { return 1; }
+      return -1;
+    }
+    if kind==6 {
+      if same(s,e,put(lit,0,"chat"))==1 { return 0; }
+      if same(s,e,put(lit,0,"wide"))==1 { return 1; }
+      if same(s,e,put(lit,0,"compact"))==1 { return 2; }
+      if same(s,e,put(lit,0,"recent"))==1 { return 3; }
+      return -1;
+    }
     if same(s,e,put(lit,0,"provider"))==1 { return 0; }
     if same(s,e,put(lit,0,"model"))==1 { return 1; }
     if same(s,e,put(lit,0,"effort"))==1 { return 2; }
@@ -1965,13 +1980,16 @@ task {
 
   proc field_count(kind) {
     if kind==2 || kind==3 { return 3; }
+    if kind==4 { return 2; }
+    if kind==6 { return 4; }
     return 5;
   }
 
   # Sets vslot[kind*8+f] to where field f's value starts in the struct at
   # src[i], as serde reads one: an object naming each known field once,
   # or an array giving the first fields in order. Absent fields are -1.
-  # Returns the end of the struct, or -1.
+  # The old file's structs skip unknown names, and the flattened
+  # WindowModels takes only an object. Returns the end, or -1.
   proc slots(kind,i,e) {
     let base=kind*8;
     var f=0;
@@ -1981,6 +1999,7 @@ task {
     }
     var j=jws(i+1,e);
     if src[i]==91 {
+      if kind==5 { return -1; }
       var n=0;
       while j<e && src[j]!=93 {
         if n==field_count(kind) { return -1; }
@@ -1996,10 +2015,12 @@ task {
       let kend=jstr(j,e);
       if jtext(j,kend)==0 { return -1; }
       let m=field_of(kind,dstart,dstart+dlen);
-      if m<0 { return -1; }
-      if vslot[base+m]>=0 { return -1; }
+      if m<0 && kind<4 { return -1; }
       let v=jws(jws(kend,e)+1,e);
-      vslot[base+m]=v;
+      if m>=0 {
+        if vslot[base+m]>=0 { return -1; }
+        vslot[base+m]=v;
+      }
       j=jws(jskip(v,e),e);
       if j<e && src[j]==44 { j=jws(j+1,e); }
     }
@@ -2113,17 +2134,20 @@ task {
     return j+1;
   }
 
-  proc jmodels(i,e) {
-    let end=slots(1,i,e);
+  # Model preferences of struct kind 1, or 5 with imported_t3 a boolean.
+  proc jmodels(kind,i,e) {
+    let end=slots(kind,i,e);
     if end<0 { return -1; }
+    let base=kind*8;
     var t=0;
     while t<4 {
       kfirst[t]=npairs;
       kcount[t]=0;
-      if vslot[8+t]>=0 && jkeys(t,vslot[8+t],e)<0 { return -1; }
+      if vslot[base+t]>=0 && jkeys(t,vslot[base+t],e)<0 { return -1; }
       t=t+1;
     }
-    if vslot[12]>=0 && jpresets(vslot[12],e)<0 { return -1; }
+    if vslot[base+4]>=0 && jpresets(vslot[base+4],e)<0 { return -1; }
+    if kind==5 && vslot[45]>=0 && jbool(vslot[45])<0 { return -1; }
     return end;
   }
 
@@ -2151,7 +2175,7 @@ task {
       if vslot[f]<0 { return -1; }
       f=f+1;
     }
-    if jmodels(vslot[0],e)<0 || jchat(vslot[1],e)<0 { return -1; }
+    if jmodels(1,vslot[0],e)<0 || jchat(vslot[1],e)<0 { return -1; }
     widev=jwide(vslot[2],e);
     compactv=jbool(vslot[3]);
     recentv=jbool(vslot[4]);
@@ -2390,9 +2414,10 @@ task {
     return 0;
   }
 
-  # interface_read: the store's read of interface.body (serde, then
-  # Interface::validate), written back as the store's write would.
-  proc interface_read(s,n) {
+  # Checks that inp[s,s+n) is one JSON object or array with only white
+  # space around it, copies it to src and returns where it starts there,
+  # or -1. Sets body_end to where it ends.
+  proc json_body(s,n) {
     if n>4194304 { fail("interface: body over 4 MiB"); }
     # The arena after the input takes a copy of the body and its decoded
     # strings, each at most n bytes.
@@ -2409,7 +2434,7 @@ task {
     copybytes(wrap,5,inp,s,n);
     wrap[5+n]=125;
     cursor[0]=used;
-    try let k=json(whole,inp,cursor,wrap,0,n+6) else { return invalid_json(); }
+    try let k=json(whole,inp,cursor,wrap,0,n+6) else { return -1; }
     var kind=0;
     var vl=0;
     borrow w = whole {
@@ -2420,10 +2445,15 @@ task {
     let a=jws(0,n);
     var b=n;
     while b>a && (src[b-1]==32 || src[b-1]==9 || src[b-1]==10 || src[b-1]==13) { b=b-1; }
-    if k!=1 || (kind!=5 && kind!=6) || vl!=b-a { return invalid_json(); }
+    if k!=1 || (kind!=5 && kind!=6) || vl!=b-a { return -1; }
+    body_end=b;
     npairs=0;
     npresets=0;
-    if jinterface(a,b)<0 { return invalid_json(); }
+    return a;
+  }
+
+  # Sorts the sets, validates and writes the settings: always 1.
+  proc settings_out() {
     var t=0;
     while t<4 {
       set_keys(t);
@@ -2431,6 +2461,64 @@ task {
     }
     if interface_ok()==1 { interface_out(); }
     return 1;
+  }
+
+  # interface_read: the store's read of interface.body (serde, then
+  # Interface::validate), written back as the store's write would.
+  proc interface_read(s,n) {
+    let a=json_body(s,n);
+    if a<0 || jinterface(a,body_end)<0 { return invalid_json(); }
+    return settings_out();
+  }
+
+  # The old window file: Legacy with every field defaulted.
+  proc jlegacy(i,e) {
+    let end=slots(4,i,e);
+    if end<0 { return -1; }
+    var t=0;
+    while t<4 {
+      kfirst[t]=0;
+      kcount[t]=0;
+      t=t+1;
+    }
+    if vslot[32]>=0 && jmodels(5,vslot[32],e)<0 { return -1; }
+    chatv[0]=0;
+    chatv[1]=0;
+    chatv[2]=0;
+    widev=0;
+    compactv=0;
+    recentv=0;
+    if vslot[33]<0 { return end; }
+    if slots(6,vslot[33],e)<0 { return -1; }
+    if vslot[48]>=0 && jchat(vslot[48],e)<0 { return -1; }
+    if vslot[49]>=0 { widev=jwide(vslot[49],e); }
+    if vslot[50]>=0 { compactv=jbool(vslot[50]); }
+    if vslot[51]>=0 { recentv=jbool(vslot[51]); }
+    if widev<0 || compactv<0 || recentv<0 { return -1; }
+    return end;
+  }
+
+  # legacy_interface: Store::interface with nothing saved, seeded from
+  # the old window file desktop-1.json. Fields: file and its bytes, none
+  # for no file, or dir for a folder in its place.
+  proc legacy_interface(ks,kn,s,n) {
+    npairs=0;
+    npresets=0;
+    if same(ks,ks+kn,put(lit,0,"dir"))==1 {
+      o=put(out,o,"Use a regular session file");
+      return 1;
+    }
+    var a=0;
+    if same(ks,ks+kn,put(lit,0,"none"))==1 {
+      src[0]=123;
+      src[1]=125;
+      body_end=2;
+    } else {
+      if same(ks,ks+kn,put(lit,0,"file"))==0 { return 0; }
+      a=json_body(s,n);
+    }
+    if a<0 || jlegacy(a,body_end)<0 { return invalid_json(); }
+    return settings_out();
   }
 
   proc rule(id) {
@@ -2453,7 +2541,8 @@ task {
     if id==17 { return quote_prefix(); }
     if id==18 { return providers_file(fs[0],fl[0],fs[1],fl[1]); }
     if id==19 { return model_args(); }
-    return interface_read(fs[0],fl[0]);
+    if id==20 { return interface_read(fs[0],fl[0]); }
+    return legacy_interface(fs[0],fl[0],fs[1],fl[1]);
   }
 
   proc main() {
@@ -2482,6 +2571,7 @@ task {
     if is(name,m,"providers_file") { id=18; fields=2; text=0; }
     if is(name,m,"model_args") { id=19; fields=5; }
     if is(name,m,"interface_read") { id=20; }
+    if is(name,m,"legacy_interface") { id=21; fields=2; text=0; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");
