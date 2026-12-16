@@ -9,8 +9,8 @@
 //!
 //! `cargo run --example kern_core_reference -- kern/core/reference`
 
-use anyhow::{Context, Result};
-use omarchycode::thread_link;
+use anyhow::Context;
+use omarchycode::{Result, thread_link};
 use std::{fs, path::Path};
 
 mod cases;
@@ -20,7 +20,15 @@ mod names;
 mod prefs;
 mod providers;
 mod quotes;
+mod shim;
+mod turns;
 use cases::{Cases, Rule, malformed, sample};
+use shim::{Comparison, Profile, Store, Target, check, rpc};
+
+/// The real `src/model.rs`, for its crate-private model rules.
+#[path = "../../src/model.rs"]
+#[expect(dead_code, reason = "only the model rules run here, not the store")]
+mod model;
 
 /// `thread_link::pull_label`: one field, always a value.
 fn pull_label(fields: &[&str]) -> Option<Vec<u8>> {
@@ -67,7 +75,7 @@ fn pull_inputs() -> Vec<Vec<Vec<u8>>> {
     list.into_iter().map(|f| vec![f]).collect()
 }
 
-fn write(dir: &Path, rule: &Rule, inputs: &[Vec<Vec<u8>>]) -> Result<usize> {
+fn write(dir: &Path, rule: &Rule, inputs: &[Vec<Vec<u8>>]) -> anyhow::Result<usize> {
     let mut cases = Cases::default();
     for fields in inputs {
         cases.push(rule, fields)?;
@@ -77,7 +85,7 @@ fn write(dir: &Path, rule: &Rule, inputs: &[Vec<Vec<u8>>]) -> Result<usize> {
 
 /// Runs this program again with a private, empty state folder, so the
 /// palette cases write and read their own theme file and never the user's.
-fn relaunch() -> Result<()> {
+fn relaunch() -> anyhow::Result<()> {
     let state = std::env::temp_dir().join(format!("kern-core-state-{}", std::process::id()));
     fs::create_dir_all(&state)?;
     let status = std::process::Command::new(std::env::current_exe()?)
@@ -90,7 +98,7 @@ fn relaunch() -> Result<()> {
     Ok(())
 }
 
-fn main() -> Result<()> {
+fn main() -> anyhow::Result<()> {
     if std::env::var_os(checks::STATE).is_none() {
         return relaunch();
     }
@@ -106,6 +114,7 @@ fn main() -> Result<()> {
     pieces.extend(prefs::pieces());
     pieces.extend(quotes::pieces());
     pieces.extend(providers::pieces());
+    pieces.extend(turns::pieces()?);
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);

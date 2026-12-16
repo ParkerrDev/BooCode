@@ -52,6 +52,7 @@ task {
   var nargs;
   var dstart;
   var dlen;
+  var nitems;
 
   # Found thread links: range, workspace hex offset, thread and label.
   words lstart[64];
@@ -1669,6 +1670,237 @@ task {
     return 1;
   }
 
+  # One argument piece of n bytes at s in inp, after a space unless it is
+  # the first.
+  proc item(s,n) {
+    if nitems>0 { chr(32); }
+    nitems=nitems+1;
+    piece(s,n);
+    return 0;
+  }
+
+  # The k bytes of lit as an argument piece.
+  proc litem(k) {
+    if nitems>0 { chr(32); }
+    nitems=nitems+1;
+    lp(k);
+    return 0;
+  }
+
+  # The command field equals the k bytes of lit.
+  proc command_is(k) {
+    return same(fs[0],fs[0]+fl[0],k);
+  }
+
+  # [s,e) contains the k bytes of lit.
+  proc holds(s,e,k) {
+    if findbytes(inp,s,e-s,lit,0,k)<e { return 1; }
+    return 0;
+  }
+
+  # Whether the argument [s,e) already sets what kind sets: 1 the model,
+  # 2 reasoning effort, 3 the service tier.
+  proc flag(kind,s,e) {
+    if kind==1 {
+      if same(s,e,put(lit,0,"--model"))==1 { return 1; }
+      if starts(s,e,put(lit,0,"--model="))==1 { return 1; }
+      return starts(s,e,put(lit,0,"-m"));
+    }
+    if kind==2 {
+      if holds(s,e,put(lit,0,"model_reasoning_effort"))==1 { return 1; }
+      if starts(s,e,put(lit,0,"--effort"))==1 { return 1; }
+      if starts(s,e,put(lit,0,"--reasoning-effort"))==1 { return 1; }
+      return starts(s,e,put(lit,0,"--thinking"));
+    }
+    return holds(s,e,put(lit,0,"service_tier"));
+  }
+
+  # Whether any argument in field 1 (each ended by a NUL byte) sets kind.
+  proc any_flag(kind) {
+    let e=fs[1]+fl[1];
+    var i=fs[1];
+    while i<e {
+      let z=findbyte(inp,i,e-i,0);
+      if flag(kind,i,z)==1 { return 1; }
+      i=z+1;
+    }
+    return 0;
+  }
+
+  # Where turn flags go: the offset of the first "-" or "--" argument, or
+  # the end of the arguments.
+  proc flags_at() {
+    let e=fs[1]+fl[1];
+    var i=fs[1];
+    while i<e {
+      let z=findbyte(inp,i,e-i,0);
+      if z-i>=1 && z-i<=2 && inp[i]==45 && inp[z-1]==45 { return i; }
+      i=z+1;
+    }
+    return e;
+  }
+
+  # Writes the arguments of field 1 in [from,to) as pieces.
+  proc args_out(from,to) {
+    var i=from;
+    while i<to {
+      let z=findbyte(inp,i,to-i,0);
+      item(i,z-i);
+      i=z+1;
+    }
+    return 0;
+  }
+
+  # Profile::apply_model's checks on the model [s,e): 1 when it applies.
+  proc model_ok(s,e) {
+    var known_cmd=command_is(put(lit,0,"codex")) + command_is(put(lit,0,"claude"));
+    known_cmd=known_cmd + command_is(put(lit,0,"opencode")) + command_is(put(lit,0,"bs"));
+    known_cmd=known_cmd + command_is(put(lit,0,"grok")) + command_is(put(lit,0,"agy"));
+    known_cmd=known_cmd + command_is(put(lit,0,"hermes")) + command_is(put(lit,0,"pi"));
+    if known_cmd==0 {
+      o=put(out,o,"Choose a profile that supports model selection");
+      return 0;
+    }
+    if valid_model_id(s,e)==0 {
+      o=put(out,o,"Enter a single provider model ID");
+      return 0;
+    }
+    if command_is(put(lit,0,"opencode"))==1 || command_is(put(lit,0,"bs"))==1 {
+      let sl=findbyte(inp,s,e-s,47);
+      if sl>=e || sl==s || sl+1==e {
+        o=put(out,o,"Use provider/model for OpenCode or Brainshell");
+        return 0;
+      }
+    }
+    if any_flag(1)==1 {
+      o=put(out,o,"This profile already sets the model");
+      return 0;
+    }
+    return 1;
+  }
+
+  # The effort level [s,e) is one every provider takes.
+  proc common_level(s,e) {
+    var n=same(s,e,put(lit,0,"low")) + same(s,e,put(lit,0,"medium"));
+    n=n + same(s,e,put(lit,0,"high")) + same(s,e,put(lit,0,"max"));
+    return n + same(s,e,put(lit,0,"xhigh"));
+  }
+
+  # Profile::apply_effort's flag for the level [s,e): 1 for Codex's
+  # model_reasoning_effort, 2 --effort, 3 --thinking, 4 --reasoning-effort,
+  # or 0 when the provider does not take it.
+  proc effort_kind(s,e) {
+    let common=common_level(s,e);
+    if command_is(put(lit,0,"codex"))==1 {
+      var extra=same(s,e,put(lit,0,"none")) + same(s,e,put(lit,0,"minimal"));
+      extra=extra + same(s,e,put(lit,0,"ultra")) + same(s,e,put(lit,0,"persistent"));
+      if common+extra>0 { return 1; }
+      return 0;
+    }
+    if command_is(put(lit,0,"claude"))==1 || command_is(put(lit,0,"agy"))==1 {
+      if common>0 { return 2; }
+      return 0;
+    }
+    if command_is(put(lit,0,"pi"))==1 {
+      let extra=same(s,e,put(lit,0,"off")) + same(s,e,put(lit,0,"minimal"));
+      if common+extra>0 { return 3; }
+      return 0;
+    }
+    if command_is(put(lit,0,"grok"))==1 && common>0 { return 4; }
+    return 0;
+  }
+
+  # The two arguments apply_effort adds for kind and the level [s,e).
+  proc effort_out(kind,s,e) {
+    if kind==1 {
+      litem(put(lit,0,"-c"));
+      if nitems>0 { chr(32); }
+      nitems=nitems+1;
+      o=putnum(out,o,e-s+25);
+      chr(58);
+      o=put(out,o,"model_reasoning_effort=");
+      chr(34);
+      emit(s,e-s);
+      chr(34);
+      return 0;
+    }
+    if kind==2 { litem(put(lit,0,"--effort")); }
+    if kind==3 { litem(put(lit,0,"--thinking")); }
+    if kind==4 { litem(put(lit,0,"--reasoning-effort")); }
+    item(s,e-s);
+    return 0;
+  }
+
+  # A step field: 0 when skipped (-), 1 with a value (=...), -1 otherwise.
+  proc step(f) {
+    if fl[f]==1 && inp[fs[f]]==45 { return 0; }
+    if fl[f]>=1 && inp[fs[f]]==61 { return 1; }
+    return -1;
+  }
+
+  # model_args: Profile::apply_model, apply_effort and apply_speed in turn
+  # order. Fields: command, arguments (each ended by a NUL byte), model
+  # (- or =ID), effort (- or =LEVEL) and fast (0 or 1). The final
+  # arguments as pieces in [ ], or the first error.
+  proc model_args() {
+    let model=step(2);
+    let effort=step(3);
+    if model<0 || effort<0 || fl[4]!=1 || (inp[fs[4]]!=48 && inp[fs[4]]!=49) { return 0; }
+    if fl[1]>0 && inp[fs[1]+fl[1]-1]!=0 { return 0; }
+    let ms=fs[2]+1;
+    let me=fs[2]+fl[2];
+    if model==1 && model_ok(ms,me)==0 { return 1; }
+    let ls=fs[3]+1;
+    let le=fs[3]+fl[3];
+    var kind=0;
+    if effort==1 {
+      kind=effort_kind(ls,le);
+      if kind==0 {
+        o=put(out,o,"Unsupported reasoning effort");
+        return 1;
+      }
+      # The model value was added before this check; "--model" never
+      # matches it.
+      if any_flag(2)==1 || (model==1 && flag(2,ms,me)==1) {
+        o=put(out,o,"This profile already sets reasoning effort");
+        return 1;
+      }
+    }
+    let fast=inp[fs[4]]==49;
+    if fast {
+      if command_is(put(lit,0,"codex"))==0 {
+        o=put(out,o,"This provider has no faster service tier");
+        return 1;
+      }
+      # Of the added arguments only a model value can name the tier: the
+      # effort flags are fixed words.
+      if any_flag(3)==1 || (model==1 && flag(3,ms,me)==1) {
+        o=put(out,o,"This profile already sets the service tier");
+        return 1;
+      }
+    }
+    let at=flags_at();
+    nitems=0;
+    chr(91);
+    args_out(fs[1],at);
+    if model==1 {
+      litem(put(lit,0,"--model"));
+      item(ms,me-ms);
+    }
+    if effort==1 { effort_out(kind,ls,le); }
+    if fast {
+      litem(put(lit,0,"-c"));
+      chr(32);
+      o=put(out,o,"23:service_tier=");
+      chr(34);
+      o=put(out,o,"priority");
+      chr(34);
+    }
+    args_out(at,fs[1]+fl[1]);
+    chr(93);
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -1687,7 +1919,8 @@ task {
     if id==15 { return pref_limits(); }
     if id==16 { return quote_location(); }
     if id==17 { return quote_prefix(); }
-    return providers_file(fs[0],fl[0],fs[1],fl[1]);
+    if id==18 { return providers_file(fs[0],fl[0],fs[1],fl[1]); }
+    return model_args();
   }
 
   proc main() {
@@ -1714,6 +1947,7 @@ task {
     if is(name,m,"quote_location") { id=16; fields=7; }
     if is(name,m,"quote_prefix") { id=17; fields=35; }
     if is(name,m,"providers_file") { id=18; fields=2; text=0; }
+    if is(name,m,"model_args") { id=19; fields=5; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");

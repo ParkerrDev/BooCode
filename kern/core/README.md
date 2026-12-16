@@ -28,6 +28,7 @@ thousands of cases.
 | `quote_location` | `src/citation.rs` `Citation::validate` (location, hash and span; `src/work.rs` `valid_turn`) | 53 |
 | `quote_prefix` | `src/citation.rs` `Citation::prefix` and `validate` (text checks, UTF-16 limits, the 128 KiB budget) | 594 |
 | `providers_file` | `src/accounts.rs` `Store::configured`, `builtins`, `validate`; `src/accounts/usage.rs` `valid_id`: reading the old `providers.json` | 535 |
+| `model_args` | `src/model.rs` `Profile::apply_model`, `apply_effort`, `apply_speed`, applied in turn order | 6,343 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -55,6 +56,16 @@ itself, as Rust's `read_to_string` does. The example compiles
 `src/attachment_type.rs` itself through `#[path]`, since the module is
 private, and runs again with a private, empty `XDG_STATE_HOME` so the palette
 cases write their own theme file and never read the user's.
+
+`model_args` needs `apply_model`, `apply_effort` and `apply_speed`, which are
+crate-private and change a profile's arguments that only a spawned provider
+sees. The example compiles the real `src/model.rs` through `#[path]`, with
+`shim.rs` standing in for the crate items it names (`Profile`, `check`, the
+store, which those rules never touch). Generation stops unless that copy
+agrees with the crate's public `Profile::accepts_model` and `accepts_speed`
+on every case. The fields are the command, the arguments (each ended by a
+NUL byte), the model and effort (`-` to skip, `=` and a value) and fast
+(`0` or `1`); the result is the final arguments or the first error.
 
 Framing: a case is a fixed number of fields, each a little-endian u32 length
 and its bytes. A result is one field whose first byte is a tag: `=` a value,
@@ -124,6 +135,13 @@ range, a missing surrogate check) each fail the check.
   backslash and an `n`; use `chr(10)`), and a procedure called as a
   statement must return 0, or the task stops with only "task failed (I/O,
   range or overflow)".
+- `model_args` keeps no argument list: it scans the field for each check,
+  finds where turn flags go (the first `-` or `--`, which no added
+  argument can be) and writes the arguments around the added ones. A model
+  ID is the one added argument a later check can see: `service_tier` and
+  `model_reasoning_effort` are valid model IDs, and the cases include
+  both. One mutant survives and is equivalent: an empty provider before
+  the `/` of an OpenCode model, which a valid model ID can never have.
 - The three built-in palettes are a native Kern `table` converted from the
   constants in `src/appearance.rs`, so a palette is a row number.
 - Theme files are read line by line with `findbyte`; Unicode `trim` on keys
