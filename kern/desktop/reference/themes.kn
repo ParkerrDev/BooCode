@@ -1,0 +1,34 @@
+# Palettes frozen from omarchycode::palette by desktop/src/samples/kern_themes.rs.
+# A theme file is its head, a comment line of pad bytes counting its newline
+# (none at 0), lines empty lines, its tail and one raw byte (none at -1).
+
+table builtin {
+  choice background rail surface text muted line accent error
+  "black" 0 789516 1579032 16777215 11776947 3355443 15870336 16777215
+  "light" 16777215 16119285 15461355 1381653 5592405 13421772 2580653 12334389
+  "dark" 1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742
+}
+
+table themes {
+  about head pad lines tail raw background rail surface text muted line accent error
+  "every key the desktop reads, in double quotes" "accent = \"#7aa2f7\"\ncursor = \"#c0caf5\"\nforeground = \"#a9b1d6\"\nbackground = \"#1a1b26\"\nselection_foreground = \"#c0caf5\"\nselection_background = \"#7aa2f7\"\ndark_background = \"#16161e\"\nlighter_background = \"#24283b\"\ndark_foreground = \"#565f89\"\nselection = \"#33467c\"\nred = \"#f7768e\"\ncolor0 = \"#15161e\"\n" 0 0 "" -1 1710886 1447454 2369595 11121110 5660553 3360380 8037111 16217742
+  "light mode, single quotes, three digit colors" "mode = 'light'\naccent = '#2a6'\nforeground='#123'\n" 0 0 "" -1 16777215 16119285 15461355 1122867 5592405 13421772 2271846 12334389
+  "light mode unquoted, comments after values" "mode = light # day\nbackground = #fafafa # paper\n" 0 0 "" -1 16448250 1250332 2369595 12634869 9476281 3554132 8037111 16217742
+  "the mode is case sensitive" "mode = \"Light\"\naccent = \"#ff0000\"\n" 0 0 "" -1 1710886 1250332 2369595 12634869 9476281 3554132 16711680 16217742
+  "the mode keeps spaces inside its quotes" "mode = \" light \"\naccent = \"#00ff00\"\n" 0 0 "" -1 1710886 1250332 2369595 12634869 9476281 3554132 65280 16217742
+  "values without a hash, of 8, 5 or 0 digits, with a bad digit, and an unread key" "accent = ff0000\nbackground = \"#11223344\"\nforeground = \"#12345\"\nred = \"#12345g\"\nselection =\nselection = \"\"\nmuted = \"#abcdef\"\n" 0 0 "" -1 1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742
+  "the last of a repeated key wins, keys trim spaces and tabs" "accent = \"#010203\"\n\t accent \t= \"#040506\"\n" 0 0 "" -1 1710886 1250332 2369595 12634869 9476281 3554132 263430 16217742
+  "crlf line endings" "mode = \"light\"\r\naccent = \"#0a0b0c\"\r\n" 0 0 "" -1 16777215 16119285 15461355 1381653 5592405 13421772 658188 12334389
+  "a no-break space around a key" " accent = \"#0d0e0f\"\n" 0 0 "" -1 1710886 1250332 2369595 12634869 9476281 3554132 855567 16217742
+  "stacked quotes and a second equals sign" "accent = \"\"#a1b2c3\"\" = x\nbackground==#000\n" 0 0 "" -1 1710886 1250332 2369595 12634869 9476281 3554132 10597059 16217742
+  "a lone carriage return ends the value but not the line" "accent = \"#1a2b3c\"\rbackground = \"#000000\"\n" 0 0 "" -1 1710886 1250332 2369595 12634869 9476281 3554132 1715004 16217742
+  "a vertical tab trims a key but stays in a value" "\u000baccent\u000b= \"#0f0f0f\"\u000b\n" 0 0 "" -1 1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742
+  "lines without an equals sign and an empty key" "accent\n= \"#123456\"\naccent \"#654321\"\n" 0 0 "" -1 1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742
+  "upper case digits" "accent = \"#ABCDEF\"\nbackground = \"#AbC\"\n" 0 0 "" -1 11189196 1250332 2369595 12634869 9476281 3554132 11259375 16217742
+  "an empty file" "" 0 0 "" -1 1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742
+  "lines past the 512th are not read" "accent = \"#111111\"\n" 0 510 "background = \"#222222\"\nforeground = \"#333333\"\n" -1 2236962 1250332 2369595 12634869 9476281 3554132 1118481 16217742
+  "a mode past the 512th line is not read" "" 0 512 "mode = \"light\"\n" -1 1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742
+  "bytes past 64 KiB are not read" "accent = \"#111111\"\n" 70000 0 "background = \"#222222\"\n" -1 1710886 1250332 2369595 12634869 9476281 3554132 1118481 16217742
+  "a cut at 64 KiB through a character makes the file unreadable" "accent = \"#111111\"\n" 65516 0 "é\nbackground = \"#222222\"\n" -1 1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742
+  "a byte that is not UTF-8 makes the file unreadable" "accent = \"#111111\"\n" 0 0 "" 255 1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742
+}

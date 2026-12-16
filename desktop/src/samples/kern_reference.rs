@@ -169,9 +169,22 @@ fn panes(s: &Studio, out: &mut String) -> Result<()> {
     Ok(())
 }
 
+/// The theme's palette, which the Kern window works out from the theme's
+/// name, so it belongs with the boxes rather than with the state.
+fn palette(theme: &str) -> Result<String> {
+    let p = omarchycode::palette(theme);
+    let mut out =
+        String::from("\ntable palette {\n  background rail surface text muted line accent error\n");
+    writeln!(
+        out,
+        "  {} {} {} {} {} {} {} {}\n}}",
+        p.background, p.rail, p.surface, p.text, p.muted, p.line, p.accent, p.error
+    )?;
+    Ok(out)
+}
+
 fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> {
     let s = &rt.state;
-    let p = omarchycode::palette(theme);
     let mut out = String::from(
         "table window {\n  width height rail inspector sidebar details recent compact theme pane draft\n",
     );
@@ -189,12 +202,6 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
         cell(Some(theme))?,
         s.active.number,
         cell(Some(&s.active.draft.text))?,
-    )?;
-    out.push_str("table palette {\n  background rail surface text muted line accent error\n");
-    writeln!(
-        out,
-        "  {} {} {} {} {} {} {} {}\n}}\n",
-        p.background, p.rail, p.surface, p.text, p.muted, p.line, p.accent, p.error
     )?;
     projects_and_threads(s, &mut out)?;
     panes(s, &mut out)?;
@@ -321,7 +328,7 @@ fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
     )?;
     std::fs::write(
         dir.join(format!("{name}.boxes.kn")),
-        head + &boxes(&rt)? + &texts(&rt)? + &hits(&rt, size)?,
+        head + &boxes(&rt)? + &texts(&rt)? + &hits(&rt, size)? + &palette(theme)?,
     )?;
     std::fs::write(dir.join(format!("{name}.instances")), instances(&rt))?;
     atlases(&mut rt, dir, name)?;
@@ -374,7 +381,7 @@ fn pressed(dir: &Path, name: &str, theme: &str, size: (u32, u32), key: &str) -> 
     std::fs::write(dir.join(format!("{name}.rects.kn")), head.clone() + &rects(&rt)?)?;
     std::fs::write(
         dir.join(format!("{name}.boxes.kn")),
-        head + &boxes(&rt)? + &texts(&rt)? + &hits(&rt, size)?,
+        head + &boxes(&rt)? + &texts(&rt)? + &hits(&rt, size)? + &palette(theme)?,
     )?;
     Ok(())
 }

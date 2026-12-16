@@ -9,7 +9,8 @@ of a point, and the widest line of each wrapping text against the text size
 Rune reported for it. A prefix starting with = names one path only.
 
 Where BOXES holds a hits table, also checks the element that takes pointer
-input at each point of its grid, by path.
+input at each point of its grid, by path; where it holds a palette table,
+the palette the window chose for its theme.
 
 With --rects, also checks the window's paint records against Rune's rect
 instances in RECTS: each record must be the next of Rune's in paint order,
@@ -58,15 +59,24 @@ def kern_run(binary, state):
     if done.returncode != 0:
         sys.exit(f"{binary} failed ({done.returncode}): {done.stderr.decode(errors='replace')}")
     lines = done.stdout.decode().splitlines()
-    records, hits = [], []
+    records, hits, palette = [], [], None
     for line in lines:
-        if line.startswith("P\t"):
+        if line.startswith("C\t"):
+            palette = [int(v) for v in line.split("\t")[1:]]
+        elif line.startswith("P\t"):
             bits = [int(v) for v in line.split("\t")[1:]]
             records.append([struct.unpack("<f", struct.pack("<I", b))[0] for b in bits])
         elif line.startswith("H\t"):
             hits.append([int(v) for v in line.split("\t")[1:]])
-    elements = [l for l in lines if not l.startswith(("P\t", "H\t"))]
-    return elements, records, hits
+    elements = [l for l in lines if not l.startswith(("C\t", "P\t", "H\t"))]
+    return elements, records, hits, palette
+
+
+def rune_palette(path):
+    """The palette in BOXES, or None."""
+    body = open(path).read().partition("table palette {")[2].partition("}")[0]
+    rows = body.strip().splitlines()[1:]
+    return [int(v) for v in rows[0].split()] if rows else None
 
 
 def kern_paths(lines):
@@ -217,7 +227,7 @@ def main():
     cli.add_argument("--paint")
     cli.add_argument("prefixes", nargs="*")
     args = cli.parse_args()
-    lines, records, our_hits = kern_run(args.binary, args.state)
+    lines, records, our_hits, our_palette = kern_run(args.binary, args.state)
     if args.paint:
         with open(args.paint, "wb") as f:
             for r in records:
@@ -236,13 +246,20 @@ def main():
         theirs = points(runs, rune_paths)
         hits = check_hits(points(our_hits, kern_paths(lines)), theirs)
         report += f"; {len(theirs) - hits} of {len(theirs)} hit points match"
+    colors = 0
+    their_palette = rune_palette(args.reference)
+    if their_palette:
+        colors = int(our_palette != their_palette)
+        if colors:
+            print(f"  palette\n    rune {their_palette}\n    kern {our_palette}")
+        report += "; the palette " + ("differs" if colors else "matches")
     paint = 0
     if args.rects:
         rects = rune_rects(args.rects)
         paint, drawn = check_rects(records, rects, args.undrawn)
         report += f"; {drawn} of {len(rects)} rects drawn and matched"
     print(f"{args.reference}: {report}")
-    sys.exit(1 if boxes or widths or hits or paint else 0)
+    sys.exit(1 if boxes or widths or hits or colors or paint else 0)
 
 
 if __name__ == "__main__":

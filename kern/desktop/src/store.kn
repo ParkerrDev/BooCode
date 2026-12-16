@@ -118,7 +118,10 @@
   var st_providers;
   var st_panes;
   var st_messages;
-  var st_palette;
+
+  # The theme's palette (theme.kn): background, rail, surface, text, muted,
+  # line, accent and error as 0xRRGGBB.
+  words pal[8];
 
   # Colors (color.kn): linear sRGB channels with straight alpha, and the
   # palette's slots.

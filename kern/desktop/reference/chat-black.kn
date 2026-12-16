@@ -6,11 +6,6 @@ table window {
   1420000 900000 266000 265000 1 0 0 0 "black" 1 ""
 }
 
-table palette {
-  background rail surface text muted line accent error
-  0 789516 1579032 16777215 11776947 3355443 15870336 16777215
-}
-
 table projects {
   id name folded
   1 "Harbor" 0

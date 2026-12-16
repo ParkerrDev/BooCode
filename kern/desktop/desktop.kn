@@ -8,6 +8,7 @@ task {
   include "build/faces.kn"
   include "src/forms.kn"
   include "src/state.kn"
+  include "src/theme.kn"
   include "src/text.kn"
   include "src/tree.kn"
   include "src/flex.kn"
@@ -24,5 +25,6 @@ task {
   include "src/messages.kn"
   include "src/minimap.kn"
   include "src/pane.kn"
+  include "src/theme_check.kn"
   include "src/window.kn"
 }

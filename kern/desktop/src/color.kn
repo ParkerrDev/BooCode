@@ -81,22 +81,19 @@
     return tone(r, g, b, cl_a[s] + (cl_a[o] - cl_a[s]) * t);
   }
 
-  proc palette_cell(c) {
-    return int_cell(st_palette, 0, column(st_palette, c));
-  }
-
-  # theme.rs Colors::current from the palette table: tint and signal stay
-  # neutral on pure black.
+  # theme.rs Colors::current from the theme's palette: tint and signal
+  # stay neutral on pure black.
   proc palette() {
-    c_background = srgb(palette_cell(put(name, 0, "background")));
-    c_rail = srgb(palette_cell(put(name, 0, "rail")));
-    c_surface = srgb(palette_cell(put(name, 0, "surface")));
-    c_text = srgb(palette_cell(put(name, 0, "text")));
-    c_muted = srgb(palette_cell(put(name, 0, "muted")));
-    c_line = srgb(palette_cell(put(name, 0, "line")));
-    c_accent = srgb(palette_cell(put(name, 0, "accent")));
+    choose_palette();
+    c_background = srgb(pal[0]);
+    c_rail = srgb(pal[1]);
+    c_surface = srgb(pal[2]);
+    c_text = srgb(pal[3]);
+    c_muted = srgb(pal[4]);
+    c_line = srgb(pal[5]);
+    c_accent = srgb(pal[6]);
     let twelve = f32(12) / f32(100);
-    if palette_cell(put(name, 0, "background")) == 0 {
+    if pal[0] == 0 {
       c_tint = alpha(c_text, twelve);
       c_signal = c_text;
     } else {

@@ -587,3 +587,8 @@ table hits {
   628 676 1 -1
   636 4 85 -1
 }
+
+table palette {
+  background rail surface text muted line accent error
+  0 789516 1579032 16777215 11776947 3355443 15870336 16777215
+}

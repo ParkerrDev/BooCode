@@ -13,6 +13,8 @@ use tempfile::TempDir;
 mod handoff;
 #[cfg(test)]
 mod kern_reference;
+#[cfg(test)]
+mod kern_themes;
 use handoff::sample_transfer;
 
 const TASKS: [(&str, &str, &str); 8] = [

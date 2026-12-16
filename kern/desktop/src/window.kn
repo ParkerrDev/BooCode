@@ -59,8 +59,12 @@
   proc main() {
     load_faces();
     read_file(1);
+    if find_table(put(name, 0, "themes")) >= 0 {
+      return check_themes();
+    }
     state_tables();
     palette();
+    palette_line();
     base_ap = ap;
     view();
     if press() == 1 {

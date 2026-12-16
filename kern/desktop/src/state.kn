@@ -7,8 +7,7 @@
     st_providers = find_table(put(name, 0, "providers"));
     st_panes = find_table(put(name, 0, "panes"));
     st_messages = find_table(put(name, 0, "messages"));
-    st_palette = find_table(put(name, 0, "palette"));
-    if st_palette < 0 || st_window < 0 || st_projects < 0 || st_threads < 0 || st_providers < 0 || st_panes < 0 || st_messages < 0 {
+    if st_window < 0 || st_projects < 0 || st_threads < 0 || st_providers < 0 || st_panes < 0 || st_messages < 0 {
       fail("the state file lacks a table the view reads");
     }
     return 0;

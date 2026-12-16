@@ -32,6 +32,7 @@ widths with the reference.
 | `tree.kn` | `rune::El` builders | The element tree in preorder arrays, setters, text styles |
 | `flex.kn` | rune-taffy (Taffy 0.15 flexbox) | Four passes over the preorder arrays in place of recursive layout; top margins, absolute children, columns scrolled to their end |
 | `emit.kn` | Rune element rects | Rounds each box to a 64th of a point and prints it |
+| `theme.kn` | `appearance.rs` `palette` and its theme file parser | The built-in palettes, and the palette of an Omarchy `colors.toml` the state carries in a `theme_file` table |
 | `color.kn` | rune-core `Color` (`srgb`, `alpha`, `mix`, sRGB transfer), `theme.rs` `Colors::current` | Color slots in linear light and the palette's |
 | `paint.kn` | rune `paint/build/primitives.rs` (fill and border), `bands.rs` (rings), `helpers.rs` (caret) | The rect instances of every box that fills or strokes, in paint order, with their clips |
 | `hit.kn` | rune `pick.rs` `element_at_with` with `Pick::interactive` | The topmost element taking pointer input at each point of the grid |
@@ -48,8 +49,10 @@ widths with the reference.
 
 ## Reference
 
-`desktop/src/samples/kern_reference.rs` writes the reference (ignored tests,
-nothing changes how the desktop runs):
+`desktop/src/samples/kern_reference.rs` and `kern_themes.rs` write the
+reference (ignored tests, nothing changes how the desktop runs; the theme
+files are read by a child run of the test binary with `XDG_STATE_HOME` set
+to a temporary folder):
 
 ```sh
 P3_KERN_REFERENCE=kern/desktop/reference cargo test -p omarchycode-desktop kern_ -- --ignored --test-threads 1
@@ -57,9 +60,10 @@ P3_KERN_REFERENCE=kern/desktop/reference cargo test -p omarchycode-desktop kern_
 
 | File | Contents |
 | --- | --- |
-| `SCENE.kn` | The sample state as forms tables: window, palette, projects, threads, providers, panes, messages; a pressed scene adds a press table, the point pressed |
-| `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles; then the element taking pointer input at each point of a grid 8 points apart (offset 4), as runs along each row |
+| `SCENE.kn` | The sample state as forms tables: window (with the theme's name), projects, threads, providers, panes, messages; a pressed scene adds a press table, the point pressed |
+| `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles; then the element taking pointer input at each point of a grid 8 points apart (offset 4), as runs along each row; then the theme's palette |
 | `SCENE.rects.kn` | Rune's rect instances in paint order, every field in millionths |
+| `themes.kn` | From `kern_themes.rs`: the built-in palettes, and the palette of 20 theme files that try each rule of the parser (quotes, comments, three digit colors, light mode, white space, the 512 line and 64 KiB limits, bytes that are not UTF-8), each file written as a head, a comment line, empty lines, a tail and a raw byte |
 | `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, the faces table, and the height of a message line holding inline code |
 
 Scenes: `chat-black` and `chat-light` (1420 by 900, the sample conversation)
@@ -145,6 +149,7 @@ only.
 | Turn map | `minimap.rs` `Strip`, `with_minimap`; `minimap/controls.rs` `minimap`, `marks`, `track`, `turn_arrow` | `./check` |
 | Drawing a frame from Rune's paint instances | the GPU renderer, through Kern's `rune/paint` | `P3_KERN_FRAMES=... ./check`, every pixel within 2 in linear light |
 | Hit testing | rune `pick.rs` interactive picking; the presses, drags, focus and selectable text the ported views attach | `./check`, all 19,824 grid points (chat) and 6,800 (compact) |
+| Themes: the built-in palettes and Omarchy theme files | `appearance.rs` `palette`, `parse` | `./check`, 3 of 3 built-in palettes, 20 of 20 theme files, and each scene's palette |
 | Rect paint: fills, borders, radii, ring bands, clips, the caret | the `.fill`, `.border` and `.radius` of the ported views; rune paint `primitives.rs`, `bands.rs`, `helpers.rs` caret; rune-core `Color`; `theme.rs` | `./check`, 25 of 27 rects (chat) and 12 of 14 (compact) |
 | Actions: hiding the sidebar, folding a project, the blur a press causes | `main.rs` `Action::ToggleSidebar`, `Action::Fold`; `sidebar.rs` `fold_project`, `projects`; rune `press.rs` `apply_press_focus` | `./check`, `press-sidebar` (133 boxes, 14 of 16 rects) and `press-fold` (234 boxes, 22 of 24 rects), all hit points |
 
