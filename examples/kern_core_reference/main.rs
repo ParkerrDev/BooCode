@@ -20,6 +20,7 @@ mod names;
 mod prefs;
 mod providers;
 mod quotes;
+mod settings;
 mod shim;
 mod turns;
 use cases::{Cases, Rule, malformed, sample};
@@ -115,6 +116,7 @@ fn main() -> anyhow::Result<()> {
     pieces.extend(quotes::pieces());
     pieces.extend(providers::pieces());
     pieces.extend(turns::pieces()?);
+    pieces.extend(settings::pieces());
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);

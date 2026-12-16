@@ -29,6 +29,7 @@ thousands of cases.
 | `quote_prefix` | `src/citation.rs` `Citation::prefix` and `validate` (text checks, UTF-16 limits, the 128 KiB budget) | 594 |
 | `providers_file` | `src/accounts.rs` `Store::configured`, `builtins`, `validate`; `src/accounts/usage.rs` `valid_id`: reading the old `providers.json` | 547 |
 | `model_args` | `src/model.rs` `Profile::apply_model`, `apply_effort`, `apply_speed`, applied in turn order | 6,343 |
+| `interface_read` | `src/interface.rs` `read` (serde into `Interface`, then `Interface::validate`) and the body `write` stores | 737 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -124,10 +125,27 @@ range, a missing surrogate check) each fail the check.
 - Provider names must be unique after Rust's `str::to_lowercase`, which
   applies Final_Sigma, so Kern gained Cased and Case_Ignorable (Kern
   `4029d34`).
-- The preference rules are the pure half of P3's interface settings,
-  which live as JSON in the store (`interface.body`, with a legacy window
-  form). Reading those needs arrays of pairs of strings, which Kern's
-  `json` cannot decode yet.
+- `interface_read` reads the interface settings the store keeps as JSON
+  (`interface.body`) into Kern words and arena text, and writes the body
+  Rust would store. Serde accepts more than the canonical form, and the
+  cases pin each: every struct as an object or as a positional array
+  (missing trailing fields take their defaults where Rust has them), a
+  unit variant as `"Full"` or `{"Full":null}`, escaped member names, and
+  sets that sort and drop repeats before the size limits count them.
+  Rust's error adds serde's detail after "Invalid JSON"; the reference
+  keeps only that prefix.
+- Kern's `json` checks the whole body as member `v` of a wrapper object:
+  an object or array value is copied into the text arena, so the check
+  compares its length with the trimmed body, which rejects trailing
+  content. Model keys (pairs of strings) have no record shape, so the
+  scanner reads them and decodes each string alone. Sets sort with a
+  bottom-up merge sort over word indexes and `cmpbytes`, which orders
+  bytes as Rust orders `String`.
+- Capacities: a body of at most 4 MiB, 524,288 model keys (more than a
+  4 MiB body can hold) and an arena of twice the body after the input.
+  Past them the task fails with a message rather than answering. One
+  mutant survives and is equivalent: the merge taking the right run on
+  ties, since equal keys are dropped.
 - Quotes are the first rule that builds a long prompt: `quote_prefix`
   writes the prefix straight into the output and rolls back to an error
   on the budget check, as Rust drops its partial `String`. UTF-16 lengths
@@ -167,7 +185,7 @@ range, a missing surrogate check) each fail the check.
 | No Unicode character properties (alphabetic, numeric, case, white space) | closed by Kern `f503df4` and `4029d34` (`text/props`, Unicode 17) |
 | Every pure helper must be called from the task (E16), so a file of helpers cannot be shared unless a program uses all of them | open: one property per file |
 | A pure function that reads a table at a searched row exceeds the verifier's capacity (E01) for tables of a few hundred rows | open: properties compile to comparison trees instead |
-| JSON into records cannot reject unknown or duplicate members, tell null from absent for arrays, or decode arrays of strings (Kern's `json`, owned by the provider agent) | open: worked around with a scanner in `providers_file` |
+| JSON into records cannot reject unknown or duplicate members, tell null from absent for arrays, or decode arrays of strings (Kern's `json`, owned by the provider agent) | null from absent closed by Kern `e02f0a54` (a `present` field); the rest open, worked around with a scanner in `providers_file` and `interface_read` |
 | JSON operations build only for x86-64 (AArch64 gives E09) | open |
 | No code sharing between Kern files | open: worked around with one program for all rules, and `cat` for Kern's text files |
 | Literal comparison only at offset 0 | open: worked around with a prefix buffer and `cmpbytes` |

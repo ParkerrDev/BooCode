@@ -17,6 +17,7 @@ layout Text { start: i64, length: i64 }
 layout Any { start: i64, length: i64, kind: u8 }
 layout Profile { name: Text, command: Text, args: Any, home: Any, usage_file: Any, usage_account: Any }
 layout Wrapped { v: Text }
+layout Doc { v: Any }
 
 task {
   buf inp[16777216];
@@ -37,8 +38,8 @@ task {
 
   # The settings file reader: the file, a scratch copy for decoding one
   # string, the arena offset, the profiles and their arguments.
-  buf src[1048577];
-  buf wrap[1048584];
+  buf src[4194305];
+  buf wrap[4194312];
   words cursor[1];
   buf rows: Profile[65536];
   buf one: Wrapped[1];
@@ -53,6 +54,28 @@ task {
   var dstart;
   var dlen;
   var nitems;
+  buf whole: Doc[1];
+  words vslot[32];
+  words ka[524288];
+  words kal[524288];
+  words kb[524288];
+  words kbl[524288];
+  words idx[524288];
+  words sorted[524288];
+  words kfirst[4];
+  words kcount[4];
+  var npairs;
+  words prs[9];
+  words prl[9];
+  words pms[9];
+  words pml[9];
+  words pes[9];
+  words pel[9];
+  var npresets;
+  words chatv[3];
+  var widev;
+  var compactv;
+  var recentv;
 
   # Found thread links: range, workspace hex offset, thread and label.
   words lstart[64];
@@ -1906,6 +1929,510 @@ task {
     return 1;
   }
 
+  # Interface settings: src/interface.rs keeps Interface as JSON in
+  # interface.body. Struct kinds: 0 Interface, 1 ModelPreferences, 2 Chat,
+  # 3 Preset.
+
+  # The field a decoded member name [s,e) names in struct kind, or -1.
+  proc field_of(kind,s,e) {
+    if kind==0 {
+      if same(s,e,put(lit,0,"models"))==1 { return 0; }
+      if same(s,e,put(lit,0,"chat"))==1 { return 1; }
+      if same(s,e,put(lit,0,"wide"))==1 { return 2; }
+      if same(s,e,put(lit,0,"compact"))==1 { return 3; }
+      if same(s,e,put(lit,0,"recent"))==1 { return 4; }
+      return -1;
+    }
+    if kind==1 {
+      if same(s,e,put(lit,0,"favorites"))==1 { return 0; }
+      if same(s,e,put(lit,0,"hidden"))==1 { return 1; }
+      if same(s,e,put(lit,0,"custom"))==1 { return 2; }
+      if same(s,e,put(lit,0,"order"))==1 { return 3; }
+      if same(s,e,put(lit,0,"presets"))==1 { return 4; }
+      return -1;
+    }
+    if kind==2 {
+      if same(s,e,put(lit,0,"large"))==1 { return 0; }
+      if same(s,e,put(lit,0,"command_send"))==1 { return 1; }
+      if same(s,e,put(lit,0,"plain"))==1 { return 2; }
+      return -1;
+    }
+    if same(s,e,put(lit,0,"provider"))==1 { return 0; }
+    if same(s,e,put(lit,0,"model"))==1 { return 1; }
+    if same(s,e,put(lit,0,"effort"))==1 { return 2; }
+    return -1;
+  }
+
+  proc field_count(kind) {
+    if kind==2 || kind==3 { return 3; }
+    return 5;
+  }
+
+  # Sets vslot[kind*8+f] to where field f's value starts in the struct at
+  # src[i], as serde reads one: an object naming each known field once,
+  # or an array giving the first fields in order. Absent fields are -1.
+  # Returns the end of the struct, or -1.
+  proc slots(kind,i,e) {
+    let base=kind*8;
+    var f=0;
+    while f<8 {
+      vslot[base+f]=-1;
+      f=f+1;
+    }
+    var j=jws(i+1,e);
+    if src[i]==91 {
+      var n=0;
+      while j<e && src[j]!=93 {
+        if n==field_count(kind) { return -1; }
+        vslot[base+n]=j;
+        n=n+1;
+        j=jws(jskip(j,e),e);
+        if j<e && src[j]==44 { j=jws(j+1,e); }
+      }
+      return j+1;
+    }
+    if src[i]!=123 { return -1; }
+    while j<e && src[j]!=125 {
+      let kend=jstr(j,e);
+      if jtext(j,kend)==0 { return -1; }
+      let m=field_of(kind,dstart,dstart+dlen);
+      if m<0 { return -1; }
+      if vslot[base+m]>=0 { return -1; }
+      let v=jws(jws(kend,e)+1,e);
+      vslot[base+m]=v;
+      j=jws(jskip(v,e),e);
+      if j<e && src[j]==44 { j=jws(j+1,e); }
+    }
+    return j+1;
+  }
+
+  # The JSON boolean at src[i]: 1 true, 0 false, -1 another value.
+  proc jbool(i) {
+    if src[i]==116 { return 1; }
+    if src[i]==102 { return 0; }
+    return -1;
+  }
+
+  # Width at src[i]: 1 Full, 0 Reading, -1 otherwise. Serde takes a unit
+  # variant as its name or as an object of its name and null.
+  proc jwide(i,e) {
+    var s=i;
+    if src[i]==123 {
+      s=jws(i+1,e);
+      if src[s]!=34 { return -1; }
+      let v=jws(jws(jstr(s,e),e)+1,e);
+      if src[v]!=110 || src[jws(v+4,e)]!=125 { return -1; }
+    }
+    if src[s]!=34 || jtext(s,jstr(s,e))==0 { return -1; }
+    if same(dstart,dstart+dlen,put(lit,0,"Full"))==1 { return 1; }
+    if same(dstart,dstart+dlen,put(lit,0,"Reading"))==1 { return 0; }
+    return -1;
+  }
+
+  # Decodes the JSON string at src[i] into dstart and dlen: 1, or 0 when
+  # the value is not a string.
+  proc jstring(i,e) {
+    if src[i]!=34 { return 0; }
+    return jtext(i,jstr(i,e));
+  }
+
+  # The model key at src[i], an array of exactly two strings, kept as
+  # pair npairs. Returns its end, or -1.
+  proc jpair(i,e) {
+    if src[i]!=91 { return -1; }
+    var j=jws(i+1,e);
+    if jstring(j,e)==0 { return -1; }
+    if npairs==len(ka) { fail("interface: too many model keys"); }
+    ka[npairs]=dstart;
+    kal[npairs]=dlen;
+    j=jws(jstr(j,e),e);
+    if src[j]!=44 { return -1; }
+    j=jws(j+1,e);
+    if jstring(j,e)==0 { return -1; }
+    kb[npairs]=dstart;
+    kbl[npairs]=dlen;
+    j=jws(jstr(j,e),e);
+    if src[j]!=93 { return -1; }
+    npairs=npairs+1;
+    return j+1;
+  }
+
+  # The array of model keys at src[i] as list t: 0 favorites, 1 hidden,
+  # 2 custom, 3 order. Returns its end, or -1.
+  proc jkeys(t,i,e) {
+    if src[i]!=91 { return -1; }
+    kfirst[t]=npairs;
+    var j=jws(i+1,e);
+    while j<e && src[j]!=93 {
+      let end=jpair(j,e);
+      if end<0 { return -1; }
+      j=jws(end,e);
+      if j<e && src[j]==44 { j=jws(j+1,e); }
+    }
+    kcount[t]=npairs-kfirst[t];
+    return j+1;
+  }
+
+  # One preset at src[i]: provider and model strings, and an effort
+  # string or null if present. The first nine are kept, the rest counted.
+  proc jpreset(i,e) {
+    let end=slots(3,i,e);
+    if end<0 || vslot[24]<0 || vslot[25]<0 { return -1; }
+    let n=npresets;
+    if jstring(vslot[24],e)==0 { return -1; }
+    if n<9 {
+      prs[n]=dstart;
+      prl[n]=dlen;
+    }
+    if jstring(vslot[25],e)==0 { return -1; }
+    if n<9 {
+      pms[n]=dstart;
+      pml[n]=dlen;
+      pel[n]=-1;
+    }
+    if vslot[26]>=0 && src[vslot[26]]!=110 {
+      if jstring(vslot[26],e)==0 { return -1; }
+      if n<9 {
+        pes[n]=dstart;
+        pel[n]=dlen;
+      }
+    }
+    npresets=n+1;
+    return end;
+  }
+
+  proc jpresets(i,e) {
+    if src[i]!=91 { return -1; }
+    var j=jws(i+1,e);
+    while j<e && src[j]!=93 {
+      let end=jpreset(j,e);
+      if end<0 { return -1; }
+      j=jws(end,e);
+      if j<e && src[j]==44 { j=jws(j+1,e); }
+    }
+    return j+1;
+  }
+
+  proc jmodels(i,e) {
+    let end=slots(1,i,e);
+    if end<0 { return -1; }
+    var t=0;
+    while t<4 {
+      kfirst[t]=npairs;
+      kcount[t]=0;
+      if vslot[8+t]>=0 && jkeys(t,vslot[8+t],e)<0 { return -1; }
+      t=t+1;
+    }
+    if vslot[12]>=0 && jpresets(vslot[12],e)<0 { return -1; }
+    return end;
+  }
+
+  proc jchat(i,e) {
+    let end=slots(2,i,e);
+    if end<0 { return -1; }
+    var f=0;
+    while f<3 {
+      chatv[f]=0;
+      if vslot[16+f]>=0 {
+        chatv[f]=jbool(vslot[16+f]);
+        if chatv[f]<0 { return -1; }
+      }
+      f=f+1;
+    }
+    return end;
+  }
+
+  # Interface has no defaults: all five fields must be there.
+  proc jinterface(i,e) {
+    let end=slots(0,i,e);
+    if end<0 { return -1; }
+    var f=0;
+    while f<5 {
+      if vslot[f]<0 { return -1; }
+      f=f+1;
+    }
+    if jmodels(vslot[0],e)<0 || jchat(vslot[1],e)<0 { return -1; }
+    widev=jwide(vslot[2],e);
+    compactv=jbool(vslot[3]);
+    recentv=jbool(vslot[4]);
+    if widev<0 || compactv<0 || recentv<0 { return -1; }
+    return end;
+  }
+
+  # The texts [s,s+n) and [t,t+m) of inp in Rust's String order.
+  proc text_cmp(s,n,t,m) {
+    var k=n;
+    if m<k { k=m; }
+    let c=cmpbytes(inp,s,inp,t,k);
+    if c!=0 { return c; }
+    if n<m { return -1; }
+    if n>m { return 1; }
+    return 0;
+  }
+
+  # Pairs a and b in tuple order.
+  proc pair_cmp(a,b) {
+    let c=text_cmp(ka[a],kal[a],ka[b],kal[b]);
+    if c!=0 { return c; }
+    return text_cmp(kb[a],kbl[a],kb[b],kbl[b]);
+  }
+
+  # Merges the sorted runs idx[lo,mid) and idx[mid,hi).
+  proc merge_run(lo,mid,hi) {
+    var i=lo;
+    var j=mid;
+    var k=lo;
+    while k<hi {
+      if j>=hi || (i<mid && pair_cmp(idx[i],idx[j])<=0) {
+        sorted[k]=idx[i];
+        i=i+1;
+      } else {
+        sorted[k]=idx[j];
+        j=j+1;
+      }
+      k=k+1;
+    }
+    k=lo;
+    while k<hi {
+      idx[k]=sorted[k];
+      k=k+1;
+    }
+    return 0;
+  }
+
+  # List t in idx as a BTreeSet holds it: sorted, repeats dropped, kcount
+  # the number of distinct keys. The order list keeps its order.
+  proc set_keys(t) {
+    let a=kfirst[t];
+    let n=kcount[t];
+    var i=0;
+    while i<n {
+      idx[a+i]=a+i;
+      i=i+1;
+    }
+    if t==3 { return 0; }
+    var width=1;
+    while width<n {
+      var lo=0;
+      while lo<n {
+        var mid=lo+width;
+        if mid>n { mid=n; }
+        var hi=mid+width;
+        if hi>n { hi=n; }
+        merge_run(a+lo,a+mid,a+hi);
+        lo=hi;
+      }
+      width=width*2;
+    }
+    var w=0;
+    i=0;
+    while i<n {
+      if i==0 || pair_cmp(idx[a+i],idx[a+w-1])!=0 {
+        idx[a+w]=idx[a+i];
+        w=w+1;
+      }
+      i=i+1;
+    }
+    kcount[t]=w;
+    return 0;
+  }
+
+  # Interface::validate: the first failed check, or 0.
+  proc interface_ok() {
+    if kcount[0]>1024 || kcount[1]>1024 || kcount[2]>256 || kcount[3]>256 {
+      o=put(out,o,"Too many model preferences");
+      return 0;
+    }
+    var t=0;
+    while t<4 {
+      var i=0;
+      while i<kcount[t] {
+        let p=idx[kfirst[t]+i];
+        if valid_key(ka[p],ka[p]+kal[p],kb[p],kb[p]+kbl[p])==0 {
+          o=put(out,o,"Invalid provider name or model ID in preferences");
+          return 0;
+        }
+        i=i+1;
+      }
+      t=t+1;
+    }
+    if npresets>8 {
+      o=put(out,o,"Too many model presets");
+      return 0;
+    }
+    var n=0;
+    while n<npresets {
+      var ok=valid_key(prs[n],prs[n]+prl[n],pms[n],pms[n]+pml[n]);
+      if pel[n]>=0 && valid_effort(pes[n],pes[n]+pel[n])==0 { ok=0; }
+      if ok==0 {
+        o=put(out,o,"Invalid model preset");
+        return 0;
+      }
+      n=n+1;
+    }
+    return 1;
+  }
+
+  # "lit": with the k bytes of lit as the name.
+  proc name_out(k) {
+    chr(34);
+    copybytes(out,o,lit,0,k);
+    o=o+k;
+    chr(34);
+    chr(58);
+    return 0;
+  }
+
+  # A validated string needs no JSON escapes: names, model IDs and
+  # efforts hold no quotes, backslashes or control characters.
+  proc text_out(s,n) {
+    chr(34);
+    emit(s,n);
+    chr(34);
+    return 0;
+  }
+
+  proc bool_out(v) {
+    if v==1 {
+      o=put(out,o,"true");
+    } else {
+      o=put(out,o,"false");
+    }
+    return 0;
+  }
+
+  proc keys_out(t) {
+    chr(91);
+    var i=0;
+    while i<kcount[t] {
+      if i>0 { chr(44); }
+      let p=idx[kfirst[t]+i];
+      chr(91);
+      text_out(ka[p],kal[p]);
+      chr(44);
+      text_out(kb[p],kbl[p]);
+      chr(93);
+      i=i+1;
+    }
+    chr(93);
+    return 0;
+  }
+
+  # Presets, left out when empty as serde skips them.
+  proc presets_out() {
+    if npresets==0 { return 0; }
+    chr(44);
+    name_out(put(lit,0,"presets"));
+    chr(91);
+    var n=0;
+    while n<npresets {
+      if n>0 { chr(44); }
+      chr(123);
+      name_out(put(lit,0,"provider"));
+      text_out(prs[n],prl[n]);
+      chr(44);
+      name_out(put(lit,0,"model"));
+      text_out(pms[n],pml[n]);
+      if pel[n]>=0 {
+        chr(44);
+        name_out(put(lit,0,"effort"));
+        text_out(pes[n],pel[n]);
+      }
+      chr(125);
+      n=n+1;
+    }
+    chr(93);
+    return 0;
+  }
+
+  # The body serde_json::to_string writes for the settings.
+  proc interface_out() {
+    chr(123);
+    name_out(put(lit,0,"models"));
+    chr(123);
+    name_out(put(lit,0,"favorites"));
+    keys_out(0);
+    chr(44);
+    name_out(put(lit,0,"hidden"));
+    keys_out(1);
+    chr(44);
+    name_out(put(lit,0,"custom"));
+    keys_out(2);
+    chr(44);
+    name_out(put(lit,0,"order"));
+    keys_out(3);
+    presets_out();
+    chr(125);
+    chr(44);
+    name_out(put(lit,0,"chat"));
+    chr(123);
+    name_out(put(lit,0,"large"));
+    bool_out(chatv[0]);
+    chr(44);
+    name_out(put(lit,0,"command_send"));
+    bool_out(chatv[1]);
+    chr(44);
+    name_out(put(lit,0,"plain"));
+    bool_out(chatv[2]);
+    chr(125);
+    chr(44);
+    name_out(put(lit,0,"wide"));
+    chr(34);
+    if widev==1 { o=put(out,o,"Full"); } else { o=put(out,o,"Reading"); }
+    chr(34);
+    chr(44);
+    name_out(put(lit,0,"compact"));
+    bool_out(compactv);
+    chr(44);
+    name_out(put(lit,0,"recent"));
+    bool_out(recentv);
+    chr(125);
+    return 0;
+  }
+
+  # interface_read: the store's read of interface.body (serde, then
+  # Interface::validate), written back as the store's write would.
+  proc interface_read(s,n) {
+    if n>4194304 { fail("interface: body over 4 MiB"); }
+    # The arena after the input takes a copy of the body and its decoded
+    # strings, each at most n bytes.
+    if used+2*n+64>len(inp) { fail("interface: text arena full"); }
+    # The body must be one JSON value with only white space around it.
+    # Decoded as member v of an object, the value starts at the first
+    # byte that is not white space, and json copies it into the arena, so
+    # its length must be that of the trimmed body.
+    if put(wrap,0,"{")!=1 { return 0; }
+    wrap[1]=34;
+    wrap[2]=118;
+    wrap[3]=34;
+    wrap[4]=58;
+    copybytes(wrap,5,inp,s,n);
+    wrap[5+n]=125;
+    cursor[0]=used;
+    try let k=json(whole,inp,cursor,wrap,0,n+6) else { return invalid_json(); }
+    var kind=0;
+    var vl=0;
+    borrow w = whole {
+      kind=w[0].v.kind;
+      vl=w[0].v.length;
+    }
+    copybytes(src,0,inp,s,n);
+    let a=jws(0,n);
+    var b=n;
+    while b>a && (src[b-1]==32 || src[b-1]==9 || src[b-1]==10 || src[b-1]==13) { b=b-1; }
+    if k!=1 || (kind!=5 && kind!=6) || vl!=b-a { return invalid_json(); }
+    npairs=0;
+    npresets=0;
+    if jinterface(a,b)<0 { return invalid_json(); }
+    var t=0;
+    while t<4 {
+      set_keys(t);
+      t=t+1;
+    }
+    if interface_ok()==1 { interface_out(); }
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -1925,7 +2452,8 @@ task {
     if id==16 { return quote_location(); }
     if id==17 { return quote_prefix(); }
     if id==18 { return providers_file(fs[0],fl[0],fs[1],fl[1]); }
-    return model_args();
+    if id==19 { return model_args(); }
+    return interface_read(fs[0],fl[0]);
   }
 
   proc main() {
@@ -1953,6 +2481,7 @@ task {
     if is(name,m,"quote_prefix") { id=17; fields=35; }
     if is(name,m,"providers_file") { id=18; fields=2; text=0; }
     if is(name,m,"model_args") { id=19; fields=5; }
+    if is(name,m,"interface_read") { id=20; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");
