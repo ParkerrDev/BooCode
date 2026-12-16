@@ -1,0 +1,2 @@
+{"event":"error","message":"Invalid JSON: number out of range at line 1 column 22"}
+{"event":"sent","text":"{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}"}

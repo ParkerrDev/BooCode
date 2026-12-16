@@ -3,6 +3,7 @@
 with the reference the Rust code produced (see src/provider/kern_reference.rs).
 
 Usage: compare.py [--codex] RUNNER [NAME...]
+       compare.py --serde CHECKER
 
 Set KERN_PROVIDER_SEEDS to a list of chunking seeds (default "a b c"):
 every transcript runs once per seed, split into different chunks.
@@ -16,7 +17,11 @@ With --codex the scripts under transcripts/codex run as a fake Codex app
 server. Its log of the request lines the runner sent is appended as "sent"
 events, with the project folder written as @ROOT@, as the reference does.
 A script whose case has "kern": "refuse" must instead end with status 2
-and a message, because P3's error text there comes from serde_json.
+and a message.
+
+With --serde, CHECKER (serde_main.kn) reads every text in serde/inputs.jsonl
+and must print "ok" or serde_json's message for each, as the Rust reference
+in reference/serde.jsonl records P3 reporting it.
 """
 import concurrent.futures
 import json
@@ -161,9 +166,35 @@ def first_difference(want, got):
     return "  identical lines"
 
 
+def serde(checker):
+    """Compare the serde_json message check with reference/serde.jsonl."""
+    with open(os.path.join(here, "serde", "inputs.jsonl"), encoding="utf-8") as f:
+        texts = [json.loads(line) for line in f]
+    with open(os.path.join(here, "reference", "serde.jsonl"), encoding="utf-8") as f:
+        expected = [json.loads(line) for line in f]
+    if len(texts) != len(expected):
+        sys.exit("serde/inputs.jsonl and reference/serde.jsonl differ in length")
+    framed = b"".join(str(len(t.encode())).encode() + b"\n" + t.encode() for t in texts)
+    done = subprocess.run([checker], input=framed, capture_output=True, timeout=120)
+    got = done.stdout.decode().split("\n")[:-1]
+    if done.returncode != 0 or len(got) != len(texts):
+        sys.exit(f"the checker failed: status {done.returncode}, {done.stderr.decode()!r}")
+    failures = 0
+    for text, want, line in zip(texts, expected, got):
+        have = "ok" if line == "ok" else "Invalid JSON: " + line
+        if have != want:
+            failures += 1
+            if failures <= 20:
+                print(f"{text[:200]!r}: expected {want!r}, got {have!r}")
+    print(f"{len(texts) - failures} of {len(texts)} texts get serde_json's message")
+    sys.exit(1 if failures else 0)
+
+
 def main():
     global codex
     argv = sys.argv[1:]
+    if argv and argv[0] == "--serde":
+        serde(argv[1])
     if argv and argv[0] == "--codex":
         codex = True
         argv = argv[1:]

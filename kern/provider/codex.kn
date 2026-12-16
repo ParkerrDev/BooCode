@@ -15,8 +15,9 @@
 # it starts a thread and a turn with the prompt, refuses every request the
 # server makes, and turns the notices into thread events. Every event is
 # written to standard output as one JSON object per line, ending with the
-# reply or the error that P3 would show. Append text/props/white_space.kn
-# from the Kern tree before this file.
+# reply or the error that P3 would show. Put text/props/white_space.kn from
+# the Kern tree and pow10.kn before this file, and splice serde.kn in place
+# of its marker.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
@@ -142,6 +143,7 @@ task {
   var cat;
   # Whether the last symbol or leaf lookup found one.
   var hit;
+  # serde.kn
 
   # ---- Places in strs ----
 
@@ -973,11 +975,18 @@ task {
   # One line: a request from the server, a response or a notice. Lines
   # that are valid JSON but not objects are notices about nothing.
   proc handle(at, n) {
+    # serde_json reads the line as a Value first and reports its first
+    # syntax error.
+    if sj_check(at, n) != 0 {
+      fault_b = sj_message(at);
+      fault = 16;
+      return 16;
+    }
     cursor1[0] = 0;
     try let k = json(line, arena, cursor1, data, at, n) else {
       if errno() == 74 { return 0; }
       if errno() == 28 { quit(); fail("a line does not fit the text arena"); }
-      quit(); fail("a line is not JSON; P3 then reports serde_json's message, which this runner does not reproduce");
+      quit(); fail("the decoder rejects a line serde_json reads");
     }
     var i = at;
     while data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13 { i = i + 1; }
@@ -1101,6 +1110,11 @@ task {
     if fault == 15 && fault_a == 2 { m = put(otext, e, "Could not launch Codex in this project: No such file or directory (os error 2)"); }
     if fault == 15 && fault_a == 13 { m = put(otext, e, "Could not launch Codex in this project: Permission denied (os error 13)"); }
     if fault == 15 && fault_a != 2 && fault_a != 13 { quit(); fail("Codex could not be started"); }
+    if fault == 16 {
+      m = put(otext, e, "Invalid JSON: ");
+      copybytes(otext, m, sj_text, 0, fault_b);
+      m = m + fault_b;
+    }
     outrec[0].event.start = 0;
     outrec[0].event.length = e;
     outrec[0].message.start = e;

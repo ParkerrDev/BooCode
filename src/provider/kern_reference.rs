@@ -7,7 +7,8 @@
 //! through the whole `execute` path instead, in a child test process.
 //! Scripts under `transcripts/codex` drive `codex::communicate` against a
 //! fake app server, and their reference also holds every request line the
-//! client sent.
+//! client sent. `reference/serde.jsonl` holds what P3 reports for each text
+//! in `serde/inputs.jsonl` when a Codex event line holds it.
 use super::{arguments, codex, communicate, execute, native::Format};
 use crate::{Output, Store, Tool, ToolState, run::Request, statistics::ModelUsage, turn::Watch};
 use serde_json::Value;
@@ -23,6 +24,8 @@ const MAX_CASES: usize = 1024;
 const MAX_STRINGS: usize = 1 << 20;
 /// Longer strings are written as their length and FNV-1a hash.
 const LONG: usize = 4096;
+/// The most texts the `serde_json` message check reads.
+const MAX_TEXTS: usize = 1 << 14;
 /// The ignored test that runs one cancelled turn.
 const CHILD: &str = "provider::kern_reference::cancelled_turn";
 /// How long to wait, in 10 ms steps, for the fake to stop and wait.
@@ -518,6 +521,29 @@ async fn codex_runs_match_the_kern_reference() -> anyhow::Result<()> {
         let reference = named(&root.join("reference/codex"), &script)?;
         settle(&lines, &reference, writing(), &mut mismatched)?;
     }
+    anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
+    Ok(())
+}
+
+/// What P3 reports for each text in `serde/inputs.jsonl` when an event line
+/// holds it: `ok` for JSON, otherwise `serde_json`'s message.
+#[test]
+fn serde_messages_match_the_kern_reference() -> anyhow::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("kern/provider");
+    let inputs = std::fs::read_to_string(root.join("serde/inputs.jsonl"))?;
+    let mut lines = Vec::new();
+    for line in inputs.lines().take(MAX_TEXTS) {
+        let text: String = serde_json::from_str(line)?;
+        let result = match serde_json::from_str::<Value>(&text) {
+            Ok(_) => "ok".to_owned(),
+            Err(e) => crate::Error::from(e).to_string(),
+        };
+        lines.push(serde_json::to_string(&result)?);
+    }
+    anyhow::ensure!(lines.len() < MAX_TEXTS, "too many texts");
+    let mut mismatched = Vec::new();
+    let reference = root.join("reference/serde.jsonl");
+    settle(&lines, &reference, writing(), &mut mismatched)?;
     anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
     Ok(())
 }

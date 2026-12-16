@@ -9,9 +9,17 @@ python3 "$here/pow10.py" --check
 cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/claude.kn" > "$build/claude.kn"
 rm -f "$build/claude"
 "$KERN" build "$build/claude.kn" --io --spawn -o "$build/claude"
-cat "$KERN_TREE/text/props/white_space.kn" "$here/codex.kn" > "$build/codex.kn"
+# serde.kn goes inside a task, in place of its marker line.
+splice() {
+  sed -e '/^  # serde.kn$/{r '"$here/serde.kn" -e 'd}' "$1"
+}
+{ cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/codex.kn"; } > "$build/codex.kn"
 rm -f "$build/codex"
 "$KERN" build "$build/codex.kn" --io --spawn -o "$build/codex"
+{ cat "$here/pow10.kn"; splice "$here/serde_main.kn"; } > "$build/serde.kn"
+rm -f "$build/serde"
+"$KERN" build "$build/serde.kn" --io -o "$build/serde"
+python3 "$here/compare.py" --serde "$build/serde"
 python3 "$here/compare.py" "$build/claude"
 python3 "$here/compare.py" --codex "$build/codex"
 # Every run, refused ones included, must have stopped its provider.
