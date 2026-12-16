@@ -32,8 +32,9 @@ def composer_parts():
     reply = change(reply, "copybytes(reply_quote, n, ar,", "copybytes(reply_quote, n, page_text,")
     storage = (desktop / "editor_storage.kn").read_text()
     fields = section(storage, "  buf changes[", "  # Optional in-memory")
+    fields = change(fields, "buf edit_shadow[4194304]", "buf edit_shadow[524288]")
     editor = (desktop / "editor.kn").read_text()
-    undo = section(editor, "  proc clear_edits(", "  # Another editor")
+    undo = section(editor, "  proc trim_shadow(", "  # Another editor")
     undo = change(undo, "    reset_column(r);\n", "")
     undo += editor[editor.index("  proc reserve_edit("):]
     undo = change(undo, section(undo, "    let cell = draft_cell(r);", "    if kind == 0"),

@@ -5,6 +5,9 @@
   words edit_count[4];
   words edit_cursor[4];
   words edit_run[4];
+  # One arena-sized draft per pane, excluded from handover.
+  buf edit_shadow[4194304];
+  words edit_length[4];
   # Optional in-memory handover, never part of the recovery snapshot.
   buf edit_wire[4208744];
   var live_base;

@@ -8,12 +8,40 @@
     return 0;
   }
 
+  proc trim_shadow(r, n) {
+    let base = r * (len(edit_shadow) / 4);
+    var i = n;
+    while i < edit_length[r] {
+      edit_shadow[base+i] = 0;
+      i = i + 1;
+    }
+    edit_length[r] = n;
+    return 0;
+  }
+
   proc clear_edits(r) {
     reset_column(r);
+    trim_shadow(r, 0);
     edit_count[r] = 0;
     edit_cursor[r] = 0;
     edit_run[r] = 0;
     change_at[r * 129] = r * 1052160;
+    return 0;
+  }
+
+  proc remember_edit(r, n) {
+    trim_shadow(r, n);
+    copybytes(edit_shadow, r * (len(edit_shadow) / 4), gb_text, 0, n);
+    return 0;
+  }
+
+  # Like Rune history_current, reject replacements outside the splice.
+  proc validate_edits(r, n) {
+    if edit_count[r] == 0 { return 0; }
+    if n != edit_length[r] ||
+       cmpbytes(edit_shadow, r * (len(edit_shadow) / 4), gb_text, 0, n) != 0 {
+      return clear_edits(r);
+    }
     return 0;
   }
 
@@ -71,16 +99,20 @@
   proc recall_edit(r, redo) {
     reset_column(r);
     edit_run[r] = 0;
-    let i = edit_cursor[r] + redo - 1;
-    if i < 0 || i >= edit_count[r] { return 0; }
-    let at = change_at[r * 129 + i];
+    if edit_count[r] == 0 { return 0; }
     let cell = draft_cell(r);
     let n = cb[cell];
     copybytes(gb_text, 0, ar, ca[cell], n);
+    validate_edits(r, n);
+    if edit_count[r] == 0 { return 0; }
+    let i = edit_cursor[r] + redo - 1;
+    if i < 0 || i >= edit_count[r] { return 0; }
+    let at = change_at[r * 129 + i];
     let next = patch_edit(at, n, redo);
     if next < 0 { return clear_edits(r); }
     if fits_edit(r, next) == 0 { return 0; }
     if base_ap + next > len(ar) { fail("draft exceeds arena"); }
+    remember_edit(r, next);
     copybytes(ar, base_ap, gb_text, 0, next);
     ca[cell] = base_ap;
     cb[cell] = next;
@@ -147,6 +179,8 @@
     store32(changes, at+24, next);
     copybytes(changes, at+28, gb_text, p, removed);
     copybytes(changes, at+28+removed, ar, base_ap+p, added);
+    trim_shadow(r, size_);
+    copybytes(edit_shadow, r * (len(edit_shadow) / 4), ar, base_ap+0, size_);
     return 0;
   }
 
@@ -158,10 +192,11 @@
     let s = ca[cell];
     let n = cb[cell];
     if kind == 0 { edit_run[r] = 0; }
+    copybytes(gb_text, 0, ar, s, n);
+    validate_edits(r, n);
     if removed == added && cmpbytes(ar, s+start, ar, base_ap+start, added) == 0 {
       return 0;
     }
-    copybytes(gb_text, 0, ar, s, n);
     var a = anchors[r];
     var b = carets[r];
     var old = n;

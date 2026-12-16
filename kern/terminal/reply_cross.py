@@ -16,7 +16,7 @@ def probe():
     source = program()
     fields = section(source, "  buf reply_quote[", "  var insert_n;")
     scalar = section(source, "  proc scalar(i)", "  proc unsafe_char(")
-    history = section(source, "  proc clear_edits(", "  proc shift_edits(")
+    history = section(source, "  proc trim_shadow(", "  proc undo_apply(")
     quote = section(source, "  proc reply_start(", "  proc reply_check(")
     return """include "text/props/white_space.kn"
 task {
@@ -82,10 +82,26 @@ task {
     let at=change_at[3*129];
     copybytes(undo_text,0,gb_text,base,size+n);
     emit(size+n,size+n,size+n);
+    validate_edits(3,size+n);
+    if edit_count[3]!=1 { fail("missing draft guard"); }
     let old=patch_edit(at,size+n,0);
+    remember_edit(3,old);
     emit(load32(draft_changes,at+16),load32(draft_changes,at+20),old);
     let caret=load32(draft_changes,at+24);
-    return emit(caret,caret,patch_edit(at,old,1));
+    let restored=patch_edit(at,old,1);
+    remember_edit(3,restored);
+    emit(caret,caret,restored);
+    # Closing the previous pane must preserve the whole draft guard.
+    shift_edits(2);
+    validate_edits(2,restored);
+    if edit_count[2]!=1 { fail("lost history on pane close"); }
+    if size>0 {
+      # The original suffix is outside the newly inserted quote.
+      undo_text[n]=255-undo_text[n];
+      validate_edits(2,restored);
+      if edit_count[2]!=0 || edit_count[3]!=1 { fail("stale pane history"); }
+    }
+    return 0;
   }
 }
 """

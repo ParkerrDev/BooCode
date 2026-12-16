@@ -34,6 +34,8 @@
       change_at[to+i]=change_at[from_+i]-1052160;
       i=i+1;
     }
+    trim_shadow(p,edit_length[p+1]);
+    copybytes(edit_shadow,p*131072,edit_shadow,(p+1)*131072,edit_length[p]);
     edit_run[p]=edit_run[p+1];
     edit_cursor[p]=edit_cursor[p+1];
     edit_count[p]=count;
@@ -47,12 +49,16 @@
       return 0;
     }
     edit_run[p]=0;
+    if edit_count[p]==0 { notice=52+redo; return 0; }
+    copybytes(undo_text,0,gb_text,p*131072,sizes[p]);
+    validate_edits(p,sizes[p]);
+    if edit_count[p]==0 { notice=52+redo; return 0; }
     let i=edit_cursor[p]+redo-1;
     if i<0 || i>=edit_count[p] { notice=52+redo; return 0; }
     let at=change_at[p*129+i];
-    copybytes(undo_text,0,gb_text,p*131072,sizes[p]);
     let next=patch_edit(at,sizes[p],redo);
     if next<0 { notice=52+redo; return clear_edits(p); }
+    remember_edit(p,next);
     copybytes(gb_text,p*131072,undo_text,0,next);
     sizes[p]=next;
     marks[p]=load32(draft_changes,at+16+8*redo);

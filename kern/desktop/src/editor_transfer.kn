@@ -15,6 +15,11 @@
     var p = 8;
     var r = 0;
     while r < tb_rows[st_panes] {
+      if edit_count[r] > 0 {
+        let cell = draft_cell(r);
+        copybytes(gb_text, 0, ar, ca[cell], cb[cell]);
+        validate_edits(r, cb[cell]);
+      }
       let first = r * 129;
       let size_ = change_at[first+edit_count[r]] - change_at[first];
       store64(edit_wire, p, u64(pane_thread(r)));
@@ -67,6 +72,7 @@
     let cell = draft_cell(r);
     var n = cb[cell];
     copybytes(gb_text, 0, ar, ca[cell], n);
+    if redo == 1 && edit_count[r] > 0 { remember_edit(r, n); }
     var i = edit_cursor[r] + redo - 1;
     while i >= 0 && i < edit_count[r] {
       let at = change_at[r*129+i];

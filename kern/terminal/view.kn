@@ -375,6 +375,7 @@
       i=i+1;
     }
     pane_count=pane_count-1;
+    clear_edits(pane_count);
     if active>0 { active=active-1; }
     return 0;
   }
