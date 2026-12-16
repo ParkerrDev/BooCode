@@ -1,0 +1,7 @@
+{
+ "args": [
+  "-p",
+  "--model",
+  "claude-opus-test"
+ ]
+}

@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Stand in for the Claude Code command line by replaying a recorded transcript.
+
+FAKE_TRANSCRIPT names a .jsonl file. A .case file beside it may hold a JSON
+object with these optional keys:
+
+  args       arguments expected before the stream-json flags (default ["-p"])
+  prompt     the exact standard input expected (default "Say hello.")
+  times      how many times the prompt repeats (default 1)
+  unread     true to leave standard input unread
+  expand     [[marker, text, count], ...] replaces each marker with text*count
+  repeat     [[line, count], ...] repeats line number `line` (from 0) count times
+  stderr     text written to standard error after the stream
+  diag       [text, count] writes text*count to standard error first
+  exit       exit status (default 0)
+  signal     a signal number to stop with instead of exiting
+  seed       seed for the chunk sizes (default the transcript name)
+  chunk      largest chunk in bytes (default 700)
+
+The stream is written in chunks of random size, so lines arrive split. A
+caller that sends different arguments or a different prompt gets status 97
+or 98 and a message on standard error. Live accounts are never involved.
+"""
+import json
+import os
+import random
+import signal
+import sys
+
+FLAGS = ["--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+
+
+def load(path):
+    case = path[: -len(".jsonl")] + ".case"
+    if not os.path.exists(case):
+        return {}
+    with open(case, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def stream(path, case):
+    with open(path, "rb") as f:
+        data = f.read()
+    for marker, text, count in case.get("expand", []):
+        data = data.replace(marker.encode(), text.encode() * count)
+    if case.get("repeat"):
+        lines = data.split(b"\n")
+        for index, count in sorted(case["repeat"], reverse=True):
+            lines[index:index + 1] = [lines[index]] * count
+        data = b"\n".join(lines)
+    return data
+
+
+def main():
+    path = os.environ["FAKE_TRANSCRIPT"]
+    case = load(path)
+    want = case.get("args", ["-p"]) + FLAGS
+    if sys.argv[1:] != want:
+        sys.stderr.write(f"fake claude: arguments {sys.argv[1:]!r}, expected {want!r}\n")
+        sys.exit(97)
+    if not case.get("unread"):
+        got = sys.stdin.buffer.read()
+        if got != case.get("prompt", "Say hello.").encode() * case.get("times", 1):
+            sys.stderr.write(f"fake claude: prompt of {len(got)} bytes differs\n")
+            sys.exit(98)
+    if "diag" in case:
+        text, count = case["diag"]
+        try:
+            sys.stderr.buffer.write(text.encode() * count)
+            sys.stderr.flush()
+        except BrokenPipeError:
+            pass
+    data = stream(path, case)
+    rng = random.Random(case.get("seed", os.path.basename(path)))
+    top = case.get("chunk", 700)
+    out = sys.stdout.buffer
+    at = 0
+    try:
+        while at < len(data):
+            n = rng.randint(1, top)
+            out.write(data[at:at + n])
+            out.flush()
+            at += n
+    except BrokenPipeError:
+        sys.exit(0)
+    if "stderr" in case:
+        sys.stderr.write(case["stderr"])
+        sys.stderr.flush()
+    if "signal" in case:
+        os.kill(os.getpid(), case["signal"])
+    sys.exit(case.get("exit", 0))
+
+
+main()

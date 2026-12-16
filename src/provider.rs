@@ -3,6 +3,8 @@ mod brainshell;
 mod codex;
 pub(crate) mod discovery;
 mod grok;
+#[cfg(test)]
+mod kern_reference;
 mod native;
 mod structured;
 use crate::{Error, Output, Result, check, run::Request};

@@ -1,0 +1,4 @@
+{"event":"usage","rows":1}
+{"event":"model_usage","uncached":4,"cached":0,"cache_write":0,"output":5,"reasoning":0,"cost":4598175219545276416}
+{"event":"confirmed","text":"Hi"}
+{"event":"reply","text":"Hi"}

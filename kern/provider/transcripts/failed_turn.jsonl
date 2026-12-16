@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-test","tools":["Read","Bash"]}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}}
+{"type":"result","subtype":"error_max_turns","is_error":false,"duration_ms":1200,"result":"Error","session_id":"s1"}

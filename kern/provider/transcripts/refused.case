@@ -1,0 +1,3 @@
+{
+ "stderr": "note\r\npermission required: Bash(rm -rf /tmp/x) cannot ask for approval in this mode\nlater\n"
+}

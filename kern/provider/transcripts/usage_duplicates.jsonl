@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-test","tools":["Read","Bash"]}
+{"type":"result","subtype":"success","result":"ok","modelUsage":{"b":{"inputTokens":1,"outputTokens":1},"a":{"inputTokens":2,"outputTokens":2,"costUSD":0.25},"b":{"inputTokens":3,"outputTokens":3,"costUSD":0.75},"\u0061":{"inputTokens":4,"outputTokens":4}},"modelUsage":{"c":{"inputTokens":9,"outputTokens":9},"a":{"inputTokens":5,"outputTokens":5},"\u0061":{"inputTokens":6,"outputTokens":6,"costUSD":2}}}

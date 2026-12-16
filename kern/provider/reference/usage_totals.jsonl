@@ -1,0 +1,6 @@
+{"event":"context","tokens":113}
+{"event":"preview","text":"Hi"}
+{"event":"usage","rows":1}
+{"event":"model_usage","model":"claude-opus-test","uncached":3,"cached":100,"cache_write":10,"output":7,"reasoning":0,"cost":4578244089034385549}
+{"event":"confirmed","text":"Hi"}
+{"event":"reply","text":"Hi"}

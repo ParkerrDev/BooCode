@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1200,"result":"Hi","session_id":"s1","modelUsage":{"x":{"inputTokens":1}},"usage":{"input_tokens":4,"output_tokens":5},"total_cost_usd":0.25}

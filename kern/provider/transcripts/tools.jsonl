@@ -1,0 +1,36 @@
+{"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-test","tools":["Read","Bash"]}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Reading."},{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"/home/x/src/main.rs"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]},"tool_use_result":{"type":"text","file":{"filePath":"/home/x/src/main.rs"}}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"false"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","content":"ok"}]},"tool_use_result":{"stdout":"","stderr":"","exitCode":1,"interrupted":false}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_3","name":"Bash","input":{"command":"true"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_3","content":"ok"}]},"tool_use_result":{"exitCode":0,"interrupted":false}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_4","name":"Bash","input":{"command":"sleep 9"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_4","content":"ok","is_error":true}]},"tool_use_result":{"interrupted":true,"exitCode":1}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_5","name":"Grep","input":{"pattern":"x"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_5","content":"ok","is_error":true}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_6","name":"Edit","input":{"file_path":"/a/b/c.rs?x=1"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_7","name":"Write","input":{"file_path":"C:\\work\\notes.txt"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_8","name":"edit","input":{"file_path":"/a/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_9","name":"write","input":{"file_path":"/a/éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_10","name":"read","input":{"file_path":"/a/dir/"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_11","name":"Read","input":{"file_path":7}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_12","name":"Read","input":{"file_path":"/a/b#c"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_13","name":"Read","input":{"file_path":"/a/‮red\u0007.txt"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_14","name":"Bash","input":{"file_path":"/a/b.txt"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_15","name":"　 Web‮Search\u0000\t\n","input":{}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_16","name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxéééééééé tail","input":{}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_17","name":"⁦⁧⁨⁩‪‫‬‭","input":{}}]}}
+{"type":"assistant","message":{"role":"assistant","content":["a string part",5,null,[1],{"type":"tool_result","tool_use_id":"x"},{"type":"text","text":"x"},{"type":"tool_use","id":"toolu_18","name":"Task","input":{"description":"sub"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_use","id":"toolu_19","name":"Read","input":{"file_path":"/x/y"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_result","tool_use_id":"toolu_20","content":"ok"}]}}
+{"type":"user","message":{"role":"user","content":["plain",{"type":"tool_result","tool_use_id":"toolu_21","content":"ok"},{"type":"tool_result","tool_use_id":"toolu_22","content":"ok"}]},"tool_use_result":{"exitCode":-3}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_23","content":"ok"}]},"tool_use_result":{"exitCode":0,"interrupted":"yes"}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_24","content":"ok","is_error":"true"}]},"tool_use_result":{"exitCode":2.0}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_25","content":"ok"}]},"tool_use_result":[1,2]}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_26","content":"ok"}]},"tool_use_result":{"exitCode":9223372036854775808}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_27","content":"ok"}]},"tool_use_result":{"exitCode":-9223372036854775808}}
+{"type":"assistant","message":{"content":"not an array"}}
+{"type":"assistant","message":[{"type":"tool_use","id":"no","name":"no"}]}
+{"type":"user","content":[{"type":"tool_result","tool_use_id":"no","content":"ok"}]}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1200,"result":"Done with tools.","session_id":"s1"}

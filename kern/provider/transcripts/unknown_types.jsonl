@@ -1,0 +1,5 @@
+{"type":"rate_limit_event","info":{}}
+{"type":"stream_event","event":{"type":"ping"}}
+{"type":"assistant"}
+{"type":"user","message":null}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1200,"result":"Hello there.","session_id":"s1"}

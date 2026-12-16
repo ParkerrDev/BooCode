@@ -1,0 +1,4 @@
+{"event":"usage","rows":1}
+{"event":"model_usage","model":"mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmméééééééééééééééééééééééééééééééééééééééééééééééééé","uncached":1,"cached":0,"cache_write":0,"output":2,"reasoning":0,"cost":0}
+{"event":"confirmed","text":"Hi"}
+{"event":"reply","text":"Hi"}

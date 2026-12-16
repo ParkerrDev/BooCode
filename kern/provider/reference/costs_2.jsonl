@@ -1,0 +1,11 @@
+{"event":"usage","rows":8}
+{"event":"model_usage","model":"c16","uncached":1,"cached":0,"cache_write":0,"output":1,"reasoning":0,"cost":9218868437227405311}
+{"event":"model_usage","model":"c17","uncached":1,"cached":0,"cache_write":0,"output":1,"reasoning":0,"cost":4845873199050653696}
+{"event":"model_usage","model":"c18","uncached":1,"cached":0,"cache_write":0,"output":1,"reasoning":0,"cost":9223372036854775808}
+{"event":"model_usage","model":"c19","uncached":1,"cached":0,"cache_write":0,"output":1,"reasoning":0,"cost":9223372036854775808}
+{"event":"model_usage","model":"c20","uncached":1,"cached":0,"cache_write":0,"output":1,"reasoning":0}
+{"event":"model_usage","model":"c21","uncached":1,"cached":0,"cache_write":0,"output":1,"reasoning":0,"cost":4936209963552724370}
+{"event":"model_usage","model":"c22","uncached":1,"cached":0,"cache_write":0,"output":1,"reasoning":0,"cost":4950912855330343670}
+{"event":"model_usage","model":"c23","uncached":1,"cached":0,"cache_write":0,"output":1,"reasoning":0,"cost":4563336225989851668}
+{"event":"confirmed","text":"ok"}
+{"event":"reply","text":"ok"}

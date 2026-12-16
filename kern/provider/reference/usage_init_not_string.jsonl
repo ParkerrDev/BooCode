@@ -1,0 +1,1 @@
+{"event":"error","message":"Provider ended (exit status: 97). fake claude: arguments ['-p', '--tools', 'x', '--model', 'kept'], expected ['-p', '--tools', 'x', '--model', 'kept', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']"}

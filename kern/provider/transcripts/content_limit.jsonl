@@ -1,0 +1,2 @@
+{"type":"assistant","message":{"content":[@T@{"type":"tool_use","id":"toolu_last","name":"Read","input":{"file_path":"/a"}},{"type":"tool_use","id":"toolu_past","name":"Read","input":{}},{"type":"tool_use","id":"toolu_past","name":"Read","input":{}},{"type":"tool_use","id":"toolu_past","name":"Read","input":{}}]}}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1200,"result":"Hello there.","session_id":"s1"}

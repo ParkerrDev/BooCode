@@ -1,0 +1,33 @@
+{"event":"tool","name":"Read","state":"running","detail":"main.rs","id":"toolu_1"}
+{"event":"tool","name":"Tool","state":"completed","detail":"","id":"toolu_1"}
+{"event":"tool","name":"Bash","state":"running","detail":"","id":"toolu_2"}
+{"event":"tool","name":"Tool","state":"failed","detail":"","id":"toolu_2"}
+{"event":"tool","name":"Bash","state":"running","detail":"","id":"toolu_3"}
+{"event":"tool","name":"Tool","state":"completed","detail":"","id":"toolu_3"}
+{"event":"tool","name":"Bash","state":"running","detail":"","id":"toolu_4"}
+{"event":"tool","name":"Tool","state":"interrupted","detail":"","id":"toolu_4"}
+{"event":"tool","name":"Grep","state":"running","detail":"","id":"toolu_5"}
+{"event":"tool","name":"Tool","state":"failed","detail":"","id":"toolu_5"}
+{"event":"tool","name":"Edit","state":"running","detail":"","id":"toolu_6"}
+{"event":"tool","name":"Write","state":"running","detail":"notes.txt","id":"toolu_7"}
+{"event":"tool","name":"edit","state":"running","detail":"","id":"toolu_8"}
+{"event":"tool","name":"write","state":"running","detail":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","id":"toolu_9"}
+{"event":"tool","name":"read","state":"running","detail":"","id":"toolu_10"}
+{"event":"tool","name":"Read","state":"running","detail":"","id":"toolu_11"}
+{"event":"tool","name":"Read","state":"running","detail":"","id":"toolu_12"}
+{"event":"tool","name":"Read","state":"running","detail":"red .txt","id":"toolu_13"}
+{"event":"tool","name":"Bash","state":"running","detail":"","id":"toolu_14"}
+{"event":"tool","name":"Web Search","state":"running","detail":"","id":"toolu_15"}
+{"event":"tool","name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxéééééé","state":"running","detail":"","id":"toolu_16"}
+{"event":"tool","name":"","state":"running","detail":"","id":"toolu_17"}
+{"event":"tool","name":"Task","state":"running","detail":"","id":"toolu_18"}
+{"event":"tool","name":"Tool","state":"failed","detail":"","id":"toolu_21"}
+{"event":"tool","name":"Tool","state":"failed","detail":"","id":"toolu_22"}
+{"event":"tool","name":"Tool","state":"completed","detail":"","id":"toolu_23"}
+{"event":"tool","name":"Tool","state":"completed","detail":"","id":"toolu_24"}
+{"event":"tool","name":"Tool","state":"completed","detail":"","id":"toolu_25"}
+{"event":"tool","name":"Tool","state":"completed","detail":"","id":"toolu_26"}
+{"event":"tool","name":"Tool","state":"failed","detail":"","id":"toolu_27"}
+{"event":"usage","rows":0}
+{"event":"confirmed","text":"Done with tools."}
+{"event":"reply","text":"Done with tools."}

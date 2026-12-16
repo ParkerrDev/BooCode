@@ -1,0 +1,3 @@
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"@A@"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"@B@"}}}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1200,"result":"Hello there.","session_id":"s1"}

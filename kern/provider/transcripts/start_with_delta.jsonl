@@ -1,0 +1,10 @@
+{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"output_tokens":1}},"delta":{"type":"text_delta","text":"lost"}}}
+{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":2}},"delta":{"type":"text_delta","text":"also lost"}}}
+{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":3}},"delta":{"type":"text_delta","text":"kept"}}}
+{"type":"stream_event","event":{"delta":{"type":"text_delta"}}}
+{"type":"stream_event","event":{"delta":{"type":"text_delta","text":5}}}
+{"type":"stream_event","event":{"delta":{"type":"text_delta","text":""}}}
+{"type":"stream_event","event":{"delta":{"type":"thinking_delta","thinking":"private"}}}
+{"type":"stream_event","delta":{"type":"text_delta","text":"top level"}}
+{"type":"stream_event","event":[{"delta":{"type":"text_delta","text":"array"}}]}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1200,"result":"Hi","session_id":"s1"}
