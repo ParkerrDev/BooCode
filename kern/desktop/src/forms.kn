@@ -277,3 +277,137 @@
     }
     return ca[at];
   }
+
+  # Writing the tables back as forms text, for a host that keeps the state
+  # between runs. out is the buffer; spill writes it to fd when full.
+  proc spill(fd) {
+    if op > len(out) - 64 {
+      write(fd, out, 0, op);
+      op = 0;
+    }
+    return 0;
+  }
+
+  # A text cell ar[s, s+n) as a JSON string.
+  proc write_text(fd, s, n) {
+    out[op] = 34;
+    op = op + 1;
+    var i = 0;
+    while i < n {
+      spill(fd);
+      let b = ar[s + i];
+      if b == 34 || b == 92 {
+        out[op] = 92;
+        out[op + 1] = b;
+        op = op + 2;
+      } else {
+        if b == 10 {
+          out[op] = 92;
+          out[op + 1] = 110;
+          op = op + 2;
+        } else {
+          if b == 9 {
+            out[op] = 92;
+            out[op + 1] = 116;
+            op = op + 2;
+          } else {
+            if b < 32 || b == 127 {
+              out[op] = 92;
+              op = put(out, op + 1, "u00");
+              out[op] = 48 + b / 16;
+              out[op + 1] = 48 + b % 16;
+              if b % 16 > 9 {
+                out[op + 1] = 87 + b % 16;
+              }
+              op = op + 2;
+            } else {
+              out[op] = b;
+              op = op + 1;
+            }
+          }
+        }
+      }
+      i = i + 1;
+    }
+    out[op] = 34;
+    op = op + 1;
+    return 0;
+  }
+
+  proc write_table(fd, t) {
+    spill(fd);
+    op = put(out, op, "table ");
+    copybytes(out, op, ar, tb_s[t], tb_n[t]);
+    op = op + tb_n[t];
+    op = put(out, op, " {");
+    out[op] = 10;
+    out[op + 1] = 32;
+    op = op + 2;
+    var c = 0;
+    while c < tb_cols[t] {
+      let h = tb_head[t] + c;
+      spill(fd);
+      out[op] = 32;
+      copybytes(out, op + 1, ar, hd_s[h], hd_n[h]);
+      op = op + 1 + hd_n[h];
+      c = c + 1;
+    }
+    out[op] = 10;
+    op = op + 1;
+    var r = 0;
+    while r < tb_rows[t] {
+      out[op] = 32;
+      op = op + 1;
+      c = 0;
+      while c < tb_cols[t] {
+        spill(fd);
+        let at = cell_at(t, r, c);
+        out[op] = 32;
+        op = op + 1;
+        if ck[at] == 0 {
+          op = putnum(out, op, ca[at]);
+        }
+        if ck[at] == 1 {
+          write_text(fd, ca[at], cb[at]);
+        }
+        if ck[at] == 2 {
+          out[op] = 126;
+          op = op + 1;
+        }
+        c = c + 1;
+      }
+      out[op] = 10;
+      op = op + 1;
+      r = r + 1;
+    }
+    spill(fd);
+    out[op] = 125;
+    out[op + 1] = 10;
+    out[op + 2] = 10;
+    op = op + 3;
+    return 0;
+  }
+
+  # Writes every table but the one named name[0, omit) to the file named by
+  # argument i.
+  proc save_tables(i, omit) {
+    try let n = arg(i, path) else {
+      fail("no file to write the state to");
+    }
+    try let fd = create(path, n, 3, 384) else {
+      fail("cannot write the state file");
+    }
+    write(1, out, 0, op);
+    op = 0;
+    var t = 0;
+    while t < tables {
+      if tb_n[t] != omit || cmpbytes(ar, tb_s[t], name, 0, omit) != 0 {
+        write_table(fd, t);
+      }
+      t = t + 1;
+    }
+    write(fd, out, 0, op);
+    op = 0;
+    close(fd);
+    return 0;
+  }

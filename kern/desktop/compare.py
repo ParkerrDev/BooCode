@@ -69,7 +69,7 @@ def kern_run(binary, state):
             records.append([struct.unpack("<f", struct.pack("<I", b))[0] for b in bits])
         elif line.startswith("H\t"):
             hits.append([int(v) for v in line.split("\t")[1:]])
-    elements = [l for l in lines if not l.startswith(("C\t", "P\t", "H\t"))]
+    elements = [l for l in lines if not l.startswith(("C\t", "P\t", "H\t", "T\t"))]
     return elements, records, hits, palette
 
 

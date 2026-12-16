@@ -15,6 +15,7 @@ task {
   include "src/emit.kn"
   include "src/color.kn"
   include "src/paint.kn"
+  include "src/draw.kn"
   include "src/hit.kn"
   include "src/press.kn"
   include "src/controls.kn"

@@ -21,12 +21,13 @@ and line it is in. The task reads a state file named on its command
 line and prints one line per element: parent, role, key, the rounded box in
 64ths of a point and, for a wrapping text, its widest line. `compare.py`
 rebuilds Rune's element paths from those lines and compares the boxes and
-widths with the reference.
+widths with the reference. The same task runs the window (see Running
+window).
 
 | Fragment | Ported from | What it does |
 | --- | --- | --- |
 | `store.kn` | | Globals: the text arena, state tables, faces, the node arrays |
-| `forms.kn` | | Reads forms tables in text (integers, JSON strings, `~`) at run time |
+| `forms.kn` | | Reads forms tables in text (integers, JSON strings, `~`) at run time, and writes them back |
 | `state.kn` | | Looks up the state tables and their cells by name |
 | `text.kn` | rune-text `measure`, `text_width` | Run widths from frozen advances and pair adjustments, rich runs, greedy line breaking |
 | `tree.kn` | `rune::El` builders | The element tree in preorder arrays, setters, text styles |
@@ -35,6 +36,7 @@ widths with the reference.
 | `theme.kn` | `appearance.rs` `palette` and its theme file parser | The built-in palettes, and the palette of an Omarchy `colors.toml` the state carries in a `theme_file` table |
 | `color.kn` | rune-core `Color` (`srgb`, `alpha`, `mix`, sRGB transfer), `theme.rs` `Colors::current` | Color slots in linear light and the palette's |
 | `paint.kn` | rune `paint/build/primitives.rs` (fill and border), `bands.rs` (rings), `helpers.rs` (caret) | The rect instances of every box that fills or strokes, in paint order, with their clips |
+| `draw.kn` | rune paint's text pass, up to the glyphs | Each text's laid out lines as runs of one face, for a host to draw |
 | `hit.kn` | rune `pick.rs` `element_at_with` with `Pick::interactive` | The topmost element taking pointer input at each point of the grid |
 | `press.kn` | `main.rs` `Action::ToggleSidebar` and `Action::Fold`; `sidebar.rs` `fold_project`; rune `press.rs` `apply_press_focus` | Picks a state's press, applies its action and the focus change, and the view is built again |
 | `controls.kn` | `controls.rs` | `button`, `small`, `named`, `scroll` |
@@ -136,6 +138,33 @@ where Rune calls `powf`). `compare.py --paint OUT` writes the records for
 no glyph rasterizer, so a frame of the window's own records shows its boxes
 only.
 
+## Running window
+
+```sh
+python3 build.py --window
+build/window build/desktop reference/chat-black.kn ../../desktop/assets/InterVariable.ttf
+```
+
+`host/window.c` is a GTK 4 window, trusted and thin (about 280 lines of C).
+For each frame it runs `build/desktop STATE NEXT WIDTH HEIGHT`: Kern lays
+out the window at the window's size, applies a press if the state holds
+one, prints its rect records (`P`) and text runs (`T`: place, face, color,
+clip and bytes), and writes the state back to `NEXT`, which becomes the
+state. The host fills and strokes the rects with Cairo, draws the runs with
+Pango in the desktop's own Inter, and turns a click into a press table
+appended to the state. A run takes about 9 ms. The host copies the state
+file it is given into a temporary folder and never changes the original.
+
+Run on a desk, it showed the chat sample laid out at the desk's size,
+folded and unfolded a project and hid and showed the sidebar, with the
+composer losing focus on each press as Rune's does. `./check` covers what
+the host relies on: the boxes, colors and rects, and the state written
+back (unchanged without a press; after a press, a state that lays out as
+Rune did after it). The host draws no icons or brand mark (Kern does not
+know yet which icon a node shows), no ellipsis on truncated text, no
+placeholder in an empty composer, no hover or pressed looks, and takes no
+keyboard input; its glyphs are Pango's, not Rune's.
+
 ## Ported
 
 | Region | Rust source replaced | Check |
@@ -150,6 +179,7 @@ only.
 | Drawing a frame from Rune's paint instances | the GPU renderer, through Kern's `rune/paint` | `P3_KERN_FRAMES=... ./check`, every pixel within 2 in linear light |
 | Hit testing | rune `pick.rs` interactive picking; the presses, drags, focus and selectable text the ported views attach | `./check`, all 19,824 grid points (chat) and 6,800 (compact) |
 | Text and icon colors | the `.color` of each ported text and `Icon::draw`; `identity.rs` monogram foreground; `theme.rs` `Colors::ink`; rune-core `Color::luminance` | `./check`, 116 of 116 (chat), 51 of 51 (compact), 53 and 95 (pressed) |
+| A running window | the desktop's window loop: Rune's frame, paint and press handling, and the state it keeps | `./check` for the state written back; by hand on a desk for the window |
 | Themes: the built-in palettes and Omarchy theme files | `appearance.rs` `palette`, `parse` | `./check`, 3 of 3 built-in palettes, 20 of 20 theme files, and each scene's palette |
 | Rect paint: fills, borders, radii, ring bands, clips, the caret | the `.fill`, `.border` and `.radius` of the ported views; rune paint `primitives.rs`, `bands.rs`, `helpers.rs` caret; rune-core `Color`; `theme.rs` | `./check`, 25 of 27 rects (chat) and 12 of 14 (compact) |
 | Actions: hiding the sidebar, folding a project, the blur a press causes | `main.rs` `Action::ToggleSidebar`, `Action::Fold`; `sidebar.rs` `fold_project`, `projects`; rune `press.rs` `apply_press_focus` | `./check`, `press-sidebar` (133 boxes, 14 of 16 rects) and `press-fold` (234 boxes, 22 of 24 rects), all hit points |
@@ -165,8 +195,8 @@ nothing yet), hover and pressed looks, inline
 code backgrounds (they need each run's place in its line and the mono
 face's vertical metrics), the caret past a draft's start, which icon each
 icon node shows, glyph placement within a line (Kern has no glyph
-rasterizer; text colors are checked, positions only as boxes), and a
-running window.
+rasterizer; text colors are checked, positions only as boxes), and in the
+running window icons, ellipses, placeholders, hover and keyboard input.
 Text wraps at spaces only, where Rune's `wrap_anywhere` also breaks inside
 a word too wide for its line.
 
@@ -179,10 +209,11 @@ a word too wide for its line.
 | No imports between Kern files | `build.py` joined the fragments into one task | Closed in Kern: `include` (`docs/include.md`) |
 | No text cells in native tables | `forms.kn` reads the state file at run time | The store agent is making forms tables native; read from its work when it lands |
 | No text shaping or font files | Advances and pairs frozen from Rune | Rune agent |
-| No glyph rasterizer, so the window cannot draw its own text or icons | Rects only; Rune's frames for the rest | Rune agent |
+| No glyph rasterizer, so the window cannot draw its own text or icons | The host draws Kern's text runs with Pango; icons are not drawn; render checks use Rune's frames | Rune agent |
+| Stream and session tasks (`--stream`, native `--session`) reject `put`, `putnum`, `cmpbytes`, `findbyte`, `countbyte`, `parse64` and `fail` (E70), so the desktop task cannot stay alive across frames | The host runs the `--io --files` task once a frame and the task writes its state back to a file | Core agent (byte strings) |
 | No `pow`, `exp` or `log` for floats in tasks | `color.kn` takes fifth and cube roots by Newton's method, which can differ from `powf` in the last bits | Open |
 | A reserved word used as a name (`open`, `number`, `target`, `table`, `icon`, `layout`, `close`) reports only `E03 expected a name` | Renamed | Open |
-| A procedure call standing as a statement that returns nonzero compiles, then fails at run time as `task failed (I/O, range or overflow)` with no location | Assign the result; found by bisecting with `warn` | Open |
+| A procedure call standing as a statement that returns nonzero compiles, then fails at run time with no location (now `procedure called as a statement returned nonzero`) | Assign the result or test it | Open: the message is clearer, the location still missing |
 | Run-time failures name no procedure or line | `warn` markers in a scratch copy | Open |
 | The CPU renderer blends in linear light only; the desktop blends in encoded sRGB | `render.py` moves colors into linear light; blended pixels differ | Rune agent (`rune/paint`, listed as open in its README) |
 | The CPU renderer rejects a frame when width times height times records passes 2^26 (a 1420 by 900 frame, 52 records) | `render.py` draws 128 point tiles | Open |

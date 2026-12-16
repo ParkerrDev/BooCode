@@ -63,6 +63,12 @@
       return check_themes();
     }
     state_tables();
+    # A host's run: desktop STATE NEXT WIDTH HEIGHT, the window's size in
+    # thousandths of a point; the state after any press goes to NEXT.
+    if argc() > 4 {
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "width")))] = arg.i64(path, 3);
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "height")))] = arg.i64(path, 4);
+    }
     palette();
     palette_line();
     base_ap = ap;
@@ -72,5 +78,10 @@
     }
     emit();
     paint();
+    draw_texts();
+    if argc() > 2 {
+      flush();
+      return save_tables(2, put(name, 0, "press"));
+    }
     return hits();
   }

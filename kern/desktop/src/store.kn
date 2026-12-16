@@ -92,6 +92,16 @@
   var made;
   var widest:f32;
   var tall:f32;
+  # Each face's size and weight in thousandths and whether it is mono
+  # (reference/fonts.kn faces), for the text runs a host draws.
+  words fsize[16];
+  words fweight[16];
+  words fmono[16];
+  # While drawing (draw.kn), each line wrapping notes is printed as text
+  # runs of node dnode.
+  var drawing;
+  var dnode;
+  var dtall:f32;
   # The arena end once the state is read, where each build starts again.
   var base_ap;
   # The timeline box of the first build, which the turn map reads as the

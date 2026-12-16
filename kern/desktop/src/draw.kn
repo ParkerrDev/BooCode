@@ -1,0 +1,41 @@
+  # What a host needs to draw the window beyond the rect records: each
+  # text's lines as runs of one face, placed where the layout put them.
+  # Glyphs, which Rune rasterizes, are the host's to draw.
+
+  # The hard lines of a text that does not wrap.
+  proc note_lines(s, n, f) {
+    var p = s;
+    let end = s + n;
+    while p <= end {
+      var q = p;
+      while q < end && ar[q] != 10 {
+        q = q + 1;
+      }
+      note_line(p, q - p, f);
+      p = q + 1;
+    }
+    return 0;
+  }
+
+  # Prints the text runs of every text and text box with a color (after
+  # clips()).
+  proc draw_texts() {
+    drawing = 1;
+    var n = 0;
+    while n < nodes {
+      if (nrole[n] == 2 || nrole[n] == 5) && ntext_n[n] > 0 && nink[n] >= 0 && nfw[n] > f32(0) && nfh[n] > f32(0) {
+        dnode = n;
+        dtall = f32(0);
+        if nwrap[n] == 1 {
+          if wrap_lines(ntext_s[n], ntext_n[n], nface[n], nfw[n] - npl[n] - npr[n]) == 0 {
+            fail("a wrapping text has no lines");
+          }
+        } else {
+          note_lines(ntext_s[n], ntext_n[n], nface[n]);
+        }
+      }
+      n = n + 1;
+    }
+    drawing = 0;
+    return 0;
+  }

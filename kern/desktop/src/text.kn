@@ -161,7 +161,88 @@
     return countbyte(ar, s, n, 10) + 1;
   }
 
+  proc bits_field(v: f32) {
+    out[op] = 9;
+    return putnum(out, op + 1, i64(to_bits(v)));
+  }
+
+  # A text run a host draws: T, then x, y, width and line height, the
+  # face's size, weight and mono flag, the color, the clip (binary32 bit
+  # patterns but the face's integers), then the run's bytes.
+  proc draw_run(s, n, face, x: f32, y: f32, h: f32) {
+    if op > len(out) - 8192 - n {
+      write(1, out, 0, op);
+      op = 0;
+    }
+    let c = nink[dnode];
+    out[op] = 84;
+    op = op + 1;
+    op = bits_field(x);
+    op = bits_field(y);
+    op = bits_field(f32(span(s, n, face)));
+    op = bits_field(h);
+    out[op] = 9;
+    op = putnum(out, op + 1, fsize[face]);
+    out[op] = 9;
+    op = putnum(out, op + 1, fweight[face]);
+    out[op] = 9;
+    op = putnum(out, op + 1, fmono[face]);
+    op = bits_field(cl_r[c]);
+    op = bits_field(cl_g[c]);
+    op = bits_field(cl_b[c]);
+    op = bits_field(cl_a[c]);
+    op = bits_field(ncx0[dnode]);
+    op = bits_field(ncy0[dnode]);
+    op = bits_field(ncx1[dnode]);
+    op = bits_field(ncy1[dnode]);
+    out[op] = 9;
+    op = op + 1;
+    var i = 0;
+    while i < n {
+      let b = ar[s + i];
+      if b == 9 || b == 10 || b == 13 {
+        out[op] = 32;
+      } else {
+        out[op] = b;
+      }
+      op = op + 1;
+      i = i + 1;
+    }
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  # The line ar[s, s+n) of node dnode, dtall points below its content top,
+  # as runs of one face each.
+  proc draw_line(s, n, f) {
+    let x0 = nfx[dnode] + npl[dnode];
+    let y = nfy[dnode] + npt[dnode] + dtall;
+    if f >= 0 {
+      dtall = dtall + nline[dnode];
+      return draw_run(s, n, f, x0, y, nline[dnode]);
+    }
+    let h = line_h(s, n, f);
+    dtall = dtall + h;
+    var p = s;
+    while p < s + n {
+      let face = rf[p];
+      var q = p;
+      while q < s + n && rf[q] == face {
+        q = q + 1;
+      }
+      if face != 15 {
+        draw_run(p, q - p, face, x0 + f32(span(s, p - s, -1)), y, h);
+      }
+      p = q;
+    }
+    return 0;
+  }
+
   proc note_line(s, n, f) {
+    if drawing == 1 {
+      draw_line(s, n, f);
+    }
     tall = tall + line_h(s, n, f);
     let w = run_width(span(s, n, f));
     if w > widest {

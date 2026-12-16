@@ -19,6 +19,29 @@ for scene in chat-black chat-light compact-black press-sidebar press-fold; do
   python3 compare.py build/desktop "reference/$scene.kn" "reference/$scene.boxes.kn" \
     --rects "reference/$scene.rects.kn" --undrawn 2 || status=1
 done
+# The state a host keeps: written back unchanged without a press, and
+# after a press, a state that lays out as Rune did after it.
+written=0
+for scene in chat-black chat-light compact-black; do
+  build/desktop "reference/$scene.kn" "build/$scene.next.kn" >/dev/null
+  if ! diff <(grep -v '^#' "reference/$scene.kn" | grep -v '^$') <(grep -v '^$' "build/$scene.next.kn") >/dev/null; then
+    echo "$scene: the state written back differs from the state read"
+    written=1
+  fi
+done
+for scene in press-sidebar press-fold; do
+  build/desktop "reference/$scene.kn" "build/$scene.next.kn" >/dev/null
+  python3 compare.py build/desktop "build/$scene.next.kn" "reference/$scene.boxes.kn" \
+    --rects "reference/$scene.rects.kn" --undrawn 2 >/dev/null || {
+    echo "$scene: the state written after the press does not lay out as Rune did"
+    written=1
+  }
+done
+if [ $written = 0 ]; then
+  echo "states written back: 3 unchanged, 2 after a press lay out as Rune did"
+else
+  status=1
+fi
 if [ -n "${P3_KERN_FRAMES:-}" ]; then
   (cd "$KERN_TREE" && python3 -B -c "from rune.paint.build import build, unit; build(unit(), 'x86_64', '$here/build/paint')")
   for scene in chat-black chat-light compact-black; do
