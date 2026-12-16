@@ -77,7 +77,8 @@ def program():
     main = (HERE / "terminal.kn").read_text()
     # Use Rune's forward scanner without the desktop Backspace and
     # scalar-caret query procedures. Slop rejects unused procedures.
-    scan = (Path(os.environ["KERN_TREE"]) / "rune/grapheme/scan.kn").read_text()
+    rune = Path(os.environ["KERN_TREE"]) / "rune"
+    scan = runpy.run_path(str(HERE.parent / "grapheme_source.py"))["scanner"](rune)
     saved = (HERE / "saved.kn").read_text()
     divide = saved.index("  proc saved_choose(")
     calls = (

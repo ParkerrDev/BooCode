@@ -4,6 +4,7 @@ from hashlib import sha256
 from struct import pack, unpack
 import os
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -131,6 +132,7 @@ def styles():
 
 def source():
     rune = Path(os.environ["KERN_TREE"]) / "rune"
+    scan = runpy.run_path(str(HERE.parent / "grapheme_source.py"))["scanner"](rune)
     libraries = [f'include "rune/{part}.kn"' for part in (
         "ime/step", "ime/cursor", "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
         "visual/rules", "visual/layout",
@@ -168,7 +170,7 @@ def source():
                "  buf break_bytes[131072];", "  buf break_flags[131072];", "  words break_size[512];",
                "  buf atom_face[1048577];", "  buf cached_face[131072];",
                'include "rune/visual/storage.kn"',
-               'include "rune/word/storage.kn"', 'include "rune/grapheme/scan.kn"',
+               'include "rune/word/storage.kn"', scan,
                'include "rune/line/solve.kn"']
     imports.extend(f'include "rune/font/{part}.kn"' for part in (
         "sfnt", "cmap", "features", "substitute", "position", "measure", "normalize", "marks", "runs",
