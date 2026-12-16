@@ -218,20 +218,25 @@ import json
 import sys
 case = sys.stdin.read()
 texts = ["a" * 4087 + "🦀" + "b" * 70000] if case == "bytes" else ["π"] * 513
+if case == "desktop":
+    texts = ["a" * 4095 + "b"] * 511 + ["z" * 4092 + "🦀"]
 for text in texts:
     print(json.dumps(dict(type="stream_event", event=dict(delta=dict(type="text_delta", text=text)))))
 print('{"type":"result","subtype":"success","result":"confirmed"}')
 """)
     child.chmod(0o700)
-    for case, expected in (("bytes", "a" * 4087 + "🦀" + "b" * (65536-4091)), ("frames", "π" * 512)):
+    for case, expected in (("bytes", "a" * 4087 + "🦀" + "b" * (65536-4091)), ("frames", "π" * 512),
+                           ("desktop", ("a"*4095+"b")*511+"z"*4092+"🦀")):
+        option = "--desktop" if case == "desktop" else "--preview"
+        limit = 2097152 + 1025*8 if case == "desktop" else 69632
         # A file gives deterministic writable polls throughout the cap test.
         with TemporaryFile(dir=BASE) as sink:
-            p = subprocess.run([RUN, "claude", child, "5000", "--preview"], input=packet(prompt=case),
+            p = subprocess.run([RUN, "claude", child, "5000", option], input=packet(prompt=case),
                                env={}, cwd=BASE, stdout=subprocess.PIPE, stderr=sink, timeout=8)
             assert p.returncode == 0 and p.stdout.endswith(b"confirmed 9:confirmed\nidle\n")
             sink.seek(0)
-            raw = sink.read(69633)
-        assert len(raw) <= 69632
+            raw = sink.read(limit+1)
+        assert len(raw) <= limit
         pos = 0
         prefix = bytearray()
         while pos < len(raw):
@@ -243,7 +248,7 @@ print('{"type":"result","subtype":"success","result":"confirmed"}')
             prefix.extend(part)
             pos += size
         assert prefix == expected.encode(), (case, len(prefix))
-    print("ok   preview (UTF-8 frame boundary, byte and frame caps)")
+    print("ok   preview (UTF-8 frame boundary, compact caps and full 2 MiB desktop reply)")
 
 
 BASE.mkdir()

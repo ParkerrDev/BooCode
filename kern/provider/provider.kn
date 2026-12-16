@@ -43,6 +43,7 @@ task {
   words previewPipe[1];
   buf previewFrame[4096];
   var previewLeft;
+  var previewLimit;
   var timed;
   var liveTools;
   words startedAt[4096];
@@ -137,10 +138,10 @@ task {
   # 4096 bytes. On any loss, retire this channel for the rest of the run.
   proc forwardPreview(at,n) {
     var i=at;
-    while i<at+n && previewLeft>0 && previewBytes<65536 {
+    while i<at+n && previewLeft>0 && previewBytes<previewLimit {
       var k=at+n-i;
       if k>len(previewFrame)-8 { k=len(previewFrame)-8; }
-      if k>65536-previewBytes { k=65536-previewBytes; }
+      if k>previewLimit-previewBytes { k=previewLimit-previewBytes; }
       k=utf8(text,i,k)-i;
       if k<=0 || findbyte(text,i,k,0)<i+k { return 0; }
       try let ready=waitfds(previewPipe,1,1,0) else { return 0; }
@@ -153,7 +154,7 @@ task {
       previewLeft=previewLeft-1;
       i=i+k;
     }
-    if previewBytes==65536 { return 0; }
+    if previewBytes==previewLimit { return 0; }
     return previewLeft;
   }
 
@@ -520,13 +521,17 @@ task {
     try let now=monotonic() else { return 1; }
     inputDeadline=now+ms*1000000;
     var interactive=0;
+    previewLimit=65536;
     if argc()==5 {
       try let flag=arg(4,lit) else { return 64; }
-      if is(lit,flag,"--activity") || is(lit,flag,"--bound-review-activity") {
+      if is(lit,flag,"--desktop") || is(lit,flag,"--bound-review-desktop") {
+        previewLimit=2097152;
+      }
+      if previewLimit==2097152 || is(lit,flag,"--activity") || is(lit,flag,"--bound-review-activity") {
         timed=1;
         liveTools=1;
       }
-      if !is(lit,flag,"--preview") && !is(lit,flag,"--activity") {
+      if !is(lit,flag,"--preview") && !is(lit,flag,"--activity") && !is(lit,flag,"--desktop") {
         if rpc!=2 { return 64; }
         if timed==1 || is(lit,flag,"--bound-review") || is(lit,flag,"--bound-review-preview") {
           boundReview=1;
@@ -538,6 +543,7 @@ task {
       if timed==1 || interactive==0 || is(lit,flag,"--bound-review-preview") {
         previewPipe[0]=2;
         previewLeft=512;
+        if previewLimit==2097152 { previewLeft=previewLimit; }
       }
     }
     if argc()!=6 {

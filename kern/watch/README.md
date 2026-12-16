@@ -6,6 +6,11 @@ It runs one text request for a saved top-level conversation. The caller
 chooses the executable and harness explicitly. There is no profile
 discovery, automatic launch on startup or automatic retry.
 
+The AArch64 replay uses `bin/guard kern/watch/check --arm` with the
+cross compiler and `qemu-aarch64-static`. It builds the store, preview
+decoder, watcher, provider runner and receipt reducer for Linux AArch64.
+The fixtures and the test driver run on the host. The cross compiler must support the store file operations and native JSON records.
+
 ## Run the offline comparison
 
 ```sh
@@ -13,7 +18,7 @@ export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=
 bin/guard kern/watch/check
 ```
 
-The check builds four native programs in a disposable directory, installs
+The check builds five native programs in a disposable directory, installs
 a synthetic project identity in a copy of the imported Rust tables and
 runs fake Claude, Codex, Grok and OpenCode children. No personal data
 or credentials are needed. [The comparison](compare.py) checks the actual prompt, work
@@ -252,6 +257,22 @@ absence fails before the runner. Resolve any uncertain start through the
 store and pass the resulting receipt back to the controller. Never
 fall back to an unbound invocation for the same job.
 
+### Host completion
+
+The desktop and terminal use `host`, `host-files` and `host-picked` for
+the corresponding bound modes. The start line, input ticket, preview
+and review channels stay the same. In every mode the watcher checks
+the store's exact table header, thread and turn, a positive signed
+64-bit reply ID in canonical decimal and one known status. An invalid
+acknowledgement can follow a successful commit. Reopen the store before
+deciding what happened.
+
+In host modes a 45-byte packet replaces the final table. It carries
+`P3D1`, the little-endian 64-bit thread ID, the announced 32 ASCII turn
+bytes and one status byte (1 idle, 2 failed, 3 stopped). Accept only
+one complete matching packet on exit zero. Update the watcher and host
+together. The original bound modes still return the table.
+
 ## OpenCode adapter
 
 The offline preset uses exactly `OpenCode` in the thread, target and watch
@@ -366,6 +387,14 @@ ordered and renderer output. They also check split headers, malformed
 batches, decoder loss, [request modes](mode.spec.kn) and [extent laws](extent.laws.kn).
 A poll can leave at most 4,095 bytes of a partial record. No complete
 record from a malformed poll reaches the host.
+
+The optional `host desktop` channel carries larger previews. The watcher writes `P3P3` and
+the turn, then uses the same frame layout as P3P2 with offset 2097152
+reserved for tools. The [desktop bounds](desktop.laws.kn) allow 2 MiB
+of text even when every byte arrives separately. Offset 65536 can
+start a text frame. After classification the decoder rewrites the tool
+marker to 65536 for the renderer's existing validator. Text and tools
+occupy distinct ranges in the renderer batch.
 
 ## Live tool activity
 

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import json
 import os
+import select
 import subprocess
 import sys
 
@@ -525,6 +526,62 @@ def packets(store, private, claim, *, thread=63, verb="send-files"):
         status, pane = pipe.event(pane, "release", key=pane.token, **handles)
         assert status == "released"
         return pipe.packet(pane, "dispatch")[4:], pipe.packet(pane, "probe")
+
+
+def watcher_completion(root):
+    for mode in ("text", "picked", "failed", "stopped"):
+        name = "finish-" + mode
+        store, private = d.fixture(root, name)
+        private.mkdir(mode=0o700)
+        workspace = d.command(store, "workspace-id").decode().strip()
+        project = root / (name + "-project")
+        client = child(root)
+        options = {}
+        if mode == "failed":
+            client = root / "missing-client"
+        if mode == "stopped":
+            (project / "stall").touch()
+        with TemporaryDirectory(dir="/var/tmp", prefix="p3-files-") as folder:
+            if mode == "picked":
+                host = terminal.Picks(private, store, workspace)
+                (project / "note.txt").write_bytes(b"original")
+                view = host.change(1, 62, 3, 0, bytes(64), b"note.txt")
+                image = host.path(1, 62).read_bytes()
+                path = Path(folder) / "picked.ktb"
+                path.write_bytes(image)
+                path.chmod(0o600)
+                options = dict(file_root=folder, picked=True)
+                body = b"\x01" + view[12:76] + image
+                launch, probe = packets(store, private, body, thread=62, verb="send-picked")
+            else:
+                launch, probe = packets(store, private, b"", thread=62, verb="send-target")
+            packet = pack("<I", len(launch)) + launch
+            with closing(wire.Watch(store, 62, "Claude", client, 6000, packet, **options)) as watch:
+                assert select.select([watch.task.stdout], [], [], 8)[0]
+                assert watch.poll() == "started"
+                if mode == "stopped":
+                    watch.stop()
+                assert watch.task.wait(timeout=10) == 0
+                status = watch.poll()
+                assert status == (mode if mode in ("failed", "stopped") else "idle")
+                if mode == "text":
+                    frame = watch.output
+                    assert frame == b"P3D1" + pack("<Q", 62) + watch.turn.encode() + b"\x01"
+                    for bad in (frame[:-1], frame + b"x", b"?" + frame[1:],
+                                frame[:4] + pack("<Q", 61) + frame[12:],
+                                frame[:12] + b"!" + frame[13:], frame[:-1] + b"\x04"):
+                        watch.output = bad
+                        try:
+                            watch.poll()
+                        except ValueError:
+                            continue
+                        raise AssertionError("accepted mismatched watcher completion")
+                assert d.command(store, "send-resolve", 62, data=probe)[64:96] == watch.turn.encode()
+                assert not d.rows(store, "live_turns")
+                if mode == "picked":
+                    assert not path.exists() and (project / "seen").exists()
+                    assert json.loads((project / "seen").read_text())[1][0]["hex"] == b"original".hex()
+    print("watch: bound text, picked file, failure and stop matched the saved turn")
 
 
 def transactions(root):
@@ -1052,6 +1109,7 @@ def main(work):
         append_transaction(root)
         append_stale(root)
         return append_bounds(root)
+    watcher_completion(root)
     transactions(root)
     append_transaction(root)
     if sys.argv[2:] == ["--transactions"]:

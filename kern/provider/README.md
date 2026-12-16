@@ -17,6 +17,12 @@ Only synthetic children run. They need Python 3 at `/usr/bin/python3`.
 The runner clears the inherited environment. The fixtures work in fresh
 directories under `/var/tmp`. No accounts are needed.
 
+Run `bin/guard kern/provider/check --arm` to cross-compile both the runner
+and receipt reducer for AArch64 Linux. The [replay launcher](../arm_check.py)
+uses `slop-cross` or `kern-cross` from the compiler tree and runs each
+executable with `qemu-aarch64-static`. The provider fixtures stay local
+and run on the host.
+
 ## Reference
 
 The ignored Rust test in `src/provider/kern_reference.rs` calls
@@ -223,6 +229,8 @@ no terminal event and need separate handling by the caller.
 ### Timed activity
 
 The runner accepts `--activity` or Grok's `--bound-review-activity`.
+Their desktop counterparts, `--desktop` and `--bound-review-desktop`,
+raise the text limit and tool marker to 2 MiB for P3P3.
 Each adds the [private tool stream](../watch/README.md#live-tool-activity)
 to text previews. The transcript ends its events with one
 `duration ORDINAL MS` line per observed start, in ascending order,

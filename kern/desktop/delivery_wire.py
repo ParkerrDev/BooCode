@@ -4,6 +4,7 @@ from enum import IntEnum
 import os
 from pathlib import Path
 import re
+from struct import Struct
 import subprocess
 from time import monotonic, monotonic_ns
 
@@ -22,8 +23,8 @@ TARGET = re.compile(rb'workspace project thread pane provider route predecessor\
                     rb')" (\d+) (\d+) (\d) "(' + PROVIDERS + rb')" "(' + HASH +
                     rb')" (?:~|"(' + HASH + rb')")\n')
 START = re.compile(rb'started (\d+) (' + HEX + rb') ([01])\n')
-END = re.compile(rb'thread turn reply status\n(\d+) "(' + HEX +
-                 rb')" ([1-9]\d*) "(idle|failed|stopped)"\n')
+COMPLETION = Struct("<4sQ32sB")
+OUTCOMES = {1: "idle", 2: "failed", 3: "stopped"}
 
 
 class Phase(IntEnum):
@@ -202,23 +203,23 @@ class Watch:
 
     def __init__(self, directory: Path, thread: int, provider: str, executable: Path,
                  timeout_ms: int, packet: bytes, *, preview=False, activity=False, review_ms=None, file_root=None,
-                 picked=False):
+                 picked=False, desktop=False):
         self.thread = thread
         self.started_ns = monotonic_ns()
         self.expires = monotonic() + timeout_ms / 1000 + 65
         self.output = b""
         self.turn = None
-        self.preview = Preview(activity, decoder=BIN / "preview-wire")
+        self.preview = Preview(activity, desktop=desktop, decoder=BIN / "preview-wire")
         self.reviews = Reviews() if provider == "Grok" and review_ms is not None else None
-        channel = "bound" if file_root is None else "bound-files"
+        channel = "host" if file_root is None else "host-files"
         if picked:
             if file_root is None:
                 raise ValueError("Missing private file copies")
-            channel = "bound-picked"
+            channel = "host-picked"
         args = [BIN / "watch", BIN, directory, str(thread), provider, executable, str(timeout_ms), channel]
         writer = self.preview.open() if preview else None
         if writer is not None:
-            args.append("activity" if activity else "preview")
+            args.append("desktop" if desktop else "activity" if activity else "preview")
         if self.reviews:
             args.extend(("review", str(review_ms)))
         if file_root is not None:
@@ -294,14 +295,17 @@ class Watch:
                 raise ValueError("Watcher start was interrupted.")
         if self.reviews and self.turn:
             self.output = self.reviews.consume(self.output, self.thread, self.turn)
-            if self.output.startswith(b"thread "):
+            if self.output.startswith(b"P3D1"):
                 self.reviews.close()
             if exited is not None and len(chunk) == READ_SIZE:
                 self.reviews.close()
                 return "waiting"
         if exited is None:
             return "waiting"
-        result = END.fullmatch(self.output)
-        if exited or not result or (int(result[1]), result[2].decode()) != (self.thread, self.turn):
+        if exited or len(self.output) != COMPLETION.size:
             raise ValueError("Watcher completion was interrupted.")
-        return result[4].decode()
+        magic, thread, turn, status = COMPLETION.unpack(self.output)
+        if (magic != b"P3D1" or thread != self.thread or turn != self.turn.encode("ascii")
+                or status not in OUTCOMES):
+            raise ValueError("Watcher completion does not match the launch.")
+        return OUTCOMES[status]

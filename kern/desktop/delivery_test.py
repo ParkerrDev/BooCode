@@ -496,7 +496,7 @@ def preview_pressure(root):
             watcher = s.d._watch[61]
             accepted = s.poll("accepted")
             if mode == "off":
-                assert watcher.preview.reader is None and watcher.task.args[-1] == "bound"
+                assert watcher.preview.reader is None and watcher.task.args[-1] == "host"
             elif mode == "absent":
                 watcher.preview.close()
             else:
@@ -803,6 +803,30 @@ def review_channels(root):
     print("delivery: spoofed text, lost preview, disconnected and blocked review readers failed closed")
 
 
+def completion_splits(ask, clear, turn):
+    # A single read can end a review and complete a turn, or split either frame.
+    from types import SimpleNamespace
+    from delivery_wire import COMPLETION, Watch
+
+    result = COMPLETION.pack(b"P3D1", 61, turn.encode(), 1)
+    payload = ask + clear + result
+    for split in range(len(payload) + 1):
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb") as source, os.fdopen(writer, "wb", buffering=0) as sink:
+            os.set_blocking(reader, False)
+            watch = Watch.__new__(Watch)
+            watch.thread, watch.turn = 61, turn
+            watch.output, watch.reviews = b"", Reviews()
+            watch.expires = time.monotonic() + 10
+            watch.task = SimpleNamespace(stdout=source, poll=lambda: None)
+            sink.write(payload[:split])
+            assert watch.poll() == "waiting"
+            assert bool(watch.reviews.current) == (len(ask) <= split < len(ask) + len(clear))
+            sink.write(payload[split:])
+            watch.task.poll = lambda: 0
+            assert watch.poll() == "idle" and watch.reviews.closed and watch.reviews.current is None
+
+
 def review_frames(root):
     expires = time.monotonic_ns() + 10**10
     ticket = b"a"*32
@@ -811,6 +835,7 @@ def review_frames(root):
     def frame(body, tid=61, key=ticket):
         return HEADER.pack(b"P3R1", len(body), tid, expires, turn.encode(), key) + body
     ask, clear = frame(text), frame(b"")
+    completion_splits(ask, clear, turn)
     for i in range(1, len(ask)):
         reviews = Reviews()
         pending = reviews.consume(ask[:i], 61, turn)
@@ -818,7 +843,7 @@ def review_frames(root):
         assert not reviews.consume(pending + ask[i:], 61, turn)
         assert reviews.current.description == text.decode()
         following = frame(text, key=b"c"*32) + frame(b"", key=b"c"*32)
-        assert reviews.consume(clear + following + b"thread ", 61, turn) == b"thread "
+        assert reviews.consume(clear + following + b"P3D1", 61, turn) == b"P3D1"
         assert reviews.current is None
     for invalid in (frame(text, 62), frame(text, key=b"g"*32), frame(b"\xff"),
                     frame(b"a"*8193), clear, ask + ask, ask + clear + ask, ask + frame(b"", key=b"d"*32)):

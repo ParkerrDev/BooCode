@@ -1,5 +1,5 @@
   # The runner's private pipe contains length-framed preview bytes or
-  # native review records. A preview offset is always below 65536.
+  # native review records. A text offset is below the tool marker.
   proc previewWrite(n) {
     side[0]=2;
     try let ready=waitfds(side,1,1,0) else { return 0; }
@@ -37,16 +37,16 @@
         relayEnd=88+width;
       } else {
         let offset=load32(relay,0);
-        if offset==65536 && timed==1 {
+        if offset==previewLimit && timed==1 {
           if width<24 || width>2072 { return disconnect(); }
         } else {
-          if width<1 || width>4088 || offset+width>65536 { return disconnect(); }
+          if width<1 || width>4088 || offset+width>previewLimit { return disconnect(); }
         }
         relayEnd=8+width;
       }
       return 0;
     }
-    if load32(relay,0)<=65536 {
+    if load32(relay,0)<=previewLimit {
       if preview==1 { preview=previewWrite(relayEnd); }
       relayUsed=0;
       relayEnd=8;
@@ -77,6 +77,7 @@
     store32(packet,count,reviewMs);
     copybytes(packet,count+4,key,0,32);
     count=count+36;
+    if previewLimit==2097152 { return end(put(spec,at,"--bound-review-desktop")); }
     if timed==1 { return end(put(spec,at,"--bound-review-activity")); }
     if preview==1 { return end(put(spec,at,"--bound-review-preview")); }
     return end(put(spec,at,"--bound-review"));

@@ -19,7 +19,7 @@
     let detailN=history[i].detail.length;
     try let ready=waitfds(previewPipe,1,1,0) else { return 0; }
     if ready!=1 { return 0; }
-    store32(previewFrame,0,65536);
+    store32(previewFrame,0,previewLimit);
     store32(previewFrame,4,24+nameN+detailN);
     store32(previewFrame,8,i+1);
     store32(previewFrame,12,history[i].state);

@@ -252,6 +252,43 @@ def launched_mode(work):
         assert state(data, initial)["reply_context"].rows == ((reply, 23, 0),)
 
 
+def invalid_completions(work):
+    # Corrupt only the store's acknowledgement after the actual commit.
+    tools = work / "finish-tools"
+    tools.mkdir()
+    for name in ("provider", "receipt"):
+        (tools / name).symlink_to(BIN / name)
+    proxy = tools / "store"
+    proxy.write_text("""#!/usr/bin/python3 -I
+from pathlib import Path
+import os, subprocess, sys
+store = %r
+if sys.argv[2] != "finish-receipt":
+    os.execv(store, [store, *sys.argv[1:]])
+row = subprocess.check_output([store, *sys.argv[1:]])
+header, body = row.splitlines()
+thread, turn, reply, status = body.split()
+wrong = b'"' + (b'0' if turn[1:2] != b'0' else b'1') + turn[2:]
+cases = [row[:-1], row + row, row.replace(header, b'unknown'),
+         row.replace(b'61 ', b'62 ', 1), row.replace(turn, wrong),
+         row.replace(status, b'"other"')]
+for bad in (b'0', b'01', b'-1', b'+1', b'9223372036854775808', b'~'):
+    cases.append(row.replace(b' ' + reply + b' ', b' ' + bad + b' '))
+sys.stdout.buffer.write(cases[int(Path(sys.argv[1]).name.split('-')[-1])])
+""" % str(BIN / "store"))
+    proxy.chmod(0o700)
+    for i in range(12):
+        data, initial = setup(work, f"invalid-completion-{i}")
+        args = command(data)
+        args[1] = tools
+        result = subprocess.run(args, input=frame("paired"), capture_output=True, timeout=12)
+        assert result.returncode == 2 and b"finish not confirmed" in result.stderr, (i, result)
+        turn, _ = header(result.stdout)
+        saved = state(data, initial)
+        assert not saved["live_turns"].rows and saved["reply_turns"].rows[-1][1] == turn
+    print("watch: 12 malformed completion rows refused after verified commits")
+
+
 def closed_reader(work):
     data, initial = setup(work, "lost")
     with subprocess.Popen(command(data), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -273,5 +310,6 @@ with tempfile.TemporaryDirectory(dir=os.environ["STORE_TMP"]) as root:
     superseded(Path(root))
     launched_mode(Path(root))
     closed_reader(Path(root))
+    invalid_completions(Path(root))
 print("watch: 28 Rust outcomes including 12 stock OpenCode turns, child streams, receipts and reopened stores passed")
 print("watch: invalid starts, thread exclusion, stale completion, cancellation, timeout and pressure passed")
