@@ -37,7 +37,7 @@ sidebar, panels). P2 is secondary or host-only.
 | Color: sRGB from an integer, hex, alpha, mix, luminance | `theme.rs`, `identity.rs`, `statistics.rs`, 17 files | `color` parses hex and interpolates in linear light | P1: luminance check |
 | Motion: curves, easing, transitions, spring off, group opacity, settle | `sidebar.rs`, `picker`, `presets` | `motion` (critically damped spring), `easing` (cubic Bezier, steps, tween layers), Todo's eased tables | P1: transitions and group opacity |
 | Accessibility: role, label, polite live region, announcements, values | 12 files set `role`; 3 use `LiveRegion::Polite` | `a11y` resolved control properties | P1 |
-| Intersection reports (minimap visibility) | `minimap.rs` | none | P2 |
+| Intersection reports (minimap visibility) | `minimap.rs` | `intersect` (reports and threshold buckets) | P2: done |
 | Canvas shapes for charts and meters (`canvas_with`, `Shape`, `LineCap`) | `statistics/chart.rs`, `meters.rs` | `paint` strokes and fills | P2 |
 | App shell: runtime, window spec, titlebar and chrome insets, close and quit deferral, app id, waker, file dialog, clipboard, font smoothing, embedded Inter | `main.rs`, `frame.rs`, `files.rs` | host code in `hello` and `todo` | P2: host work for the desktop agent |
 | Offscreen rendering to PNG for tests | `tests.rs`, `check.rs` | `paint` CPU renderer and replays | P2 |
@@ -77,3 +77,4 @@ interface in the piece's README in the Kern tree. The Kern tree's language was r
 | Cubic Bezier easing and tweens | done: `ease_cubic`, `ease_steps`, `ease_tween` for `Curve::tween(0.15, Easing::EASE_OUT)` and the appearance fade, with Rune's f32 end progress | `rune/easing` | 200a9bf4 |
 | Double click count | done: `click_count` and `click_moved` for divider double clicks (`d.clicks == 2`), replayed through the upstream runtime | `rune/clicks` | bcf7d98a |
 | Tooltip timing | done: `tip_step` for `help` (open delay, rest slop, skip delay, dismissal, covered and held-open elements), replayed through the upstream runtime | `rune/help` | 80712dd2 |
+| Intersection reports | done: `isect` and `isect_meets` for the minimap's `on_intersection` with the default spec, replayed through the upstream runtime | `rune/intersect` | de3bd963 |
