@@ -13,7 +13,7 @@ use std::{fs, path::PathBuf};
 type Inputs = Vec<Vec<Vec<u8>>>;
 
 /// A string as its byte length, a colon and its bytes; none as `-`.
-fn piece(out: &mut String, text: Option<&str>) {
+pub(crate) fn piece(out: &mut String, text: Option<&str>) {
     match text {
         Some(text) => {
             out.push_str(&text.len().to_string());
@@ -25,7 +25,7 @@ fn piece(out: &mut String, text: Option<&str>) {
 }
 
 /// Reads one piece at the start of `rest`: the text and what follows.
-fn take(rest: &str) -> Option<(&str, &str)> {
+pub(crate) fn take(rest: &str) -> Option<(&str, &str)> {
     let (len, after) = rest.split_once(':')?;
     let len: usize = len.parse().ok()?;
     Some((after.get(..len)?, after.get(len..)?))
@@ -144,7 +144,7 @@ fn version_ok(text: &str) -> bool {
 }
 
 /// A piece or `-` at the start of `rest`, and what follows.
-fn take_opt(rest: &str) -> Option<(Option<&str>, &str)> {
+pub(crate) fn take_opt(rest: &str) -> Option<(Option<&str>, &str)> {
     if let Some(after) = rest.strip_prefix('-') {
         return Some((None, after));
     }

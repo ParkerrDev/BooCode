@@ -17,6 +17,7 @@ mod cases;
 mod checks;
 mod edits;
 mod links;
+mod manage;
 mod names;
 mod prefs;
 mod providers;
@@ -125,6 +126,7 @@ fn main() -> anyhow::Result<()> {
     pieces.extend(typing::pieces());
     pieces.extend(sync::pieces());
     pieces.extend(edits::pieces());
+    pieces.extend(manage::pieces());
     for (rule, inputs) in &pieces {
         let count = write(dir, rule, inputs)?;
         anyhow::ensure!(count > 0, "no cases for {}", rule.name);

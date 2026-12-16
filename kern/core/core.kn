@@ -126,6 +126,25 @@ task {
   var til;
   var running;
 
+  # Project drafts (draft_manage): the undo kept for projects 1 and 2, a
+  # copy of it for an operation that fails, and how many drafts exist.
+  words uhas[3];
+  words uorig[3];
+  words urepl[3];
+  words ubs[3];
+  words ubl[3];
+  words ufs[3];
+  words ufl[3];
+  words kuhas[3];
+  words kuorig[3];
+  words kurepl[3];
+  words kubs[3];
+  words kubl[3];
+  words kufs[3];
+  words kufl[3];
+  var ndrafts;
+  var kndrafts;
+
   # Found thread links: range, workspace hex offset, thread and label.
   words lstart[64];
   words lend[64];
@@ -2682,24 +2701,30 @@ task {
     return j+1+v;
   }
 
-  # The i64 in inp[s,e), as Rust parses one, into iv: 1, or 0.
+  # The i64 in inp[s,e), as Rust parses one, into iv: 1, or 0. Digits
+  # count down from 0 so the most negative i64 reads too.
   proc read_int(s,e) {
     var i=s;
-    var sign=1;
+    var neg=0;
     if i<e && (inp[i]==43 || inp[i]==45) {
-      if inp[i]==45 { sign=-1; }
+      if inp[i]==45 { neg=1; }
       i=i+1;
     }
     if i==e { return 0; }
+    let least=-9223372036854775807-1;
     var v=0;
     while i<e {
       if digit(inp[i])==0 { return 0; }
       let d=inp[i]-48;
-      if v>(9223372036854775807-d)/10 { return 0; }
-      v=v*10+d;
+      if v<(least+d)/10 { return 0; }
+      v=v*10-d;
       i=i+1;
     }
-    iv=sign*v;
+    if neg==0 {
+      if v==least { return 0; }
+      v=-v;
+    }
+    iv=v;
     return 1;
   }
 
@@ -3172,6 +3197,369 @@ task {
     return 1;
   }
 
+  # Project drafts edited in place (manage_drafts). The rows are
+  # draft_sync's, in sequence order: rps the project, ris the draft's
+  # name (the order it was made in), rbl -1 for a removal, and rfl -1 for
+  # no family, -2 for the id of draft rfs, or the length of a family's
+  # text at rfs. An operation runs in one transaction: one that fails
+  # puts everything back.
+
+  # Keeps the rows, the undo and the count for an operation that fails.
+  proc keep_drafts() {
+    keep_rows();
+    var p=0;
+    while p<3 {
+      kuhas[p]=uhas[p]; kuorig[p]=uorig[p]; kurepl[p]=urepl[p];
+      kubs[p]=ubs[p]; kubl[p]=ubl[p]; kufs[p]=ufs[p]; kufl[p]=ufl[p];
+      p=p+1;
+    }
+    kndrafts=ndrafts;
+    return 0;
+  }
+
+  proc restore_drafts() {
+    restore_rows();
+    var p=0;
+    while p<3 {
+      uhas[p]=kuhas[p]; uorig[p]=kuorig[p]; urepl[p]=kurepl[p];
+      ubs[p]=kubs[p]; ubl[p]=kubl[p]; ufs[p]=kufs[p]; ufl[p]=kufl[p];
+      p=p+1;
+    }
+    ndrafts=kndrafts;
+    return 0;
+  }
+
+  # The row of project p's draft d while it has text, or -1.
+  proc live_row(p,d) {
+    var r=0;
+    while r<nrows {
+      if rps[r]==p && ris[r]==d && rbl[r]>=0 { return r; }
+      r=r+1;
+    }
+    return -1;
+  }
+
+  # Rows r and q have families with the same text. A draft's id is 32
+  # hex digits no family text in the cases spells.
+  proc same_family(r,q) {
+    if rfl[r]==-1 || rfl[q]==-1 { return 0; }
+    if rfl[r]==-2 || rfl[q]==-2 {
+      if rfl[r]==rfl[q] && rfs[r]==rfs[q] { return 1; }
+      return 0;
+    }
+    return teq(rfs[r],rfl[r],rfs[q],rfl[q]);
+  }
+
+  # Another draft with text in row r's project shares its family.
+  proc parallel(r) {
+    var q=0;
+    while q<nrows {
+      if q!=r && rps[q]==rps[r] && rbl[q]>=0 && same_family(r,q)==1 { return 1; }
+      q=q+1;
+    }
+    return 0;
+  }
+
+  # Adds draft d's row with the next sequence number.
+  proc add_row(p,d,t,n,f,g) {
+    if nrows==len(rseq) { fail("draft_manage: too many rows"); }
+    seqmax=seqmax+1;
+    rseq[nrows]=seqmax;
+    rps[nrows]=p;
+    rpl[nrows]=0;
+    ris[nrows]=d;
+    ril[nrows]=0;
+    rbs[nrows]=t;
+    rbl[nrows]=n;
+    rfs[nrows]=f;
+    rfl[nrows]=g;
+    nrows=nrows+1;
+    return 0;
+  }
+
+  # Writes validate's error for inp[t,t+n): 1 when it is not a body.
+  proc body_bad(t,n) {
+    if lstrip(t,t+n)<t+n && n<=131072 && findbyte(inp,t,n,0)==t+n { return 0; }
+    o=put(out,o,"Enter between 1 and 131072 bytes of text without NUL characters");
+    return 1;
+  }
+
+  # remove: project p's draft d becomes a removal with the next sequence
+  # number (INSERT OR REPLACE), losing its family and any undo whose
+  # replacement it was. 1, or 0 with the error written.
+  proc remove_draft(p,d) {
+    let r=live_row(p,d);
+    if r<0 {
+      o=put(out,o,"Draft changed elsewhere. Save a copy to keep this text.");
+      return 0;
+    }
+    var w=r;
+    while w+1<nrows {
+      rseq[w]=rseq[w+1]; rps[w]=rps[w+1]; rpl[w]=rpl[w+1]; ris[w]=ris[w+1]; ril[w]=ril[w+1];
+      rbs[w]=rbs[w+1]; rbl[w]=rbl[w+1]; rfs[w]=rfs[w+1]; rfl[w]=rfl[w+1];
+      w=w+1;
+    }
+    nrows=nrows-1;
+    add_row(p,d,0,-1,0,-1);
+    var q=1;
+    while q<3 {
+      if uhas[q]==1 && urepl[q]==d { uhas[q]=0; }
+      q=q+1;
+    }
+    return 1;
+  }
+
+  # insert: a new draft of project p (only 1 and 2 exist) with body
+  # inp[t,t+n) and family (f,g). Its name, or -1 with the error written.
+  proc insert_draft(p,t,n,f,g) {
+    if body_bad(t,n)==1 { return -1; }
+    if p<1 || p>2 {
+      o=put(out,o,"FOREIGN KEY constraint failed");
+      return -1;
+    }
+    add_row(p,ndrafts,t,n,f,g);
+    ndrafts=ndrafts+1;
+    return ndrafts-1;
+  }
+
+  # save: a valid body project p holds no draft of becomes one.
+  proc save_draft(p,t,n) {
+    if body_bad(t,n)==1 { return 0; }
+    var r=0;
+    while r<nrows {
+      if rps[r]==p && rbl[r]>=0 && teq(rbs[r],rbl[r],t,n)==1 { return 1; }
+      r=r+1;
+    }
+    if insert_draft(p,t,n,0,-1)<0 { return 0; }
+    return 1;
+  }
+
+  # revise: project p's draft d gets body inp[t,t+n), or is removed for
+  # n -1; the new draft keeps the family (the old id when it had none),
+  # and the project's one undo remembers the old text.
+  proc revise_draft(p,d,t,n) {
+    let r=live_row(p,d);
+    if r<0 {
+      o=put(out,o,"Draft changed elsewhere. Save a copy to keep this text.");
+      return 0;
+    }
+    let old_s=rbs[r];
+    let old_l=rbl[r];
+    var f=rfs[r];
+    var g=rfl[r];
+    if g==-1 {
+      f=d;
+      g=-2;
+    }
+    if n>=0 && teq(old_s,old_l,t,n)==1 { return 1; }
+    if remove_draft(p,d)==0 { return 0; }
+    var made=-1;
+    if n>=0 {
+      made=insert_draft(p,t,n,f,g);
+      if made<0 { return 0; }
+    }
+    uhas[p]=1; uorig[p]=d; urepl[p]=made; ubs[p]=old_s; ubl[p]=old_l; ufs[p]=f; ufl[p]=g;
+    return 1;
+  }
+
+  # forget: drops project p's undo of draft d.
+  proc forget_draft(p,d) {
+    if p<1 || p>2 || uhas[p]==0 || uorig[p]!=d {
+      o=put(out,o,"Undo expired. Reopen project drafts.");
+      return 0;
+    }
+    uhas[p]=0;
+    return 1;
+  }
+
+  # undo: forgets the undo, removes its replacement and brings the old
+  # text back as a new draft of the same family.
+  proc undo_draft(p,d) {
+    if forget_draft(p,d)==0 { return 0; }
+    let made=urepl[p];
+    if made>=0 && remove_draft(p,made)==0 { return 0; }
+    if insert_draft(p,ubs[p],ubl[p],ufs[p],ufl[p])<0 { return 0; }
+    return 1;
+  }
+
+  # The page an operation answers with: ok, project p's drafts with text
+  # below sequence number before (all for 0), newest first, at most 16,
+  # then the undo.
+  proc draft_page(p,before) {
+    o=put(out,o,"ok");
+    chr(10);
+    var r=nrows-1;
+    var shown=0;
+    while r>=0 && shown<16 {
+      if rps[r]==p && rbl[r]>=0 && (before==0 || rseq[r]<before) {
+        o=putnum(out,o,rseq[r]);
+        o=put(out,o," d");
+        o=putnum(out,o,ris[r]);
+        chr(32);
+        piece(rbs[r],rbl[r]);
+        chr(32);
+        o=putnum(out,o,parallel(r));
+        chr(10);
+        shown=shown+1;
+      }
+      r=r-1;
+    }
+    o=put(out,o,"undo ");
+    if p>=1 && p<=2 && uhas[p]==1 {
+      chr(100);
+      o=putnum(out,o,uorig[p]);
+      if urepl[p]>=0 { o=put(out,o," 1"); } else { o=put(out,o," 0"); }
+    } else {
+      chr(45);
+    }
+    chr(10);
+    return 0;
+  }
+
+  # Where the token at i ends: the next space or line feed, or e.
+  proc tok_end(i,e) {
+    var j=i;
+    while j<e && inp[j]!=32 && inp[j]!=10 { j=j+1; }
+    return j;
+  }
+
+  # The draft inp[s,t) names: d and its number as Rust reads a usize
+  # (a plus sign allowed, a minus not), or -1.
+  proc draft_name(s,t) {
+    if t-s<2 || inp[s]!=100 || inp[s+1]==45 { return -1; }
+    if read_int(s+1,t)==0 || iv>=ndrafts { return -1; }
+    return iv;
+  }
+
+  # `S P BODY FAMILY` from BODY at i: a draft as another device may
+  # have left it, unchecked. Where the line ends, or -1.
+  proc seed_line(p,i,e) {
+    if p<1 || p>2 { return -1; }
+    var j=read_piece(i,e);
+    if j<0 || j>=e || inp[j]!=32 { return -1; }
+    let t=pc_s;
+    let n=pc_l;
+    j=j+1;
+    var f=0;
+    var g=-1;
+    if j<e && inp[j]==100 {
+      let k=tok_end(j,e);
+      f=draft_name(j,k);
+      g=-2;
+      if f<0 {
+        f=j;
+        g=k-j;
+      }
+      j=k;
+    } else {
+      j=read_piece(j,e);
+      if j<0 { return -1; }
+      if pc_l>=0 {
+        f=pc_s;
+        g=pc_l;
+      }
+    }
+    if j>=e || inp[j]!=10 { return -1; }
+    add_row(p,ndrafts,t,n,f,g);
+    ndrafts=ndrafts+1;
+    return j+1;
+  }
+
+  # Runs operation op (L, V, E, D, U or F) of project p, its arguments
+  # at i, and writes the page or the error. Where the line ends, or -1.
+  proc draft_op(op,p,i,e) {
+    let k=tok_end(i,e);
+    var j=k;
+    var cursor_at=0;
+    let named=op==69 || op==68 || op==85 || op==70;
+    if op!=76 && op!=86 && !named { return -1; }
+    if op==76 {
+      if read_int(i,k)==0 { return -1; }
+      cursor_at=iv;
+    }
+    if op==86 { j=read_piece(i,e); }
+    var d=-1;
+    if named { d=draft_name(i,k); }
+    if op==69 {
+      if k>=e || inp[k]!=32 { return -1; }
+      j=read_piece(k+1,e);
+    }
+    if (op==86 || op==69) && pc_l<0 { return -1; }
+    if j<0 || j>=e || inp[j]!=10 { return -1; }
+    keep_drafts();
+    var ok=1;
+    if op==76 && cursor_at<0 {
+      o=put(out,o,"Invalid draft cursor");
+      ok=0;
+    }
+    if op==86 { ok=save_draft(p,pc_s,pc_l); }
+    if op==69 { ok=revise_draft(p,d,pc_s,pc_l); }
+    if op==68 { ok=revise_draft(p,d,0,-1); }
+    if op==85 { ok=undo_draft(p,d); }
+    if op==70 { ok=forget_draft(p,d); }
+    if ok==0 {
+      restore_drafts();
+      chr(10);
+    } else {
+      draft_page(p,cursor_at);
+    }
+    return j+1;
+  }
+
+  # One line of a draft_manage script at i. Where it ends, or -1.
+  proc manage_line(i,e) {
+    let op=inp[i];
+    if op==84 {
+      if i+1>=e || inp[i+1]!=10 { return -1; }
+      uhas[1]=0;
+      uhas[2]=0;
+      return i+2;
+    }
+    if i+1>=e || inp[i+1]!=32 { return -1; }
+    let k=tok_end(i+2,e);
+    if read_int(i+2,k)==0 || k>=e || inp[k]!=32 { return -1; }
+    if op==83 { return seed_line(iv,k+1,e); }
+    return draft_op(op,iv,k+1,e);
+  }
+
+  # draft_manage: seeds and operations on project drafts, each
+  # operation's page or error, then every row.
+  proc draft_manage(s,n) {
+    let e=s+n;
+    nrows=0;
+    seqmax=0;
+    ndrafts=0;
+    uhas[1]=0;
+    uhas[2]=0;
+    var i=s;
+    while i<e {
+      i=manage_line(i,e);
+      if i<0 { return 0; }
+    }
+    o=put(out,o,"rows");
+    chr(10);
+    var r=0;
+    while r<nrows {
+      o=putnum(out,o,rseq[r]);
+      chr(32);
+      o=putnum(out,o,rps[r]);
+      o=put(out,o," d");
+      o=putnum(out,o,ris[r]);
+      chr(32);
+      if rbl[r]<0 { chr(45); } else { piece(rbs[r],rbl[r]); }
+      chr(32);
+      if rfl[r]==-1 { chr(45); }
+      if rfl[r]==-2 {
+        chr(100);
+        o=putnum(out,o,rfs[r]);
+      }
+      if rfl[r]>=0 { piece(rfs[r],rfl[r]); }
+      chr(10);
+      r=r+1;
+    }
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -3196,7 +3584,8 @@ task {
     if id==21 { return legacy_interface(fs[0],fl[0],fs[1],fl[1]); }
     if id==22 { return draft_wait(fs[0],fl[0]); }
     if id==23 { return draft_sync(fs[1],fl[1]); }
-    return message_edit(fs[0],fl[0]);
+    if id==24 { return message_edit(fs[0],fl[0]); }
+    return draft_manage(fs[0],fl[0]);
   }
 
   proc main() {
@@ -3229,6 +3618,7 @@ task {
     if is(name,m,"draft_wait") { id=22; }
     if is(name,m,"draft_sync") { id=23; fields=2; }
     if is(name,m,"message_edit") { id=24; }
+    if is(name,m,"draft_manage") { id=25; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");
