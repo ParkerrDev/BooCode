@@ -8,7 +8,7 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 import subprocess
 
-from host import HERE, Display, Workspace, read_calls
+from host import HERE, Display, Workspace, deferred_text, keyboard_router, keyboard_signal, read_calls
 from catalog import Catalog
 from diagnose import diagnose_report, dismiss_report, open_draft, prompt, reports_page
 from harness import Harness
@@ -97,6 +97,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def input_focus(*_):
         shell = area.get_root()
+        if not (shell and shell.is_active()):
+            keyboard_signal(route_key)
         enabled = editable and not page and area.has_focus() and shell and shell.is_active()
         ime.focus(window if enabled else None)
 
@@ -156,34 +158,37 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         return False
 
     def failed_change(error):
-        # A queued shortcut or deletion might apply to the wrong thread.
-        # Offer only newly typed text and leave the original editor intact.
-        letters = []
-        while pending:
-            _, keyval, _, flags = pending.popleft()
-            if flags & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK |
-                        Gdk.ModifierType.SUPER_MASK):
-                continue
-            char = chr(Gdk.keyval_to_unicode(keyval))
-            if char.isprintable():
-                letters.append(char)
-        if letters:
-            confirm(area.get_root(), "Insert the text you typed in the current pane?",
-                    f"{error}\n\n{''.join(letters)}", ["Discard new typing", "Insert here"],
-                    lambda: dispatch(14, 0, 0, 0, "".join(letters)))
-        else:
+        text = deferred_text(route_key, pending, Gdk.keyval_to_unicode)
+        if not text:
             notify(str(error))
+            return
+        target, frame = window, window.tree
+
+        def insert():
+            result = "changed" if busy or ime.mark or target is not window else target.paste(frame, text)
+            if result == "inserted":
+                painter.scrolled.clear()
+                if autosave and not page:
+                    autosave.changed()
+                area.queue_draw()
+            elif result == "changed":
+                notify("The editor changed. The queued text was not inserted.")
+            else:
+                notify("The queued text does not fit in this editor.")
+
+        confirm(area.get_root(), "Insert the text you typed in the current pane?",
+                f"{error}\n\n{text}", ["Discard new typing", "Insert here"], insert)
 
     def resume(error=None):
         nonlocal busy
         busy = False
         area.set_cursor_from_name(None)
+        resize(area, area.get_width(), area.get_height())
         if error:
             failed_change(error)
-        resize(area, area.get_width(), area.get_height())
         area.queue_draw()
         while pending and not busy:
-            key(*pending.popleft())
+            key(*pending.popleft(), replay=True)
 
     def show_calls(future, original):
         try:
@@ -919,6 +924,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def cancel(*_):
         nonlocal captured
+        keyboard_signal(route_key)
         if captured:
             captured = None
             dispatch(24)
@@ -986,163 +992,66 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                     4: "Line navigation is unavailable for this text."}[warning])
         return True
 
-    def key(event, keyval, code, flags):
-        # The saved version may change while the writer is running.
-        # Apply new typing to the same editor, never to the returned list.
-        control = flags & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK |
-                           Gdk.ModifierType.SUPER_MASK)
-        if isinstance(page, RewindPage):
-            if not busy and not control:
-                if keyval == Gdk.KEY_Escape:
-                    return action(15)
-                if keyval in (Gdk.KEY_Page_Up, Gdk.KEY_Page_Down):
-                    return dispatch(75, 1 if keyval == Gdk.KEY_Page_Up else 2)
-            return True
-        editing = saving_edit is not None and keyval != Gdk.KEY_Escape and (
-            not control or (keyval == Gdk.KEY_a and control == Gdk.ModifierType.CONTROL_MASK))
-        # Some Wayland keymaps report a lowercase symbol even with Shift held.
-        letter = Gdk.keyval_to_lower(keyval)
-        queue_key = None
-        if outbox and control == Gdk.ModifierType.CONTROL_MASK and not page and not captured:
-            if flags & Gdk.ModifierType.SHIFT_MASK:
-                queue_key = {Gdk.KEY_j: 66, Gdk.KEY_Up: 67, Gdk.KEY_Down: 68, Gdk.KEY_e: 70}.get(letter)
-            else:
-                queue_key = {Gdk.KEY_j: 65, Gdk.KEY_e: 69}.get(letter)
-        if busy and not editing:
-            if (queue_key or (outbox and not page and keyval == Gdk.KEY_Escape)
-                    or (isinstance(page, QueuePage) and control and keyval == Gdk.KEY_s)):
-                notify("Wait for the queue to update before trying again.")
-                return True
-            if ((outbox or isinstance(page, SearchPage)) and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
-                    and not flags & Gdk.ModifierType.SHIFT_MASK):
-                notify("Wait for this change to finish, then press Enter again.")
-                return True
-            if len(pending) < 256:
-                pending.append((event, keyval, code, flags))
-            else:
-                notify("Input paused while the workspace is busy.")
-            return True
-        if not captured and ime.context:
-            undo = None
-            if control == Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_z, Gdk.KEY_Z):
-                undo = bool(flags & Gdk.ModifierType.SHIFT_MASK)
-            if ime.filter(event, enter=keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter),
-                          escape=keyval == Gdk.KEY_Escape, undo=undo):
+    def key_release(ctl, keyval, *_):
+        op, _, _, treatment = keyboard_signal(route_key, keyval, busy=busy, captured=bool(captured))
+        return op == 1 or (bool(treatment) and ime.filter(ctl.get_current_event()))
+
+    def key(event, keyval, code, flags, *, replay=False):
+        mod = Gdk.ModifierType
+        control = 2 if flags & (mod.ALT_MASK | mod.SUPER_MASK) else int(bool(flags & mod.CONTROL_MASK))
+        char = chr(Gdk.keyval_to_unicode(keyval))
+        kind = 0
+        if page:
+            kind = next((index for cls, index in (
+                (RewindPage, 10), (SearchPage, 2), (QueuePage, 3), (ProjectPage, 4), (Picker, 5)
+            ) if isinstance(page, cls)), None)
+            if kind is None:
+                kind = {"harness-settings": 6, "reports": 7, "limits": 8, "usage": 9}.get(window.tree[0].key, 1)
+        op, arg, mods, treatment = route_key(
+            keyval, Gdk.keyval_to_lower(keyval), bool(flags & mod.SHIFT_MASK), control, kind,
+            window.active, busy, saving_edit is not None, bool(outbox), bool(captured),
+            bool(held_edit), editable, bool(reviews), char.isprintable(), len(pending),
+            phase=3 if replay else 0, marked=bool(ime.mark))
+        if treatment and ime.context:
+            undo = treatment == 5 if treatment in (4, 5) else None
+            if ime.filter(event, enter=treatment == 2, escape=treatment == 3, undo=undo):
                 return True
             if ime.mark and not event.is_modifier():
                 ime.cancel()
                 return True
-        if page and window.tree[0].key == "harness-settings" and keyval != Gdk.KEY_Escape:
-            if control != Gdk.ModifierType.CONTROL_MASK or keyval not in (
-                    Gdk.KEY_h, Gdk.KEY_r, Gdk.KEY_1, Gdk.KEY_2, Gdk.KEY_q):
-                return True
-        if page and window.tree[0].key == "reports" and keyval != Gdk.KEY_Escape:
-            if control != Gdk.ModifierType.CONTROL_MASK or keyval not in (Gdk.KEY_i, Gdk.KEY_r, Gdk.KEY_q):
-                return True
-        if captured and keyval == Gdk.KEY_Escape:
+        if op == 2:
+            return action(arg)
+        if op == 3:
+            return dispatch(arg, mods)
+        if op == 4:
+            return editor_action(arg, mods)
+        if op in (5, 6, 7):
+            return dispatch(arg, mods, 0, 0, {5: char, 6: "z", 7: "a"}[op])
+        if op in (8, 9):
+            if copy_text(window.selection(cut=op == 9)) and op == 9:
+                return dispatch(6)
+        elif op == 10:
+            return paste_text()
+        elif op == 11:
+            area.get_root().close()
+        elif op == 12:
+            reviews.open()
+        elif op == 13:
             cancel()
-            return True
-        if page and keyval == Gdk.KEY_Escape:
-            return action(15)
-        shift = int(bool(flags & Gdk.ModifierType.SHIFT_MASK))
-        if flags & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
-            return False
-        if queue_key:
-            return action(queue_key)
-        if isinstance(page, SearchPage) and not control:
-            movement = {Gdk.KEY_Up: 61, Gdk.KEY_Down: 62, Gdk.KEY_Page_Up: 63, Gdk.KEY_Page_Down: 64,
-                        Gdk.KEY_Return: 18, Gdk.KEY_KP_Enter: 18}
-            if keyval in movement:
-                return action(movement[keyval])
-        if isinstance(page, QueuePage) and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-            return action(13) if control else dispatch(15, 1)
-        if isinstance(page, ProjectPage):
-            if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-                if control:
-                    return action(13)
-                return dispatch(29, 2) if window.active == 1 else dispatch(15, 1)
-            if not control and keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-                return dispatch(29, 3 - window.active)
-        if isinstance(page, Picker):
-            if control == Gdk.ModifierType.CONTROL_MASK and keyval == Gdk.KEY_r:
-                return action(7)
-            if control == Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_m, Gdk.KEY_q):
-                return action(50)
-            return True
-        if page and window.tree[0].key == "limits":
-            if control == Gdk.ModifierType.CONTROL_MASK:
-                if keyval == Gdk.KEY_q:
-                    area.get_root().close()
-                if keyval == Gdk.KEY_l:
-                    return action(76)
-                if keyval == Gdk.KEY_r:
-                    return action(7)
-            return True
-        if page and window.tree[0].key == "usage":
-            if flags & Gdk.ModifierType.CONTROL_MASK:
-                if keyval == Gdk.KEY_q:
-                    area.get_root().close()
-                if keyval == Gdk.KEY_u:
-                    return action(85)
-            return True
-        if flags & Gdk.ModifierType.CONTROL_MASK:
-            if keyval in (Gdk.KEY_c, Gdk.KEY_x):
-                cut = keyval == Gdk.KEY_x and not held_edit
-                if copy_text(window.selection(cut=cut)) and cut:
-                    return dispatch(6)
-                return True
-            if keyval == Gdk.KEY_v:
-                return not held_edit and paste_text()
-            word_keys = {Gdk.KEY_Left: 0, Gdk.KEY_Right: 1, Gdk.KEY_BackSpace: 6, Gdk.KEY_Delete: 7}
-            if keyval in word_keys:
-                return editor_action(word_keys[keyval], 10 + shift)
-            if keyval in (Gdk.KEY_Home, Gdk.KEY_End):
-                return editor_action(4 if keyval == Gdk.KEY_Home else 5, 10 + shift)
-            if keyval in (Gdk.KEY_z, Gdk.KEY_Z):
-                return dispatch(11, 2 + shift, 0, 0, "z")
-            if keyval == Gdk.KEY_a:
-                return dispatch(11, 2, 0, 0, "a")
-            if editable and not captured:
-                if reviews and not page and not shift and keyval == Gdk.KEY_g:
-                    reviews.open()
-                    return True
-                if shift and letter == Gdk.KEY_f and (not page or isinstance(page, SearchPage)):
-                    return action(60)
-                if shift and letter == Gdk.KEY_r and not page:
-                    return action(71)
-                if shift:
-                    return letter == Gdk.KEY_t and action(2)
-                if keyval == Gdk.KEY_q:
-                    area.get_root().close()
-                    return True
-                keys = {Gdk.KEY_t: 1, Gdk.KEY_w: 3, Gdk.KEY_n: 4, Gdk.KEY_r: 7, Gdk.KEY_o: 79, Gdk.KEY_m: 50,
-                        Gdk.KEY_s: 13, Gdk.KEY_p: 14, Gdk.KEY_u: 85, Gdk.KEY_h: 72, Gdk.KEY_i: 73, Gdk.KEY_l: 76,
-                        Gdk.KEY_1: 8, Gdk.KEY_2: 9, Gdk.KEY_3: 10, Gdk.KEY_4: 11}
-                return keyval in keys and action(keys[keyval])
-            return False
-        if not shift and page and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-            return action(18)
-        if outbox and not page and not shift and not captured:
-            if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-                return delivery("submit", window.active)
-            if keyval == Gdk.KEY_Escape:
-                command = schedule.escape(current_editor(window, window.active).thread)
-                if command:
-                    return delivery(command, window.active)
-        if shift and keyval == Gdk.KEY_Return:
-            return dispatch(15, 1)
-        visual = {Gdk.KEY_Up: 2, Gdk.KEY_Down: 3, Gdk.KEY_Home: 4, Gdk.KEY_End: 5}
-        if keyval in visual:
-            return editor_action(visual[keyval], shift)
-        keys = {Gdk.KEY_Left: 0, Gdk.KEY_Right: 1, Gdk.KEY_BackSpace: 6, Gdk.KEY_Delete: 7}
-        if keyval in keys:
-            return dispatch(keys[keyval], shift)
-        char = Gdk.keyval_to_unicode(keyval)
-        if 32 <= char <= 126:
-            return dispatch(12, 0, 0, 0, chr(char))
-        if char > 126 and chr(char).isprintable():
-            return dispatch(12, 0, 0, 0, chr(char))
-        return False
+        elif op == 14:
+            return delivery("submit", window.active)
+        elif op == 15:
+            command = schedule.escape(current_editor(window, window.active).thread)
+            return delivery(command, window.active) if command else False
+        elif op == 16:
+            pending.append((event, keyval, code, flags))
+        elif op == 17:
+            notify("Wait for the queue to update before trying again.")
+        elif op == 18:
+            notify("Wait for this change to finish, then press Enter again.")
+        elif op == 19:
+            notify("Input paused while the workspace is busy.")
+        return op != 0
 
     def collect_limits():
         nonlocal busy
@@ -1184,7 +1093,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         if not outbox:
             show_recovery_hint()
 
-    with ThreadPoolExecutor(max_workers=1) as worker:
+    with keyboard_router() as route_key, ThreadPoolExecutor(max_workers=1) as worker:
         if create is not None:
             display = None
             page = ProjectForm(scene, None).page()
@@ -1234,8 +1143,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         area.add_controller(wheel)
         keyboard = Gtk.EventControllerKey()
         keyboard.connect("key-pressed", lambda ctl, *args: key(ctl.get_current_event(), *args))
-        keyboard.connect("key-released", lambda ctl, *_: not busy and not captured and
-                         ime.filter(ctl.get_current_event()))
+        keyboard.connect("key-released", key_release)
         area.add_controller(keyboard)
         app.connect("activate", activate)
         clock_id = GLib.timeout_add_seconds(30, limits_tick)
@@ -1300,7 +1208,7 @@ def launch(argv, program=HERE / "build/launch"):
 
 
 def main(argv):
-    if not all((HERE / "build" / name).is_file() for name in ("desktop", "launch")):
+    if not all((HERE / "build" / name).is_file() for name in ("desktop", "keyboard", "launch")):
         raise ValueError("Build the desktop with kern/desktop/check first.")
     plan = launch(argv)
     if plan.enabled and not (HERE / "build/outbox").is_file():

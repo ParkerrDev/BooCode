@@ -215,6 +215,8 @@ def main():
     launch.write_text((HERE / "launch.kn").read_text().replace("SCENE_NAMES", " ".join(names)))
     subprocess.run([kern, "build", launch, "--io", "--opt", "--include", HERE, "-o", out / "launch"],
                    check=True, timeout=30)
+    subprocess.run([kern, "build", HERE / "keyboard.kn", "--io", "-o", out / "keyboard"],
+                   check=True, timeout=30)
     path = out / "desktop.kn"
     path.with_suffix(".faces").write_bytes(pack_faces())
     path.write_text(source())

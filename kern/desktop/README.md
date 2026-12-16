@@ -722,6 +722,46 @@ editor's final text and verifies that Ctrl+Z cannot leak the earlier draft.
 If typing continues while a project edit is saved, the list stays closed
 and the new text remains available for Save a copy.
 
+## Keyboard routing
+
+[The keyboard task](keyboard.kn) routes key presses on a dedicated pipe.
+This keeps input available while the workspace worker is using a renderer.
+The host supplies GDK key symbols, retains deferred events and runs the
+input method before applying an action. SlopLang chooses the action,
+editor command, modifier handling and whether to defer a key or warn the
+user. The task exits at EOF. Its queue stores only recovery and release
+flags. The original key events stay with GTK.
+
+Each event uses 27 bytes in little-endian order. Two u32 values hold the
+original and lowercase key symbols. Twelve bytes give Shift, control
+(0 none, 1 Ctrl, 2 Alt or Super), page, active pane, busy, saving,
+outbox, pointer capture, held edit, writable workspace, reviews and
+printable character. A u16 counts pending presses. Five bytes follow for
+phase (0 press, 1 release, 2 cancel, 3 replay, 4 recover), available
+Markdown actions, document focus, image help visibility and an active
+input method composition.
+Build the host and keyboard task together when this packet changes.
+The router defers up to 256 presses and distinguishes queue and send
+warnings from a full buffer. The four reply bytes are operation, argument,
+modifiers and IME treatment. Treatment 0 bypasses filtering, 1 requests
+ordinary filtering and 2 through 5 indicate Enter, Escape, undo and redo.
+Treatment 6 identifies Henkan. This adapter uses ordinary input method
+filtering for it. The desktop leaves the three document flags clear.
+An input method that consumes the press suppresses the proposed action.
+
+A deferred press reports the queue length before insertion. Replay
+reports the remaining length after removing the oldest event. Recovery
+reports the full length and drains the queue. A mismatch closes the pipe.
+For recovery the task replies with operation 22, a little-endian u16
+count and a zero byte, followed by one flag per event. Only printable
+text without Ctrl, Alt or Super is offered. Consumed repeats are excluded.
+The host asks before inserting the text. Acceptance uses the same
+selection, size and stale-frame checks as paste and makes one undo step.
+
+Run `python3 -B keyboard_test.py` from this directory after building to
+exercise all eleven page contexts, the queue limit, modifier handling,
+Unicode replacement, undo, redo and malformed requests without GTK.
+
 ## Offline window
 
 `src/live.kn` keeps the task alive across input events. `host.py` exchanges

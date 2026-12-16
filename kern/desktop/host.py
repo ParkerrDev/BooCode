@@ -181,6 +181,66 @@ def mixed_geometry(stream):
                     tuple(v/64 for v in values[-4:]), (), glyphs, regions)
 
 
+KEY_EVENT = struct.Struct("<II12BH5B")
+
+
+
+def deferred_text(route, pending, unicode_of):
+    """Drain the failed transition without replaying shortcuts in the current editor."""
+    count = len(pending)
+    if not count:
+        return ""
+    flags = route(0, 0, False, 0, 0, 1, False, False, False, False, False, False,
+                  False, False, count, phase=4)
+    text = "".join(chr(unicode_of(item[1])) for item, keep in zip(pending, flags, strict=True) if keep)
+    pending.clear()
+    return text
+
+
+def keyboard_signal(route, key=None, *, busy=False, captured=False):
+    """Send a release, or clear held keys when focus or a gesture is cancelled."""
+    return route(key or 0, 0, False, 0, 0, 1, busy, False, False, captured, False, False,
+                 False, False, 0, phase=2 if key is None else 1)
+
+
+@contextmanager
+def keyboard_router():
+    """Keep keyboard traffic off the workspace and renderer pipes."""
+    with subprocess.Popen([HERE / "build/keyboard"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as router:
+        def route(*fields, phase=0, targets=False, focused=False, help_visible=False, marked=False):
+            router.stdin.write(KEY_EVENT.pack(*fields, phase, targets, focused, help_visible, marked))
+            router.stdin.flush()
+            response = router.stdout.read(4)
+            if phase == 4:
+                count = fields[-1]
+                if not 0 <= count <= 256 or response != struct.pack("<BHB", 22, count, 0):
+                    raise ValueError("invalid keyboard recovery count")
+                flags = router.stdout.read(count)
+                if len(flags) != count or any(flag > 1 for flag in flags):
+                    raise ValueError("invalid keyboard recovery flags")
+                return flags
+            if len(response) != 4 or response[0] > 21 or response[3] > 6:
+                raise ValueError("invalid keyboard route")
+            if response[0] == 20 and response[1] not in (0, 3, 4, 5, 6):
+                raise ValueError("invalid keyboard route")
+            return response
+
+        try:
+            yield route
+        finally:
+            router.stdin.close()
+            router.stdout.close()
+            try:
+                router.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                router.kill()
+                router.wait()
+                raise
+        if router.returncode:
+            raise subprocess.CalledProcessError(router.returncode, router.args)
+
+
 class Window:
     def __init__(self, task):
         self.task = task
