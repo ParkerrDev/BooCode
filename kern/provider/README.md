@@ -6,7 +6,7 @@ This folder ports how P3 runs an agent command line and turns its output into th
 kern/provider/check
 ```
 
-The check builds [claude.kn](claude.kn) and [codex.kn](codex.kn), runs each on every recorded transcript, plain output or script under three different chunkings and compares its events, and for Codex the requests it sent, with the Rust reference byte for byte. It checks serde_json's syntax error messages on 2,588 texts, then that command lines the runners do not handle are refused.
+The check builds [claude.kn](claude.kn), [codex.kn](codex.kn) and [grok.kn](grok.kn), runs each on every recorded transcript, plain output or script under three different chunkings and compares its events, and for Codex and Grok the requests it sent, with the Rust reference byte for byte. It checks serde_json's syntax error messages on 2,588 texts, then that command lines the runners do not handle are refused.
 
 ## Ported
 
@@ -30,7 +30,12 @@ The check builds [claude.kn](claude.kn) and [codex.kn](codex.kn), runs each on e
 | Codex tool items: commands with their first action and exit status, file changes, MCP, dynamic and subagent calls, web search and images, their states and durations | `from_item`, `state`, `command`, `files`, `symbol`, `filename` in `src/provider/codex/activity.rs` | `emit_tool`, `state`, `tool_parts`, `command_tool`, `files_tool`, `symbol`, `leaf` | `tools` |
 | The Codex stream: lines as tokio reads them, 32 MiB in all, 262,144 lines, closing, and the two seconds a finished server gets to exit | `communicate` | `next_line`, `fill`, `line_at`, `settle` | `closed_*`, `crlf*`, `bad_utf8*`, `event_limit*`, `stream_limit*`, `completed_*` |
 | The Codex profile shape | `active`, `known_options` | `shape`, `command` | `check` refuses 12 other shapes |
-| A Codex line that is not JSON ends the turn with serde_json's message: the kind and the line and column of the first error, as serde_json 1.0.157 reports them reading a `Value` from a `str`, with its 128-level nesting limit and its number range | `Error::Data` in `src/lib.rs`; `from_str`, `deserialize_any`, `parse_integer` and the other number parsers, `f64_from_parts`, the list and map access and `end` in serde_json's `de.rs`; `parse_str_bytes`, `parse_escape`, `parse_unicode_escape`, `decode_hex_escape` and `position_of_index` in its `read.rs` | `sj_check`, `sj_message` in [serde.kn](serde.kn), used by `handle` | 2,588 texts in [serde/inputs.jsonl](serde/inputs.jsonl); `invalid_*`, `deep_ok` |
+| Grok's stdio agent: the profile shape, `initialize` with the protocol version check, `session/new` in the project folder and `session/prompt` with the prompt and the session id, in sorted keys and serde_json's string escapes | `options`, `communicate`, `Client::call`, `Client::send` in `src/provider/grok.rs` | `shape`, `command`, `send_init`, `send_new`, `send_prompt`, `call`, `protocol`, `keep_session` in [grok.kn](grok.kn) | 74 scripts in [transcripts/grok](transcripts/grok); every request line is compared; `check` refuses 10 other command lines |
+| Grok's requests: a permission request P3 would not put to the user is answered with its `reject_once` option or `cancelled`, every other request with -32601, ids echoed. Whether P3 would ask depends on the size of `rawInput` as serde_json writes it, measured from Kern's sorted compact JSON | `Client::incoming`, `decide`, `option` | `incoming`, `decide`, `option`, `differ`, `answer`, `unsupported`, `echo_id`, `raw_len`, `serde_len` | `permission_*` (`permission_edge_*` at 8,193 bytes), `unsupported`, `early_request`; the 8,192-byte twins in [transcripts/grok_ask](transcripts/grok_ask) are refused |
+| Grok updates and the reply: message chunks within 2 MiB in all, tool calls tracked by id, a break before each new tool or request, only the text after it as the answer, and how a turn ends | `Client::update`; `Reply::push`, `boundary`, `tool`, `finish` in `src/provider/grok/reply.rs` | `update`, `update_tool`, `push`, `boundary`, `find_slot`, `tool`, `emit_tool`, `finish`, `stopped_early`, `blank` | `basic`, `tools`, `parallel`, `tool_*`, `stopped_*`, `reply_*`, `*_reply`, `*_chunk`, `many_tools` |
+| The Grok stream: lines as tokio reads them, 32 MiB in all, 262,144 lines per request, a failed request as `Grok METHOD · MESSAGE` within 400 characters, and the two seconds a finished agent gets to exit | `Client::call`, `communicate` | `next_line`, `fill`, `line_at`, `handle`, `rpc_error`, `settle` | `stream_limit`, `event_*`, `last_line_open`, `bad_utf8`, `crlf`, `blank_line`, `invalid`, `error*`, `wrong_id`, `string_id`, `disconnect*`, `settle_hang`, `exit_failure` |
+| Cancelling a Grok turn, also while it asks or while a finished agent gets its two seconds | `execute`, `cancelled` | `cancel_fd`, `wait_for`, `settle`, `stop` | `grok/cancel_*` |
+| A Codex or Grok line that is not JSON ends the turn with serde_json's message: the kind and the line and column of the first error, as serde_json 1.0.157 reports them reading a `Value` from a `str`, with its 128-level nesting limit and its number range | `Error::Data` in `src/lib.rs`; `from_str`, `deserialize_any`, `parse_integer` and the other number parsers, `f64_from_parts`, the list and map access and `end` in serde_json's `de.rs`; `parse_str_bytes`, `parse_escape`, `parse_unicode_escape`, `decode_hex_escape` and `position_of_index` in its `read.rs` | `sj_check`, `sj_message` in [serde.kn](serde.kn), used by both `handle`s | 2,588 texts in [serde/inputs.jsonl](serde/inputs.jsonl); `invalid_*`, `deep_ok` |
 
 ## How the reference is made
 
@@ -45,6 +50,8 @@ P3_KERN_REFERENCE=write bin/guard cargo test --lib kern_reference
 A case with `cancel`, for either provider, runs through the whole `execute` instead, which finds the command on the path. The test runs it in a child test process whose path starts with the fake. With `"before"` the turn is cancelled before it starts. With `"hung"` it is cancelled 300 ms after the fake has written its transcript and waits, so every line it wrote is read first on both sides. Any other value, such as `"never"`, runs the whole `execute` without cancelling, for what `command` adds to a command line, such as Antigravity's prompt argument.
 
 [fake/codex](fake/codex) stands in for `codex app-server`. Its scripts under [transcripts/codex](transcripts/codex) say when to read a request line, which lines to send and whether to wait, exit or close its output. It appends every request line it reads to the file `FAKE_LOG` names. The scripts read each request before they send anything that depends on it, so the log does not depend on timing. The reference test `codex_runs_match_the_kern_reference` runs each script through the real `codex::communicate`, as `configured` starts the server, and appends the logged requests to the events as `sent` lines, with the project folder written as `@ROOT@`.
+
+The same fake stands in for Grok's `agent stdio`. [grok_inputs.py](grok_inputs.py) writes its scripts to [transcripts/grok](transcripts/grok), each with the profile's arguments and the arguments the fake must get, and `grok_runs_match_the_kern_reference` runs them through the real `grok::communicate`. A permission request P3 would put to the user waits for an answer from its approval channel, which the reference cannot give, so those scripts go to [transcripts/grok_ask](transcripts/grok_ask) and the check requires the runner to refuse each. A Grok case with `cancel` runs through `execute` like the others, with `grok` on the path leading to this fake.
 
 [serde_inputs.py](serde_inputs.py) writes the texts in [serde/inputs.jsonl](serde/inputs.jsonl): a text for each error serde_json names, the edges of its numbers, escapes, nesting and positions, and seeded mutations of the transcript lines. The test `serde_messages_match_the_kern_reference` records what P3 reports for each, `ok` or its `Invalid JSON:` message, in [reference/serde.jsonl](reference/serde.jsonl). [serde_main.kn](serde_main.kn) runs [serde.kn](serde.kn) on every text for the check.
 
@@ -74,6 +81,13 @@ For Codex:
 - An object of command actions with more than 256 members is refused.
 - `execute` also checks the project folder, sets `OMARCHYCODE_*` variables, and steers a turn with inbox notices; pull request checks follow commands that create one. None of these is ported yet. The time limit is ported as for Claude without a reference.
 
+For Grok:
+
+- A permission request P3 would put to the user is refused: answering it needs an approval channel through the store (`structured::permission`), which is not ported.
+- When that decision depends on the size of a `rawInput` holding a fraction, an exponent or an integer beyond 64 bits, which serde_json writes in its own float form, or more than 8 MiB of compact JSON, the request is refused as of unknown size.
+- Request ids are echoed as for Codex. The prompt holds at most 16 MiB, the session id 1 MiB, and option and model values cannot be empty (see gaps).
+- The runner is given the program to start; P3 runs `grok` from the path and only for a watched turn with the stock profile, and the caller decides that.
+
 For Claude:
 
 - The prompt holds at most 16 MiB and one argument 128 KiB.
@@ -101,14 +115,16 @@ For Claude:
 | Kern's JSON decoder reports only an errno for malformed input, not the kind and position that serde_json's message names | Worked around: [serde.kn](serde.kn) checks each line as serde_json does and names its first error. A byte offset from `json` would still help other programs say where a line breaks |
 | No shortest round-trip binary64 formatting, which serde_json uses to write a float again | Open: Codex refuses fractional request ids |
 | A repeated nested object member is reset before the later one is decoded, as serde_json keeps only the last | Confirmed in Kern; the `duplicate_keys` script relies on it |
+| A task map keys only 32-bit integers (`map32`), so a set of byte strings such as tool ids needs its own table | Worked around in `find_slot`: an open table of 524,288 slots probed from an FNV-1a hash (`wrap_mul`, `bxor`), with every id kept whole and compared |
+| Kern's compact JSON writer escapes DEL as `\u007f`, which serde_json writes as is, and keeps each number's text, which serde_json rewrites for floats | Worked around in `serde_len`, which counts the escape as one byte and refuses floats. A serde_json-compatible spelling would let other programs write JSON byte for byte |
 
 ## Next
 
 A runner that refuses a line or a limit kills the provider's process group before it exits, and `check` fails if any fake outlives its run.
 
-Both runners share their process and line code by copy for now (`bad_length`, `check_utf8`, `label`, `shut`, `cancel_fd`). A shared fragment would need procs that read globals both programs declare.
+The runners share their process and line code by copy for now (`bad_length`, `check_utf8`, `label`, `shut`, `cancel_fd`, and `wait_for`, `send`, `next_line` and `settle` between Codex and Grok). A shared fragment would need procs that read globals both programs declare.
 
 1. Let a spawn spec carry empty arguments, then accept `--tools ""`, and let `reap` report a core dump; both wait for another agent's uncommitted changes to the Kern process files.
 2. Cover the time limit with a reference that does not need an hour.
-3. Port Grok and the structured RPC providers, which can reuse [serde.kn](serde.kn) for their own invalid lines.
+3. Port the structured RPC providers in `src/provider/structured.rs`, which can reuse [grok.kn](grok.kn)'s frame and [serde.kn](serde.kn). Their permission requests, and Grok's, wait for the store agent's approval channel.
 4. Port the brainshell decoder for `bs`, then `execute`'s dispatch between the runners.

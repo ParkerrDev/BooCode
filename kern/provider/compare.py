@@ -2,7 +2,7 @@
 """Run the Kern provider runner on every transcript and compare its events
 with the reference the Rust code produced (see src/provider/kern_reference.rs).
 
-Usage: compare.py [--codex | --plain] RUNNER [NAME...]
+Usage: compare.py [--codex | --grok | --plain] RUNNER [NAME...]
        compare.py --limit RUNNER CODEX_RUNNER [NAME...]
        compare.py --serde CHECKER
 
@@ -21,6 +21,9 @@ server. Its log of the request lines the runner sent is appended as "sent"
 events, with the project folder written as @ROOT@, as the reference does.
 A script whose case has "kern": "refuse" must instead end with status 2
 and a message.
+
+With --grok the scripts under transcripts/grok run the same way as Grok's
+stdio agent, each with the profile arguments its case gives.
 
 With --plain the outputs under transcripts/plain run as command lines that
 are not stream-json, and consecutive text events are joined on both sides.
@@ -49,6 +52,7 @@ here = os.path.dirname(os.path.realpath(__file__))
 LONG = 4096
 CODEX_ARGS = ["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "-"]
 codex = False
+grok = False
 plain = False
 limit = False
 # The runner finds a profile's command on PATH, as P3 does, so every name a
@@ -143,6 +147,8 @@ def joined(lines):
 def run(runner, name, seed):
     if codex:
         return run_codex(runner, name, seed)
+    if grok:
+        return run_codex(runner, name, seed, "grok")
     if limit:
         return run_limit(runner, name, seed)
     folder = os.path.join(here, "transcripts", "plain") if plain else os.path.join(here, "transcripts")
@@ -254,12 +260,15 @@ def serde(checker):
 
 
 def main():
-    global codex, plain, limit
+    global codex, grok, plain, limit
     argv = sys.argv[1:]
     if argv and argv[0] == "--serde":
         serde(argv[1])
     if argv and argv[0] == "--codex":
         codex = True
+        argv = argv[1:]
+    if argv and argv[0] == "--grok":
+        grok = True
         argv = argv[1:]
     if argv and argv[0] == "--plain":
         plain = True
@@ -268,7 +277,7 @@ def main():
         limit = True
         argv = [(argv[1], argv[2])] + argv[3:]
     runner = argv[0]
-    folder = os.path.join(here, "transcripts", "codex") if codex else os.path.join(here, "transcripts")
+    folder = os.path.join(here, "transcripts", "codex" if codex else "grok" if grok else "")
     extension = ".jsonl"
     if plain:
         folder, extension = os.path.join(here, "transcripts", "plain"), ".out"
@@ -281,7 +290,7 @@ def main():
         failures = [f for f in pool.map(lambda job: run(runner, *job), jobs) if f]
     for f in failures:
         print(f)
-    kind = "Codex scripts" if codex else "plain outputs" if plain else "turns ended by the time limit" if limit else "transcripts"
+    kind = "Codex scripts" if codex else "Grok scripts" if grok else "plain outputs" if plain else "turns ended by the time limit" if limit else "transcripts"
     print(f"{len(jobs) - len(failures)} of {len(jobs)} runs ({len(names)} {kind}, "
           f"{len(seeds)} chunkings) match the Rust reference")
     sys.exit(1 if failures else 0)

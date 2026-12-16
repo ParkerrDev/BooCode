@@ -8,6 +8,10 @@ fake/codex reads and sends, and NAME.case the profile's arguments and the
 arguments the fake expects. The events and requests come from Rust, never
 from this script: `P3_KERN_REFERENCE=write cargo test --lib kern_reference`
 writes them to reference/grok. Pass another folder to write there instead.
+
+Requests P3 would put to the user go to transcripts/grok_ask (or the given
+folder with "_ask" added). The reference never runs those: the Kern runner
+must refuse each of them.
 """
 import json
 import os
@@ -16,8 +20,10 @@ import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "transcripts", "grok")
-shutil.rmtree(out, ignore_errors=True)
-os.makedirs(out)
+ask_out = out + "_ask"
+for folder in (out, ask_out):
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
 PROFILE = ["--prompt-file", "/dev/stdin"]
 
 
@@ -25,12 +31,13 @@ def j(**kw):
     return json.dumps(kw, separators=(",", ":"), ensure_ascii=False)
 
 
-def write(name, lines, options=(), **case):
+def write(name, lines, options=(), folder=None, **case):
+    folder = folder or out
     data = b"\n".join(l if isinstance(l, bytes) else l.encode() for l in lines) + b"\n"
-    with open(f"{out}/{name}.jsonl", "wb") as f:
+    with open(f"{folder}/{name}.jsonl", "wb") as f:
         f.write(data)
     case = dict(args=PROFILE + list(options), argv=["agent", "--no-leader", *options, "stdio"], **case)
-    with open(f"{out}/{name}.case", "w", encoding="utf-8") as f:
+    with open(f"{folder}/{name}.case", "w", encoding="utf-8") as f:
         json.dump(case, f, indent=1, ensure_ascii=False)
         f.write("\n")
 
@@ -177,3 +184,50 @@ write("stream_limit", [R, '{"jsonrpc":"2.0","method":"x","params":"@A@"}', DRAIN
 write("event_limit", handshake() + [rpc(method="other"), stop(), DRAIN], repeat=[[5, 262144]])
 write("event_edge", handshake() + [rpc(method="other"), chunk("ok"), stop(), DRAIN], repeat=[[5, 262142]])
 write("many_tools", turn(*[tool(f"t{i}", "completed", f"Step {i % 7}") for i in range(1500)], chunk("done")))
+
+# P3 asks the user when "Grok · TITLE DETAIL" fits 8192 bytes, DETAIL being
+# rawInput as serde_json writes it. At 8193 bytes it rejects without asking,
+# which the reference records; at 8192 it would ask, which Kern refuses.
+# The inputs spell their values in ways serde_json writes differently:
+# white space, repeated keys, escapes, DEL and integers at their limits.
+def serde_text(raw):
+    return json.dumps(json.loads(raw), ensure_ascii=False, separators=(",", ":"))
+
+
+def raw_ask(raw, title="Edit"):
+    return ('{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s1",'
+            '"options":[{"kind":"allow_once","optionId":"yes"},{"kind":"reject_once","optionId":"no"}],'
+            '"toolCall":{"title":' + json.dumps(title) + ',"rawInput":' + raw + '}}}')
+
+
+def padded(template, size):
+    """The template with @PAD@ replaced so serde_json writes `size` bytes."""
+    base = len(serde_text(template.replace("@PAD@", "")).encode())
+    raw = template.replace("@PAD@", "z" * (size - base))
+    assert len(serde_text(raw).encode()) == size
+    return raw
+
+
+EDGES = {
+    "string": '"\\u007f\x7f\\n\\u0001\\"\\u00e9\\/\\u2028@PAD@"',
+    "object": ('{ "z" : "' + "w" * 300 + '", "b": [ 18446744073709551615, -9223372036854775808, 0, -1, true, false, null ],'
+               ' "z": "\\u007F\x7f\\u0041\\/\\t", "a" : { "k": 1, "k": {"deep": [[]]} }, "pad": "@PAD@" }'),
+    "list": '[ {"y": 1, "x": "\\b\\f\\r\\u001f"}, "@PAD@", 12345678901234567890 ]',
+}
+for kind, template in EDGES.items():
+    detail = 8193 - 9 - len("Edit")
+    write(f"permission_edge_{kind}", turn(raw_ask(padded(template, detail)), R, chunk("ok")))
+    write(f"ask_{kind}", turn(raw_ask(padded(template, detail - 1)), R, chunk("ok")), folder=ask_out)
+write("ask", turn(ask(7, [allow, reject]), R, chunk("ok")), folder=ask_out)
+write("ask_untitled", turn(ask(7, [allow, reject], toolCall=dict(rawInput=dict(cmd="ls"))), R, chunk("ok")), folder=ask_out)
+# serde_json writes a float in its own form, so a float is not measured.
+write("ask_float", turn(raw_ask('{"x": 1.50, "pad": "' + "z" * 9000 + '"}'), R, chunk("ok")), folder=ask_out)
+
+# Cancelling a turn: before it starts, while the agent works, while it asks,
+# and in the two seconds a finished agent gets to exit.
+hang = dict(cancel="hung")
+write("cancel_before", turn(chunk("Hi")), cancel="before")
+write("cancel_handshake", [R, "@hang"], **hang)
+write("cancel_turn", handshake() + [chunk("Hel"), tool("c1", "pending", "Run"), "@hang"], **hang)
+write("cancel_request", handshake() + [chunk("Plan"), ask(7, [reject]), R, "@hang"], **hang)
+write("cancel_settle", handshake() + [chunk("Hi"), stop(), "@hang"], **hang)

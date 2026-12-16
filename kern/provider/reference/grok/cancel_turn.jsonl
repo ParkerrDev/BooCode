@@ -1,0 +1,7 @@
+{"event":"preview","text":"Hel"}
+{"event":"preview","text":"\n\n"}
+{"event":"tool","name":"Run","state":"running","detail":"","id":"c1"}
+{"event":"error","message":"Stopped"}
+{"event":"sent","text":"{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"clientCapabilities\":{},\"clientInfo\":{\"name\":\"p3code\",\"version\":\"0.1.0\"},\"protocolVersion\":1}}"}
+{"event":"sent","text":"{\"id\":2,\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"@ROOT@\",\"mcpServers\":[]}}"}
+{"event":"sent","text":"{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Say hello.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"}

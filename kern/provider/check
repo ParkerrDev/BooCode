@@ -23,6 +23,10 @@ python3 "$here/compare.py" --serde "$build/serde"
 python3 "$here/compare.py" "$build/claude"
 python3 "$here/compare.py" --plain "$build/claude"
 python3 "$here/compare.py" --codex "$build/codex"
+{ cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/grok.kn"; } > "$build/grok.kn"
+rm -f "$build/grok"
+"$KERN" build "$build/grok.kn" --io --spawn -o "$build/grok"
+python3 "$here/compare.py" --grok "$build/grok"
 # Every run, refused ones included, must have stopped its provider.
 if pgrep -f "^python3 $here/fake/" >/dev/null; then
   echo "a fake provider outlived its run" >&2
@@ -89,3 +93,42 @@ refuse_codex "$here" "$codex" "${base[@]}" --model m --model n -
 refuse_codex "" "$codex" "${base[@]}" -
 P3_CANCEL_FD=x refuse_codex "$here" "$codex" "${base[@]}" -
 echo "12 unsupported Codex command lines and 1 bad cancel descriptor refused"
+
+# Grok profiles that grok::options rejects never reach the agent, and the
+# requests P3 would put to the user are refused, because answering them
+# needs an approval channel. Each refusal must say why.
+refuse_grok() {
+  local script=$1 want=$2 status=0
+  shift 2
+  printf 'x' | FAKE_TRANSCRIPT="$script" "$build/grok" "$@" >"$build/refused.out" 2>&1 || status=$?
+  if [ "$status" -ne 2 ] || ! grep -q "$want" "$build/refused.out"; then
+    echo "expected a refusal saying '$want' for: $script $*" >&2
+    exit 1
+  fi
+}
+grok_basic=$here/transcripts/grok/basic.jsonl
+stdin=(--prompt-file /dev/stdin)
+refuse_grok "$grok_basic" usage
+refuse_grok "$grok_basic" usage "$here" "$codex"
+refuse_grok "$grok_basic" stock "$here" "$codex" --prompt-file /dev/tty
+refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --model
+refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --model ''
+refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --effort high
+refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --model m --reasoning-effort ''
+refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --model m --effort high
+refuse_grok "$grok_basic" stock "$here" "$codex" "${stdin[@]}" --model m --reasoning-effort e x
+refuse_grok "$grok_basic" "project folder" "" "$codex" "${stdin[@]}"
+P3_CANCEL_FD=x refuse_grok "$grok_basic" P3_CANCEL_FD "$here" "$codex" "${stdin[@]}"
+asks=0
+for script in "$here"/transcripts/grok_ask/*.jsonl; do
+  want="approval channel"
+  case $script in *float*) want="is unknown" ;; esac
+  refuse_grok "$script" "$want" "$here" "$codex" "${stdin[@]}"
+  asks=$((asks + 1))
+done
+echo "10 unsupported Grok command lines, 1 bad cancel descriptor and $asks requests for the user refused"
+# A refusal stops the agent it started.
+if pgrep -f "^python3 $here/fake/" >/dev/null; then
+  echo "a fake provider outlived a refusal" >&2
+  exit 1
+fi

@@ -359,6 +359,7 @@ async fn cancelled_run(
         std::fs::create_dir_all(&bin)?;
         std::os::unix::fs::symlink(root.join("fake/claude"), bin.join("claude"))?;
         std::os::unix::fs::symlink(root.join("fake/codex"), bin.join("codex"))?;
+        std::os::unix::fs::symlink(root.join("fake/codex"), bin.join("grok"))?;
     }
     // Plain cases name other commands, which the Claude fake stands in for.
     let link = bin.join(&case(transcript)?.command);
@@ -651,7 +652,8 @@ fn serde_messages_match_the_kern_reference() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// One cancelled Claude or Codex turn through `execute`, run by `cancelled_run`.
+/// One cancelled Claude, Codex or Grok turn through `execute`, run by
+/// `cancelled_run`.
 #[test]
 #[ignore = "the kern reference tests run it for cancelled turns"]
 fn cancelled_turn() -> anyhow::Result<()> {
@@ -696,7 +698,7 @@ fn cancelled_turn() -> anyhow::Result<()> {
     }
     flush(&mut text, &mut lines)?;
     lines.push(last(&outcome)?);
-    if case.command == "codex"
+    if (case.command == "codex" || case.command == "grok")
         && let Some(log) = var("FAKE_LOG")
     {
         sent(&log, &root, &mut lines)?;

@@ -1,0 +1,1386 @@
+# Run one Grok turn through its stdio agent and report what it produced.
+#
+# This ports P3's Grok provider: `options` and `communicate` with its
+# `Client` in src/provider/grok.rs, and `Reply` in src/provider/grok/
+# reply.rs. Usage:
+#
+#   grok ROOT PROGRAM ARGS... < PROMPT
+#
+# ARGS are the provider profile's arguments, which must have the shape
+# `grok::options` accepts: "--prompt-file /dev/stdin", then nothing,
+# "--model M" or "--model M --reasoning-effort E". The program starts
+# PROGRAM with "agent --no-leader", those options and "stdio" in ROOT, in a
+# new process group, with standard error discarded. It speaks JSON-RPC over
+# the pipes: it initializes, opens a session in ROOT, sends the prompt,
+# answers the agent's requests and turns its updates into thread events.
+# Every event is written to standard output as one JSON object per line,
+# ending with the reply or the error that P3 would show. A permission
+# request that P3 would put to the user is refused, because that needs an
+# approval channel. Put text/props/white_space.kn from the Kern tree and
+# pow10.kn before this file, and splice serde.kn in place of its marker.
+
+layout Text { start: i64, length: i64 }
+layout Value { start: i64, length: i64, kind: u8 }
+
+# What the agent sends.
+layout Params { sessionId: Value, update: Value, toolCall: Value, options: Value, present: u64 }
+layout Line { id: Value, method: Value, params: Params, error: Value, result: Value, present: u64 }
+layout Fault { message: Value }
+layout Res { protocolVersion: Value, sessionId: Value, stopReason: Value }
+layout Content { type: Value, text: Value }
+layout Update { sessionUpdate: Value, content: Content, status: Value, title: Value, toolCallId: Value }
+layout Call { title: Value, rawInput: Value, present: u64 }
+layout Choice { kind: Value, optionId: Value }
+
+# What the client sends. Fields are in serde_json's sorted key order.
+layout Info { name: Text, version: Text }
+layout InitParams { clientCapabilities: Value, clientInfo: Info, protocolVersion: i64 }
+layout Init { id: i64, jsonrpc: Text, method: Text, params: InitParams }
+layout NewParams { cwd: Text, mcpServers: Value }
+layout Opening { id: i64, jsonrpc: Text, method: Text, params: NewParams }
+layout Head { id: i64, jsonrpc: Text, method: Text }
+layout Input { text: Text, type: Text }
+layout Tail { sessionId: Text }
+layout Outcome { optionId: Text, outcome: Text, present: u64 }
+layout Decision { outcome: Outcome }
+layout Allow { id: Value, jsonrpc: Text, result: Decision }
+layout DenyError { code: i64, message: Text }
+layout Deny { error: DenyError, id: Value, jsonrpc: Text }
+
+# One output event.
+layout Out { event: Text, text: Text, name: Text, state: Text, detail: Text, id: Text, message: Text, present: u64 }
+
+task {
+  # The prompt, then the project folder, the session id and constants.
+  buf strs[17960960];
+  buf spec[1048576];
+  buf abuf[131072];
+  # Everything the agent writes, at most the 32 MiB P3 reads.
+  buf data[33554432];
+  # Strings and raw values of one line, then of its nested values.
+  buf arena[33619969];
+  buf arena2[33619969];
+  # One request, with room for a 16 MiB prompt of control characters.
+  buf wire[109051904];
+  # One output event: its strings, then its JSON.
+  buf otext[33619969];
+  buf out[67108864];
+  buf reply[2097152];
+  buf msgb[4096];
+  # A tool's title before the label rule.
+  buf lbuf[4096];
+  buf tmp[64];
+  # Tool ids and states: an open table of twice the 262,144 tools a turn
+  # may start, with each id kept whole in idb.
+  buf idb[33554432];
+  buf tstate[524288];
+  words tat[524288];
+  words tlen[524288];
+  # A permission request's input as compact JSON, and the writer's work.
+  buf cbuf[8388608];
+  words work[1048576];
+  buf line: Line[1];
+  buf res: Res[1];
+  buf upd: Update[1];
+  buf calls: Call[1];
+  buf choices: Choice[32];
+  buf errs: Fault[1];
+  buf init: Init[1];
+  buf opening: Opening[1];
+  buf head: Head[1];
+  buf input: Input[1];
+  buf tail: Tail[1];
+  buf allow: Allow[1];
+  buf deny: Deny[1];
+  buf outrec: Out[1];
+  words cursor1[1];
+  words cursor2[1];
+  words ids[4];
+  # Agent stdin, stdout and stderr, then the cancel descriptor.
+  words fds[4];
+  words pollfds[4];
+
+  var pid;
+  var slen;
+  var plen;
+  var deadline;
+  var used;
+  var scan;
+  var head_at;
+  var eof;
+  var lat;
+  var ln;
+  var lnl;
+  var lines;
+  var fault;
+  var fault_a;
+  var fault_b;
+  var msg_n;
+  var cat;
+  var root_n;
+  var sess_n;
+  var alen;
+  var total;
+  var requested;
+  var tools_n;
+  var running_n;
+  var failed_n;
+  var id_used;
+  var num:u64;
+  var ot;
+  var width;
+  var label_at;
+  var label_n;
+  # serde.kn
+
+  # ---- Places in strs ----
+
+  proc root_at() { return 16777216; }
+  proc session_at() { return 16908288; }
+  proc const_at() { return 17956864; }
+
+  # Kill the agent's whole process group, as execute does after a fault.
+  proc halt() {
+    if pid <= 0 { return 0; }
+    try kill(0 - pid, 9) else { return 0; }
+    return 0;
+  }
+
+  # Every failure after the agent starts kills it first, so no agent
+  # outlives a refusal.
+  proc quit() {
+    return halt();
+  }
+
+  # ---- Output events ----
+
+  proc flush() {
+    try let e = jsonwrite(out, 0, outrec, 0, otext) else { quit(); fail("an event does not fit the output buffer"); }
+    out[e] = 10;
+    write(1, out, 0, e + 1);
+    return 0;
+  }
+
+  # A part of the reply as it arrives, from arena2.
+  proc emit_part(s, n) {
+    let e = put(otext, 0, "preview");
+    copybytes(otext, e, arena2, s, n);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = n;
+    outrec[0].present = 3u;
+    return flush();
+  }
+
+  # The break Reply::boundary shows between messages.
+  proc emit_gap() {
+    let e = put(otext, 0, "preview");
+    otext[e] = 10;
+    otext[e + 1] = 10;
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = 2;
+    outrec[0].present = 3u;
+    return flush();
+  }
+
+  # The answer, as "confirmed" (1) or "reply" (0).
+  proc emit_reply(confirmed) {
+    var e = 0;
+    if confirmed == 1 { e = put(otext, 0, "confirmed"); } else { e = put(otext, 0, "reply"); }
+    copybytes(otext, e, reply, 0, alen);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = alen;
+    outrec[0].present = 3u;
+    return flush();
+  }
+
+  # ---- Text ----
+
+  # Bytes of arena (same1) or arena2 (same2) equal to the literal in tmp.
+  proc same1(s, n, m) {
+    if n == m && cmpbytes(arena, s, tmp, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  proc same2(s, n, m) {
+    if n == m && cmpbytes(arena2, s, tmp, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  # serde_json's as_str with a value that is not empty, as `field` in
+  # src/provider/grok.rs requires.
+  proc text(kind, n) {
+    if kind == 1 && n > 0 { return 1; }
+    return 0;
+  }
+
+  # The code point of valid UTF-8 at i in lbuf, with its width in `width`.
+  proc cp_lbuf(i) {
+    let b = lbuf[i];
+    if b < 128 { width = 1; return b; }
+    if b < 224 { width = 2; return (b - 192) * 64 + lbuf[i + 1] - 128; }
+    if b < 240 { width = 3; return ((b - 224) * 64 + lbuf[i + 1] - 128) * 64 + lbuf[i + 2] - 128; }
+    width = 4;
+    return (((b - 240) * 64 + lbuf[i + 1] - 128) * 64 + lbuf[i + 2] - 128) * 64 + lbuf[i + 3] - 128;
+  }
+
+  # The code point of valid UTF-8 at i in reply, with its width in `width`.
+  proc cp_reply(i) {
+    let b = reply[i];
+    if b < 128 { width = 1; return b; }
+    if b < 224 { width = 2; return (b - 192) * 64 + reply[i + 1] - 128; }
+    if b < 240 { width = 3; return ((b - 224) * 64 + reply[i + 1] - 128) * 64 + reply[i + 2] - 128; }
+    width = 4;
+    return (((b - 240) * 64 + reply[i + 1] - 128) * 64 + reply[i + 2] - 128) * 64 + reply[i + 3] - 128;
+  }
+
+  # The width of the UTF-8 sequence whose lead byte is b.
+  proc lead_width(b) {
+    if b >= 240 { return 4; }
+    if b >= 224 { return 3; }
+    if b >= 192 { return 2; }
+    return 1;
+  }
+
+  # The length of the invalid sequence at p, as Rust's Utf8Error::error_len
+  # reports it, or 0 when the slice ends before the sequence does.
+  proc bad_length(lead, second, third, have) {
+    var need = 0;
+    var lo = 128;
+    var hi = 191;
+    if lead >= 194 && lead <= 223 { need = 2; }
+    if lead >= 224 && lead <= 239 { need = 3; }
+    if lead >= 240 && lead <= 244 { need = 4; }
+    if lead == 224 { lo = 160; }
+    if lead == 237 { hi = 159; }
+    if lead == 240 { lo = 144; }
+    if lead == 244 { hi = 143; }
+    if need == 0 { return 1; }
+    if have < 2 { return 0; }
+    if second < lo || second > hi { return 1; }
+    if need == 2 { return 1; }
+    if have < 3 { return 0; }
+    if third < 128 || third > 191 { return 2; }
+    if need == 3 { return 2; }
+    if have < 4 { return 0; }
+    return 3;
+  }
+
+  # Check a line as tokio's read_line does: the bytes through the line
+  # feed must be UTF-8. Record Rust's error text.
+  proc check_utf8(at, n) {
+    let p = utf8(data, at, n);
+    if p == at + n { return 0; }
+    let have = at + n - p;
+    var second = 0;
+    var third = 0;
+    if have >= 2 { second = data[p + 1]; }
+    if have >= 3 { third = data[p + 2]; }
+    fault = 9;
+    fault_a = p - at;
+    fault_b = bad_length(data[p], second, third, have);
+    return 9;
+  }
+
+  # Copy the first 256 characters of lbuf[0, n) into otext with
+  # bidirectional controls and control characters as spaces, then trim
+  # white space: the label rule of src/work/tool.rs.
+  proc label(n) {
+    var i = 0;
+    var count = 0;
+    let base = ot;
+    var first = -1;
+    var last = -1;
+    while i < n && count < 256 {
+      let c = cp_lbuf(i);
+      let w = width;
+      let pos = ot;
+      var mapped = c;
+      if (c >= 8234 && c <= 8238) || (c >= 8294 && c <= 8297) || c < 32 || (c >= 127 && c <= 159) {
+        mapped = 32;
+        otext[ot] = 32;
+        ot = ot + 1;
+      } else {
+        copybytes(otext, ot, lbuf, i, w);
+        ot = ot + w;
+      }
+      if !is_white_space(mapped) {
+        if first < 0 { first = pos; }
+        last = ot;
+      }
+      i = i + w;
+      count = count + 1;
+    }
+    if first < 0 {
+      label_at = base;
+      label_n = 0;
+    } else {
+      label_at = first;
+      label_n = last - first;
+    }
+    return 0;
+  }
+
+  # Whether reply[0, alen) is empty once white space is trimmed.
+  proc blank() {
+    var i = 0;
+    while i < alen {
+      let c = cp_reply(i);
+      if !is_white_space(c) { return 0; }
+      i = i + width;
+    }
+    return 1;
+  }
+
+  # ---- Numbers, read the way serde_json reads them ----
+
+  # Decimal digits in arena: 1 with their value in `num` when they fit a
+  # u64, otherwise 0.
+  proc digits(s, n) {
+    if n <= 0 { return 0; }
+    var v = 0u;
+    var i = s;
+    while i < s + n {
+      let b = arena[i];
+      if b < 48 || b > 57 { return 0; }
+      let d = u64(b - 48);
+      if v > 1844674407370955161u || (v == 1844674407370955161u && d > 5u) { return 0; }
+      v = v * 10u + d;
+      i = i + 1;
+    }
+    num = v;
+    return 1;
+  }
+
+  # The form serde_json gives a JSON number in arena: 1 for a u64, 2 for a
+  # negative i64, 0 for a binary64, which includes -0 and any fraction or
+  # exponent.
+  proc int_form(kind, s, n) {
+    if kind != 2 { return 0; }
+    if arena[s] != 45 { return digits(s, n); }
+    if digits(s + 1, n - 1) == 0 { return 0; }
+    if num == 0u || num > 9223372036854775808u { return 0; }
+    return 2;
+  }
+
+  # A number in arena that as_u64 reads as the digit d. JSON writes such an
+  # integer only one way.
+  proc is_digit(kind, s, n, d) {
+    if kind == 2 && n == 1 && arena[s] == 48 + d { return 1; }
+    return 0;
+  }
+
+  # ---- Requests ----
+
+  # Wait until the agent takes input (writing 1) or its output has data or
+  # has ended (0). The hour limit and a cancellation end the wait with their
+  # fault, and a wait that times out looks at the clock again.
+  proc wait_for(writing) {
+    var want = 2;
+    if writing == 1 { want = 1; }
+    var tries = 0;
+    while tries < 1048576 {
+      try let now = monotonic() else { quit(); fail("no monotonic clock"); }
+      if now >= deadline { fault = 13; return 13; }
+      pollfds[0] = -1;
+      pollfds[1] = -1;
+      pollfds[2] = -1;
+      pollfds[3] = fds[3];
+      if writing == 1 { pollfds[0] = fds[0]; }
+      if writing == 0 { pollfds[1] = fds[1]; }
+      try let ready = waitfds(pollfds, 4, writing, (deadline - now) / 1000000 + 1) else { quit(); fail("waitfds failed"); }
+      if bit(ready, 8) != 0 { fault = 12; return 12; }
+      if bit(ready, want) != 0 { return 0; }
+      tries = tries + 1;
+    }
+    fault = 13;
+    return 13;
+  }
+
+  # Write wire[0, n) to the agent, as `send` awaits write_all.
+  proc send(n) {
+    var at = 0;
+    while at < n {
+      let r = wait_for(1);
+      if r != 0 { return r; }
+      var k = n - at;
+      if k > 4096 { k = 4096; }
+      try write(fds[0], wire, at, k) else {
+        fault = 14;
+        fault_a = errno();
+        return 14;
+      }
+      at = at + k;
+    }
+    return 0;
+  }
+
+  proc wrote(e) {
+    wire[e] = 10;
+    return send(e + 1);
+  }
+
+  proc too_big() {
+    quit(); fail("a request does not fit its 104 MiB buffer");
+  }
+
+  # The start of a constant just copied into strs at `cat`, which moves on.
+  proc konst_end(e) {
+    let s = cat;
+    cat = e;
+    return s;
+  }
+
+  proc send_init() {
+    cat = const_at();
+    var e = put(strs, cat, "2.0");
+    init[0].jsonrpc.start = konst_end(e);
+    init[0].jsonrpc.length = e - init[0].jsonrpc.start;
+    e = put(strs, cat, "initialize");
+    init[0].method.start = konst_end(e);
+    init[0].method.length = e - init[0].method.start;
+    e = put(strs, cat, "{}");
+    init[0].params.clientCapabilities.start = konst_end(e);
+    init[0].params.clientCapabilities.length = e - init[0].params.clientCapabilities.start;
+    init[0].params.clientCapabilities.kind = 5;
+    e = put(strs, cat, "p3code");
+    init[0].params.clientInfo.name.start = konst_end(e);
+    init[0].params.clientInfo.name.length = e - init[0].params.clientInfo.name.start;
+    e = put(strs, cat, "0.1.0");
+    init[0].params.clientInfo.version.start = konst_end(e);
+    init[0].params.clientInfo.version.length = e - init[0].params.clientInfo.version.start;
+    init[0].params.protocolVersion = 1;
+    init[0].id = 1;
+    try let w = jsonwrite(wire, 0, init, 0, strs) else { return too_big(); }
+    return wrote(w);
+  }
+
+  # session/new in the project folder, with no MCP servers.
+  proc send_new() {
+    cat = const_at() + 256;
+    var e = put(strs, cat, "2.0");
+    opening[0].jsonrpc.start = konst_end(e);
+    opening[0].jsonrpc.length = e - opening[0].jsonrpc.start;
+    e = put(strs, cat, "session/new");
+    opening[0].method.start = konst_end(e);
+    opening[0].method.length = e - opening[0].method.start;
+    e = put(strs, cat, "[]");
+    opening[0].params.mcpServers.start = konst_end(e);
+    opening[0].params.mcpServers.length = e - opening[0].params.mcpServers.start;
+    opening[0].params.mcpServers.kind = 6;
+    opening[0].params.cwd.start = root_at();
+    opening[0].params.cwd.length = root_n;
+    opening[0].id = 2;
+    try let w = jsonwrite(wire, 0, opening, 0, strs) else { return too_big(); }
+    return wrote(w);
+  }
+
+  # session/prompt. Its prompt list holds an object, which a layout cannot,
+  # so the request is joined from three records: the head with its brace
+  # replaced by the params member, the prompt item, then the session id.
+  proc send_prompt() {
+    cat = const_at() + 512;
+    var e = put(strs, cat, "2.0");
+    head[0].jsonrpc.start = konst_end(e);
+    head[0].jsonrpc.length = e - head[0].jsonrpc.start;
+    e = put(strs, cat, "session/prompt");
+    head[0].method.start = konst_end(e);
+    head[0].method.length = e - head[0].method.start;
+    e = put(strs, cat, "text");
+    input[0].type.start = konst_end(e);
+    input[0].type.length = e - input[0].type.start;
+    head[0].id = 3;
+    try let w0 = jsonwrite(wire, 0, head, 0, strs) else { return too_big(); }
+    wire[w0 - 1] = 44;
+    wire[w0] = 34;
+    var at = put(wire, w0 + 1, "params");
+    wire[at] = 34;
+    wire[at + 1] = 58;
+    wire[at + 2] = 123;
+    wire[at + 3] = 34;
+    at = put(wire, at + 4, "prompt");
+    wire[at] = 34;
+    wire[at + 1] = 58;
+    wire[at + 2] = 91;
+    input[0].text.start = 0;
+    input[0].text.length = plen;
+    try let w1 = jsonwrite(wire, at + 3, input, 0, strs) else { return too_big(); }
+    wire[w1] = 93;
+    tail[0].sessionId.start = session_at();
+    tail[0].sessionId.length = sess_n;
+    try let w2 = jsonwrite(wire, w1 + 1, tail, 0, strs) else { return too_big(); }
+    wire[w1 + 1] = 44;
+    wire[w2] = 125;
+    return wrote(w2 + 1);
+  }
+
+  # ---- The reply ----
+
+  # A nested value the decoder rejected after the whole line passed.
+  proc deep(why) {
+    if why == 28 { quit(); fail("a value does not fit the text arena"); }
+    quit(); fail("the decoder rejects a value serde_json reads");
+  }
+
+  # Reply::push: every part counts toward the 2 MiB a turn may send.
+  proc push(s, n) {
+    if total + n > 2097152 { fault = 10; return 10; }
+    total = total + n;
+    copybytes(reply, alen, arena2, s, n);
+    alen = alen + n;
+    return emit_part(s, n);
+  }
+
+  # Reply::boundary: only text after the last new tool or request can be
+  # the answer.
+  proc boundary() {
+    requested = 1;
+    if alen == 0 { return 0; }
+    alen = 0;
+    return emit_gap();
+  }
+
+  # The slot of the tool id arena2[s, s + n): where it is, or the free slot
+  # where it goes. FNV-1a picks the first slot to probe.
+  proc find_slot(s, n) {
+    var h = 14695981039346656037u;
+    var i = s;
+    while i < s + n {
+      h = wrap_mul(bxor(h, u64(arena2[i])), 1099511628211u);
+      i = i + 1;
+    }
+    var at = i64(bit(h, 524287u));
+    var probes = 0;
+    while probes < 524288 {
+      if tlen[at] == 0 { return at; }
+      if tlen[at] == n && cmpbytes(idb, tat[at], arena2, s, n) == 0 { return at; }
+      at = (at + 1) % 524288;
+      probes = probes + 1;
+    }
+    quit(); fail("the tool table is full");
+  }
+
+  # Reply::tool: a known tool that is still running takes the new state
+  # (1 running, 2 completed, 3 failed); a new one is a boundary.
+  proc tool(s, n, state) {
+    let at = find_slot(s, n);
+    if tlen[at] > 0 {
+      if tstate[at] == 1 && state != 1 {
+        tstate[at] = state;
+        running_n = running_n - 1;
+        if state == 3 { failed_n = failed_n + 1; }
+      }
+      return 0;
+    }
+    if tools_n == 262144 { fault = 8; return 8; }
+    if id_used + n > 33554432 { quit(); fail("tool ids exceed 32 MiB"); }
+    copybytes(idb, id_used, arena2, s, n);
+    tat[at] = id_used;
+    tlen[at] = n;
+    tstate[at] = state;
+    id_used = id_used + n;
+    tools_n = tools_n + 1;
+    if state == 1 { running_n = running_n + 1; }
+    if state == 3 { failed_n = failed_n + 1; }
+    return boundary();
+  }
+
+  # Tool::new with the update's title, or "Grok tool", its state and id.
+  proc emit_tool(state) {
+    let e = put(otext, 0, "tool");
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    var m = put(lbuf, 0, "Grok tool");
+    if text(upd[0].title.kind, upd[0].title.length) == 1 {
+      m = upd[0].title.length;
+      if m > 1024 { m = 1024; }
+      copybytes(lbuf, 0, arena2, upd[0].title.start, m);
+    }
+    ot = e;
+    label(m);
+    outrec[0].name.start = label_at;
+    outrec[0].name.length = label_n;
+    let st = ot;
+    var se = st;
+    if state == 1 { se = put(otext, st, "running"); }
+    if state == 2 { se = put(otext, st, "completed"); }
+    if state == 3 { se = put(otext, st, "failed"); }
+    outrec[0].state.start = st;
+    outrec[0].state.length = se - st;
+    outrec[0].detail.start = se;
+    outrec[0].detail.length = 0;
+    let n = upd[0].toolCallId.length;
+    copybytes(otext, se, arena2, upd[0].toolCallId.start, n);
+    outrec[0].id.start = se;
+    outrec[0].id.length = n;
+    outrec[0].present = 61u;
+    return flush();
+  }
+
+  # The tool call an update reports.
+  proc update_tool() {
+    var state = 1;
+    if text(upd[0].status.kind, upd[0].status.length) == 1 {
+      var m = put(tmp, 0, "completed");
+      if same2(upd[0].status.start, upd[0].status.length, m) == 1 { state = 2; }
+      m = put(tmp, 0, "failed");
+      if same2(upd[0].status.start, upd[0].status.length, m) == 1 { state = 3; }
+    }
+    if text(upd[0].toolCallId.kind, upd[0].toolCallId.length) == 0 { fault = 1; return 1; }
+    let r = tool(upd[0].toolCallId.start, upd[0].toolCallId.length, state);
+    if r != 0 { return r; }
+    return emit_tool(state);
+  }
+
+  # Client::update for a session/update whose session matches.
+  proc update() {
+    if bit(line[0].params.present, 2u) == 0u { return 0; }
+    if line[0].params.update.kind != 5 { fault = 1; return 1; }
+    cursor2[0] = 0;
+    try let k = json(upd, arena2, cursor2, arena, line[0].params.update.start, line[0].params.update.length) else { return deep(errno()); }
+    if k != 1 { fault = 1; return 1; }
+    let su = upd[0].sessionUpdate.start;
+    let sn = upd[0].sessionUpdate.length;
+    if text(upd[0].sessionUpdate.kind, sn) == 0 { fault = 1; return 1; }
+    var m = put(tmp, 0, "agent_message_chunk");
+    if same2(su, sn, m) == 1 {
+      m = put(tmp, 0, "text");
+      if upd[0].content.type.kind != 1 || same2(upd[0].content.type.start, upd[0].content.type.length, m) == 0 { return 0; }
+      if upd[0].content.text.kind == 1 { return push(upd[0].content.text.start, upd[0].content.text.length); }
+      return push(0, 0);
+    }
+    var listed = 0;
+    m = put(tmp, 0, "tool_call");
+    if same2(su, sn, m) == 1 { listed = 1; }
+    m = put(tmp, 0, "tool_call_update");
+    if same2(su, sn, m) == 1 { listed = 1; }
+    if listed == 0 { return 0; }
+    return update_tool();
+  }
+
+  # ---- Permission requests ----
+
+  # `option`: the first of the first 32 options of the kind (0 allow_once,
+  # 1 reject_once), when its id is a string of 1 to 256 bytes. -1 when
+  # there is none.
+  proc option(count, which) {
+    var m = 0;
+    if which == 0 { m = put(tmp, 0, "allow_once"); } else { m = put(tmp, 0, "reject_once"); }
+    var top = count;
+    if top > 32 { top = 32; }
+    var i = 0;
+    while i < top {
+      if choices[i].kind.kind == 1 && same2(choices[i].kind.start, choices[i].kind.length, m) == 1 {
+        let n = choices[i].optionId.length;
+        if choices[i].optionId.kind == 1 && n > 0 && n <= 256 { return i; }
+        return -1;
+      }
+      i = i + 1;
+    }
+    return -1;
+  }
+
+  # Whether option `yes` names another id than option `no`.
+  proc differ(yes, no) {
+    if no < 0 { return 1; }
+    let n = choices[yes].optionId.length;
+    if n != choices[no].optionId.length { return 1; }
+    if cmpbytes(arena2, choices[yes].optionId.start, arena2, choices[no].optionId.start, n) == 0 { return 0; }
+    return 1;
+  }
+
+  # Where the number that starts at s in cbuf ends.
+  proc number_end(s, e) {
+    var i = s;
+    while i < e && ((cbuf[i] >= 48 && cbuf[i] <= 57) || cbuf[i] == 45 || cbuf[i] == 43 || cbuf[i] == 46 || cbuf[i] == 69 || cbuf[i] == 101) { i = i + 1; }
+    return i;
+  }
+
+  # Whether the number cbuf[s, e) is one serde_json keeps as an integer and
+  # so writes back the same: no fraction or exponent, not -0, and within
+  # the u64 or i64 range.
+  proc integer_ok(s, e) {
+    var i = s;
+    if cbuf[i] == 45 { i = i + 1; }
+    let d = e - i;
+    var j = i;
+    while j < e {
+      if cbuf[j] < 48 || cbuf[j] > 57 { return 0; }
+      j = j + 1;
+    }
+    if i > s && d == 1 && cbuf[i] == 48 { return 0; }
+    if d < 19 { return 1; }
+    if d > 20 { return 0; }
+    var m = 0;
+    if i > s {
+      if d == 20 { return 0; }
+      m = put(tmp, 0, "9223372036854775808");
+    } else {
+      if d == 19 { return 1; }
+      m = put(tmp, 0, "18446744073709551615");
+    }
+    var k = 0;
+    while k < m {
+      if cbuf[i + k] < tmp[k] { return 1; }
+      if cbuf[i + k] > tmp[k] { return 0; }
+      k = k + 1;
+    }
+    return 1;
+  }
+
+  # The length serde_json's to_string gives the compact JSON in cbuf[0, e),
+  # whose only other spelling is DEL as \u007f, or -1 when it holds a
+  # number serde_json writes differently.
+  proc serde_len(e) {
+    var i = 0;
+    var n = 0;
+    var inside = 0;
+    while i < e {
+      let b = cbuf[i];
+      var step = 1;
+      var size = 1;
+      if inside == 1 && b == 92 {
+        step = 2;
+        size = 2;
+        if cbuf[i + 1] == 117 {
+          step = 6;
+          size = 6;
+          if cbuf[i + 2] == 48 && cbuf[i + 3] == 48 && cbuf[i + 4] == 55 && (cbuf[i + 5] == 102 || cbuf[i + 5] == 70) { size = 1; }
+        }
+      }
+      if b == 34 { inside = 1 - inside; }
+      if inside == 0 && (b == 45 || (b >= 48 && b <= 57)) {
+        let end = number_end(i, e);
+        if integer_ok(i, end) == 0 { return -1; }
+        step = end - i;
+        size = step;
+      }
+      n = n + size;
+      i = i + step;
+    }
+    return n;
+  }
+
+  # The length of serde_json's compact text for a string in arena2.
+  proc string_len(s, n) {
+    var k = 2;
+    var i = s;
+    while i < s + n {
+      let b = arena2[i];
+      if b == 34 || b == 92 || b == 8 || b == 9 || b == 10 || b == 12 || b == 13 {
+        k = k + 2;
+      } else {
+        if b < 32 { k = k + 6; } else { k = k + 1; }
+      }
+      i = i + 1;
+    }
+    return k;
+  }
+
+  # The length of rawInput's to_string, or -1 when it cannot be measured.
+  proc raw_len() {
+    let k = calls[0].rawInput.kind;
+    let s = calls[0].rawInput.start;
+    let n = calls[0].rawInput.length;
+    if k == 1 { return string_len(s, n); }
+    if k == 3 { return 4; }
+    if k == 4 { return 5; }
+    if k == 2 {
+      if n > 8388608 { return -1; }
+      copybytes(cbuf, 0, arena2, s, n);
+      if integer_ok(0, n) == 0 { return -1; }
+      return n;
+    }
+    try let e = jsonwrite(cbuf, 0, work, arena2, s, n, 2) else {
+      if errno() == 28 { return -1; }
+      quit(); fail("the compact writer rejects a value serde_json reads");
+    }
+    return serde_len(e);
+  }
+
+  # Echo the request's id, as serde_json writes it again from its reading:
+  # only strings, integers, booleans and null are written the same way.
+  proc echo_id() {
+    let k = line[0].id.kind;
+    if k == 5 || k == 6 || (k == 2 && int_form(k, line[0].id.start, line[0].id.length) == 0) {
+      quit(); fail("a request id that is a fraction, an object or a list cannot be echoed as serde_json writes it");
+    }
+    return 0;
+  }
+
+  # The answer to a permission request: its reject_once option (row `no`)
+  # or "cancelled".
+  proc answer(no) {
+    var s = cursor1[0];
+    var e = put(arena, s, "2.0");
+    allow[0].jsonrpc.start = s;
+    allow[0].jsonrpc.length = e - s;
+    allow[0].id.start = line[0].id.start;
+    allow[0].id.length = line[0].id.length;
+    allow[0].id.kind = line[0].id.kind;
+    s = e;
+    if no >= 0 {
+      e = put(arena, s, "selected");
+      let n = choices[no].optionId.length;
+      copybytes(arena, e, arena2, choices[no].optionId.start, n);
+      allow[0].result.outcome.optionId.start = e;
+      allow[0].result.outcome.optionId.length = n;
+      allow[0].result.outcome.present = 3u;
+    } else {
+      e = put(arena, s, "cancelled");
+      allow[0].result.outcome.present = 2u;
+    }
+    allow[0].result.outcome.outcome.start = s;
+    allow[0].result.outcome.outcome.length = e - s;
+    try let w = jsonwrite(wire, 0, allow, 0, arena) else { return too_big(); }
+    return wrote(w);
+  }
+
+  # decide: P3 asks the user only when the description fits 8 KiB, the
+  # request names something and it offers allow_once apart from
+  # reject_once. That needs an approval channel, so it is refused here.
+  # Otherwise the answer is reject_once or cancelled.
+  proc decide() {
+    if bit(line[0].params.present, 4u) == 0u { fault = 7; return 7; }
+    cursor2[0] = 0;
+    var title_n = 12;
+    var named = 0;
+    var detail = 0;
+    if line[0].params.toolCall.kind == 5 {
+      try let k = json(calls, arena2, cursor2, arena, line[0].params.toolCall.start, line[0].params.toolCall.length) else { return deep(errno()); }
+      if k == 1 && text(calls[0].title.kind, calls[0].title.length) == 1 {
+        let m = put(tmp, 0, "Tool request");
+        if same2(calls[0].title.start, calls[0].title.length, m) == 0 {
+          named = 1;
+          title_n = calls[0].title.length;
+        }
+      }
+      if bit(calls[0].present, 2u) != 0u && calls[0].rawInput.kind != 0 { detail = 1; }
+    }
+    var count = 0;
+    if line[0].params.options.kind == 6 {
+      try let c = json(choices, arena2, cursor2, arena, line[0].params.options.start, line[0].params.options.length) else { return deep(errno()); }
+      count = c;
+    }
+    let yes = option(count, 0);
+    let no = option(count, 1);
+    if (named == 1 || detail == 1) && yes >= 0 && differ(yes, no) == 1 {
+      var size = 0;
+      if detail == 1 { size = raw_len(); }
+      if size < 0 {
+        quit(); fail("the size of a permission request's input is unknown: it holds a number serde_json writes in its own form, or more than 8 MiB of compact JSON");
+      }
+      if 9 + title_n + size <= 8192 {
+        quit(); fail("a permission request P3 would put to the user needs an approval channel");
+      }
+    }
+    return answer(no);
+  }
+
+  # The answer to any other request.
+  proc unsupported() {
+    var s = cursor1[0];
+    var e = put(arena, s, "Unsupported request");
+    deny[0].error.code = -32601;
+    deny[0].error.message.start = s;
+    deny[0].error.message.length = e - s;
+    s = e;
+    e = put(arena, s, "2.0");
+    deny[0].jsonrpc.start = s;
+    deny[0].jsonrpc.length = e - s;
+    deny[0].id.start = line[0].id.start;
+    deny[0].id.length = line[0].id.length;
+    deny[0].id.kind = line[0].id.kind;
+    try let w = jsonwrite(wire, 0, deny, 0, arena) else { return too_big(); }
+    return wrote(w);
+  }
+
+  # Client::incoming: a request is answered, an update of this session
+  # applied, and anything else ignored.
+  proc incoming() {
+    var matches = 0;
+    let n = line[0].params.sessionId.length;
+    if sess_n > 0 && line[0].params.sessionId.kind == 1 && n == sess_n && cmpbytes(arena, line[0].params.sessionId.start, strs, session_at(), n) == 0 { matches = 1; }
+    if bit(line[0].present, 1u) != 0u {
+      echo_id();
+      let m = put(tmp, 0, "session/request_permission");
+      if matches == 1 && same1(line[0].method.start, line[0].method.length, m) == 1 {
+        boundary();
+        return decide();
+      }
+      return unsupported();
+    }
+    let u = put(tmp, 0, "session/update");
+    if matches == 1 && same1(line[0].method.start, line[0].method.length, u) == 1 { return update(); }
+    return 0;
+  }
+
+  # ---- Responses ----
+
+  # The error of the response to request `want`: "Grok METHOD · MESSAGE",
+  # with the first 400 characters of its message or "Request failed".
+  proc rpc_error(want) {
+    var e = put(msgb, 0, "Grok ");
+    if want == 1 { e = put(msgb, e, "initialize"); }
+    if want == 2 { e = put(msgb, e, "session/new"); }
+    if want == 3 { e = put(msgb, e, "session/prompt"); }
+    msgb[e] = 32;
+    msgb[e + 1] = 194;
+    msgb[e + 2] = 183;
+    msgb[e + 3] = 32;
+    e = e + 4;
+    var given = 0;
+    if line[0].error.kind == 5 {
+      cursor2[0] = 0;
+      try let k = json(errs, arena2, cursor2, arena, line[0].error.start, line[0].error.length) else { return deep(errno()); }
+      let s = errs[0].message.start;
+      let n = errs[0].message.length;
+      if k == 1 && text(errs[0].message.kind, n) == 1 {
+        var i = s;
+        var count = 0;
+        while i < s + n && count < 400 {
+          i = i + lead_width(arena2[i]);
+          count = count + 1;
+        }
+        copybytes(msgb, e, arena2, s, i - s);
+        e = e + i - s;
+        given = 1;
+      }
+    }
+    if given == 0 { e = put(msgb, e, "Request failed"); }
+    msg_n = e;
+    fault = 17;
+    return 17;
+  }
+
+  # A line the decoder will not take as a record is no response.
+  proc unshaped(why) {
+    if why == 74 { fault = 4; return 4; }
+    if why == 28 { quit(); fail("a line does not fit the text arena"); }
+    quit(); fail("the decoder rejects a line serde_json reads");
+  }
+
+  # One line while request `want` waits: an agent request or notice, or the
+  # response. 0 to read on, 99 for the response, or a fault.
+  proc handle(at, n, want) {
+    # serde_json reads the line as a Value first and reports its first
+    # syntax error.
+    if sj_check(at, n) != 0 {
+      fault_b = sj_message(at);
+      fault = 16;
+      return 16;
+    }
+    cursor1[0] = 0;
+    try let k = json(line, arena, cursor1, data, at, n) else { return unshaped(errno()); }
+    var i = at;
+    while data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13 { i = i + 1; }
+    if k != 1 || data[i] != 123 { fault = 4; return 4; }
+    if bit(line[0].present, 2u) != 0u && line[0].method.kind == 1 { return incoming(); }
+    if is_digit(line[0].id.kind, line[0].id.start, line[0].id.length, want) == 0 { fault = 4; return 4; }
+    if bit(line[0].present, 8u) != 0u { return rpc_error(want); }
+    if bit(line[0].present, 16u) == 0u { fault = 5; return 5; }
+    return 99;
+  }
+
+  proc line_at(want) {
+    lines = lines + 1;
+    let bad = check_utf8(lat, ln);
+    if bad != 0 { return bad; }
+    var m = ln;
+    if lnl == 1 {
+      m = m - 1;
+      if m > 0 && data[lat + m - 1] == 13 { m = m - 1; }
+    }
+    let r = handle(lat, m, want);
+    if r != 0 { return r; }
+    if lines == 262144 { fault = 3; return 3; }
+    return 0;
+  }
+
+  proc shut(i) {
+    if fds[i] < 0 { return 0; }
+    try close(fds[i]) else { fds[i] = -1; return 0; }
+    fds[i] = -1;
+    return 0;
+  }
+
+  # Read more of standard output, within the 32 MiB P3 reads in all.
+  proc fill() {
+    let r = wait_for(0);
+    if r != 0 { return r; }
+    var want = 33554432 - used;
+    if want > 65536 { want = 65536; }
+    let got = read(fds[1], data, used, want);
+    if got <= 0 {
+      eof = 1;
+      return 0;
+    }
+    used = used + got;
+    if used >= 33554432 { eof = 1; }
+    return 0;
+  }
+
+  # The next line into lat, ln and lnl, as next_line reads it.
+  proc next_line() {
+    while eof < 2 {
+      let end = findbyte(data, scan, used - scan, 10);
+      if end < used {
+        lat = head_at;
+        ln = end + 1 - head_at;
+        lnl = 1;
+        head_at = end + 1;
+        scan = head_at;
+        return 0;
+      }
+      scan = used;
+      if eof == 1 {
+        if head_at < used {
+          lat = head_at;
+          ln = used - head_at;
+          lnl = 0;
+          head_at = used;
+          return 0;
+        }
+        fault = 2;
+        return 2;
+      }
+      let r = fill();
+      if r != 0 { return r; }
+    }
+    return 0;
+  }
+
+  # Client::call after its request went out: at most 262,144 lines until
+  # the response, whose result is then line[0].result.
+  proc call(want) {
+    lines = 0;
+    while lines < 262144 {
+      let a = next_line();
+      if a != 0 { return a; }
+      let b = line_at(want);
+      if b == 99 { return 0; }
+      if b != 0 { return b; }
+    }
+    fault = 3;
+    return 3;
+  }
+
+  # The result as an object in res, or 0.
+  proc result_object() {
+    if line[0].result.kind != 5 { return 0; }
+    cursor2[0] = 0;
+    try let k = json(res, arena2, cursor2, arena, line[0].result.start, line[0].result.length) else { return deep(errno()); }
+    return k;
+  }
+
+  proc protocol() {
+    if result_object() == 1 {
+      let v = res[0].protocolVersion.start;
+      if res[0].protocolVersion.kind == 2 && res[0].protocolVersion.length == 1 && arena2[v] == 49 { return 0; }
+    }
+    fault = 6;
+    return 6;
+  }
+
+  proc keep_session() {
+    if result_object() == 0 { fault = 1; return 1; }
+    let n = res[0].sessionId.length;
+    if text(res[0].sessionId.kind, n) == 0 { fault = 1; return 1; }
+    if n > 1048576 { quit(); fail("a session id exceeds 1 MiB"); }
+    copybytes(strs, session_at(), arena2, res[0].sessionId.start, n);
+    sess_n = n;
+    return 0;
+  }
+
+  # "Grok stopped early (REASON)" with the reason's first 80 characters
+  # that are not control characters.
+  proc stopped_early(s, n) {
+    var e = put(msgb, 0, "Grok stopped early (");
+    var i = s;
+    var count = 0;
+    while i < s + n && count < 80 {
+      let b = arena2[i];
+      let w = lead_width(b);
+      var control = 0;
+      if b < 32 || b == 127 { control = 1; }
+      if b == 194 && arena2[i + 1] < 160 { control = 1; }
+      if control == 0 {
+        copybytes(msgb, e, arena2, i, w);
+        e = e + w;
+        count = count + 1;
+      }
+      i = i + w;
+    }
+    msgb[e] = 41;
+    msg_n = e + 1;
+    fault = 11;
+    return 11;
+  }
+
+  # Reply::finish with the prompt's stop reason.
+  proc finish() {
+    if result_object() == 0 { fault = 1; return 1; }
+    let s = res[0].stopReason.start;
+    let n = res[0].stopReason.length;
+    if text(res[0].stopReason.kind, n) == 0 { fault = 1; return 1; }
+    let m = put(tmp, 0, "end_turn");
+    if same2(s, n, m) == 0 { return stopped_early(s, n); }
+    if running_n > 0 { fault = 18; return 18; }
+    if blank() == 0 { return 0; }
+    if failed_n > 0 { fault = 19; return 19; }
+    if requested == 1 { fault = 20; return 20; }
+    fault = 21;
+    return 21;
+  }
+
+  proc converse() {
+    var r = send_init();
+    if r != 0 { return r; }
+    r = call(1);
+    if r != 0 { return r; }
+    r = protocol();
+    if r != 0 { return r; }
+    r = send_new();
+    if r != 0 { return r; }
+    r = call(2);
+    if r != 0 { return r; }
+    r = keep_session();
+    if r != 0 { return r; }
+    r = send_prompt();
+    if r != 0 { return r; }
+    r = call(3);
+    if r != 0 { return r; }
+    return finish();
+  }
+
+  # ---- Ending ----
+
+  proc emit_error() {
+    let e = put(otext, 0, "error");
+    var m = e;
+    if fault == 1 { m = put(otext, e, "Missing field in Grok agent response"); }
+    if fault == 2 { m = put(otext, e, "Grok disconnected before finishing the turn"); }
+    if fault == 3 { m = put(otext, e, "Grok exceeded the event limit"); }
+    if fault == 4 { m = put(otext, e, "Unexpected Grok response"); }
+    if fault == 5 { m = put(otext, e, "Missing Grok response"); }
+    if fault == 6 { m = put(otext, e, "Incompatible Grok agent protocol"); }
+    if fault == 7 { m = put(otext, e, "Missing Grok permission details"); }
+    if fault == 8 { m = put(otext, e, "Grok exceeded the tool limit"); }
+    if fault == 9 && fault_b == 0 {
+      m = put(otext, e, "incomplete utf-8 byte sequence from index ");
+      m = putnum(otext, m, fault_a);
+    }
+    if fault == 9 && fault_b > 0 {
+      m = put(otext, e, "invalid utf-8 sequence of ");
+      m = putnum(otext, m, fault_b);
+      m = put(otext, m, " bytes from index ");
+      m = putnum(otext, m, fault_a);
+    }
+    if fault == 10 { m = put(otext, e, "Grok response exceeds 2 MiB"); }
+    if fault == 11 || fault == 17 {
+      copybytes(otext, e, msgb, 0, msg_n);
+      m = e + msg_n;
+    }
+    if fault == 12 { m = put(otext, e, "Stopped"); }
+    if fault == 13 { m = put(otext, e, "Agent exceeded 3600 seconds"); }
+    if fault == 14 && fault_a == 32 { m = put(otext, e, "Broken pipe (os error 32)"); }
+    if fault == 14 && fault_a != 32 { quit(); fail("a request could not be written"); }
+    if fault == 15 && fault_a == 2 { m = put(otext, e, "Could not launch Grok in this project: No such file or directory (os error 2)"); }
+    if fault == 15 && fault_a == 13 { m = put(otext, e, "Could not launch Grok in this project: Permission denied (os error 13)"); }
+    if fault == 15 && fault_a != 2 && fault_a != 13 { quit(); fail("Grok could not be started"); }
+    if fault == 16 {
+      m = put(otext, e, "Invalid JSON: ");
+      copybytes(otext, m, sj_text, 0, fault_b);
+      m = m + fault_b;
+    }
+    if fault == 18 { m = put(otext, e, "Grok stopped with an unfinished tool. Check the work before retrying."); }
+    if fault == 19 { m = put(otext, e, "Grok stopped after a failed tool without a final reply. Check the work before retrying."); }
+    if fault == 20 { m = put(otext, e, "Grok stopped after a tool request without a final reply. Check the work before retrying."); }
+    if fault == 21 { m = put(otext, e, "Grok ended without a reply"); }
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].message.start = e;
+    outrec[0].message.length = m - e;
+    outrec[0].present = 65u;
+    return flush();
+  }
+
+  # Stop the agent's whole process group after a fault, as execute does.
+  proc stop() {
+    halt();
+    shut(0);
+    shut(1);
+    try let status = reap(pid, 1) else { quit(); fail("could not reap the agent"); }
+    if status < 0 { quit(); fail("could not reap the agent"); }
+    return 0;
+  }
+
+  proc exited() {
+    try let status = reap(pid, 0) else {
+      if errno() == 11 { return 0; }
+      quit(); fail("could not reap the agent");
+    }
+    if status < 0 { quit(); fail("could not reap the agent"); }
+    return 1;
+  }
+
+  # After the turn: close the agent's input, give it two seconds to exit,
+  # then kill it, as communicate does. A cancellation in that time still
+  # stops the turn.
+  proc settle() {
+    shut(0);
+    try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
+    let limit = t0 + 2000000000;
+    var gone = exited();
+    while gone == 0 {
+      try let now = monotonic() else { quit(); fail("no monotonic clock"); }
+      if now >= deadline { fault = 13; return 13; }
+      if now >= limit {
+        try kill(pid, 9) else { quit(); fail("could not stop the agent"); }
+        try let status = reap(pid, 1) else { quit(); fail("could not reap the agent"); }
+        if status < 0 { quit(); fail("could not reap the agent"); }
+        gone = 1;
+      } else {
+        pollfds[0] = -1;
+        pollfds[1] = -1;
+        pollfds[2] = -1;
+        pollfds[3] = fds[3];
+        try let ready = waitfds(pollfds, 4, 0, 10) else { quit(); fail("waitfds failed"); }
+        if bit(ready, 8) != 0 { fault = 12; return 12; }
+        gone = exited();
+      }
+    }
+    shut(1);
+    return 0;
+  }
+
+  # ---- Command line ----
+
+  # grok::options on ARGS, which start at argument 3. An empty value cannot
+  # be passed, because spawn ends the argument list at an empty field.
+  proc shape() {
+    let argn = argc();
+    let extra = argn - 5;
+    if extra != 0 && extra != 2 && extra != 4 { return 0; }
+    try let a = arg(3, abuf) else { return 0; }
+    if !is(abuf, a, "--prompt-file") { return 0; }
+    try let b = arg(4, abuf) else { return 0; }
+    if !is(abuf, b, "/dev/stdin") { return 0; }
+    if extra >= 2 {
+      try let c = arg(5, abuf) else { return 0; }
+      if !is(abuf, c, "--model") { return 0; }
+      try let d = arg(6, abuf) else { return 0; }
+      if d == 0 { return 0; }
+    }
+    if extra == 4 {
+      try let f = arg(7, abuf) else { return 0; }
+      if !is(abuf, f, "--reasoning-effort") { return 0; }
+      try let g = arg(8, abuf) else { return 0; }
+      if g == 0 { return 0; }
+    }
+    return 1;
+  }
+
+  # ROOT and PROGRAM, the arguments' shape, and the spawn spec: PROGRAM
+  # agent --no-leader OPTIONS stdio, no environment edits, ROOT.
+  proc command() {
+    if argc() < 5 { quit(); fail("usage: grok ROOT PROGRAM --prompt-file /dev/stdin [--model M [--reasoning-effort E]] < PROMPT"); }
+    if shape() == 0 {
+      quit(); fail("only the stock Grok profile is supported: --prompt-file /dev/stdin [--model M [--reasoning-effort E]] with values that are not empty");
+    }
+    try let r = arg(1, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
+    if r == 0 { quit(); fail("the project folder cannot be empty"); }
+    copybytes(strs, root_at(), abuf, 0, r);
+    root_n = r;
+    try let p = arg(2, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
+    if p == 0 { quit(); fail("the program cannot be empty"); }
+    copybytes(spec, 0, abuf, 0, p);
+    spec[p] = 0;
+    var at = put(spec, p + 1, "agent");
+    spec[at] = 0;
+    at = put(spec, at + 1, "--no-leader");
+    spec[at] = 0;
+    at = at + 1;
+    let argn = argc();
+    var i = 5;
+    while i < argn {
+      try let n = arg(i, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
+      copybytes(spec, at, abuf, 0, n);
+      spec[at + n] = 0;
+      at = at + n + 1;
+      i = i + 1;
+    }
+    at = put(spec, at, "stdio");
+    spec[at] = 0;
+    spec[at + 1] = 0;
+    spec[at + 2] = 0;
+    copybytes(spec, at + 3, strs, root_at(), r);
+    spec[at + 3 + r] = 0;
+    slen = at + 4 + r;
+    return 0;
+  }
+
+  # P3_CANCEL_FD names a descriptor that turns readable, with data or at
+  # its end, when the turn is cancelled. -1 when there is none.
+  proc cancel_fd() {
+    let n = put(tmp, 0, "P3_CANCEL_FD");
+    try let v = getenv(tmp, n, abuf) else { return -1; }
+    try let fd = parse64(abuf, 0, v) else { quit(); fail("P3_CANCEL_FD is not a descriptor number"); }
+    if fd < 0 { quit(); fail("P3_CANCEL_FD is not a descriptor number"); }
+    return fd;
+  }
+
+  # A turn cancelled before it starts never runs the agent.
+  proc cancelled() {
+    if fds[3] < 0 { return 0; }
+    try let ready = waitfds(fds, 4, 0, 0) else { quit(); fail("waitfds failed"); }
+    if bit(ready, 8) != 0 { return 1; }
+    return 0;
+  }
+
+  proc main() {
+    var got = read(0, strs, 0, 16777216);
+    while got > 0 {
+      plen = plen + got;
+      if plen == 16777216 { quit(); fail("the prompt exceeds 16 MiB"); }
+      got = read(0, strs, plen, 16777216 - plen);
+    }
+    if utf8(strs, 0, plen) != plen { quit(); fail("the prompt is not UTF-8"); }
+    command();
+    fds[0] = -1;
+    fds[1] = -1;
+    fds[2] = -1;
+    fds[3] = cancel_fd();
+    if cancelled() == 1 {
+      fault = 12;
+      emit_error();
+      return 0;
+    }
+    try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
+    deadline = t0 + 3600000000000;
+    try let p = spawn(spec, slen, 144, ids) else {
+      fault = 15;
+      fault_a = errno();
+      emit_error();
+      return 0;
+    }
+    pid = p;
+    fds[0] = ids[1];
+    fds[1] = ids[2];
+    var r = converse();
+    if r == 0 { r = settle(); }
+    if r != 0 {
+      stop();
+      emit_error();
+      return 0;
+    }
+    emit_reply(1);
+    emit_reply(0);
+    return 0;
+  }
+}

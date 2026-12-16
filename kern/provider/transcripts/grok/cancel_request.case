@@ -1,0 +1,12 @@
+{
+ "args": [
+  "--prompt-file",
+  "/dev/stdin"
+ ],
+ "argv": [
+  "agent",
+  "--no-leader",
+  "stdio"
+ ],
+ "cancel": "hung"
+}
