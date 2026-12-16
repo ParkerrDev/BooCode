@@ -159,9 +159,30 @@ class Geometry:
     lines: tuple
     glyphs: tuple = ()
     boxes: tuple = ()
+    underlines: tuple | None = ()
 
 
-def mixed_geometry(stream):
+def composition_lines(stream):
+    prefix = stream.read(4)
+    if len(prefix) != 4:
+        raise ValueError("Incomplete composition count.")
+    count = int.from_bytes(prefix, "little")
+    if count == 0xffffffff:
+        return None
+    if count > 8192:
+        raise ValueError("Invalid composition count.")
+    data = stream.read(count * 16)
+    if len(data) != count * 16:
+        raise ValueError("Incomplete composition lines.")
+    lines = []
+    for x, y, w, h in struct.iter_unpack("<4I", data):
+        if not w or not 0 < h <= 128 or max(x + w, y + h) > 2147483647:
+            raise ValueError("Invalid composition rectangle.")
+        lines.append((x / 64, y / 64, w / 64, h / 64))
+    return tuple(lines)
+
+
+def mixed_geometry(stream, *, include_marks=False):
     header = stream.readline(320)
     if header == b"-1\n":
         return None
@@ -179,7 +200,8 @@ def mixed_geometry(stream):
         raise ValueError("Invalid mixed field glyph.")
     regions = tuple(struct.iter_unpack("<Iffff", raw[16*count:]))
     return Geometry(height/64, scroll/64, reveal/64, origin/64,
-                    tuple(v/64 for v in values[-4:]), (), glyphs, regions)
+                    tuple(v/64 for v in values[-4:]), (), glyphs, regions,
+                    composition_lines(stream) if include_marks else ())
 
 
 KEY_EVENT = struct.Struct("<II12BH5B")
@@ -315,12 +337,12 @@ class Window:
     def geometry(self, offset, size):
         """Read the visible part of the active editor in logical points."""
         units = round((offset or 0) * 64)
-        self.request(88 if offset is None else 36, units, self.anchor, self.focus, "")
+        self.request(95 if offset is None else 36, units, self.anchor, self.focus, "")
         stream = self.task.stdout
         header = stream.readline(384)
         if header == b"-1\n":
-            self.request(89 if offset is None else 81, units, self.anchor, self.focus, "")
-            return mixed_geometry(stream)
+            self.request(96 if offset is None else 81, units, self.anchor, self.focus, "")
+            return mixed_geometry(stream, include_marks=offset is None)
         values = tuple(map(int, header.split()))
         if not header.endswith(b"\n") or len(values) != 15:
             raise ValueError("Invalid desktop caret response.")
@@ -340,7 +362,8 @@ class Window:
                 raise ValueError("Discontinuous desktop lines.")
             lines.append(FieldLine(start, end, baseline / 64, tuple(v / 64 for v in cells[-4:])))
         return Geometry(height / 64, scroll / 64, reveal / 64, (top - index * step) / 64,
-                        tuple(v / 64 for v in values[-4:]), tuple(lines))
+                        tuple(v / 64 for v in values[-4:]), tuple(lines),
+                        underlines=composition_lines(stream) if offset is None else ())
 
     def paste_target(self, frame, size):
         if self.tree is not frame:
@@ -407,7 +430,7 @@ class Window:
         return (None, "col-resize", "row-resize")[self.pointer_route(0, x, y)[3]]
 
     def request(self, key, mods, x, y, value):
-        data = value if key in (104, 105, 108, 109, 111) else value.encode()
+        data = value if key in (99, 104, 105, 108, 109, 111, 151) else value.encode()
         if 21 <= key <= 24:
             if not -65536 <= x <= 65536 or not -65536 <= y <= 65536:
                 raise ValueError("divider coordinate outside supported range")

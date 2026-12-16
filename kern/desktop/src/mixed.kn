@@ -2,7 +2,7 @@
   # containing Arabic. Never apply a partial layout after a refusal.
   proc mixed_field(hit) {
     if hit < 0 || mixed_bank == 0 || nrole[hit] != 5 || nface[hit] != 1 ||
-       paint_kind[hit] == 9 || nwrap[hit] != 1 { return 0; }
+       nwrap[hit] != 1 { return 0; }
     let n = ntext_n[hit];
     if n <= 0 || n > len(mixed_bytes) { return 0; }
     let s = ntext_s[hit];

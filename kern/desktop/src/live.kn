@@ -169,8 +169,8 @@
       }
       return 1;
     }
-    if key >= 55 && key <= 59 {
-      if size_ > len(im_input) { fail("composition packet too large"); }
+    if (key >= 55 && key <= 59) || key == 94 || key == 99 || key == 151 {
+      if size_ > len(im_input) || (key != 99 && key != 151 && size_ > 131072) { fail("composition packet too large"); }
       got = 0;
       while got < size_ {
         let n = read(0, im_input, got, size_ - got);
@@ -547,15 +547,16 @@
       if key == 33 { shelf_record(load32(packet, 4)); }
       if key == 34 { pointer_query(); }
       if key == 87 || key == 93 { pointer_route(); }
-      if key == 36 || key == 88 { caret_query(key); }
+      if key == 36 || key == 88 || key == 95 { caret_query(key); }
       if key == 91 { viewport_fallback(); }
       if key == 92 { viewport_status(); }
       if key == 115 { pointer_text(key); }
-      if key == 81 || key == 82 || key == 89 || key == 90 { mixed_query_frame(key); }
+      if key == 81 || key == 82 || key == 89 || key == 90 || key == 96 { mixed_query_frame(key); }
       if key == 37 {
         if im_n > 0 { workspace_reply(put(out, 0, "-1")); } else { visual_query(); }
       }
-      if key >= 55 && key <= 59 { im_dispatch(key); }
+      if (key >= 55 && key <= 59) || key == 94 || key == 99 || key == 151 { im_dispatch(key); }
+      if key == 100 { im_clauses_out(); }
       if key == 85 { resume_calls(); }
       if key == 83 || key == 84 || key == 86 || key == 106 || key == 107 || (key >= 46 && key <= 48) {
         var result = 0;
@@ -570,7 +571,7 @@
           frame_out();
         }
       }
-      if (key < 87 || key > 93) && key != 115 &&
+      if (key < 87 || key > 96) && key != 99 && key != 100 && key != 115 && key != 151 &&
          key != 150 && key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
          key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && (key < 106 || key > 111) && key != 112 && key != 113 && key != 116 && key != 104 && key != 105 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {

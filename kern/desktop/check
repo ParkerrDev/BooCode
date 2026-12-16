@@ -42,6 +42,7 @@ timeout 90s python3 -B mixed_test.py "${mixed[@]}" || status=1
 python3 -B hit_test.py || status=1
 python3 -B input_test.py || status=1
 timeout 60s python3 -B ime_test.py || status=1
+timeout 60s python3 -B clause_test.py "${mixed[@]}" || status=1
 timeout 60s python3 -B undo_test.py || status=1
 timeout 90s python3 -B reply_test.py || status=1
 timeout 60s python3 -B grapheme_test.py || status=1

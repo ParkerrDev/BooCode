@@ -12,7 +12,7 @@ import cairo
 import gi
 
 from host import HERE, layout_file
-from ime import ranges, underlines
+from ime import clauses, ranges
 
 gi.require_foreign("cairo")
 gi.require_version("Pango", "1.0")
@@ -186,7 +186,7 @@ def paint_field(ctx, node, window, font, painter, color, accent):
         field = window.geometry(None, len(data))
     else:
         field = window.mixed_pane(int(node.key[5]), None)
-    if field is None:
+    if field is None or field.underlines is None:
         return False
     x, y, _, _ = node.rect
     if not field.lines:
@@ -210,7 +210,7 @@ def paint_field(ctx, node, window, font, painter, color, accent):
             ctx.set_source_rgb(*rgb(color))
             PangoCairo.show_layout(ctx, line)
     if node.kind == 9:
-        for dx, dy, width, height in underlines(window, field.scroll, len(data)):
+        for dx, dy, width, height in field.underlines:
             box(ctx, (x + dx, y + dy, width, height), accent)
     dx, dy, width, height = field.caret
     if width and height:
@@ -258,12 +258,12 @@ def run(ctx, n, window, ink, muted, accent, painter):
         painter.prompts.append((n, ctx.clip_extents(), layout, y + painter.native[n.key].origin))
         return
     if editing and n.kind == 9:
-        _, mark, target = ranges(window)
-        for style, (start, end) in ((Pango.Underline.SINGLE, mark), (Pango.Underline.DOUBLE, target)):
-            if start < end:
-                attr = Pango.attr_underline_new(style)
-                attr.start_index, attr.end_index = start, end
-                attrs.change(attr)
+        origin = ranges(window)[0][0]
+        for start, end, target in clauses(window):
+            style = Pango.Underline.DOUBLE if target else Pango.Underline.SINGLE
+            attr = Pango.attr_underline_new(style)
+            attr.start_index, attr.end_index = origin + start, origin + end
+            attrs.change(attr)
         layout.set_attributes(attrs)
     if editing and window.anchor != window.focus:
         selection = Pango.attr_background_new(12000, 23000, 42000)

@@ -2,6 +2,32 @@
 from ime import Composition, ranges
 
 
+def platform_runs(text, attrs):
+    if attrs is None or not text:
+        return ()
+    from gi.repository import Pango
+
+    # Font changes within a clause do not create additional clause edges.
+    relevant = Pango.AttrList()
+    for attr in attrs.get_attributes():
+        if attr.klass.type in (Pango.AttrType.UNDERLINE, Pango.AttrType.BACKGROUND):
+            relevant.insert(attr.copy())
+    spans = []
+    size = len(text.encode())
+    it = relevant.get_iterator()
+    while True:
+        a, b = it.range()
+        if a >= size:
+            break
+        underline = it.get(Pango.AttrType.UNDERLINE)
+        style = underline.as_int().value if underline else Pango.Underline.NONE
+        background = it.get(Pango.AttrType.BACKGROUND) is not None
+        spans.append((a, b, int(style) | (int(background) << 3)))
+        if not it.next():
+            break
+    return spans
+
+
 class InputMethod:
     def __init__(self, widget, factory, defer, redraw, notify):
         self.widget = widget
@@ -64,8 +90,8 @@ class InputMethod:
         if ctx is not self.context or not self.mark:
             return
         self.handled = True
-        text, _, cursor = ctx.get_preedit_string()
-        if self.mark.preedit(self.window, text, cursor):
+        text, attrs, cursor = ctx.get_preedit_string()
+        if self.mark.preedit(self.window, text, cursor, clauses=platform_runs(text, attrs), pango=True):
             self.redraw(False)
         else:
             self.refuse()

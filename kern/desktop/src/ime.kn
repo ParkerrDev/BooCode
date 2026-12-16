@@ -25,6 +25,16 @@
   }
 
   proc im_reset(event, n) {
+    # The most recent two-face layout may contain uncommitted text.
+    if im_n > 0 {
+      var p = 0;
+      while p < mixed_size {
+        mixed_bytes[p] = 0;
+        p = p+1;
+      }
+      mixed_size = 0;
+      mixed_status = 0;
+    }
     if ime_step(im_n, event, n, 0, 2) == 1 {
       var i = 0;
       while i < im_size {
@@ -33,6 +43,7 @@
         i = i + 1;
       }
     }
+    im_count = 0;
     im_size = 0;
     im_n = ime_step(im_n, event, n, 0, 0);
     if event != 0 { im_ticket = 0; }
@@ -60,7 +71,61 @@
     return p;
   }
 
-  proc im_mark(x, y, n) {
+  # Validated UTF-8 followed by packed u32 (start, end, target) triples.
+  # Return the first target index, one based, or zero for cursor fallback.
+  proc ime_parts(n, a, b, count) {
+    im_count = 0;
+    if n <= 0 || n > len(im_input) || count < 0 ||
+       count > (len(im_input)-n)/12 || count > len(im_parts)/12 { return 0; }
+    var selected = 0;
+    var i = 0;
+    while i < count && selected >= 0 {
+      let p = n+12*i;
+      let x = load32(im_input,p);
+      let y = load32(im_input,p+4);
+      var left = -1;
+      var right = -1;
+      if x < n { left = im_input[x]; }
+      if y < n { right = im_input[y]; }
+      selected = ime_take(n,i+1,selected,load32(im_input,p+8),x,y,left,right);
+      i = i+1;
+    }
+    if count > 0 && selected >= 0 {
+      im_count = count;
+      copybytes(im_parts,0,im_input,n,count*12);
+      return selected;
+    }
+    while im_count < 3 && im_count < len(im_parts)/12 {
+      let start = ime_clause(n,a,b,im_count,0);
+      if start < 0 { return 0; }
+      let p = im_count*12;
+      store32(im_parts,p,start);
+      store32(im_parts,p+4,ime_clause(n,a,b,im_count,1));
+      store32(im_parts,p+8,ime_clause(n,a,b,im_count,2));
+      im_count = im_count+1;
+    }
+    return 0;
+  }
+
+  # Map each mark-relative byte to the containing display grapheme once.
+  proc im_edges() {
+    var p = im_left;
+    var i = 0;
+    while i <= im_n {
+      let stop = gb_scan(p,im_size,18,1);
+      while i <= im_n && im_start+i <= stop {
+        im_lo[i] = p;
+        im_hi[i] = stop;
+        if im_start+i == p { im_hi[i] = p; }
+        if im_start+i == stop { im_lo[i] = stop; }
+        i = i+1;
+      }
+      p = stop;
+    }
+    return 0;
+  }
+
+  proc im_mark(x, y, n, count) {
     if n > 16384 || (x == 4294967295 && y != x) || (y == 4294967295 && x != y) { return 0; }
     let cell = draft_cell(im_row);
     let size_ = cb[cell] - (im_stop - im_start) + n;
@@ -74,24 +139,32 @@
     copybytes(gb_text, 0, im_display, 0, size_);
     let a = im_floor(n, x);
     let b = im_floor(n, y);
-    im_cursor = im_boundary(size_, im_start+b, 0);
     im_left = im_boundary(size_, im_start, 0);
-    im_right = im_boundary(size_, im_start+n, 1);
+    im_edges();
+    im_cursor = im_lo[b];
+    im_right = im_hi[n];
     im_target = 0;
     im_end = 0;
-    # The desktop pin's preedit_target only exposes a forward range.
-    if a < b {
-      var index = 0;
-      if a > 0 { index = 1; }
-      var right = -1;
-      if b < n { right = im_input[b]; }
-      let converted = ime_clause(n, a, b, index, 2);
-      if ime_take(n, 1, 0, converted, a, b, im_input[a], right) == 1 {
-        im_target = im_boundary(size_, im_start+a, 0);
-        im_end = im_boundary(size_, im_start+b, 1);
+    # This desktop pin exposes only forward cursor targets.
+    let selected = ime_parts(n, lesser(a,b), b, count);
+    if selected > 0 {
+      let p = (selected-1)*12;
+      im_target = im_lo[load32(im_parts,p)];
+      im_end = im_hi[load32(im_parts,p+4)];
+    } else {
+      if a < b {
+        im_target = im_lo[a];
+        im_end = im_hi[b];
       }
     }
     return 1;
+  }
+
+  proc im_clauses_out() {
+    store32(out,0,im_count);
+    write(1,out,0,4);
+    if im_count > 0 { write(1,im_parts,0,im_count*12); }
+    return 0;
   }
 
   # Rune drops CR before LF and preserves a lone CR. Preflight the
@@ -136,13 +209,77 @@
     return result;
   }
 
+  # GTK positions count Unicode scalars. Convert both endpoints in one
+  # pass over validated UTF-8, before changing the current projection.
+  proc im_scalars(x, y, n, count) {
+    if n > 16384 { return 0; }
+    if x == 4294967295 && y == x { return im_mark(x,y,n,count); }
+    if x > n || y > n { return 0; }
+    var at = 0;
+    var index = 0;
+    var a = -1;
+    var b = -1;
+    while at < n {
+      if im_input[at] < 128 || im_input[at] >= 192 {
+        if index == x { a = at; }
+        if index == y { b = at; }
+        index = index+1;
+      }
+      at = at+1;
+    }
+    if index == x { a = n; }
+    if index == y { b = n; }
+    if a < 0 || b < 0 { return 0; }
+    return im_mark(a,b,n,count);
+  }
+
+  # GTK sends disjoint Pango runs. Compact in place before Rune reads
+  # the triples. The low three bits encode PangoUnderline, bit 3 a background.
+  proc im_pango(n, count) {
+    var i = 0;
+    var kept = 0;
+    var end_ = 0;
+    while i < count {
+      let p = n+12*i;
+      let a = load32(im_input,p);
+      let b = load32(im_input,p+4);
+      let style_ = load32(im_input,p+8);
+      if a < end_ || a >= b || style_ > 15 { return -1; }
+      end_ = b;
+      if a < n && style_ != 0 {
+        let q = n+12*kept;
+        var target_ = 0;
+        if style_ >= 8 || style_ == 2 || style_ == 6 { target_ = 1; }
+        store32(im_input,q,a);
+        store32(im_input,q+4,lesser(n,b));
+        store32(im_input,q+8,target_);
+        kept = kept+1;
+      }
+      i = i+1;
+    }
+    return kept;
+  }
+
   proc im_event(key, ticket, x, y, n) {
     if key == 55 { return im_begin(ticket, x, y, n); }
+    var size_ = n;
+    var count = 0;
+    if key == 99 || key == 151 {
+      if n < 4 { return 0; }
+      count = load32(im_input,n-4);
+      if count > len(im_parts)/12 || count*12+4 > n { return 0; }
+      size_ = n-count*12-4;
+    }
     if ticket == 0 || ticket != im_ticket || active_row() != im_row ||
        pane_thread(im_row) != im_thread || anchors[im_row] != im_anchor ||
-       carets[im_row] != im_focus || utf8(im_input, 0, n) != n ||
-       findbyte(im_input, 0, n, 0) != n { return 0; }
-    if key == 56 { return im_mark(x, y, n); }
+       carets[im_row] != im_focus || utf8(im_input, 0, size_) != size_ ||
+       findbyte(im_input, 0, size_, 0) != size_ { return 0; }
+    if key == 151 {
+      count = im_pango(size_,count);
+      if count < 0 { return 0; }
+    }
+    if key == 94 || key == 99 || key == 151 { return im_scalars(x,y,size_,count); }
+    if key == 56 { return im_mark(x, y, n, 0); }
     if x != 0 || y != 0 { return 0; }
     if key == 57 { return im_commit(n); }
     if key != 58 || n != 0 { return 0; }

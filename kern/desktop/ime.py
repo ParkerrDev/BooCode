@@ -1,7 +1,6 @@
 """Synchronous composer callbacks. The platform owns focus and key filtering."""
-from copy import copy
 from dataclasses import dataclass
-from struct import unpack
+from struct import iter_unpack, pack, unpack
 
 ABSENT = 0xffffffff
 
@@ -30,8 +29,8 @@ class Composition:
         ticket = _request(window, 55, window.active, window.anchor, window.focus)
         return cls(window, ticket) if ticket else None
 
-    def preedit(self, window, text, cursor=None, end=None):
-        """Replace the entire mark. Positions count Unicode characters from zero."""
+    def preedit(self, window, text, cursor=None, end=None, *, clauses=(), pango=False):
+        """Replace the entire mark. Cursor positions count scalars, clauses use UTF-8 bytes."""
         if window is not self.owner or len(text) > 16384 or len(text.encode()) > 16384:
             return False
         x = y = ABSENT
@@ -39,10 +38,21 @@ class Composition:
             end = cursor if end is None else end
             if not 0 <= cursor <= len(text) or not 0 <= end <= len(text):
                 return False
-            x, y = len(text[:cursor].encode()), len(text[:end].encode())
+            x, y = cursor, end
         elif end is not None:
             return False
-        return _request(window, 56, self.ticket, x, y, text) == 1
+        if clauses:
+            if len(clauses) > 16384:
+                return False
+            data = bytearray(text.encode())
+            limit = 15 if pango else 1
+            for a, b, style in clauses:
+                if not (0 <= a <= ABSENT and 0 <= b <= ABSENT and 0 <= style <= limit):
+                    return False
+                data.extend(pack("<III", a, b, style))
+            data.extend(pack("<I", len(clauses)))
+            return _request(window, 151 if pango else 99, self.ticket, x, y, data) == 1
+        return _request(window, 94, self.ticket, x, y, text) == 1
 
     def commit(self, window, text):
         """True for a changed draft, False for accepted no-op, None for refusal."""
@@ -55,6 +65,19 @@ class Composition:
         return window is self.owner and _request(window, 58, self.ticket) == 1
 
 
+def clauses(window):
+    """Read normalized mark-relative UTF-8 spans in platform order."""
+    window.request(100, 0, 0, 0, "")
+    stream = window.task.stdout
+    prefix = stream.read(4)
+    if len(prefix) != 4 or (count := int.from_bytes(prefix, "little")) > 16384:
+        raise ValueError("Invalid clause count.")
+    data = stream.read(count * 12)
+    if len(data) != count * 12:
+        raise ValueError("Incomplete clauses.")
+    return tuple(iter_unpack("<III", data))
+
+
 def ranges(window):
     """Exact mark, expanded underline and target in displayed UTF-8 bytes."""
     window.request(59, 0, 0, 0, "")
@@ -63,19 +86,3 @@ def ranges(window):
         raise ValueError("Incomplete composition ranges.")
     values = unpack("<6I", data)
     return values[:2], values[2:4], values[4:]
-
-
-def underlines(window, scroll, size):
-    # Query 36 accepts any directed selection. Keep the actual frame's
-    # collapsed caret intact while measuring the spans at its scroll.
-    probe = copy(window)
-    for weight, (start, end) in enumerate(ranges(window)[1:], 1):
-        if start >= end:
-            continue
-        probe.anchor, probe.focus = start, end
-        field = probe.geometry(scroll, size)
-        if field:
-            for row in field.lines:
-                x, y, width, height = row.selection
-                if width and height:
-                    yield x, y + max(0, height-weight), width, min(height, weight)

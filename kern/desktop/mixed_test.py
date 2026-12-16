@@ -120,6 +120,55 @@ def directional_arrows(exe):
     print("mixed Rune desktop: 28 directional arrow steps including scalar placement")
 
 
+def composition_boxes(root, exe):
+    """Compare native preedit fragments to the pinned Rune range boxes."""
+    from ime import Composition, clauses
+    from math import floor
+
+    scene = Workspace(copytree("../store/reference/store", root/"ime-workspace"), editable=True)
+    count = 0
+    with connect(scene) as w:
+        replace(w, "")
+        for width in (1420, 480):
+            w.send(16, 0, width, 550)
+            before = w.handover()
+            mark = Composition.begin(w)
+            for text, explicit in product(SAMPLES, (False, True)):
+                end = min(len(text), 5)
+                split = len(text[:end].encode())
+                size = len(text.encode())
+                parts = ((split, size, 1), (0, split, 0)) if split < size else ((0, size, 0),)
+                assert mark.preedit(w, text, 0, end, clauses=parts if explicit else ())
+                if explicit:
+                    assert clauses(w) == parts
+                _, _, limit, _, view = field(w, w.active)
+                case = (text, 0, limit//64, 14, 5)
+                frame = w.geometry(None, len(text.encode()))
+                assert frame and frame.glyphs, case
+                layout, = wrap.capture(exe, [case])
+                assert frame.glyphs == tuple(glyphs(layout, frame.origin, view/64)), case
+                expected = []
+                for a, b, target in clauses(w):
+                    weight = 1 + target
+                    raw = wrap.rust(exe, [case], [[(2, a, b, 0)]])
+                    assert unpack_from("<I", raw)[0] * 20 + 4 == len(raw)
+                    for _, left, top, right, bottom in iter_unpack("<Iffff", raw[4:]):
+                        x0, y0, x1, y1 = (floor(v*64+.5) for v in (left, top, right, bottom))
+                        if x1 - x0 > 256:
+                            x0, x1 = x0 + 64, x1 - 64
+                        x0, x1 = max(0, x0), min(limit, x1)
+                        y1 += round(frame.origin*64)
+                        y0 = max(0, y0 + round(frame.origin*64), y1 - weight*64)
+                        y1 = min(view, y1)
+                        if x0 < x1 and y0 < y1:
+                            expected.append((x0/64, y0/64, (x1-x0)/64, (y1-y0)/64))
+                assert frame.underlines == tuple(expected), (case, frame.underlines, expected)
+                assert w.handover() == before
+                count += len(expected)
+            assert mark.cancel(w)
+    print(f"mixed Rune composition: {4*len(SAMPLES)} glyph layouts, {count} underline fragments")
+
+
 def replay(root):
     checkout, = (Path.home()/".cargo/git/checkouts").glob(f"rune-*/{PIN[:7]}")
     assert subprocess.check_output(["git", "-C", checkout, "rev-parse", "HEAD"],
@@ -129,6 +178,7 @@ def replay(root):
     pointer, motion = (compile_probe(TREE/f"rune/{part}/oracle.rs", root/part, libraries)
                        for part in ("bidi_hit", "visual"))
     directional_arrows(motion)
+    composition_boxes(root, pointer)
     totals = [0]*4
     with connect("split-black") as w:
         for width in (2240, 320):

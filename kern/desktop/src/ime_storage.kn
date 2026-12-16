@@ -1,6 +1,10 @@
   # One focused composer per renderer. Only the projection contains
   # marked bytes. No table cell or change record refers to it.
-  buf im_input[131072];
+  buf im_input[212996];
+  buf im_parts[196608];
+  var im_count;
+  words im_lo[16385];
+  words im_hi[16385];
   buf im_display[131072];
   var im_serial;
   var im_ticket;
@@ -17,3 +21,6 @@
   var im_right;
   var im_target;
   var im_end;
+  # Fall back to platform painting beyond 8192 visible fragments.
+  buf im_lines[131076];
+  var im_used;

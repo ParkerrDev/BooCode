@@ -11,7 +11,7 @@ import cairo
 from harness_test import draw
 from gtk_ime import InputMethod
 from host import HERE, connect
-from ime import ABSENT, Composition, ranges, underlines
+from ime import ABSENT, Composition, ranges
 from panes_test import click, editors, fixture, image, point
 from forms.table import parse
 
@@ -120,7 +120,7 @@ def drawing(scene):
         painter = draw(scene, w)
         field = painter.native[prompt(w).key]
         assert field.scroll > 0 and field.scroll == field.reveal
-        lines = list(underlines(w, field.scroll, len(text)))
+        lines = field.underlines
         assert {r[3] for r in lines} == {1, 2} and len(lines) > 2
         rect = painter.ime_cursor
         assert rect and rect[2] > 0 and rect[3] > 0
@@ -149,6 +149,51 @@ def raw(w, event, ticket, x, y, data):
     w.task.stdin.write(pack("<5I", event, ticket, x, y, len(data)) + data)
     w.task.stdin.flush()
     assert w.task.stdout.read(4) == bytes(4)
+
+
+def scalar_marks(scene):
+    from io import BytesIO
+    from host import composition_lines
+
+    for data in (b"", pack("<I", 8193), pack("<I", 1), pack("<5I", 1, 0, 0, 1, 129)):
+        try:
+            composition_lines(BytesIO(data))
+        except ValueError:
+            continue
+        raise AssertionError(data)
+    with connect(scene) as w:
+        ticket = begin(w)
+        before = w.handover()
+        for text in ("ä👩‍💻雪", "🙂\nabc\n", "雪abc", "abc سلام def", "སྐད་"):
+            for a in range(len(text)+1):
+                b = len(text)-a
+                assert ticket.preedit(w, text, a, b)
+                scalar = (ranges(w), w.focus, prompt(w).text)
+                w.request(56, ticket.ticket, len(text[:a].encode()), len(text[:b].encode()), text)
+                assert w.task.stdout.read(4) == pack("<I", 1)
+                w.receive()
+                assert scalar == (ranges(w), w.focus, prompt(w).text)
+        for a, b in ((0, 2), (2, 0), (0, ABSENT), (ABSENT, 0)):
+            raw(w, 94, ticket.ticket, a, b, "雪".encode())
+        assert scalar == (ranges(w), w.focus, prompt(w).text)
+        assert w.handover() == before and ticket.cancel(w)
+
+    with connect(scene) as w:
+        ticket = begin(w)
+        text = "abc سلام def"
+        assert ticket.preedit(w, text, 0, 5)
+        field = w.geometry(None, len(text.encode()))
+        if field and field.glyphs:
+            # A prefix ending inside the RTL run occupies two visual spans.
+            assert [box[3] for box in field.underlines] == [2, 2, 1, 1], field.underlines
+            assert sum(field.underlines[0][::2]) < field.underlines[1][0]
+            assert draw(scene, w).ime_cursor
+            assert ticket.commit(w, text)
+            committed = w.geometry(field.scroll, len(text.encode()))
+            assert committed.glyphs == field.glyphs and committed.origin == field.origin
+            assert not w.geometry(None, len(text.encode())).underlines
+        else:
+            assert ticket.cancel(w)
 
 
 def refusals(scene):
@@ -285,6 +330,7 @@ if __name__ == "__main__":
         lifecycle(scene)
         gtk_callbacks(scene)
         drawing(scene)
+        scalar_marks(scene)
         refusals(scene)
         assert image(scene) == before
     print("ime: 33 pinned Rune states, pane and renderer isolation, geometry, refusal and undo passed")

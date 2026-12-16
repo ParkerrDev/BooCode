@@ -136,6 +136,9 @@ def styles():
 
 def source():
     rune = Path(os.environ["KERN_TREE"]) / "rune"
+    # The desktop resolves includes from the compiler root. The standalone
+    # word task resolves its shared buffers from the Rune directory.
+    word_storage = (rune / "word/storage.kn").read_text().replace('include "word/', 'include "rune/word/')
     scan = runpy.run_path(str(HERE.parent / "grapheme_source.py"))["scanner"](rune)
     libraries = [f'include "rune/{part}.kn"' for part in (
         "clipboard/copy", "clipboard/paste", "ime/step", "ime/cursor", "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
@@ -180,15 +183,18 @@ def source():
                "  buf break_bytes[131072];", "  buf break_flags[131072];", "  words break_size[512];",
                "  buf atom_face[2097153];", "  buf cached_face[131072];",
                'include "rune/visual/storage.kn"',
-               'include "rune/word/storage.kn"', scan,
+               word_storage, scan,
                'include "rune/line/solve.kn"']
     imports.extend(f'include "rune/font/{part}.kn"' for part in (
         "sfnt", "cmap", "features", "substitute", "position", "measure", "normalize", "marks", "runs",
     ))
     imports.extend(('include "rune/linebreak/lookup.kn"', 'include "rune/linebreak/scan.kn"', projection))
     imports.extend(f'include "rune/word/{part}.kn"' for part in (
-        "lookup", "decode", "select", "dictionary", "runs", "motion",
+        "lookup", "decode", "select", "dictionary",
     ))
+    if (rune / "word/native.kn").is_file():
+        imports.append('include "rune/word/native.kn"')
+    imports.extend(('include "rune/word/runs.kn"', 'include "rune/word/motion.kn"'))
     # Kern rejects the vl_prepare parameter named like our global atoms buffer.
     imports.append(re.sub(r"\batoms\b", "vl_atom_count", (rune/"visual/prepare.kn").read_text()))
     imports.extend(f'include "rune/visual/{part}.kn"' for part in ("geometry", "move", "strict"))

@@ -464,7 +464,8 @@ The native path covers 14 point regular fields up to 4,096 UTF-8 bytes
 with an integral wrap limit rounded down from the available width.
 The [shared shaper](../rune-needs/README.md#wrapped-rtl-fields) can
 refuse a whole field, including unsupported marks, ligatures and
-scripts. Preedit, Hebrew, emoji mixed with Arabic and larger drafts
+scripts. Supported preedit text uses the same two faces and wrapping
+as committed text. Hebrew, emoji mixed with Arabic and larger drafts
 use the existing fallback. Visual navigation is limited on fallback.
 A scalar offset supplied by the host inside a marked grapheme keeps
 its exact Shift anchor. Movement starts at the cluster's first byte.
@@ -565,7 +566,7 @@ end of preedit during the same event. The host retires the old context
 before reset and ignores late signals. Polls keep running during
 composition and transcript replacements wait for the mark to finish.
 Detached pages use the existing keyboard handling. Surrounding text,
-reconversion, platform clause lists and external candidate services
+reconversion and external candidate services
 still need integration checks.
 
 [Composition](ime.py) is a synchronous adapter for the active composer
@@ -598,8 +599,8 @@ other window commands. The platform owns the input context and focus.
    button and shared draft save are suppressed while a ticket is open.
    The host must also guard its direct keyboard delivery path.
 
-After accepted updates, clear the active prompt's manual scroll override
-and queue a redraw. After drawing, `painter.ime_cursor` gives the caret
+After accepted updates, queue a redraw. The renderer clears the manual
+scroll override. After drawing, `painter.ime_cursor` gives the caret
 rectangle in logical window coordinates or `None` when unavailable.
 Use the rectangle to position the candidate window. Native geometry
 supplies the visible rows and the caret. The existing Pango fallback
@@ -609,7 +610,7 @@ projection and its collapsed display cursor. Queries 28, 30 and 33
 continue to read only the committed model and directed selection.
 
 Packets use the existing five little-endian u32 words and UTF-8 payload.
-For 55 through 58, read one u32 reply. Zero refuses without a frame.
+For 55 through 58, 94, 99 and 151, read one u32 reply. Zero refuses without a frame.
 
 | Event | Three arguments before payload length | Success |
 | --- | --- | --- |
@@ -618,14 +619,47 @@ For 55 through 58, read one u32 reply. Zero refuses without a frame.
 | 57 | Ticket, 0, 0 | 2 for changed bytes or 1 for unchanged, then frame |
 | 58 | Ticket, 0, 0 | 1 and frame |
 | 59 | 0, 0, 0 | Six u32 words, no frame |
+| 94 | Ticket, first scalar, second scalar | 1 and frame |
+| 99 | Ticket, first scalar, second scalar | 1 and frame |
+| 100 | 0, 0, 0 | Clause count and records, no frame |
+| 151 | Ticket, first scalar, second scalar | 1 and frame |
 
-Only 56 and 57 take text. Both cursor bytes are relative to the mark,
-or both `0xffffffff` for absent. Query 59 returns three half-open byte
+Events 56, 57 and 94 take text. Both endpoints are relative to the mark,
+or both `0xffffffff` for absent. Event 94 accepts GTK character indices
+and maps both to bytes in a single scan of validated UTF-8. A position
+past the end refuses the update without changing the projection. Event
+56 retains the byte-offset interface. Query 59 returns three half-open byte
 ranges in the displayed string, the exact mark, the underline expanded
 to grapheme edges and the expanded conversion target. Missing ranges
 are zero pairs. Paint kind 9 on the active prompt requests underlines.
-Query 36 measures them at the caret's current scroll. Visual navigation
-query 37 is unavailable during a mark. Ordinary edit, pane, pointer and
+The painter requests managed geometry with query 95 (plain) or 96
+(mixed). A successful reply contains the same geometry as 88 or 89,
+then a u32 count and that many little-endian records of four u32 values
+giving x, y, width and height in field-local 64ths of a point. Beyond
+8,192 records a count of 0xffffffff requests platform painting. An unavailable layout returns only the
+usual `-1` line. The count is zero without a mark.
+
+Pass optional `clauses=[(start, end, target), ...]` to `preedit` for
+platform clauses. Offsets are UTF-8 bytes relative to the mark. Event
+99 sends UTF-8, up to 16,384 little-endian u32 triples, then a u32
+count. Query 100 returns the count before the normalized triples.
+Invalid spans discard the entire list. Rune preserves order, overlaps
+and multiple targets. Query 59 uses the first target or a forward
+cursor range. An absent list splits at the cursor range if present.
+GTK sends Pango runs in event 151 using the same framing as event 99.
+The third word holds the underline enum in bits 0 through 2 and the
+background flag in bit 3. Metal clips the final run to the marked text,
+drops unstyled runs and treats double underlines and background highlights
+as conversion targets. Other visible underlines become ordinary clauses.
+Overlapping, reversed or unknown Pango runs leave the projection unchanged.
+
+Native painting expands clause boundaries to graphemes. Each visual
+interval wider than four points loses one point at each end. Underlines
+occupy the bottom point, or two points for targets, before clipping.
+Pango fallback uses single and double underlines at the original byte
+offsets. [Clause tests](clause_test.py) cover 63 pinned Rune states,
+Pango attributes, invalid packets and the native fragment limit.
+Visual navigation query 37 is unavailable during a mark. Ordinary edit, pane, pointer and
 resize commands invalidate the ticket even if the selection later
 returns to the same bytes. Scrolling and outbox status can redraw it.
 
@@ -634,12 +668,13 @@ returns to the same bytes. Scrolling and outbox status can redraw it.
 ticket and editor integration. It refuses NUL, invalid UTF-8, a selection
 inside a grapheme, marks over 16 KiB, projections or drafts over 128 KiB,
 and edits that exceed the existing aggregate or arena limits. Truncated
-packets and payloads over 128 KiB close the pipe. Cursor bytes floor to
+packets and payloads over 128 KiB close the pipe. Events 99 and 151 allow
+212,996 bytes including the clause records and count. Cursor bytes floor to
 UTF-8 and Unicode 18 grapheme boundaries. A commit that joins with the
 suffix advances the caret to the end of the joined grapheme, including
 on redo. This is stricter than Rune's scalar offsets. Losing focus
 cancels here even where Rune would finish by committing. The adapter
-does not implement surrounding text, reconversion, platform clause lists,
+does not implement surrounding text, reconversion,
 secure fields or detached pages. The GTK host owns key filtering.
 
 [The capture](ime_reference.py) compiles the locked Rune `30b9bd6`
