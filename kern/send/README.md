@@ -77,9 +77,29 @@ full interval but has no wake until the save succeeds. For phase 2, wake
 at the next second boundary or at zero. Bind each wake to the captured
 pane, thread and token. Re-read after a move.
 
-Only `view` adds rows. Read the composer, job and COUNT queue entries in
+The file-free protocol adds rows on `view`. A bound controller can also
+[return rows with an event](#bound-pane-queries-and-event-rows).
+Read the composer, job and COUNT queue entries in
 order. Text rows have a header `ROUTE AFTER N` followed by N raw bytes.
 A [terminal file binding](#terminal-file-bindings) adds two header fields.
+The file-free `desktop-ui` mode and durable `bound-ui` mode add a fourth
+field to queue row headers only. It counts the UTF-8 bytes immediately
+after the original body that form the visible excerpt, at most 560.
+The controller trims Unicode White_Space, takes up to 140 scalars and
+replaces control characters with spaces. The stored prompt stays intact.
+The durable desktop uses `bound-panel` for the same selection behavior.
+Row headers keep their ordinary fields. After the rows of each complete
+view, the controller writes a little-endian u32 payload size followed by
+the thread and queue version as two little-endian i64 values. Each queued
+entry contributes a little-endian u32 byte count followed by its excerpt
+in queue order. The payload is 16 to 5092 bytes. Status-only replies
+omit it.
+
+The [Rust fixtures](reference/excerpts.json) cover plain submissions.
+After a move, the selected index follows the moved row. After a withdrawal
+it points to the replacement at the same index or to the new last row.
+Composer and job headers, snapshots and other protocol modes are unchanged.
+
 The terminal keeps a direct hold in the composer and a held follow-up
 at the front of the queue until release. The desktop moves the held
 text into the job row. A desktop follow-up can advance while another
@@ -267,6 +287,44 @@ survive restart. Resolve recovered handles with `digest`. The desktop must
 derive these identities from the same canonical data as the transaction
 owner. A positive handle or a thread number alone cannot prove a match.
 
+### Bound pane queries and event rows
+
+These commands work in `bound`, `bound-ui` and `bound-panel` modes.
+Send a valid pane placeholder, the thread and NOW. Set the remaining
+fields to zero except for the editor length and body on `attach+`.
+The controller resolves the thread against its current
+slot map, including restored jobs and moves.
+
+| Command | Result |
+| --- | --- |
+| `inspect` | A complete `view` at the actual slot, or the single line `empty` without allocating a slot |
+| `bind` | The same view for an existing thread. A new thread takes the first free slot and is checkpointed before the view. If all four slots are occupied the reply is `full` |
+| `attach+` | Bind and compare the current editor against the saved draft. Return the decision and view together, or `full` |
+| `vacant` | Send thread zero. Receive `empty` if all four slots are free or `busy` otherwise |
+
+The desktop sends the editor as UTF-8 without NUL bytes. The controller
+validates it before allocating a slot. It never stores the comparison
+text. Two different nonempty drafts yield `draft-conflict`. For a
+released job the result is `restore-release` if a saved draft should
+fill an empty editor, otherwise `reconcile`. For other jobs the same
+two cases yield `restore` and `ready`. An existing binding keeps its
+draft, queue and release ticket unchanged. No decision starts a send.
+
+Append `+` to a bound thread event such as `edit+` or `saved+` to get
+its ordinary status and state header followed by all the rows of a
+`view`. Even a refused edit returns the current rows. The result uses
+one clock sample. The same publication and claim rules apply before
+the reply. Send the exact pane and thread. A mismatched scope or a
+suffixed `open`, `close` or `move` ends the connection.
+
+For `start+`, `retry+`, `release+` and `queue-files+`, append the full
+route and optional predecessor digests after the event body. ROUTE and
+AFTER now carry byte lengths, 64 for the route and 0 or 64 for the
+predecessor. N includes both lengths. Only `queue-files+` takes a body
+before the digests. An invalid pair returns `target` without consuming
+a handle. Other suffixed events use zero for both lengths. The original
+unsuffixed operations continue to accept process-local handles.
+
 ### Handoff and reconciliation
 
 For the native store use the [bound protocol](#bound-watcher) below.
@@ -412,6 +470,13 @@ Run the [checks above](#evidence-and-limits) with these additional
 commands. The existing `bin/guard kern/send/check --rust` regenerates
 the projections and runs [replay.py](replay.py) with fresh processes.
 
+Run `bin/guard kern/send/check --arm` to build the durable controller
+and its interruption test with SlopLang's AArch64 Linux backend. This
+uses `slop-cross` or `kern-cross` in the compiler tree and runs both
+executables with `qemu-aarch64-static`. It checks the stored reference
+snapshots, locks, write failures and interrupted publication. The native
+check covers the provider and store integration separately.
+
 ```sh
 bin/guard cargo test --locked --offline --test workspace -- simultaneous_sessions_and_a_failed_save_preserve_the_first_draft
 bin/guard rustfmt --edition 2024 --check examples/kern_core_reference/send_recovery.rs
@@ -455,9 +520,9 @@ and the same store directory for all participants in a workspace.
 2. At enqueue and again just before release read
    `store DIR send-target THREAD PROVIDER`. It returns a Kern table
    with one row, `workspace route predecessor`. Verify WORKSPACE and
-   intern the two full digests. A null predecessor uses handle zero.
-   This command initializes the ticket table on first use. Use the
-   returned handles with `start` and `release` respectively. Never
+   send the full digests with [`start+` and `release+`](#bound-pane-queries-and-event-rows).
+   A null predecessor has length zero. The store command initializes
+   the ticket table on first use. Never
    rewrite a queued job's old target to force a match.
 3. Only after a new `released` response request `dispatch`. Use the
    ordinary event header with PANE, THREAD and KEY set to that job's

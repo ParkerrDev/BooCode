@@ -311,7 +311,35 @@ pub mod desktop {
         }
     }
 
+    fn freeze_excerpts(root: &Path) -> Result<()> {
+        let spaces = "\t\n\u{b}\u{c}\r \u{85}\u{a0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
+        let cases = [
+            "\u{2000}\u{1c}A\u{7f}\u{9f}\nZ\u{a0}".to_owned(),
+            "🦀".repeat(141),
+            format!("{spaces}text{spaces}"),
+            format!("{}{}", "x".repeat(139), " ".repeat(512)),
+            format!("{}{}z", "x".repeat(139), " ".repeat(512)),
+            format!("{}e\u{301}", "a".repeat(139)),
+            format!("{}\u{85}b", "a".repeat(139)),
+            "a\u{200b}ב\u{feff}👩‍💻".to_owned(),
+        ];
+        let rows = cases.map(|prompt| {
+            let input = Submission {
+                prompt,
+                ..Submission::default()
+            };
+            let shown = preview(&input);
+            (input.prompt, shown)
+        });
+        fs::write(
+            root.join("excerpts.json"),
+            serde_json::to_vec_pretty(&rows)?,
+        )?;
+        Ok(())
+    }
+
     pub(super) fn run(root: &Path) -> Result<()> {
+        freeze_excerpts(root)?;
         let mut app = Studio {
             store: Some(Store(0)),
             worker: Some(Worker),

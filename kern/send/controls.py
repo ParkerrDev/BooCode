@@ -28,18 +28,31 @@ def observe():
         c.call("ack", "active", arg=9)
         c.call("view", "view")
         target = c.rows[-1][1]
-    return stale.phase, remaining.left, changed.phase, target
+    with compare.client("desktop-ui") as c:
+        c.hold(b"sent")
+        c.release()
+        c.queue(b"a" * 141)
+        c.queue(b"b" * 139 + b"  z")
+        c.call("view", "view")
+        # The first case measures the length. Only position 140 of the
+        # second case distinguishes internal whitespace from trimming.
+        first, second = c.excerpts
+        moved = c.call("later", "moved", arg=0)
+    return stale.phase, remaining.left, changed.phase, target, first, second[139:140], moved.selected
 
 
 def check():
     source = (HERE / "controller.kn").read_text()
-    expected = (2, 1, 0, 9)
+    expected = (2, 1, 0, 9, "a" * 140, " ", 1)
     assert observe() == expected
     changes = [
         ("key==0 || key!=token[p]", "key==0 || token[p]==0", 3),
         ("3000-elapsed", "2999-elapsed", 0),
         ("route!=destination[row] || after", "route==0 || after", 4),
         ("previous[r]=arg1", "previous[r]=0", 0),
+        ("scalars<140", "scalars<141", "a" * 141),
+        ("if i<end { return used; }", "if i<end { return retained; }", ""),
+        ("selected[p]=to;", "selected[p]=arg1;", 0),
     ]
     for index, (before, after, wrong) in enumerate(changes):
         assert source.count(before) == 1
@@ -50,7 +63,8 @@ def check():
                         "--io", "-o", compare.EXE], check=True, timeout=60)
         actual = observe()
         assert actual == expected[:index] + (wrong,) + expected[index + 1:], (before, actual)
-    print("ok   four controls detect stale release, early expiry, wrong route and lost predecessor")
+    print("ok   seven controls detect stale release, early expiry, wrong route, lost predecessor,"
+          " overlong and overtrimmed excerpts and wrong queue selection")
 
 
 if __name__ == "__main__":

@@ -98,7 +98,7 @@ class Transport:
         except wire.ERRORS:
             return "target"
         result = self.event(pane, "queue-files", key=pane.token, arg=pane.revision,
-                            data=data, **self.controller.handles(pane, destination))
+                            data=data, destination=destination)
         discard = source if result == "queued" else target
         self.picks.publish(discard, image, b"")
         return result
@@ -276,21 +276,22 @@ class Transport:
         if verb == "park":
             # The branch transaction takes all delivery locks itself. Only
             # release an empty controller. The next bind reacquires the slot.
-            if self.watches or self.panes or any(pipe.threads):
+            if self.watches or self.panes or not pipe.request("vacant", 1, 0):
                 return "busy"
             pipe.close()
             self.controller = None
             return "parked"
-        if verb == "inspect" and thread not in pipe.threads:
-            self.retire_accepted(None)
-            return "empty"
         if verb in ("bind", "inspect"):
-            if thread not in pipe.threads and 0 not in pipe.threads:
-                return "full"
-            self.panes[thread] = pipe.bind(thread)
+            bound = pipe.request(verb, 1, thread)
+            if bound is None:
+                if verb == "bind":
+                    return "full"
+                self.retire_accepted(None)
+                return "empty"
+            self.panes[thread] = bound
             if verb == "inspect":
-                self.recover_files(self.panes[thread])
-                self.retire_accepted(self.panes[thread])
+                self.recover_files(bound)
+                self.retire_accepted(bound)
             return "view"
         pane = self.panes[thread]
         if pane.token != key:
@@ -312,7 +313,6 @@ class Transport:
         if verb == "close":
             status = pipe.request("close", pane.slot, thread)
             if status == "closed":
-                pipe.threads[pane.slot-1] = 0
                 del self.panes[thread]
             return status
         if verb in ("allow-once", "deny"):
@@ -387,7 +387,7 @@ class Transport:
                     destination = self.destination(self.file_claims.get(thread, b""))
             except wire.ERRORS:
                 return "target"
-            kwargs.update(pipe.handles(pane, destination))
+            kwargs.update(destination=destination)
             if verb == "start":
                 kwargs["arg"] = pane.revision
         result = self.event(pane, verb, **kwargs)

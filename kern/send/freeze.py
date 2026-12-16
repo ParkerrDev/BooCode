@@ -40,7 +40,7 @@ splice("advance", desktop, "    fn queue_slot(", "    pub fn queue_strip(")
 splice("restore", hold, "    pub fn restore_held(", "    pub fn send_strip(")
 splice("hold", hold, "pub use omarchycode::SEND_GRACE", "pub enum Stage")
 splice("dispatch", hold, "impl Job {", "impl Studio {")
-splice("edit", edit, "const STALE:", "pub(super) fn preview(")
+splice("edit", edit, "const STALE:", "fn revised(")
 splice("revise", edit, "fn revised(", "impl Studio {")
 splice("prepare", edit, "    fn prepare_queue_edit(", "    pub fn save_queued_edit(")
 splice("replace", edit, "    fn replace_queued_text(", "    pub fn queued_editor(")
@@ -66,7 +66,7 @@ exe = WORK / "freeze"
 compiler = "clippy-driver" if sys.argv[2:] == ["--lint"] else "rustc"
 args = ["bin/rustc-slot", compiler, "--edition=2024", "-Funsafe_code", "-Dwarnings", source, "-o", exe,
         "-L", "dependency=" + str(libs["omarchycode"].parent / "deps")]
-for name in ("omarchycode", "anyhow", "serde", "tempfile"):
+for name in ("omarchycode", "anyhow", "serde", "serde_json", "tempfile"):
     args.extend(["--extern", f"{name}={libs[name]}"])
 subprocess.run(args, cwd=ROOT, check=True)
 subprocess.run([exe, WORK / "reference"], check=True)

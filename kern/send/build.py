@@ -23,7 +23,7 @@ def scoped(text):
                   lambda m: "send_" + m[1] if m[1] else m[0], text)
 
 
-def source():
+def source(*, arm=False):
     # Reuse private session directory checks, lock, slot allocation and atomic
     # publication. Keep a separate file namespace even in the same directory.
     recovery = (HERE.parent / "recovery/session.kn").read_text()
@@ -47,12 +47,20 @@ def source():
 
 
 
-def build(output, program):
+def build(output, program, *, arm=False):
+    tree = Path(os.environ["KERN_TREE"])
+    compiler = Path(os.environ["KERN"])
+    target = []
+    if arm:
+        compiler = tree / "slop-cross"
+        if not compiler.is_file():
+            compiler = tree / "kern-cross"
+        target = ["--target", "aarch64"]
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as work:
         task = Path(work) / "private.kn"
         task.write_text(program)
-        subprocess.run([os.environ["KERN"], "--json", "build", task, "--include",
-                        os.environ["KERN_TREE"], "--io", "--files", "-o", output], check=True)
+        subprocess.run([compiler, "--json", "build", task, "--include", tree,
+                        "--io", "--files", *target, "-o", output], check=True)
 
 
 if __name__ == "__main__":

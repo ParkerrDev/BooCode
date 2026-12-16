@@ -86,7 +86,7 @@ class Delivery:
         self._watch = {}
         self._current = {}
         self._conflicts = set()
-        self._pipe = Controller(recovery, clock)
+        self._pipe = Controller(recovery, clock, excerpts=True)
 
     def close(self):
         for watch in self._watch.values():
@@ -129,19 +129,24 @@ class Delivery:
 
     def attach(self, editor: Editor) -> Update:
         """Bind by thread even after a layout swap. Never release a restored job."""
-        pane = self._pipe.bind(editor.thread)
-        if pane.thread in self._watch:
+        if editor.thread in self._watch:
             raise ValueError("Finish or cancel the active watcher before reattaching.")
+        reply = self._pipe.request("attach+", 1, editor.thread, data=editor.text.encode())
+        if reply is None:
+            raise ValueError("Close an empty send pane before opening another.")
+        decision, pane = reply
         self._conflicts.discard(pane.thread)
-        if pane.draft.text and editor.text and pane.draft.text != editor.text:
+        if decision == "draft-conflict":
             self._conflicts.add(pane.thread)
-            return self._publish(pane, Outcome.BLOCKED, "draft-conflict")
-        if pane.phase == Phase.RELEASED:
-            if pane.draft.text and not editor.text:
-                return self._save(editor, pane, Outcome.UNCERTAIN, "reconcile")
-            return self._publish(pane, Outcome.UNCERTAIN, "reconcile")
-        if pane.draft.text and not editor.text:
+            return self._publish(pane, Outcome.BLOCKED, decision)
+        if decision == "restore":
             return self._save(editor, pane, Outcome.RECOVERED, "restart")
+        if decision == "restore-release":
+            return self._save(editor, pane, Outcome.UNCERTAIN, "reconcile")
+        if decision == "reconcile":
+            return self._publish(pane, Outcome.UNCERTAIN, decision)
+        if decision != "ready":
+            raise ValueError("Invalid private draft decision.")
         return self._publish(pane, Outcome.READY)
 
     def detach(self, pane: Pane) -> bool:
@@ -151,7 +156,6 @@ class Delivery:
         answer = self._pipe.request("close", pane.slot, pane.thread)
         if answer != "closed":
             return False
-        self._pipe.threads[pane.slot-1] = 0
         del self._current[pane.thread]
         return True
 
@@ -242,12 +246,12 @@ class Delivery:
             return self._resolve(editor, pane, None)
         if action in ("submit", "retry"):
             try:
-                handles = self._pipe.handles(pane, self.target(editor))
+                destination = self.target(editor)
             except ERRORS as error:
                 return self._publish(pane, Outcome.BLOCKED, str(error))
             verb = "start" if action == "submit" else "retry"
             key = pane.token if action == "submit" else pane.retry
-            result, pane = self._pipe.event(pane, verb, key=key, arg=pane.revision, **handles)
+            result, pane = self._pipe.event(pane, verb, key=key, arg=pane.revision, destination=destination)
         elif action in QUEUE:
             result, pane = self._pipe.event(pane, action, key=pane.version, arg=index, data=data)
         else:
@@ -263,12 +267,11 @@ class Delivery:
     def _release(self, editor, pane):
         try:
             destination = self.target(editor)
-            handles = self._pipe.handles(pane, destination)
             editor.checkpoint(self.recovery)
         except ERRORS as error:
             _, pane = self._pipe.event(pane, "failed", key=pane.token)
             return self._save(editor, pane, Outcome.RECOVERED, str(error))
-        result, pane = self._pipe.event(pane, "release", key=pane.token, **handles)
+        result, pane = self._pipe.event(pane, "release", key=pane.token, destination=destination)
         if result != "released":
             if pane.phase == Phase.READY:
                 _, pane = self._pipe.event(pane, "cancel", key=pane.token)

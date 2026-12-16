@@ -74,6 +74,7 @@ class Pane:
     draft: Entry
     job: Entry
     queue: tuple[Entry, ...]
+    panel: bytes = field(default=b"", repr=False, compare=False)
 
 
 def now_ms():
@@ -115,20 +116,24 @@ def entry(task):
         if len(row) != 5 or not route or not 1 <= int(row[3]) <= 100 or not re.fullmatch(HASH, row[4]):
             raise ValueError("Invalid queue selection.")
         files, selection = int(row[3]), row[4]
-    return Entry(route, previous, exact(task, n, 262145).decode(), files, selection)
+    text = exact(task, n, 262145).decode()
+    return Entry(route, previous, text, files, selection)
 
 
 class Controller:
-    def __init__(self, recovery, clock):
+    def __init__(self, recovery, clock, *, excerpts=False):
+        self.excerpts = excerpts
+        mode = "bound-panel" if excerpts else "bound"
         self.clock = clock
-        self.task = subprocess.Popen([BIN / "durable", *recovery.args, str(recovery.slot), "bound"],
+        self.task = subprocess.Popen([BIN / "durable", *recovery.args, str(recovery.slot), mode],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             with deadline(self.task):
                 ready, slot, *panes = line(self.task)
                 if ready != b"ready" or int(slot) != recovery.slot or len(panes) != 4:
                     raise ValueError("Wrong private delivery window.")
-                self.threads = list(map(int, panes))
+                if any(not 0 <= int(thread) < 2**63 for thread in panes):
+                    raise ValueError("Invalid saved pane identity.")
         except BaseException:
             self.close()
             raise
@@ -147,10 +152,13 @@ class Controller:
             task.stdin.flush()
             word, *values = line(task)
             status = word.decode("ascii")
-            if verb == "intern":
-                if status != "handle" or len(values) != 1 or not 1 <= int(values[0]) <= 4096:
-                    raise ValueError("The target could not be registered.")
-                return int(values[0])
+            if verb == "vacant":
+                if values or status not in ("busy", "empty"):
+                    raise ValueError("Invalid delivery occupancy.")
+                return status == "empty"
+            binding = verb in ("inspect", "bind", "attach+")
+            if binding and not values and status == ("empty" if verb == "inspect" else "full"):
+                return None
             if verb in ("dispatch", "probe"):
                 if status != "packet" or len(values) != 1:
                     raise ValueError("Invalid release response.")
@@ -162,33 +170,33 @@ class Controller:
                 raise ValueError("Invalid send state.")
             numbers = list(map(int, values))
             expected = 0 if verb == "close" and status == "closed" else thread
-            if numbers[:2] != [slot, expected] or not 0 <= numbers[8] <= 9:
+            if (numbers[1] != expected or not 0 <= numbers[8] <= 9
+                    or not 1 <= numbers[0] <= 4 or (not binding and numbers[0] != slot)):
                 raise ValueError("Unexpected private pane binding.")
-            if verb != "view":
+            refresh = verb.endswith("+")
+            if not refresh and not binding and verb != "view":
                 return status
-            if status != "view":
+            if not refresh and status != "view":
                 raise ValueError("Private send state unavailable.")
             numbers[3] = Phase(numbers[3])
-            return Pane(*numbers, entry(task), entry(task), tuple(entry(task) for _ in range(numbers[8])))
+            pane = Pane(*numbers, entry(task), entry(task),
+                        tuple(entry(task) for _ in range(numbers[8])),
+                        exact(task, int.from_bytes(exact(task, 4, 4), "little"), 5092) if self.excerpts else b"")
+            return (status, pane) if refresh else pane
 
     def bind(self, thread):
-        if thread not in self.threads:
-            if 0 not in self.threads:
-                raise ValueError("Close an empty send pane before opening another.")
-            slot = self.threads.index(0) + 1
-            if self.request("open", slot, thread) != "opened":
-                raise ValueError("Cannot bind private send pane.")
-            self.threads[slot-1] = thread
-        return self.request("view", self.threads.index(thread) + 1, thread)
+        pane = self.request("bind", 1, thread)
+        if pane is None:
+            raise ValueError("Close an empty send pane before opening another.")
+        return pane
 
-    def event(self, pane, verb, **args):
-        result = self.request(verb, pane.slot, pane.thread, **args)
-        return result, self.request("view", pane.slot, pane.thread)
-
-    def handles(self, pane, destination):
-        def intern(value):
-            return self.request("intern", pane.slot, pane.thread, data=value.encode()) if value else 0
-        return dict(route=intern(destination.route), after=intern(destination.predecessor))
+    def event(self, pane, verb, *, destination=None, data=b"", **args):
+        route = after = b""
+        if destination is not None:
+            route = destination.route.encode("ascii")
+            after = (destination.predecessor or "").encode("ascii")
+        return self.request(verb + "+", pane.slot, pane.thread, route=len(route),
+                            after=len(after), data=data + route + after, **args)
 
     def packet(self, pane, verb):
         return self.request(verb, pane.slot, pane.thread, key=pane.token)

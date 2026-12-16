@@ -1,5 +1,6 @@
 """Exercise a live controller over its public pipe protocol."""
 from contextlib import contextmanager
+import json
 from pathlib import Path
 import signal
 import subprocess
@@ -41,6 +42,7 @@ class Client:
         self.now = 0
         self.state = None
         self.rows = []
+        self.show_excerpts = False
 
     def call(self, op, expect=None, text=b"", *, key=None, arg=None, now=None,
              pane=None, thread=None, route=7, after=0):
@@ -75,13 +77,20 @@ class Client:
         assert state.seconds == (state.left + 999) // 1000
         assert (state.token == 0) == (state.phase == 0)
         self.rows = []
-        if result == "view":
-            for _ in range(2 + state.count):
-                r, a, n = map(int, self.child.stdout.readline().split())
+        self.excerpts = []
+        if result == "view" or op.endswith("+"):
+            for row in range(2 + state.count):
+                r, a, n, *extra = map(int, self.child.stdout.readline().split())
+                assert len(extra) == int(row >= 2 and self.show_excerpts)
                 assert 0 <= n <= 2 * LIMIT + 1
                 body = self.child.stdout.read(n)
                 assert len(body) == n
                 self.rows.append((r, a, body))
+                if extra:
+                    assert 0 <= extra[0] <= 560
+                    shown = self.child.stdout.read(extra[0])
+                    assert len(shown) == extra[0]
+                    self.excerpts.append(shown.decode())
         return state
 
     def bodies(self):
@@ -108,6 +117,7 @@ def client(mode="desktop"):
         try:
             signal.alarm(15)
             c = Client(p)
+            c.show_excerpts = mode == "desktop-ui"
             c.call("open", "opened")
             yield c
             p.stdin.close()
@@ -366,6 +376,47 @@ def malformed():
 
 
 
+def queue_excerpts():
+    cases = json.loads((REF / "excerpts.json").read_text())
+    assert len(cases) == 8
+    with client("desktop-ui") as c:
+        c.hold(b"initial")
+        c.release()
+        for raw, _ in cases:
+            c.queue(raw.encode())
+        assert c.bodies()[2:] == [raw.encode() for raw, _ in cases]
+        assert c.excerpts == [shown for _, shown in cases]
+        assert c.call("earlier", "moved", arg=1).selected == 0
+        c.call("view", "view")
+        assert c.excerpts[:2] == [cases[1][1], cases[0][1]]
+        assert c.call("later", "moved", arg=0).selected == 1
+        assert c.call("withdraw", "withdrawn", arg=4).selected == 4
+        c.call("edit", "edited", b"")
+        assert c.call("withdraw", "withdrawn", arg=6).selected == 5
+    print("ok   eight Rust queue excerpts, exact bodies and reordered views")
+
+
+def all_scalars():
+    # Exclude NUL, which the event reader rejects, and surrogate code points.
+    # Sentinels keep every tested scalar inside the untrimmed region.
+    tested = 0
+    with client("desktop-ui") as c:
+        c.hold(b"initial")
+        c.release()
+        c.queue(b"placeholder")
+        for first, end in ((1, 0xd800), (0xe000, 0x110000)):
+            for start in range(first, end, 138):
+                points = range(start, min(start + 138, end))
+                raw = "x" + "".join(map(chr, points)) + "z"
+                clean = "".join(" " if n < 32 or 127 <= n <= 159 else chr(n) for n in points)
+                c.call("amend", "paused", raw.encode(), arg=0)
+                assert c.bodies()[2:] == [raw.encode()]
+                assert c.excerpts == ["x" + clean + "z"], hex(start)
+                tested += len(points)
+    assert tested == 1112063
+    print(f"ok   {tested} nonzero Unicode scalars through the desktop queue")
+
+
 def queued_editor():
     for mode in ("desktop", "terminal"):
         with client(mode) as c:
@@ -441,5 +492,7 @@ if __name__ == "__main__":
     lineage()
     recovery()
     queued_editor()
+    queue_excerpts()
+    all_scalars()
     pending_changes()
     malformed()

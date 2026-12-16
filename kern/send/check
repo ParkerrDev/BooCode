@@ -5,6 +5,10 @@ source "$here/../env.sh"
 export TMPDIR="${TMPDIR:-/var/tmp}" CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
 work=$(mktemp -d "$TMPDIR/kern-send.XXXXXXXX")
 trap 'rm -r "$work"' EXIT
+if [[ ${1:-} == --arm ]]; then
+  python3 -B "$here/replay.py" "$work" --arm
+  exit 0
+fi
 if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   python3 -B "$here/freeze.py" "$work"
   diff -qr "$here/reference" "$work/reference"

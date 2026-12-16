@@ -207,10 +207,106 @@
     return emit(n+32);
   }
 
+  # Read the draft and decide recovery at the same revision. The
+  # incoming editor is only a comparison, never an edit or a release.
+  proc attach_view() {
+    let n=length[base];
+    if n>0 && size>0 && (n!=size || cmpbytes(body,offset(base),incoming,0,n)!=0) {
+      return reply(put(response,0,"draft-conflict"),1);
+    }
+    if phase[p]==4 {
+      if n>0 && size==0 { return reply(put(response,0,"restore-release"),1); }
+      return reply(put(response,0,"reconcile"),1);
+    }
+    if n>0 && size==0 { return reply(put(response,0,"restore"),1); }
+    return reply(put(response,0,"ready"),1);
+  }
+
+  # Only bind and attach+ allocate. A failed inspection exposes no sibling rows.
+  proc binding() {
+    let attaching=is(header,verb,"attach+");
+    if (!attaching && size!=0) || key!=0 || arg1!=0 || route!=0 || after!=0 {
+      fail("send: invalid binding query");
+    }
+    if attaching && (utf8(incoming,0,size)!=size || findbyte(incoming,0,size,0)!=size) {
+      fail("send: invalid editor text");
+    }
+    let vacant=is(header,verb,"vacant");
+    if (vacant && thread!=0) || (!vacant && thread==0) { fail("send: invalid binding thread"); }
+    var found=0;
+    var free_pane=0;
+    var i=1;
+    while i<=4 {
+      let id=identity[slot[i]];
+      if id==thread { found=i; }
+      if id==0 && free_pane==0 { free_pane=i; }
+      if vacant && id!=0 { return emit(put(response,0,"busy")); }
+      i=i+1;
+    }
+    if vacant { return emit(put(response,0,"empty")); }
+    if found==0 && is(header,verb,"inspect") { return emit(put(response,0,"empty")); }
+    if found==0 && free_pane==0 { return emit(put(response,0,"full")); }
+    if now<clock_ms { fail("send: binding clock regressed"); }
+    clock_ms=now;
+    pane=found;
+    if found==0 { pane=free_pane; }
+    p=slot[pane];
+    base=(p-1)*12;
+    if found==0 {
+      let result=open_pane();
+      if !is(response,result,"opened") { fail("send: invalid pane binding"); }
+      checkpoint();
+    }
+    if attaching { return attach_view(); }
+    return reply(put(response,0,"view"),1);
+  }
+
+  # The two length fields on a refreshed target event describe the
+  # digests at the end of the body. Register both or neither.
+  proc bind_target() {
+    if route!=64 || (after!=0 && after!=64) || size<route+after { return 0; }
+    let payload=size-route-after;
+    if payload>0 && !is(header,verb,"queue-files") { return 0; }
+    copybytes(arena,0,incoming,payload,route+after);
+    let prior=digest_count;
+    let dest=intern(0,route);
+    let pred=intern(route,after);
+    if dest<1 || pred<0 {
+      digest_count=prior;
+      return 0;
+    }
+    route=dest;
+    after=pred;
+    size=payload;
+    return 1;
+  }
+
   proc process_event() {
+    if bound_mode==1 {
+      if is(header,verb,"bind") || is(header,verb,"attach+") || is(header,verb,"inspect") || is(header,verb,"vacant") {
+        return binding();
+      }
+    }
     if is(header,verb,"dispatch") || is(header,verb,"probe") { return envelope(); }
     if is(header,verb,"intern") || is(header,verb,"digest") || is(header,verb,"ticket") {
       return identifier();
+    }
+    # An event with a trailing plus returns the post-event rows together
+    # with its status at one clock value and one publication boundary.
+    var refresh=0;
+    if bound_mode==1 && verb>1 && header[verb-1]==43 {
+      verb=verb-1;
+      if thread==0 || identity[p]!=thread || is(header,verb,"close") ||
+         is(header,verb,"open") || is(header,verb,"move") {
+        fail("send: invalid refresh scope");
+      }
+      if is(header,verb,"start") || is(header,verb,"release") ||
+         is(header,verb,"retry") || is(header,verb,"queue-files") {
+        if bind_target()==0 { return reply(put(response,0,"target"),1); }
+      } else {
+        if route!=0 || after!=0 { return reply(put(response,0,"invalid"),1); }
+      }
+      refresh=1;
     }
     let prior=serial;
     let old_token=token[p];
@@ -226,13 +322,15 @@
       close(claim[p]-1);
       claim[p]=0;
     }
-    return reply(result);
+    return reply(result,refresh);
   }
 
   proc main() {
     if argc()==6 {
       let option=arg(5,header);
-      if !is(header,option,"bound") { return 64; }
+      if is(header,option,"bound-ui") { desktop_ui=1; }
+      if is(header,option,"bound-panel") { desktop_ui=1; panel_mode=1; }
+      if desktop_ui==0 && !is(header,option,"bound") { return 64; }
       bound_mode=1;
     } else {
       if argc()!=5 { return 64; }

@@ -378,9 +378,9 @@ def malformed(root):
     a, data = host(root, "malformed", 13)
     try:
         p = a.panes[62]
-        binding = a.controller.handles(p, a.destination(data[:64]))
+        destination = a.destination(data[:64])
         for body in (b"", data[:-1], data+b"x", b"g"+data[1:], data[:64]+b"\0", data[:64]+b"e"):
-            answer = a.event(p, "queue-files", key=p.token, arg=p.revision, data=body, **binding)
+            answer = a.event(p, "queue-files", key=p.token, arg=p.revision, data=body, destination=destination)
             assert answer == "invalid" and a.panes[62].count == 1, answer
         project = a.project
         a.project = project + 1
@@ -391,7 +391,7 @@ def malformed(root):
         assert a.enqueue_files(p, data) == "queued"
         p = a.panes[62]
         assert a.event(p, "discard", key=p.version, arg=1) == "invalid"
-        assert a.event(p, "queue-files", key=p.token, arg=p.revision, data=data, **binding) == "duplicate"
+        assert a.event(p, "queue-files", key=p.token, arg=p.revision, data=data, destination=destination) == "duplicate"
     finally:
         a.close()
     private, workspace, mode = a.args

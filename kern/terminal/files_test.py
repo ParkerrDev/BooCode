@@ -513,17 +513,17 @@ def packets(store, private, claim, *, thread=63, verb="send-files"):
     wire.BIN = d.BIN
     with closing(wire.Controller(scope, lambda: clock)) as pipe:
         pane = pipe.bind(thread)
-        handles = pipe.handles(pane, SimpleNamespace(route=route, predecessor=predecessor))
+        destination = SimpleNamespace(route=route, predecessor=predecessor)
         status, pane = pipe.event(pane, "edit", key=pane.revision, data="resend π".encode())
         assert status == "edited"
-        status, pane = pipe.event(pane, "start", arg=pane.revision, key=pane.token, **handles)
+        status, pane = pipe.event(pane, "start", arg=pane.revision, key=pane.token, destination=destination)
         assert status == "save"
         status, pane = pipe.event(pane, "saved", key=pane.token)
         assert status == "held"
         clock += 4000
         status, pane = pipe.event(pane, "tick", key=pane.token)
         assert status == "ready"
-        status, pane = pipe.event(pane, "release", key=pane.token, **handles)
+        status, pane = pipe.event(pane, "release", key=pane.token, destination=destination)
         assert status == "released"
         return pipe.packet(pane, "dispatch")[4:], pipe.packet(pane, "probe")
 

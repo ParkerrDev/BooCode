@@ -1,10 +1,12 @@
 """Drive the durable protocol with fresh children and synthetic receipts."""
 from contextlib import contextmanager
+from itertools import product
 import os
 from pathlib import Path
 import resource
 import signal
 import stat
+from struct import unpack_from
 import subprocess
 import sys
 
@@ -16,6 +18,8 @@ from forms.table import Table
 
 ROOT = Path(sys.argv[1])
 EXE = ROOT / "durable"
+ARM = sys.argv[2:] == ["--arm"]
+RUNNER = ["qemu-aarch64-static"] if ARM else []
 A = "0123456789abcdef" * 2
 B = "0123456789abcdef" + "0" * 16
 ROUTE, TURN = (REF / "destination.out").read_bytes().split()
@@ -31,7 +35,7 @@ def image(path, mode="desktop", slot=1, workspace=A):
 
 
 def args(path, mode="desktop", slot=1, workspace=A, tool=EXE):
-    return [tool, path, workspace, mode, str(slot)]
+    return [*RUNNER, tool, path, workspace, mode, str(slot)]
 
 
 def run(path, *scope, data=b"", **options):
@@ -79,7 +83,21 @@ class Window(Client):
 
     def call(self, op, *args, **kwargs):
         kwargs.setdefault("route", self.route)
-        return super().call(op, *args, **kwargs)
+        state = super().call(op, *args, **kwargs)
+        if self.child.args[-1] == "bound-panel" and (op in ("inspect", "bind", "view") or op.endswith("+")):
+            size = int.from_bytes(self.child.stdout.read(4), "little")
+            assert 16 <= size <= 5092
+            payload = self.child.stdout.read(size)
+            assert unpack_from("<qq", payload) == (state.thread, state.version)
+            at = 16
+            for _ in range(state.count):
+                length, = unpack_from("<I", payload, at)
+                assert length <= 560
+                at += 4
+                self.excerpts.append(payload[at:at+length].decode())
+                at += length
+            assert at == len(payload) == size
+        return state
 
     def receipt(self, ticket, result, *, accepted=True, **options):
         options.setdefault("arg", self.turn if accepted else 0)
@@ -97,8 +115,11 @@ class Window(Client):
 
 
 @contextmanager
-def window(path, *scope, tool=EXE):
-    with subprocess.Popen(args(path, *scope, tool=tool), stdin=subprocess.PIPE,
+def window(path, *scope, tool=EXE, bound=None):
+    command = args(path, *scope, tool=tool)
+    if bound:
+        command.append(bound)
+    with subprocess.Popen(command, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
         try:
             signal.alarm(20)
@@ -125,6 +146,144 @@ def release(w):
     ticket = w.ticket()
     assert len(ticket) == 32 and bytes.fromhex(ticket.decode()).hex().encode() == ticket
     return ticket
+
+
+def short(w, op, expected, thread=0):
+    w.child.stdin.write(frame(op, now=w.now, route=0, thread=thread))
+    w.child.stdin.flush()
+    assert w.child.stdout.readline() == expected + b"\n"
+
+
+def binding_layouts():
+    # Every placement of a subset of four different threads, including
+    # holes before an already bound thread. Reuse one window across cases.
+    threads = (1, 41, 2**32, 2**63-1)
+    cases = 0
+    with window(ROOT / "slot-maps", bound="bound") as w:
+        for slots in product((0, *threads), repeat=4):
+            active = [t for t in slots if t]
+            if len(set(active)) != len(active):
+                continue
+            cases += 1
+            for i, thread in enumerate(slots, 1):
+                if thread:
+                    w.call("open", "opened", pane=i, thread=thread)
+            short(w, "vacant", b"busy" if active else b"empty")
+            for t in (*threads, 42):
+                if t not in slots:
+                    short(w, "inspect", b"empty", t)
+                else:
+                    for op in ("inspect", "bind"):
+                        state = w.call(op, "view", thread=t, pane=1, key=0, route=0)
+                        assert state.pane == slots.index(t)+1 and state.thread == t
+            if 0 in slots:
+                state = w.call("bind", "view", thread=42, pane=4, key=0, route=0)
+                assert state.pane == slots.index(0)+1
+                w.call("close", "closed")
+            else:
+                short(w, "bind", b"full", 42)
+            for i, thread in enumerate(slots, 1):
+                if thread:
+                    w.call("close", "closed", pane=i, thread=thread)
+    assert cases == 209
+    print("ok   all 209 placements of four distinct thread ids and every empty slot pattern")
+
+
+def draft_binding():
+    path = ROOT / "draft-compare"
+    for data in (b"abc\0", b"\xff", b"x"*262146):
+        request = frame("attach+", 0, 1, 41, route=0, data=data)
+        child = subprocess.run([*args(path), "bound-panel"], input=request,
+                               capture_output=True, timeout=10)
+        assert child.returncode == 2 and child.stdout == b"ready 1 0 0 0 0\n"
+        assert not image(path).exists()
+    with window(path, bound="bound-panel") as w:
+        text = b"unsaved comparison"*500
+        for thread in (41, 42, 43, 44):
+            state = w.call("attach+", "ready", text, thread=thread, key=0, route=0)
+            assert state.thread == thread and not w.rows[0][2]
+        before = image(path).read_bytes()
+        assert text not in before
+        short(w, "attach+", b"full", 45)
+        assert image(path).read_bytes() == before
+    with window(path, bound="bound-panel") as w:
+        for thread in (41, 42, 43, 44):
+            w.call("inspect", "view", thread=thread, key=0, route=0)
+            assert not w.rows[0][2]
+    print("ok   draft comparison rejects malformed text, leaves new bindings empty and preserves full slots")
+
+
+def bound_views():
+    def refresh(w, op, expected, body=b"", **fields):
+        fields.setdefault("route", 0)
+        state = w.call(op + "+", expected, body, **fields)
+        rows, excerpts = w.rows, w.excerpts
+        assert w.call("view", "view") == state
+        assert (rows, excerpts) == (w.rows, w.excerpts)
+
+    for mode, protocol in (("desktop", "bound-ui"), ("desktop", "bound-panel"), ("terminal", "bound")):
+        path = ROOT / ("binding-" + protocol)
+        with window(path, mode, bound=protocol) as w:
+            w.show_excerpts = protocol == "bound-ui"
+            short(w, "vacant", b"empty")
+            short(w, "inspect", b"empty", 44)
+            for n in range(4):
+                state = w.call("bind", "view", pane=1, thread=41+n, route=0, key=0)
+                assert state.pane == n+1
+            short(w, "vacant", b"busy")
+            short(w, "bind", b"full", 45)
+            short(w, "inspect", b"empty", 45)
+            w.call("move", "moved", key=42, arg=2)
+            assert w.call("bind", "view", pane=1, thread=44, key=0, route=0).pane == 2
+            w.call("close", "closed")
+            assert w.call("bind", "view", pane=1, thread=45, key=0, route=0).pane == 2
+            refresh(w, "attach", "ready", FIRST, key=0)
+            assert not w.rows[0][2]
+            refresh(w, "edit", "edited", FIRST, key=w.state.draft)
+            refresh(w, "edit", "stale", NEXT, key=0)
+            assert w.rows[0][2] == FIRST
+            previous = image(path, mode).read_bytes()
+            for text, result in ((b"", "restore"), (FIRST, "ready"), (NEXT, "draft-conflict"),
+                                 (FIRST[:-1]+b"X", "draft-conflict"), (b"x"*262144, "draft-conflict")):
+                refresh(w, "attach", result, text, key=0)
+                assert w.rows[0][2] == FIRST and image(path, mode).read_bytes() == previous
+            for data, a, b in ((b"f"*64+b"g"*64, 64, 64), (ROUTE, 64, 64),
+                               (ROUTE, 63, 1), (ROUTE+b"!", 64, 0)):
+                refresh(w, "start", "target", data, route=a, after=b, arg=w.state.draft)
+            assert w.digest(4) == b"-" and image(path, mode).read_bytes() == previous
+            refresh(w, "start", "save", ROUTE + TURN, route=64, after=64, arg=w.state.draft)
+            assert w.rows[1][:2] == (w.route, w.turn)
+            refresh(w, "saved", "held", now=10)
+            refresh(w, "tick", "held", now=3009)
+            assert w.state.left == 1
+            refresh(w, "tick", "ready", now=3010)
+            refresh(w, "release", "released", ROUTE + TURN, route=64, after=64)
+            ticket = w.ticket()
+            assert len(ticket) == 32
+            refresh(w, "attach", "reconcile", key=0)
+            refresh(w, "edit", "edited", NEXT, key=w.state.draft)
+            previous = image(path, mode).read_bytes()
+            for text, result in ((b"", "restore-release"), (NEXT, "reconcile"), (FIRST, "draft-conflict")):
+                refresh(w, "attach", result, text, key=0)
+                assert w.ticket() == ticket and image(path, mode).read_bytes() == previous
+            refresh(w, "start", "queued", ROUTE, route=64, arg=w.state.draft)
+            assert w.rows[2] == (w.route, 0, NEXT)
+            if mode == "desktop":
+                assert w.excerpts == [NEXT.decode()]
+        before = image(path, mode).read_bytes()
+        # Never return an unrelated pane's draft on a stale binding.
+        request = frame("edit+", pane=1, thread=45, route=0, data=b"wrong pane")
+        child = subprocess.run([*args(path, mode), protocol], input=request,
+                               capture_output=True, timeout=10)
+        assert child.returncode == 2 and child.stdout.splitlines() == [b"ready 1 41 45 43 42"]
+        assert b"invalid refresh scope" in child.stderr and image(path, mode).read_bytes() == before
+        with window(path, mode, bound=protocol) as w:
+            w.show_excerpts = protocol == "bound-ui"
+            state = w.call("inspect", "view", pane=4, thread=45, key=0, route=0)
+            assert state.pane == 2 and state.phase == 4 and w.rows[1][2] == FIRST
+            assert w.rows[2][2] == NEXT
+            refresh(w, "cancel", "uncertain")
+    print("ok   native binding, moved slots, compound views, digest rollback, timer edge and release restart")
 
 
 def histories():
@@ -490,7 +649,7 @@ def interruptions():
     from build import build, source
 
     # A disposable build pauses before acknowledging each publication.
-    program = source()
+    program = source(arm=ARM)
     start = program.index("  proc publish(")
     end = program.index("  proc offset(", start)
     lines = program[start:end].splitlines(keepends=True)
@@ -504,7 +663,7 @@ def interruptions():
     }
 '''
     instrumented = ROOT / "pause"
-    build(instrumented, program[:start] + "".join(lines) + program[end:])
+    build(instrumented, program[:start] + "".join(lines) + program[end:], arm=ARM)
     for action in ("release", "confirm"):
         for index in range(len(events)):
             path = ROOT / f"{action}-{index}"
@@ -547,6 +706,12 @@ def interruptions():
 
 
 if __name__ == "__main__":
+    if ARM:
+        from build import build, source
+        build(EXE, source(arm=True), arm=True)
+    binding_layouts()
+    draft_binding()
+    bound_views()
     histories()
     reconciliation()
     competition()
