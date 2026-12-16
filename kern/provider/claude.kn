@@ -1,19 +1,21 @@
-# Run one Claude Code turn and report what it produced.
+# Run one provider command line and report what it produced.
 #
-# This ports P3's provider run for Claude's stream-json format: the
-# `communicate` function in src/provider.rs and `read` with `Answer::claude`
-# in src/provider/native.rs. Usage:
+# This ports P3's `communicate` in src/provider.rs, with `read` and
+# `Answer::claude` in src/provider/native.rs for Claude's stream-json
+# format, and `decode`, `stream`, `ended` and `refused` for every other
+# command line. Usage:
 #
 #   claude PROGRAM ARGS... < PROMPT
 #
-# ARGS are the provider profile's arguments ("-p", then up to three of
-# "--model M" and "--effort E"). The program starts PROGRAM with those
-# arguments and the stream-json flags in a new process group, writes the
-# prompt to its input while it reads both output streams, and turns each
-# stream-json line into thread events. Every event is written to standard
-# output as one JSON object per line, ending with the reply or the error
-# that P3 would show. Append text/props/white_space.kn from the Kern tree
-# and pow10.kn before this file.
+# PROGRAM is the provider profile's command, found on PATH as P3 finds it,
+# and ARGS are its arguments. "claude -p" with up to three of "--model M"
+# and "--effort E" runs with the stream-json flags, and each stream-json
+# line becomes thread events. Any other command line streams its output as
+# text. The program starts in a new process group and gets the prompt on
+# its input while both output streams are read. Every event is written to
+# standard output as one JSON object per line, ending with the reply or the
+# error that P3 would show. Append text/props/white_space.kn from the Kern
+# tree and pow10.kn before this file.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
@@ -102,6 +104,12 @@ task {
   var pend;
   var cost:f64;
   var cost_bits:u64;
+  # 1 when the command line is not stream-json and its output is text.
+  var plain;
+  # How much of the plain text has been shown as text events.
+  var sent;
+  # The exit status: a code, or 256 plus the signal.
+  var exit_status;
 
   # Kill the provider's whole process group, as execute does after a fault.
   proc halt() {
@@ -154,6 +162,18 @@ task {
     outrec[0].event.length = e;
     outrec[0].text.start = e;
     outrec[0].text.length = rlen;
+    outrec[0].present = 5u;
+    return flush();
+  }
+
+  # Plain output that has become UTF-8, as `stream` shows it.
+  proc emit_text(s, n) {
+    let e = put(otext, 0, "text");
+    copybytes(otext, e, reply, s, n);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = n;
     outrec[0].present = 5u;
     return flush();
   }
@@ -883,6 +903,47 @@ task {
     return finish_stream();
   }
 
+  # `stream`: read at most 8 KiB at a time into the reply, which holds at
+  # most 2 MiB, and show what has become UTF-8. An invalid sequence ends the
+  # run with Rust's error, its index counted from the first byte not shown.
+  proc pump_plain() {
+    let got = read(fds[1], data, 0, 8192);
+    if got <= 0 {
+      shut(1);
+      let p = utf8(reply, 0, rlen);
+      if p < rlen {
+        fault = 9;
+        fault_a = p;
+        fault_b = 0;
+        return 9;
+      }
+      return 0;
+    }
+    if rlen + got > 2097152 { fault = 17; return 17; }
+    copybytes(reply, rlen, data, 0, got);
+    rlen = rlen + got;
+    let p = utf8(reply, sent, rlen - sent);
+    if p < rlen {
+      let have = rlen - p;
+      var second = 0;
+      var third = 0;
+      if have >= 2 { second = reply[p + 1]; }
+      if have >= 3 { third = reply[p + 2]; }
+      let k = bad_length(reply[p], second, third, have);
+      if k != 0 {
+        fault = 9;
+        fault_a = p - sent;
+        fault_b = k;
+        return 9;
+      }
+    }
+    if p > sent {
+      emit_text(sent, p - sent);
+      sent = p;
+    }
+    return 0;
+  }
+
   proc drain() {
     let got = read(fds[2], diag, dlen, 8388609 - dlen);
     if got == 0 { return shut(2); }
@@ -922,7 +983,8 @@ task {
         if a != 0 { return a; }
       }
       if bit(ready, 2) != 0 {
-        let b = pump();
+        var b = 0;
+        if plain == 1 { b = pump_plain(); } else { b = pump(); }
         if b != 0 { return b; }
       }
       if bit(ready, 4) != 0 {
@@ -971,14 +1033,14 @@ task {
     return 0;
   }
 
-  # Append the first 400 characters of the refused line to otext at o,
-  # with U+FFFD for each invalid sequence as from_utf8_lossy writes it.
-  proc lossy(o) {
+  # Append the first `limit` characters of the line at call_at to otext at
+  # o, with U+FFFD for each invalid sequence as from_utf8_lossy writes it.
+  proc lossy(o, limit) {
     var at = o;
     var i = call_at;
     let end = call_at + call_n;
     var count = 0;
-    while i < end && count < 400 {
+    while i < end && count < limit {
       let b = diag[i];
       var w = 1;
       if b >= 192 { w = 2; }
@@ -998,6 +1060,114 @@ task {
       count = count + 1;
     }
     return at;
+  }
+
+  # The code point of valid UTF-8 in standard error at i.
+  proc cp_diag(i) {
+    let b = diag[i];
+    if b < 128 { return b; }
+    if b < 224 { return (b - 192) * 64 + diag[i + 1] - 128; }
+    if b < 240 { return ((b - 224) * 64 + diag[i + 1] - 128) * 64 + diag[i + 2] - 128; }
+    return (((b - 240) * 64 + diag[i + 1] - 128) * 64 + diag[i + 2] - 128) * 64 + diag[i + 3] - 128;
+  }
+
+  # Whether a line of standard error is empty after str::trim. An invalid
+  # sequence becomes U+FFFD, which is not white space.
+  proc diag_blank(at, n) {
+    var i = at;
+    let end = at + n;
+    while i < end {
+      let b = diag[i];
+      var w = 1;
+      if b >= 192 { w = 2; }
+      if b >= 224 { w = 3; }
+      if b >= 240 { w = 4; }
+      if i + w > end || utf8(diag, i, w) != i + w { return 0; }
+      if !is_white_space(cp_diag(i)) { return 0; }
+      i = i + w;
+    }
+    return 1;
+  }
+
+  # `ended`'s hint: the last line of standard error, as str::lines splits
+  # it, that is not blank. 1 with it in call_at and call_n, or 0.
+  proc last_line() {
+    var at = 0;
+    var found = 0;
+    while at < dlen {
+      let end = findbyte(diag, at, dlen - at, 10);
+      var n = end - at;
+      if end < dlen && n > 0 && diag[end - 1] == 13 { n = n - 1; }
+      if diag_blank(at, n) == 0 {
+        call_at = at;
+        call_n = n;
+        found = 1;
+      }
+      at = end + 1;
+    }
+    return found;
+  }
+
+  # Rust's name for a Linux signal, as ExitStatus shows it, or nothing.
+  proc signal_name(o, sig) {
+    if sig == 1 { return put(otext, o, " (SIGHUP)"); }
+    if sig == 2 { return put(otext, o, " (SIGINT)"); }
+    if sig == 3 { return put(otext, o, " (SIGQUIT)"); }
+    if sig == 4 { return put(otext, o, " (SIGILL)"); }
+    if sig == 5 { return put(otext, o, " (SIGTRAP)"); }
+    if sig == 6 { return put(otext, o, " (SIGABRT)"); }
+    if sig == 7 { return put(otext, o, " (SIGBUS)"); }
+    if sig == 8 { return put(otext, o, " (SIGFPE)"); }
+    if sig == 9 { return put(otext, o, " (SIGKILL)"); }
+    if sig == 10 { return put(otext, o, " (SIGUSR1)"); }
+    if sig == 11 { return put(otext, o, " (SIGSEGV)"); }
+    if sig == 12 { return put(otext, o, " (SIGUSR2)"); }
+    if sig == 13 { return put(otext, o, " (SIGPIPE)"); }
+    if sig == 14 { return put(otext, o, " (SIGALRM)"); }
+    if sig == 15 { return put(otext, o, " (SIGTERM)"); }
+    if sig == 16 { return put(otext, o, " (SIGSTKFLT)"); }
+    if sig == 17 { return put(otext, o, " (SIGCHLD)"); }
+    if sig == 18 { return put(otext, o, " (SIGCONT)"); }
+    if sig == 19 { return put(otext, o, " (SIGSTOP)"); }
+    if sig == 20 { return put(otext, o, " (SIGTSTP)"); }
+    if sig == 21 { return put(otext, o, " (SIGTTIN)"); }
+    if sig == 22 { return put(otext, o, " (SIGTTOU)"); }
+    if sig == 23 { return put(otext, o, " (SIGURG)"); }
+    if sig == 24 { return put(otext, o, " (SIGXCPU)"); }
+    if sig == 25 { return put(otext, o, " (SIGXFSZ)"); }
+    if sig == 26 { return put(otext, o, " (SIGVTALRM)"); }
+    if sig == 27 { return put(otext, o, " (SIGPROF)"); }
+    if sig == 28 { return put(otext, o, " (SIGWINCH)"); }
+    if sig == 29 { return put(otext, o, " (SIGIO)"); }
+    if sig == 30 { return put(otext, o, " (SIGPWR)"); }
+    if sig == 31 { return put(otext, o, " (SIGSYS)"); }
+    return o;
+  }
+
+  # Whether a status is a death by a signal whose default action dumps
+  # core: SIGQUIT, SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGSEGV,
+  # SIGXCPU, SIGXFSZ or SIGSYS.
+  proc dumps_core(code) {
+    let sig = code - 256;
+    if sig >= 3 && sig <= 8 { return 1; }
+    if sig == 11 || sig == 24 || sig == 25 || sig == 31 { return 1; }
+    return 0;
+  }
+
+  # `ended`: the exit status as ExitStatus shows it, then the hint.
+  proc ended(o) {
+    var m = put(otext, o, "Provider ended (");
+    if exit_status < 256 {
+      m = put(otext, m, "exit status: ");
+      m = putnum(otext, m, exit_status);
+    } else {
+      m = put(otext, m, "signal: ");
+      m = putnum(otext, m, exit_status - 256);
+      m = signal_name(m, exit_status - 256);
+    }
+    m = put(otext, m, "). ");
+    if last_line() == 0 { return put(otext, m, "No reply received"); }
+    return lossy(m, 512);
   }
 
   proc emit_error() {
@@ -1025,7 +1195,7 @@ task {
     if fault == 11 { m = put(otext, e, "Provider exited before confirming the response"); }
     if fault == 12 {
       m = put(otext, e, "The agent stopped early: ");
-      m = lossy(m);
+      m = lossy(m, 400);
       m = put(otext, m, ". Allow it in this provider's arguments, then send again.");
     }
     if fault == 13 { m = put(otext, e, "Agent exceeded 3600 seconds"); }
@@ -1035,6 +1205,8 @@ task {
       m = put(otext, m, ")");
     }
     if fault == 16 { m = put(otext, e, "Stopped"); }
+    if fault == 17 { m = put(otext, e, "Provider reply exceeded 2 MiB"); }
+    if fault == 18 { m = ended(e); }
     if fault == 15 {
       m = put(otext, e, "Could not launch the provider (os error ");
       m = putnum(otext, m, fault_a);
@@ -1050,22 +1222,39 @@ task {
 
   # ---- Command line ----
 
-  # Format::detect: "-p", then up to three pairs of --model, --effort or
-  # --tools with an empty value, and nothing else. Copy the program, the
-  # arguments and the stream-json flags into the spawn spec, and keep the
-  # value after the first --model.
+  # The command, which P3 compares as written: 1 for claude, 2 for
+  # opencode, 0 for any other. Commands that run elsewhere are refused.
+  proc program(n) {
+    if n > 16 { return 0; }
+    copybytes(tmp, 0, abuf, 0, n);
+    if is(tmp, n, "bs") { quit(); fail("bs runs through the structured provider path, which is not ported"); }
+    if is(tmp, n, "p3code") || is(tmp, n, "tasto") || is(tmp, n, "pbraincode") || is(tmp, n, "omarchycode") {
+      quit(); fail("this command runs P3 itself, which is not ported");
+    }
+    if is(tmp, n, "claude") { return 1; }
+    if is(tmp, n, "opencode") { return 2; }
+    return 0;
+  }
+
+  # Format::detect: "claude -p", or "opencode run", then up to three pairs
+  # of --model, --effort (Claude) or --tools with an empty value (Claude),
+  # and nothing else. Anything else is plain text. Copy the program and the
+  # arguments into the spawn spec, with the stream-json flags for Claude,
+  # and keep the value after the first --model.
   proc command() {
     let argn = argc();
     var at = 0;
     var i = 1;
     var model_next = 0;
-    var shape = 1;
+    var shape = 0;
     while i < argn {
       try let n = arg(i, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
       if n == 0 { quit(); fail("empty arguments cannot be passed to spawn yet"); }
-      if i == 2 && !is(abuf, n, "-p") { shape = 0; }
+      if i == 1 { shape = program(n); }
+      if i == 2 && shape == 1 && !is(abuf, n, "-p") { shape = 0; }
+      if i == 2 && shape == 2 && !is(abuf, n, "run") { shape = 0; }
       if i > 2 && i % 2 == 1 && i < 9 {
-        if !is(abuf, n, "--model") && !is(abuf, n, "--effort") { shape = 0; }
+        if !is(abuf, n, "--model") && (shape != 1 || !is(abuf, n, "--effort")) { shape = 0; }
       }
       if i >= 9 { shape = 0; }
       if i >= 2 && model_next == 1 {
@@ -1080,7 +1269,12 @@ task {
       i = i + 1;
     }
     if argn < 3 || argn % 2 == 0 { shape = 0; }
-    if shape == 0 { quit(); fail("only a Claude stream-json command line is supported: PROGRAM -p [--model M] [--effort E]"); }
+    if shape == 2 { quit(); fail("the OpenCode format is not ported yet"); }
+    if shape == 0 {
+      plain = 1;
+      slen = at;
+      return 0;
+    }
     at = put(spec, at, "--output-format");
     spec[at] = 0;
     at = put(spec, at + 1, "stream-json");
@@ -1123,7 +1317,7 @@ task {
   }
 
   proc main() {
-    if argc() < 2 { quit(); fail("usage: claude PROGRAM -p [--model M] [--effort E] < PROMPT"); }
+    if argc() < 2 { quit(); fail("usage: claude PROGRAM [ARGS...] < PROMPT"); }
     mlen = -1;
     var got = read(0, prompt, 0, len(prompt));
     while got > 0 {
@@ -1157,8 +1351,20 @@ task {
       emit_error();
       return 0;
     }
-    try let status = reap(pid, 1) else { quit(); fail("could not reap the provider"); }
-    if status != 0 {
+    try let code = reap(pid, 1) else { quit(); fail("could not reap the provider"); }
+    exit_status = code;
+    if plain == 1 {
+      if dumps_core(code) == 1 { quit(); fail("the provider died by a signal that can dump core, and reap does not report whether it did, which P3 shows"); }
+      if code != 0 || reply_blank() == 1 { fault = 18; }
+      if fault == 0 && refused() == 1 { fault = 12; }
+      if fault != 0 {
+        emit_error();
+        return 0;
+      }
+      emit_reply(0);
+      return 0;
+    }
+    if code != 0 {
       fault = 11;
       emit_error();
       return 0;

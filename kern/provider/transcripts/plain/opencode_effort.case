@@ -1,0 +1,8 @@
+{
+ "command": "opencode",
+ "args": [
+  "run",
+  "--effort",
+  "high"
+ ]
+}

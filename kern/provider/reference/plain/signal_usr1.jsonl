@@ -1,0 +1,2 @@
+{"event":"text","text":"x"}
+{"event":"error","message":"Provider ended (signal: 10 (SIGUSR1)). No reply received"}

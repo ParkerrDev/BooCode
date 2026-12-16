@@ -21,6 +21,7 @@ rm -f "$build/serde"
 "$KERN" build "$build/serde.kn" --io -o "$build/serde"
 python3 "$here/compare.py" --serde "$build/serde"
 python3 "$here/compare.py" "$build/claude"
+python3 "$here/compare.py" --plain "$build/claude"
 python3 "$here/compare.py" --codex "$build/codex"
 # Every run, refused ones included, must have stopped its provider.
 if pgrep -f "^python3 $here/fake/" >/dev/null; then
@@ -28,7 +29,8 @@ if pgrep -f "^python3 $here/fake/" >/dev/null; then
   exit 1
 fi
 
-# Command lines this runner does not handle must be refused, not run.
+# Command lines this runner does not handle must be refused, not run. Any
+# other command line runs, as plain text when it is not stream-json.
 refuse() {
   local status=0
   printf 'x' | FAKE_TRANSCRIPT="$here/transcripts/basic.jsonl" "$build/claude" "$@" >"$build/refused.out" 2>&1 || status=$?
@@ -37,18 +39,31 @@ refuse() {
     exit 1
   fi
 }
-fake=$here/fake/claude
 refuse
-refuse "$fake"
-refuse "$fake" --print
-refuse "$fake" -p --model
-refuse "$fake" -p --tools x
-refuse "$fake" -p --tools ''
-refuse "$fake" -p --model a --model b --model c --model d
+refuse claude -p --tools ''
+refuse agent run ''
+refuse bs
+refuse bs --help
+refuse opencode run
+refuse opencode run --model m
+refuse p3code
+refuse tasto x
 # A cancel descriptor that is not a number is refused the same way.
-P3_CANCEL_FD=x refuse "$fake" -p
-P3_CANCEL_FD=-3 refuse "$fake" -p
-echo "7 unsupported command lines and 2 bad cancel descriptors refused"
+P3_CANCEL_FD=x refuse claude -p
+P3_CANCEL_FD=-3 refuse agent
+# A death by a signal that can dump core is refused, because reap does not
+# say whether it did and P3 shows that. The fake dumps no core here.
+mkdir -p "$build/bin"
+ln -sf "$here/fake/claude" "$build/bin/agent"
+printf 'x' >"$build/abort.out"
+echo '{"signal": 6, "nodump": true}' >"$build/abort.case"
+status=0
+printf 'Say hello.' | PATH="$build/bin:$PATH" FAKE_TRANSCRIPT="$build/abort.out" "$build/claude" agent >"$build/refused.out" 2>&1 || status=$?
+if [ "$status" -ne 2 ] || ! grep -q "dump core" "$build/refused.out"; then
+  echo "expected a refusal for a provider stopped by SIGABRT" >&2
+  exit 1
+fi
+echo "9 unsupported command lines, 2 bad cancel descriptors and 1 signal that can dump core refused"
 
 # Codex profiles that codex::active rejects never reach the app server.
 refuse_codex() {

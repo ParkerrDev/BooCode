@@ -1,0 +1,7 @@
+{
+ "command": "grok",
+ "args": [
+  "--prompt",
+  "x"
+ ]
+}

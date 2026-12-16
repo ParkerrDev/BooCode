@@ -6,7 +6,7 @@ This folder ports how P3 runs an agent command line and turns its output into th
 kern/provider/check
 ```
 
-The check builds [claude.kn](claude.kn) and [codex.kn](codex.kn), runs each on every recorded transcript or script under three different chunkings and compares its events, and for Codex the requests it sent, with the Rust reference byte for byte. It checks serde_json's syntax error messages on 2,588 texts, then that command lines the runners do not handle are refused.
+The check builds [claude.kn](claude.kn) and [codex.kn](codex.kn), runs each on every recorded transcript, plain output or script under three different chunkings and compares its events, and for Codex the requests it sent, with the Rust reference byte for byte. It checks serde_json's syntax error messages on 2,588 texts, then that command lines the runners do not handle are refused.
 
 ## Ported
 
@@ -18,7 +18,9 @@ The check builds [claude.kn](claude.kn) and [codex.kn](codex.kn), runs each on e
 | Claude events: context of the first request, previews within 2 MiB, tool calls and results, the result, the model from `init`, data after the result | `Answer::claude`, `claude_tool`, `first_request`, `Answer::finish` | `event`, `stream_event`, `first_request`, `content`, `tool_use`, `tool_result`, `result`, `system` | `basic`, `tools`, `context_*`, `start_with_delta`, `result_*`, `*_reply` |
 | Tool labels and file names | `label`, `Tool::include_file` in `src/work/tool.rs` | `label`, `include_file` | `tools` |
 | Usage per model or for the turn, and costs read as serde_json reads them | `claude_result`, `dollars` in `src/statistics/parse.rs`; `f64_from_parts` in serde_json 1.0.157 without `float_roundtrip` | `usage`, `models`, `dollars`, `as_f64`, [pow10.kn](pow10.kn) | `usage_*`, `costs_*` |
-| Format detection and the stream-json flags | `Format::detect`, `Format::flags`, `requested_model` | `command` | the fake checks its arguments; `check` refuses other shapes |
+| Format detection and the stream-json flags: the profile's command compared as written and found on PATH, `claude -p` with its pairs as stream-json, `opencode run` (refused), every other command line as plain text; `bs` and P3's own command are refused | `Format::detect`, `Format::flags`, `requested_model`, `executable` | `program`, `command` | the fake checks its arguments; `claude_*`, `opencode_*`, `codex_exec`, `grok_prompt` in `plain`; `check` refuses 9 command lines |
+| Plain-text command lines: the prompt on standard input, the output read 8 KiB at a time into at most 2 MiB and shown as text once it is valid UTF-8, with tokio's UTF-8 errors counted from the first byte not shown | `communicate`, `decode`, `stream` in `src/provider.rs` | `pump_plain`, `emit_text` | 50 outputs in [transcripts/plain](transcripts/plain) |
+| How a plain run ends: a failed exit or a blank reply becomes `Provider ended (STATUS). HINT`, with the status as Rust's `ExitStatus` shows it, signal names included, and the last line of standard error that is not blank, lossy and within 512 characters; then a refused approval | `ended`, `refused`; `ExitStatus`'s `Display` in Rust's std | `ended`, `signal_name`, `last_line`, `diag_blank`, `lossy`, `refused` | `empty`, `blank`, `exit*`, `signal_*`, `hint_*`, `refused*` |
 | Codex's app server: the `initialize`, `thread/start` and `turn/start` requests with the model, effort and service tier, the thread and turn ids, sorted keys and serde_json's string escapes | `communicate`, `start`, `setting`, `requested_model`, `Session::response`, `Session::inputs` in `src/provider/codex.rs` | `send_init`, `send_start`, `send_turn`, `response`, `keep_thread`, `keep_turn` in [codex.kn](codex.kn) | 92 scripts; every request line is compared |
 | Approvals: every request from the server is refused with JSON-RPC error -32601, its id echoed | `communicate` | `refuse` | `approval*` |
 | Cancelling a Codex turn, also while a finished server gets its two seconds | `execute`, `cancelled` | `cancel_fd`, `wait_for`, `settle`, `stop` | `codex/cancel_*` |
@@ -43,6 +45,8 @@ A case with `cancel`, for either provider, runs through the whole `execute` inst
 [fake/codex](fake/codex) stands in for `codex app-server`. Its scripts under [transcripts/codex](transcripts/codex) say when to read a request line, which lines to send and whether to wait, exit or close its output. It appends every request line it reads to the file `FAKE_LOG` names. The scripts read each request before they send anything that depends on it, so the log does not depend on timing. The reference test `codex_runs_match_the_kern_reference` runs each script through the real `codex::communicate`, as `configured` starts the server, and appends the logged requests to the events as `sent` lines, with the project folder written as `@ROOT@`.
 
 [serde_inputs.py](serde_inputs.py) writes the texts in [serde/inputs.jsonl](serde/inputs.jsonl): a text for each error serde_json names, the edges of its numbers, escapes, nesting and positions, and seeded mutations of the transcript lines. The test `serde_messages_match_the_kern_reference` records what P3 reports for each, `ok` or its `Invalid JSON:` message, in [reference/serde.jsonl](reference/serde.jsonl). [serde_main.kn](serde_main.kn) runs [serde.kn](serde.kn) on every text for the check.
+
+[plain_inputs.py](plain_inputs.py) writes [transcripts/plain](transcripts/plain): each `NAME.out` holds what the fake writes to standard output for a command line that is not stream-json, and `NAME.case` the profile's command and arguments, standard error, exit status or signal. The test `plain_runs_match_the_kern_reference` runs them through the same `communicate`, joining consecutive text events because where a read splits the output follows the pipe's timing; [compare.py](compare.py) joins the runner's text events the same way. Cases that test a UTF-8 error's index, which counts from the first byte not yet shown, write their output in one write or after a pause, so the reads split it the same way on both sides. The transcripts under [transcripts](transcripts) and [transcripts/codex](transcripts/codex) were written by generators kept outside this repository.
 
 The runner learns of a cancellation through the descriptor named by `P3_CANCEL_FD`: the turn is cancelled once that descriptor is readable, with data or at its end. [compare.py](compare.py) passes a pipe and closes its write end at the same moments.
 
@@ -74,7 +78,9 @@ For Claude:
 - One event's JSON holds at most 64 MiB, so a 32 MiB tool id made of control characters cannot be written.
 - A `modelUsage` object is sorted in a 64 MiB buffer with 8,388,608 words of workspace, about 700,000 members.
 - An empty argument, as in `--tools ""`, cannot be passed yet (see gaps).
-- Only the stream-json Claude command line runs here. The plain-text path, the notice hooks, pull request checks and OpenCode are not ported yet.
+- The OpenCode format, the brainshell (`bs`) structured path and P3's own command are refused, and the notice hooks and pull request checks are not ported yet.
+- A plain provider that dies by a signal whose default action dumps core is refused after it is stopped, because `reap` does not say whether it dumped core and Rust's status text says so.
+- The runner runs a watched turn. A request without a watch, which only the account check sends, skips Format::detect and has 20 seconds; it is not ported.
 - The time limit is P3's 3600 seconds and is not covered by the reference. Rust checks for a cancellation every 50 ms and the runner at once, which no case can observe.
 
 ## Kern gaps
@@ -87,6 +93,7 @@ For Claude:
 | UTF-8 checks and Unicode white space | Used `utf8` and `text/props/white_space.kn`, already in Kern |
 | A list or table holds at most 256 values | Worked around: [pow10.kn](pow10.kn) splits serde_json's 309 powers of ten in two lists |
 | A spawn spec cannot hold an empty argument, because an empty field starts the environment edits | Open |
+| `reap` reports a signal but not whether it dumped core, which Rust's `ExitStatus` shows | Open: the plain path refuses a death by a signal that can dump core |
 | Kern's JSON decoder rejects a number exactly when it exceeds binary64, while serde_json without `float_roundtrip` rejects it when its approximate product overflows. A line with a number within one unit of the largest binary64 value can be accepted by one and rejected by the other. The runners match serde_json for the costs they read and for the numbers it rejects | Open |
 | A task string literal has no escapes, so a request's quotes and brackets come from `jsonwrite` on layouts, with single bytes written for the joins a layout cannot express (a list of objects) | Worked around in `send_turn` |
 | Kern's JSON decoder reports only an errno for malformed input, not the kind and position that serde_json's message names | Worked around: [serde.kn](serde.kn) checks each line as serde_json does and names its first error. A byte offset from `json` would still help other programs say where a line breaks |
@@ -99,7 +106,8 @@ A runner that refuses a line or a limit kills the provider's process group befor
 
 Both runners share their process and line code by copy for now (`bad_length`, `check_utf8`, `label`, `shut`, `cancel_fd`). A shared fragment would need procs that read globals both programs declare.
 
-1. Let a spawn spec carry empty arguments, then accept `--tools ""`.
+1. Let a spawn spec carry empty arguments, then accept `--tools ""`, and let `reap` report a core dump; both wait for another agent's uncommitted changes to the Kern process files.
 2. Cover the time limit with a reference that does not need an hour.
-3. Port the plain-text path (`decode`, `stream`, `ended`) for command lines that are not stream-json.
-4. Port the OpenCode format, then Grok and the structured RPC providers, which can reuse [serde.kn](serde.kn) for their own invalid lines.
+3. Port the OpenCode format, then Grok and the structured RPC providers, which can reuse [serde.kn](serde.kn) for their own invalid lines.
+4. Port the brainshell decoder for `bs`, then `execute`'s dispatch between the runners.
+5. Move the transcript generators into this folder, as [plain_inputs.py](plain_inputs.py) is.

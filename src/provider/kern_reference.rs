@@ -7,7 +7,9 @@
 //! through the whole `execute` path instead, in a child test process.
 //! Scripts under `transcripts/codex` drive `codex::communicate` against a
 //! fake app server, and their reference also holds every request line the
-//! client sent. `reference/serde.jsonl` holds what P3 reports for each text
+//! client sent. The raw outputs under `transcripts/plain` run through the
+//! plain-text path of `communicate`, with text events joined.
+//! `reference/serde.jsonl` holds what P3 reports for each text
 //! in `serde/inputs.jsonl` when a Codex event line holds it.
 use super::{arguments, codex, communicate, execute, native::Format};
 use crate::{Output, Store, Tool, ToolState, run::Request, statistics::ModelUsage, turn::Watch};
@@ -45,8 +47,9 @@ enum Field<'a> {
 }
 
 struct Case {
-    /// `claude`, or `codex` for scripts under `transcripts/codex`.
-    command: &'static str,
+    /// The profile's command: `claude`, `codex` for scripts under
+    /// `transcripts/codex`, or the case's `command`.
+    command: String,
     args: Vec<String>,
     prompt: String,
     expand: Vec<(String, String, usize)>,
@@ -157,6 +160,34 @@ fn record(event: Output<'_>, ids: &[String], lines: &mut Vec<String>) -> anyhow:
     Ok(())
 }
 
+/// Record an event, joining text events: where a read splits plain output
+/// depends on the pipe's timing, not on the provider.
+fn join(
+    event: Output<'_>,
+    ids: &[String],
+    text: &mut String,
+    lines: &mut Vec<String>,
+) -> anyhow::Result<()> {
+    if let Output::Text(t) = event {
+        text.push_str(t);
+        return Ok(());
+    }
+    flush(text, lines)?;
+    record(event, ids, lines)
+}
+
+/// Write the joined text that is still pending as one event.
+fn flush(text: &mut String, lines: &mut Vec<String>) -> anyhow::Result<()> {
+    if !text.is_empty() {
+        lines.push(object(&[
+            ("event", Field::Text("text")),
+            ("text", Field::Text(text)),
+        ])?);
+        text.clear();
+    }
+    Ok(())
+}
+
 /// Every string in the transcript's JSON lines, the candidates for tool ids.
 fn strings(transcript: &[u8], case: &Case) -> Vec<String> {
     let mut text = transcript.to_vec();
@@ -193,15 +224,19 @@ fn case(transcript: &Path) -> anyhow::Result<Case> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Null,
         Err(e) => return Err(e.into()),
     };
-    let codex = transcript
-        .parent()
-        .and_then(Path::file_name)
-        .is_some_and(|dir| dir == "codex");
+    let folder = transcript.parent().and_then(Path::file_name);
+    let codex = folder.is_some_and(|dir| dir == "codex");
+    let plain = folder.is_some_and(|dir| dir == "plain");
     let args = match spec.get("args") {
         Some(list) => serde_json::from_value(list.clone())?,
         None if codex => CODEX_ARGS.iter().map(|a| String::from(*a)).collect(),
+        None if plain => Vec::new(),
         None => vec![String::from("-p")],
     };
+    let command = spec
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or(if codex { "codex" } else { "claude" });
     let prompt = spec
         .get("prompt")
         .and_then(Value::as_str)
@@ -212,7 +247,7 @@ fn case(transcript: &Path) -> anyhow::Result<Case> {
         None => Vec::new(),
     };
     Ok(Case {
-        command: if codex { "codex" } else { "claude" },
+        command: String::from(command),
         args,
         prompt: prompt.repeat(usize::try_from(times)?),
         expand,
@@ -232,7 +267,7 @@ fn request(store: &Store, thread: i64, root: &Path, case: &Case) -> anyhow::Resu
             } else {
                 "Claude"
             }),
-            command: String::from(case.command),
+            command: case.command.clone(),
             args: case.args.clone(),
             home: None,
             usage_file: None,
@@ -268,10 +303,9 @@ async fn replay(
         .kill_on_drop(true)
         .process_group(0)
         .spawn()?;
-    let mut lines = Vec::new();
-    let mut failure = None;
+    let (mut lines, mut text, mut failure) = (Vec::new(), String::new(), None);
     let run = communicate(&mut child, case.prompt.clone(), &req, |event| {
-        if let Err(e) = record(event, &ids, &mut lines) {
+        if let Err(e) = join(event, &ids, &mut text, &mut lines) {
             failure.get_or_insert(e);
         }
     });
@@ -283,6 +317,7 @@ async fn replay(
     if let Some(e) = failure {
         return Err(e);
     }
+    flush(&mut text, &mut lines)?;
     lines.push(last(&outcome)?);
     Ok(lines)
 }
@@ -313,6 +348,11 @@ async fn cancelled_run(
         std::fs::create_dir_all(&bin)?;
         std::os::unix::fs::symlink(root.join("fake/claude"), bin.join("claude"))?;
         std::os::unix::fs::symlink(root.join("fake/codex"), bin.join("codex"))?;
+    }
+    // Plain cases name other commands, which the Claude fake stands in for.
+    let link = bin.join(&case(transcript)?.command);
+    if std::fs::symlink_metadata(&link).is_err() {
+        std::os::unix::fs::symlink(root.join("fake/claude"), link)?;
     }
     let (hung, out, log) = (
         scratch.join("hung"),
@@ -363,11 +403,11 @@ fn cancel_when_hung(hung: &Path, cancel: &AtomicBool, done: &AtomicBool) {
     }
 }
 
-fn transcripts(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
+fn transcripts(dir: &Path, extension: &str) -> anyhow::Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir)?.take(MAX_CASES) {
         let path = entry?.path();
-        if path.extension().is_some_and(|e| e == "jsonl") {
+        if path.extension().is_some_and(|e| e == extension) {
             found.push(path);
         }
     }
@@ -423,13 +463,35 @@ async fn claude_runs_match_the_kern_reference() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let (store, thread) = store(dir.path())?;
     let mut mismatched = Vec::new();
-    for transcript in transcripts(&root.join("transcripts"))? {
+    for transcript in transcripts(&root.join("transcripts"), "jsonl")? {
         let lines = if case(&transcript)?.cancel.is_some() {
             cancelled_run(&root, &transcript, dir.path()).await?
         } else {
             replay(&root, &transcript, &store, thread).await?
         };
         let reference = named(&root.join("reference"), &transcript)?;
+        settle(&lines, &reference, writing(), &mut mismatched)?;
+    }
+    anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
+    Ok(())
+}
+
+/// Command lines that are not stream-json: `communicate` decodes their
+/// output as plain text.
+#[tokio::test]
+async fn plain_runs_match_the_kern_reference() -> anyhow::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("kern/provider");
+    let dir = tempfile::tempdir()?;
+    let (store, thread) = store(dir.path())?;
+    let mut mismatched = Vec::new();
+    for transcript in transcripts(&root.join("transcripts/plain"), "out")? {
+        let lines = if case(&transcript)?.cancel.is_some() {
+            cancelled_run(&root, &transcript, dir.path()).await?
+        } else {
+            replay(&root, &transcript, &store, thread).await?
+        };
+        let name = transcript.with_extension("jsonl");
+        let reference = named(&root.join("reference/plain"), &name)?;
         settle(&lines, &reference, writing(), &mut mismatched)?;
     }
     anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
@@ -512,7 +574,7 @@ async fn codex_runs_match_the_kern_reference() -> anyhow::Result<()> {
     let (store, thread) = store(dir.path())?;
     let log = dir.path().join("requests");
     let mut mismatched = Vec::new();
-    for script in transcripts(&root.join("transcripts/codex"))? {
+    for script in transcripts(&root.join("transcripts/codex"), "jsonl")? {
         let lines = if case(&script)?.cancel.is_some() {
             cancelled_run(&root, &script, dir.path()).await?
         } else {
@@ -575,11 +637,11 @@ fn cancelled_turn() -> anyhow::Result<()> {
     let ids = strings(&std::fs::read(&transcript)?, &case);
     let cancel = AtomicBool::new(case.cancel.as_deref() == Some("before"));
     let done = AtomicBool::new(false);
-    let (mut lines, mut failure) = (Vec::new(), None);
+    let (mut lines, mut text, mut failure) = (Vec::new(), String::new(), None);
     let outcome = std::thread::scope(|scope| {
         scope.spawn(|| cancel_when_hung(&hung, &cancel, &done));
         let outcome = execute(&req, &cancel, |event| {
-            if let Err(e) = record(event, &ids, &mut lines) {
+            if let Err(e) = join(event, &ids, &mut text, &mut lines) {
                 failure.get_or_insert(e);
             }
         });
@@ -589,6 +651,7 @@ fn cancelled_turn() -> anyhow::Result<()> {
     if let Some(e) = failure {
         return Err(e);
     }
+    flush(&mut text, &mut lines)?;
     lines.push(last(&outcome)?);
     if case.command == "codex"
         && let Some(log) = var("FAKE_LOG")

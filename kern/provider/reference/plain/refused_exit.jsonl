@@ -1,0 +1,2 @@
+{"event":"text","text":"Done.\n"}
+{"event":"error","message":"Provider ended (exit status: 1). permission required: Bash(ls) cannot ask for approval"}

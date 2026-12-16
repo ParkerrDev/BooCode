@@ -1,28 +1,35 @@
 #!/usr/bin/env python3
 """Stand in for the Claude Code command line by replaying a recorded transcript.
 
-FAKE_TRANSCRIPT names a .jsonl file. A .case file beside it may hold a JSON
+FAKE_TRANSCRIPT names a .jsonl file, or a .out file of plain output for a
+command line that is not stream-json. A .case file beside it may hold a JSON
 object with these optional keys:
 
-  args       arguments expected before the stream-json flags (default ["-p"])
+  args       arguments expected before the stream-json flags (default ["-p"]),
+             or all the arguments for a .out file (default none)
   prompt     the exact standard input expected (default "Say hello.")
   times      how many times the prompt repeats (default 1)
   unread     true to leave standard input unread
   expand     [[marker, text, count], ...] replaces each marker with text*count
   repeat     [[line, count], ...] repeats line number `line` (from 0) count times
   stderr     text written to standard error after the stream
+  stderr_hex bytes, in hexadecimal, written to standard error after that
   diag       [text, count] writes text*count to standard error first
   exit       exit status (default 0)
   signal     a signal number to stop with instead of exiting
+  nodump     true to make the process undumpable before that signal
   hang       true to keep running, streams open, until killed; the file
              FAKE_HUNG names, when set, is created once it waits
   seed       seed for the chunk sizes (default FAKE_SEED and the transcript name)
   chunk      largest chunk in bytes (default 700)
+  whole      true to write the stream in one write
+  pause      [offset, seconds]: stop after that many bytes for that long
 
 The stream is written in chunks of random size, so lines arrive split. A
 caller that sends different arguments or a different prompt gets status 97
 or 98 and a message on standard error. Live accounts are never involved.
 """
+import ctypes
 import json
 import os
 import random
@@ -34,7 +41,7 @@ FLAGS = ["--output-format", "stream-json", "--verbose", "--include-partial-messa
 
 
 def load(path):
-    case = path[: -len(".jsonl")] + ".case"
+    case = os.path.splitext(path)[0] + ".case"
     if not os.path.exists(case):
         return {}
     with open(case, encoding="utf-8") as f:
@@ -57,7 +64,10 @@ def stream(path, case):
 def main():
     path = os.environ["FAKE_TRANSCRIPT"]
     case = load(path)
-    want = case.get("args", ["-p"]) + FLAGS
+    if path.endswith(".out"):
+        want = case.get("args", [])
+    else:
+        want = case.get("args", ["-p"]) + FLAGS
     if sys.argv[1:] != want:
         sys.stderr.write(f"fake claude: arguments {sys.argv[1:]!r}, expected {want!r}\n")
         sys.exit(97)
@@ -76,18 +86,26 @@ def main():
     data = stream(path, case)
     rng = random.Random(case.get("seed", os.environ.get("FAKE_SEED", "") + os.path.basename(path)))
     top = case.get("chunk", 700)
+    stop, rest = case.get("pause", [len(data), 0])
     out = sys.stdout.buffer
     at = 0
     try:
         while at < len(data):
-            n = rng.randint(1, top)
+            n = len(data) if case.get("whole") else rng.randint(1, top)
+            if at < stop < at + n:
+                n = stop - at
             out.write(data[at:at + n])
             out.flush()
             at += n
+            if at == stop:
+                time.sleep(rest)
     except BrokenPipeError:
         sys.exit(0)
     if "stderr" in case:
         sys.stderr.write(case["stderr"])
+        sys.stderr.flush()
+    if "stderr_hex" in case:
+        sys.stderr.buffer.write(bytes.fromhex(case["stderr_hex"]))
         sys.stderr.flush()
     if case.get("hang"):
         hung = os.environ.get("FAKE_HUNG")
@@ -96,6 +114,9 @@ def main():
                 pass
         time.sleep(600)
     if "signal" in case:
+        if case.get("nodump"):
+            # PR_SET_DUMPABLE 0: the signal kills without a core dump.
+            ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)
         os.kill(os.getpid(), case["signal"])
     sys.exit(case.get("exit", 0))
 

@@ -2,14 +2,16 @@
 """Run the Kern provider runner on every transcript and compare its events
 with the reference the Rust code produced (see src/provider/kern_reference.rs).
 
-Usage: compare.py [--codex] RUNNER [NAME...]
+Usage: compare.py [--codex | --plain] RUNNER [NAME...]
        compare.py --serde CHECKER
 
 Set KERN_PROVIDER_SEEDS to a list of chunking seeds (default "a b c"):
 every transcript runs once per seed, split into different chunks.
 
 Each transcript runs as a fake Claude command line under the runner, with
-the prompt and arguments from its .case file. The output must match the
+the prompt and arguments from its .case file. The runner is given the
+profile's command, "claude" unless the case names another, and finds it on
+a PATH where every such name leads to fake/claude. The output must match the
 reference byte for byte, except that a string longer than 4096 bytes is
 compared by its length and FNV-1a hash, as the reference stores it.
 
@@ -19,13 +21,18 @@ events, with the project folder written as @ROOT@, as the reference does.
 A script whose case has "kern": "refuse" must instead end with status 2
 and a message.
 
+With --plain the outputs under transcripts/plain run as command lines that
+are not stream-json, and consecutive text events are joined on both sides.
+
 With --serde, CHECKER (serde_main.kn) reads every text in serde/inputs.jsonl
 and must print "ok" or serde_json's message for each, as the Rust reference
 in reference/serde.jsonl records P3 reporting it.
 """
+import atexit
 import concurrent.futures
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,6 +43,14 @@ here = os.path.dirname(os.path.realpath(__file__))
 LONG = 4096
 CODEX_ARGS = ["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "-"]
 codex = False
+plain = False
+# The runner finds a profile's command on PATH, as P3 does, so every name a
+# case uses leads to the Claude fake.
+BIN = tempfile.mkdtemp(prefix="kern-provider-bin.")
+atexit.register(shutil.rmtree, BIN, True)
+for command in ["claude", "agent", "opencode", "codex", "grok"]:
+    os.symlink(os.path.join(here, "fake", "claude"), os.path.join(BIN, command))
+PATH = BIN + os.pathsep + os.environ.get("PATH", "")
 
 
 def fnv(data):
@@ -101,24 +116,46 @@ def run_codex(runner, name, seed):
     return None
 
 
+def joined(lines):
+    """Join consecutive text events, as the reference does, because where a
+    read splits plain output depends on the pipe's timing."""
+    out = []
+    pending = None
+    for line in lines:
+        if line.startswith(b'{"event":"text"'):
+            text = json.loads(line)["text"]
+            pending = text if pending is None else pending + text
+            continue
+        if pending is not None:
+            out.append(json.dumps({"event": "text", "text": pending}, ensure_ascii=False, separators=(",", ":")).encode())
+            pending = None
+        out.append(line)
+    return out
+
+
 def run(runner, name, seed):
     if codex:
         return run_codex(runner, name, seed)
-    transcript = os.path.join(here, "transcripts", name + ".jsonl")
+    folder = os.path.join(here, "transcripts", "plain") if plain else os.path.join(here, "transcripts")
+    transcript = os.path.join(folder, name + (".out" if plain else ".jsonl"))
     case = {}
-    if os.path.exists(transcript[:-6] + ".case"):
-        with open(transcript[:-6] + ".case", encoding="utf-8") as f:
+    if os.path.exists(os.path.splitext(transcript)[0] + ".case"):
+        with open(os.path.splitext(transcript)[0] + ".case", encoding="utf-8") as f:
             case = json.load(f)
     prompt = case.get("prompt", "Say hello.").encode() * case.get("times", 1)
-    env = dict(os.environ, FAKE_TRANSCRIPT=transcript, FAKE_SEED=seed)
-    cmd = [runner, os.path.join(here, "fake", "claude")] + case.get("args", ["-p"])
+    env = dict(os.environ, FAKE_TRANSCRIPT=transcript, FAKE_SEED=seed, PATH=PATH)
+    cmd = [runner, case.get("command", "claude")] + case.get("args", [] if plain else ["-p"])
     if "cancel" in case:
         got = cancelled(cmd, prompt, env, case["cancel"])
     else:
         got = subprocess.run(cmd, input=prompt, env=env, capture_output=True, timeout=300)
-    with open(os.path.join(here, "reference", name + ".jsonl"), "rb") as f:
+    reference = os.path.join(here, "reference", "plain", name + ".jsonl") if plain else os.path.join(here, "reference", name + ".jsonl")
+    with open(reference, "rb") as f:
         want = f.read()
-    lines = [digest(line) if len(line) > LONG else line for line in got.stdout.split(b"\n")]
+    lines = got.stdout.split(b"\n")
+    if plain:
+        lines = joined(lines)
+    lines = [digest(line) if len(line) > LONG else line for line in lines]
     out = b"\n".join(lines)
     if got.returncode != 0 or got.stderr or out != want:
         return f"{name} (seed {seed}): status {got.returncode}, stderr {got.stderr[:300]!r}\n" + first_difference(want, out)
@@ -191,23 +228,29 @@ def serde(checker):
 
 
 def main():
-    global codex
+    global codex, plain
     argv = sys.argv[1:]
     if argv and argv[0] == "--serde":
         serde(argv[1])
     if argv and argv[0] == "--codex":
         codex = True
         argv = argv[1:]
+    if argv and argv[0] == "--plain":
+        plain = True
+        argv = argv[1:]
     runner = argv[0]
     folder = os.path.join(here, "transcripts", "codex") if codex else os.path.join(here, "transcripts")
-    names = argv[1:] or sorted(n[:-6] for n in os.listdir(folder) if n.endswith(".jsonl"))
+    extension = ".jsonl"
+    if plain:
+        folder, extension = os.path.join(here, "transcripts", "plain"), ".out"
+    names = argv[1:] or sorted(n[:-len(extension)] for n in os.listdir(folder) if n.endswith(extension))
     seeds = os.environ.get("KERN_PROVIDER_SEEDS", "a b c").split()
     jobs = [(n, s) for s in seeds for n in names]
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         failures = [f for f in pool.map(lambda job: run(runner, *job), jobs) if f]
     for f in failures:
         print(f)
-    kind = "Codex scripts" if codex else "transcripts"
+    kind = "Codex scripts" if codex else "plain outputs" if plain else "transcripts"
     print(f"{len(jobs) - len(failures)} of {len(jobs)} runs ({len(names)} {kind}, "
           f"{len(seeds)} chunkings) match the Rust reference")
     sys.exit(1 if failures else 0)

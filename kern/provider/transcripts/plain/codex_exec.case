@@ -1,0 +1,8 @@
+{
+ "command": "codex",
+ "args": [
+  "exec",
+  "--json",
+  "-"
+ ]
+}
