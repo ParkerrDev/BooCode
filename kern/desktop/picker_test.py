@@ -165,6 +165,11 @@ def handoff(root):
             page.apply(state, choice)
         with refused(scene, w, "history"):
             page.apply(state[:-1], choice)
+        # A damaged inactive pane must cancel the entire staged fork.
+        for offset in (52, 56, 60):
+            broken = state[:offset] + bytes([255]) * 4 + state[offset + 4:]
+            with refused(scene, w, "Workspace changed"):
+                page.apply(broken, choice)
         replacement = stack.enter_context(closing(page.apply(state, choice)))
         new = replacement.window
         check_order(scene, 61, 63)

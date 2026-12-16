@@ -5,7 +5,7 @@ import subprocess
 
 import handoff
 from delivery_editor import editors
-from host import Display, HERE, Workspace, deadline
+from host import Display, HERE, Workspace, deadline, editor_transfer
 
 TOOL = HERE / "build/picker"
 
@@ -49,34 +49,6 @@ def staged(directory, args, session=None):
         finally:
             if task.poll() is None:
                 task.kill()
-
-
-def redirect(state, threads, origin, dest):
-    """Rekey one editor and its undo block together, leaving private bytes in memory."""
-    if type(state) is not bytes or not 48 <= len(state) <= 262296 + 4208744:
-        raise ValueError("Missing workspace editor state.")
-    result = bytearray(state)
-    end, count = struct.unpack_from("<II", state)
-    if count != len(threads) or not 40 <= end <= min(len(state) - 8, 262296):
-        raise ValueError("Workspace changed. Reopen the picker.")
-    size, histories = struct.unpack_from("<II", state, end)
-    if histories != count or size + end != len(state) or (dest != origin and dest in threads):
-        raise ValueError("Unexpected picker history.")
-    at, history = 40, end + 8
-    for thread in threads:
-        if (at + 28 > end or history + 24 > len(state) or
-                struct.unpack_from("<q", state, at)[0] != thread or
-                struct.unpack_from("<q", state, history)[0] != thread):
-            raise ValueError("Workspace changed. Reopen the picker.")
-        if thread == origin:
-            struct.pack_into("<q", result, at, dest)
-            struct.pack_into("<q", result, history, dest)
-        at += 28 + struct.unpack_from("<I", state, at + 24)[0]
-        history += 24 + struct.unpack_from("<I", state, history + 20)[0]
-    if at != end or history != len(state):
-        raise ValueError("Invalid picker history size.")
-    struct.pack_into("<q", result, 32, dest)
-    return bytes(result)
 
 
 def recovery_hint(scene, session, snapshot):
@@ -141,7 +113,8 @@ class Picker(Display):
             with staged(self.scene.directory, request, session) as (dest, preview):
                 if (action == 2) != (dest != self.thread):
                     raise ValueError("Unexpected provider destination.")
-                moved = redirect(state, self.threads, self.thread, dest)
+                moved = editor_transfer("redirect", state, self.threads, slot=self.slot,
+                                        origin=self.thread, target=dest)
                 replacement = Display(self.scene, state=moved, page=preview)
                 cleanup.callback(replacement.close)
                 # Geometry and focus can change. Every draft, directed selection,

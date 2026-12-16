@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import struct
 import subprocess
 
-from host import Display, HERE, Workspace, deadline
+from host import Display, HERE, Workspace, deadline, editor_transfer
 
 
 def check_format(scene):
@@ -24,21 +24,6 @@ def fields(window):
     if len(name) > 128 or len(paths) > 131072:
         raise ValueError("Use up to 128 bytes for the name and 128 KiB for folders.")
     return struct.pack("<II", len(name), len(paths)) + name + paths
-
-
-def handover_matches(state, threads):
-    # Refuse a detached form's editors or a different workspace snapshot.
-    if type(state) is not bytes or len(state) < 40:
-        return False
-    end, count = struct.unpack_from("<II", state)
-    if not 40 <= end <= min(len(state), 262296) or count != len(threads):
-        return False
-    at = 40
-    for thread in threads:
-        if at + 28 > end or struct.unpack_from("<q", state, at)[0] != thread:
-            return False
-        at += 28 + struct.unpack_from("<I", state, at + 24)[0]
-    return at == end
 
 
 def failure(task):
@@ -109,8 +94,11 @@ class ProjectForm:
         if self.threads is None:
             if state is not None:
                 raise ValueError("A new workspace cannot inherit a different window.")
-        elif not handover_matches(state, self.threads):
-            raise ValueError("Workspace changed. Reopen the project form.")
+        else:
+            try:
+                editor_transfer("validate", state, self.threads)
+            except ValueError as error:
+                raise ValueError("Workspace changed. Reopen the project form.") from error
         with ExitStack() as cleanup:
             with staged(self.scene.directory, self.threads, request) as preview:
                 replacement = Display(self.scene, state=state, page=preview)

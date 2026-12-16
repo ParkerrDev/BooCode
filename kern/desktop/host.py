@@ -8,6 +8,7 @@ import subprocess
 from threading import Timer
 
 HERE = Path(__file__).resolve().parent
+TRANSFER = HERE / "build/transfer"
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,29 @@ class Workspace:
     def __post_init__(self):
         if self.editable and self.threads:
             raise ValueError("A writable window needs the saved pane order.")
+
+
+def transfer_packet(data):
+    result = subprocess.run([TRANSFER], input=data, capture_output=True, timeout=5)
+    if result.returncode or result.stderr:
+        raise ValueError(result.stderr.decode(errors="replace").strip() or "Invalid editor state.")
+    return result.stdout
+
+
+def editor_transfer(mode, state, threads, extra=b"", *, slot=0, target=0, origin=0):
+    """Pass opaque snapshots to the native editor transfer task."""
+    if (type(state) is not bytes or not 1 <= len(threads) <= 4
+            or not 0 <= slot <= len(threads)
+            or any(type(t) is not int or not 0 <= t < 2**63 for t in (*threads, target, origin))):
+        raise ValueError("Invalid editor state.")
+    command = {"compare": 2, "validate": 3, "redirect": 4}[mode]
+    header = struct.pack("<6I2q4q", command, len(threads), slot, 0, len(state), 0,
+                         target, origin, *threads, *([0] * (4-len(threads))))
+    data = transfer_packet(header + state + extra)
+    expected = len(state) if mode == "redirect" else 0
+    if len(data) != expected:
+        raise ValueError("Invalid editor state.")
+    return data
 
 
 def read_calls(scene, args):

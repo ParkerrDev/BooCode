@@ -1,0 +1,138 @@
+# Transport complete editor records between renderers without changing
+# their scroll offsets, selection direction, visual goal or undo chain.
+task {
+  # 72-byte request, two maximum handovers, one excess byte.
+  buf wire[8942153];
+  words draft[9];
+  words edits[9];
+  words dn[9];
+  words en[9];
+  var panes;
+  var used;
+  var slot;
+  var destination;
+  proc changed() {
+    if used >= 4 && load32(wire,0) == 4 { fail("Workspace changed. Reopen the picker."); }
+    fail("Search changed. Search again before opening a thread.");
+  }
+
+  proc wire_number(p) { return bitcast_i64(load64(wire,p)); }
+  proc pane_id(i) { return wire_number(40+8*i); }
+
+  proc receive() {
+    used = 0;
+    while used < len(wire) {
+      let n = read(0,wire,used,len(wire)-used);
+      if n == 0 { return 0; }
+      used = used+n;
+    }
+    return changed();
+  }
+
+  # The renderer validates individual edits. Here the whole record is
+  # opaque after its owner and byte count have been checked.
+  proc index_pair(i, owner, a, end, b, stop) {
+    if a+28 > end || b+24 > stop || wire_number(a) != owner || wire_number(b) != owner {
+      return changed();
+    }
+    let offset = wire_number(a+8);
+    let n = load32(wire,a+24);
+    if offset < 0 || offset > 1099511627777 || load32(wire,a+16) > n || load32(wire,a+20) > n {
+      return changed();
+    }
+    draft[i] = a;
+    edits[i] = b;
+    dn[i] = 28+n;
+    en[i] = 24+load32(wire,b+20);
+    if a+dn[i] > end || b+en[i] > stop || en[i] > 1052184 { return changed(); }
+    return 0;
+  }
+
+  proc index_state(base, start, stop) {
+    if stop-start < 48 || stop-start > 4471040 || load32(wire,start+4) != panes {
+      return changed();
+    }
+    let end = start+load32(wire,start);
+    if end < start+40 || end+8 > stop || end-start > 40+28*panes+262144 {
+      return changed();
+    }
+    if load32(wire,end)+end != stop || load32(wire,end+4) != panes {
+      if load32(wire,0) == 4 { fail("Unexpected picker history."); }
+      return changed();
+    }
+    var a = start+40;
+    var b = end+8;
+    var i = 0;
+    while i < panes {
+      index_pair(base+i,pane_id(i),a,end,b,stop);
+      a = a+dn[base+i];
+      b = b+en[base+i];
+      i = i+1;
+    }
+    if a != end || b != stop { return changed(); }
+    return 0;
+  }
+
+  proc restored() {
+    var i = 0;
+    while i < panes {
+      # A newly opened editor may have been populated from recovery.
+      # Its framing and owner were still checked in both snapshots.
+      if i != slot {
+        if dn[i] != dn[4+i] || en[i] != en[4+i] ||
+           cmpbytes(wire,draft[i],wire,draft[4+i],dn[i]) != 0 ||
+           cmpbytes(wire,edits[i],wire,edits[4+i],en[i]) != 0 { return changed(); }
+      }
+      i = i+1;
+    }
+    return 0;
+  }
+
+  # A provider change keeps the entire editor, including any redo tail.
+  # The requested pane may have lost focus while the picker was open.
+  proc redirect(at) {
+    if at != used || slot < 0 || destination <= 0 || load32(wire,12) != 0 ||
+       load32(wire,20) != 0 || pane_id(slot) != wire_number(32) { return changed(); }
+    var i = 0;
+    while i < panes {
+      if i != slot && pane_id(i) == destination { return changed(); }
+      i = i+1;
+    }
+    store64(wire,72+32,u64(destination));
+    store64(wire,draft[slot],u64(destination));
+    store64(wire,edits[slot],u64(destination));
+    write(1,wire,72,at-72);
+    return 0;
+  }
+
+  proc main() {
+    receive();
+    if used < 4 { return changed(); }
+    let mode = load32(wire,0);
+    if used < 72 { return changed(); }
+    panes = load32(wire,4);
+    slot = load32(wire,8)-1;
+    destination = wire_number(24);
+    let at = 72+load32(wire,16);
+    if panes < 1 || panes > 4 || slot >= panes || at > used { return changed(); }
+    var i = 0;
+    while i < panes {
+      if pane_id(i) <= 0 { return changed(); }
+      var j = 0;
+      while j < i {
+        if pane_id(i) == pane_id(j) { return changed(); }
+        j = j+1;
+      }
+      i = i+1;
+    }
+    index_state(0,72,at);
+    if mode == 2 {
+      index_state(4,at,used);
+      if wire_number(104) != wire_number(at+32) { return changed(); }
+      return restored();
+    }
+    if mode == 3 && at == used { return 0; }
+    if mode == 4 { return redirect(at); }
+    return changed();
+  }
+}

@@ -4,7 +4,7 @@ from functools import partial
 from struct import pack, pack_into, unpack_from
 import subprocess
 
-from host import Display, HERE, Workspace, staged_change
+from host import Display, HERE, Workspace, editor_transfer, staged_change
 
 CHANGED = "Search changed. Search again before opening a thread."
 
@@ -161,13 +161,11 @@ class Search:
                 cleanup.callback(result.close)
                 order = list(threads)
                 order[slot-1] = target
-                actual = split_state(result.window.handover(), order)
-                expected = split_state(state, order)
-                for thread in order:
-                    if thread == target and target not in self.parked and recovery is not None:
-                        continue
-                    if actual[thread] != expected[thread]:
-                        raise ValueError("Search could not restore the editor.")
+                skip = slot if target not in self.parked and recovery is not None else 0
+                try:
+                    editor_transfer("compare", state, order, result.window.handover(), slot=skip)
+                except ValueError as error:
+                    raise ValueError("Search could not restore the editor.") from error
             cleanup.pop_all()
         self.parked = parked
         self.current = None

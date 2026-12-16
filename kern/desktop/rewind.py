@@ -3,8 +3,8 @@ from contextlib import ExitStack, contextmanager
 from struct import pack, pack_into
 import subprocess
 
-from host import Display, HERE, Workspace, deadline
-from search import split_state, switch_state
+from host import Display, HERE, Workspace, deadline, editor_transfer
+from search import switch_state
 
 CHANGED = "Rewind changed. Review the latest turn again."
 INTERRUPTED = "Rewind interrupted. Reload to check the workspace."
@@ -127,9 +127,12 @@ class Rewind:
                 result = Display(self.scene, state=moved, page=preview, recovery=recovery, measured=measured)
                 cleanup.callback(result.close)
                 w = result.window
-                if (w.tree[0].key != "workspace" or w.active != slot
-                        or split_state(w.handover(), order) != split_state(moved, order)):
+                if w.tree[0].key != "workspace" or w.active != slot:
                     raise ValueError("Rewind could not restore the open editors.")
+                try:
+                    editor_transfer("compare", moved, order, w.handover())
+                except ValueError as error:
+                    raise ValueError("Rewind could not restore the open editors.") from error
             cleanup.pop_all()
         self.search.parked = parked
         return result

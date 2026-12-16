@@ -830,8 +830,10 @@ name as decimal bytes. Only the confirmed choice emits `assign-provider`.
   updates its pane in the same KTL1 frame.
   The preview carries the destination ID as a little-endian i64, then a
   little-endian u32 byte count and the writable workspace tables.
-- The [host](picker.py) keeps the workspace alive and changes the selected
-  thread ID in both private handover blocks for a fork. It verifies the
+- The [transfer task](transfer.kn) checks the pane order, draft ranges
+  and history sizes before changing the selected thread ID in both
+  handover blocks for a fork. It reads and writes only private pipes.
+  The [host](picker.py) keeps the workspace alive and verifies the
   replacement's drafts, selections, offsets and undo histories before
   acknowledging with byte 1. Closing the pipe before acknowledgement
   cancels the change. The usual private checkpoint runs separately.
