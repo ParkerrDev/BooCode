@@ -531,6 +531,24 @@ available after removing the selection. If the window changes frames or
 starts another operation before the clipboard returns, paste stops and
 asks you to try again at the current selection.
 
+The desktop normalizes CRLF to LF in multiline drafts. It preserves lone
+carriage returns. Thread search and sent prompt search drop CR, LF,
+U+2028 and U+2029. The 128 KiB input limit applies before normalization.
+The editor checks the resulting text against the field and workspace
+limits after normalization. A paste with no remaining text leaves the
+selection intact.
+
+Query 150 sends five little-endian u32 values for the command number,
+mode, anchor, focus and payload byte count. Modes 0 and 1 request copy
+and cut with no payload. The desktop returns a u32 byte count followed
+by just the selected UTF-8. The host sets the clipboard first and sends
+event 6 for a successful nonempty cut. Mode 2 sends clipboard UTF-8 and
+returns a u32 status. Zero means empty, 1 means accepted, 2 means refused
+and 3 means the target changed. Only status 1 sends a new frame. Accepted
+pastes use the same undo path as event 14. Direct event 14 still inserts
+exact bytes for programmatic edits. The desktop rejects embedded NUL
+in clipboard input and keeps each editor's single directed selection.
+
 ### Input method composition
 
 The [GTK adapter](gtk_ime.py) connects the focused workspace composer

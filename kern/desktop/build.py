@@ -73,6 +73,7 @@ FRAGMENTS = (
     "editor_transfer",
     "history_transfer",
     "measure",
+    "clipboard",
     "live",
 )
 
@@ -135,7 +136,7 @@ def source():
     rune = Path(os.environ["KERN_TREE"]) / "rune"
     scan = runpy.run_path(str(HERE.parent / "grapheme_source.py"))["scanner"](rune)
     libraries = [f'include "rune/{part}.kn"' for part in (
-        "ime/step", "ime/cursor", "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
+        "clipboard/copy", "clipboard/paste", "ime/step", "ime/cursor", "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
         "visual/rules", "visual/layout",
         "field/word", "word/data", "word/rules", "word/layout",
         "linebreak/data", "linebreak/rules", "linebreak/layout",

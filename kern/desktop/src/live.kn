@@ -142,6 +142,7 @@
     }
     let size_ = load32(packet, 16);
     let key = load32(packet, 0);
+    if key==150 { clipboard_event(); return 1; }
     if key == 108 || key == 109 || key == 111 {
       if size_ > len(follow_input) || (key == 108 && size_ > 5100) { fail("queue projection too large"); }
       got = 0;
@@ -561,7 +562,7 @@
           frame_out();
         }
       }
-      if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
+      if key != 150 && key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
          key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && (key < 106 || key > 111) && key != 112 && key != 113 && key != 116 && key != 104 && key != 105 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;

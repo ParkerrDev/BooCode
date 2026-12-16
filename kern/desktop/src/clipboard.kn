@@ -1,0 +1,96 @@
+  # Query 150 keeps the selection and its source in the same frame.
+  # The platform must successfully set the clipboard before sending Delete.
+  proc clipboard_reply(value_) {
+    store32(out,0,value_);
+    write(1,out,0,4);
+    return 0;
+  }
+
+  proc clipboard_locked() {
+    if revision_depth>0 || rewind_table>=0 || (shelf_rows>=0 && sent_table<0 && shelf_edit==0) { return 1; }
+    return 0;
+  }
+
+  proc clipboard_copy(r_,cut_) {
+    let cell_=draft_cell(r_);
+    let a_=anchors[r_];
+    let b_=carets[r_];
+    let bytes_=clip_copy(cut_,clipboard_locked(),0,0,a_,b_,0);
+    if bytes_<=0 || greater(a_,b_)>cb[cell_] { return clipboard_reply(0); }
+    clipboard_reply(bytes_);
+    write(1,ar,ca[cell_]+lesser(a_,b_),bytes_);
+    return 0;
+  }
+
+  # The desktop has one caret per editor. Ordinary fields retain all
+  # scalars accepted by Rune, including lone CR in multiline drafts.
+  proc clipboard_clean(n_) {
+    var single_=0;
+    if search_table>=0 || sent_table>=0 { single_=1; }
+    var p_=0;
+    var breaks_=0;
+    if single_==0 {
+      while p_<n_ {
+        if gb_text[p_]==10 { breaks_=breaks_+1; }
+        p_=p_+1;
+      }
+    }
+    p_=0;
+    var line_=0;
+    var used_=0;
+    while p_<n_ {
+      let ch_=gb_scalar(p_);
+      let size_=gb_size(ch_);
+      var next_=-1;
+      if p_+size_<n_ { next_=gb_scalar(p_+size_); }
+      let cleaned_=clip_clean(single_,0,ch_,next_);
+      if cleaned_==ch_ {
+        if clip_route(cleaned_,breaks_,line_,1,0)!=-1 { fail("invalid clipboard route"); }
+        if cleaned_==10 { line_=line_+1; }
+        copybytes(drafts,used_,gb_text,p_,size_);
+        used_=used_+size_;
+      } else {
+        if cleaned_!=-1 { fail("invalid clipboard scalar"); }
+      }
+      p_=p_+size_;
+    }
+    return used_;
+  }
+
+  proc clipboard_event() {
+    let mode_=load32(packet,4);
+    let n_=load32(packet,16);
+    if mode_>2 || n_>131072 || (mode_!=2 && n_!=0) { fail("invalid clipboard request"); }
+    var got_=0;
+    while got_<n_ {
+      let read_=read(0,gb_text,got_,n_-got_);
+      if read_==0 { fail("short clipboard request"); }
+      got_=got_+read_;
+    }
+    let r_=active_row();
+    let stale_=im_n>0 || active_field()<0 || load32(packet,8)!=anchors[r_] || load32(packet,12)!=carets[r_];
+    if mode_<2 {
+      if stale_ { return clipboard_reply(0); }
+      return clipboard_copy(r_,mode_);
+    }
+    var used_=0;
+    let invalid_=utf8(gb_text,0,n_)!=n_ || findbyte(gb_text,0,n_,0)!=n_;
+    if !invalid_ && !stale_ && clipboard_locked()==0 { used_=clipboard_clean(n_); }
+    var i_=0;
+    while i_<n_ { gb_text[i_]=0; i_=i_+1; }
+    if stale_ { return clipboard_reply(3); }
+    if invalid_ || clipboard_locked()!=0 { return clipboard_reply(2); }
+    if used_==0 { return clipboard_reply(0); }
+    if paste_fits(used_)==0 {
+      i_=0;
+      while i_<used_ { drafts[i_]=0; i_=i_+1; }
+      return clipboard_reply(2);
+    }
+    # Enter the normal discrete edit path only after the whole paste fits.
+    store32(packet,0,14);
+    store32(packet,4,0);
+    store32(packet,8,0);
+    store32(packet,12,0);
+    store32(packet,16,used_);
+    return clipboard_reply(1);
+  }

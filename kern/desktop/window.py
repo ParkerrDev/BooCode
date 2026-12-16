@@ -962,13 +962,16 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 return
             if not text:
                 return
-            result = "changed" if busy or window is not target else target.paste_target(frame, len(text.encode()))
+            result = "changed" if busy or ime.mark or window is not target else target.paste(frame, text)
             if result == "changed":
                 notify("The editor changed. Paste again at the current selection.")
             elif result == "limit":
                 notify("This text will not fit. Paste a shorter selection.")
-            else:
-                dispatch(14, 0, 0, 0, text)
+            elif result == "inserted":
+                painter.scrolled.clear()
+                if autosave and not page:
+                    autosave.changed()
+                area.queue_draw()
 
         area.get_clipboard().read_text_async(None, received)
         return True
@@ -1084,7 +1087,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             return True
         if flags & Gdk.ModifierType.CONTROL_MASK:
             if keyval in (Gdk.KEY_c, Gdk.KEY_x):
-                if copy_text(window.selection()) and keyval == Gdk.KEY_x and not held_edit:
+                cut = keyval == Gdk.KEY_x and not held_edit
+                if copy_text(window.selection(cut=cut)) and cut:
                     return dispatch(6)
                 return True
             if keyval == Gdk.KEY_v:

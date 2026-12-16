@@ -260,11 +260,33 @@ class Window:
             return "limit"
         return "fits"
 
-    def selection(self):
-        first, last = sorted((self.anchor, self.focus))
-        if first == last:
-            return ""
-        return self.record()[1][first:last].decode()
+    def clipboard_request(self, mode, text=""):
+        self.request(150, mode, self.anchor, self.focus, text)
+        raw = self.task.stdout.read(4)
+        if len(raw) != 4:
+            raise ValueError("Incomplete clipboard reply.")
+        return int.from_bytes(raw, "little")
+
+    def paste(self, frame, text):
+        if self.tree is not frame:
+            return "changed"
+        if len(text) > 131072 or len(text.encode()) > 131072:
+            return "limit"
+        status = self.clipboard_request(2, text)
+        if status > 3:
+            raise ValueError("Invalid paste response.")
+        if status == 1:
+            self.receive()
+        return ("empty", "inserted", "limit", "changed")[status]
+
+    def selection(self, *, cut=False):
+        size = self.clipboard_request(int(cut))
+        if size > 262144 or (size and size != abs(self.anchor-self.focus)):
+            raise ValueError("Invalid clipboard selection.")
+        data = self.task.stdout.read(size)
+        if len(data) != size:
+            raise ValueError("Short clipboard selection.")
+        return data.decode()
 
     def divider(self, x, y):
         for n in reversed(self.tree):
