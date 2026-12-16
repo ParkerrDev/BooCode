@@ -598,8 +598,10 @@ other window commands. The platform owns the input context and focus.
 5. Filter key events before editor shortcuts and send. Consume Return
    and keypad Enter for the whole composing event, including when the
    filter synchronously commits. Escape cancels. While marked, native
-   undo or redo cancels the mark and closes the typing group. Do not
-   send another undo or autosave for this cancellation. The native send
+   undo or redo calls `h.cancel(window, history=True)`. The renderer
+   checks the ticket before closing the typing group for a visible mark.
+   An empty mark leaves the group open. Do not send another undo or
+   autosave for this cancellation. The native send
    button and shared draft save are suppressed while a ticket is open.
    The host must also guard its direct keyboard delivery path.
 
@@ -621,7 +623,7 @@ For 55 through 58, 94, 99 and 151, read one u32 reply. Zero refuses without a fr
 | 55 | Active pane number, committed anchor, committed focus | Nonzero renderer ticket, no frame |
 | 56 | Ticket, first byte, second byte | 1 and frame |
 | 57 | Ticket, 0, 0 | 2 for changed bytes or 1 for unchanged, then frame |
-| 58 | Ticket, 0, 0 | 1 and frame |
+| 58 | Ticket, 1 for undo or redo cancellation (otherwise 0), 0 | 1 and frame |
 | 59 | 0, 0, 0 | Six u32 words, no frame |
 | 94 | Ticket, first scalar, second scalar | 1 and frame |
 | 99 | Ticket, first scalar, second scalar | 1 and frame |

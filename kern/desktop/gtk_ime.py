@@ -1,5 +1,5 @@
 """Route GTK signals to the focused workspace composer, including synchronous commits."""
-from ime import Composition, delete_surrounding, ranges, surrounding
+from ime import Composition, delete_surrounding, surrounding
 
 
 def platform_runs(text, attrs):
@@ -41,7 +41,7 @@ class InputMethod:
         self.ending = self.cursor = None
         self.ticket = None
 
-    def focus(self, window):
+    def focus(self, window, *, history=False):
         if window is self.window:
             return
         old, self.context = self.context, None
@@ -49,7 +49,7 @@ class InputMethod:
         if old:
             # Reset and focus_out can both synchronously emit commit.
             if self.mark:
-                self.mark.cancel(self.window)
+                self.mark.cancel(self.window, history=history)
                 self.redraw(False)
             self.mark = self.ending = self.cursor = None
             old.reset()
@@ -103,9 +103,9 @@ class InputMethod:
         self.redraw(True)
         return True
 
-    def reset(self):
+    def reset(self, *, history=False):
         window = self.window
-        self.focus(None)
+        self.focus(None, history=history)
         self.focus(window)
 
     def cancel(self):
@@ -182,10 +182,7 @@ class InputMethod:
             return False
         marked = self.mark is not None
         if marked and (escape or undo is not None):
-            if undo is not None and ranges(self.window)[0] != (0, 0):
-                # Native undo closes the typing group and cancels the mark.
-                self.window.send(11, 2 + undo, 0, 0, "z")
-            self.cancel()
+            self.reset(history=undo is not None)
             return True
         self.handled = False
         self.reconvert = reconvert and not marked

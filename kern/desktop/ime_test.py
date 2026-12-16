@@ -216,7 +216,8 @@ def refusals(scene):
         before = w.handover()
         for event, x, y, data in ((56, 0, 0, b"\xf0\x80"), (57, 0, 0, b"ab\0c"),
                                   (56, ABSENT, 0, b"a"), (56, 0, 0, b"a"*16385),
-                                  (57, 1, 0, b"bad"), (58, 0, 0, b"x")):
+                                  (57, 1, 0, b"bad"), (58, 0, 0, b"x"), (58, 1, 0, b"x"),
+                                  (58, 2, 0, b""), (58, 1, 1, b"")):
             raw(w, event, h.ticket, x, y, data)
         assert not h.preedit(w, "abc", 4)
         assert h.commit(w, "a"*131072) is None and h.commit(w, "x"*131073) is None
@@ -247,6 +248,33 @@ def refusals(scene):
         result = subprocess.run([HERE/"build/desktop", HERE/"reference/chat-black.kn", "--live"],
                                 input=pack("<5I", 56, 1, 0, 0, n)+body, capture_output=True, timeout=10)
         assert result.returncode and reason in result.stderr, result.stderr
+
+
+def history_cancel(scene):
+    for redo in (False, True):
+        with connect(scene) as w:
+            im = InputMethod(object(), Mock, Mock(), Mock(), Mock())
+            im.focus(w)
+            im.start(im.context)
+            assert im.mark.preedit(w, "old") and im.mark.cancel(w)
+            current = begin(w)
+            assert current.preedit(w, "new")
+            assert im.filter(object(), undo=redo)
+            assert prompt(w).text == "new" and current.cancel(w)
+            im.focus(None)
+        for text in ("", "変換"):
+            with connect(scene) as w:
+                im = InputMethod(object(), Mock, Mock(), Mock(), Mock())
+                im.focus(w)
+                assert begin(w).commit(w, "a")
+                im.start(im.context)
+                assert im.mark.preedit(w, text)
+                assert im.filter(object(), undo=redo)
+                assert not im.mark and w.record()[1] == b"a"
+                assert begin(w).commit(w, "b")
+                w.send(11, 2, value="z")
+                assert w.record()[1] == (b"a" if text else b"")
+                im.focus(None)
 
 
 def gtk_callbacks(scene):
@@ -328,6 +356,7 @@ if __name__ == "__main__":
         before = image(scene)
         parity(scene)
         lifecycle(scene)
+        history_cancel(scene)
         gtk_callbacks(scene)
         drawing(scene)
         scalar_marks(scene)

@@ -291,9 +291,11 @@
     }
     if key == 94 || key == 99 || key == 151 { return im_scalars(x,y,size_,count); }
     if key == 56 { return im_mark(x, y, n, 0); }
-    if x != 0 || y != 0 { return 0; }
-    if key == 57 { return im_commit(n); }
-    if key != 58 || n != 0 { return 0; }
+    if y != 0 { return 0; }
+    if key == 57 && x == 0 { return im_commit(n); }
+    if key != 58 || n != 0 || x > 1 { return 0; }
+    # Undo and redo close the typing group only for a visible mark.
+    if x == 1 && im_n > 0 { edit_run[im_row] = 0; }
     im_reset(6, 0);
     return 1;
   }

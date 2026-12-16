@@ -61,8 +61,8 @@ class Composition:
         result = _request(window, 57, self.ticket, text=text)
         return result == 2 if result else None
 
-    def cancel(self, window):
-        return window is self.owner and _request(window, 58, self.ticket) == 1
+    def cancel(self, window, *, history=False):
+        return window is self.owner and _request(window, 58, self.ticket, int(history)) == 1
 
 
 def clauses(window):
