@@ -320,6 +320,8 @@ def check_private(private, store):
     try:
         entry = private.lstat()
     except FileNotFoundError:
+        if not private.parent.is_dir():
+            raise ValueError from None
         return
     if entry.st_uid != os.getuid() or entry.st_mode != (stat.S_IFDIR | 0o700):
         raise ValueError

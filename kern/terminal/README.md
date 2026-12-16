@@ -40,7 +40,8 @@ kern/terminal/terminal.py --edit PRIVATE [--slot N] --send PROFILE /absolute/exe
 ```
 
 Choose a dedicated local directory outside the store for PRIVATE, under
-a trusted parent. Use slot 1 through 16 to resume a specific window. The
+a trusted parent that already exists. If PRIVATE exists, you must own it
+and its mode must be 0700. Use slot 1 through 16 to resume a specific window. The
 default is the first free slot, which can differ after other windows
 close. The status line shows the selected slot. A locked slot refuses
 a second writer. Reopen the same threads to see their saved drafts.

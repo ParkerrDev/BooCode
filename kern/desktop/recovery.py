@@ -1,6 +1,7 @@
 """Pipe transport for the private Kern session and its save timer."""
 from contextlib import contextmanager
 import os
+import stat
 from pathlib import Path
 from struct import pack, unpack
 import subprocess
@@ -55,8 +56,16 @@ class Recovery:
         directory = Path(directory).absolute()
         if directory.resolve().is_relative_to(scene.directory.resolve()):
             raise ValueError("Choose a private recovery directory outside the store.")
-        if directory.is_symlink() or (directory.exists() and directory.stat().st_uid != os.getuid()):
-            raise ValueError("Use a private directory owned by the current user.")
+        # Requesting a workspace ID can write to the shared store.
+        # Reject invalid paths first. The worker checks again on open.
+        try:
+            entry = directory.lstat()
+        except FileNotFoundError:
+            if not directory.parent.is_dir():
+                raise ValueError("Choose an existing parent for the private directory.") from None
+        else:
+            if entry.st_uid != os.getuid() or entry.st_mode != (stat.S_IFDIR | 0o700):
+                raise ValueError("Use a private directory you own with mode 0700.")
         result = subprocess.run([HERE / "build/store", scene.directory, "workspace-id"],
                                 capture_output=True, timeout=15)
         if result.returncode:

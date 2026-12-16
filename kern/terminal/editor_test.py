@@ -273,7 +273,10 @@ def windows(root):
 def refusal(root):
     store = synthetic(root, "failure")
     private = root / "private"
-    for folder in (store / "wrong", root / "unsafe", root / "alias"):
+    linked = root / "store-alias"
+    linked.symlink_to(store)
+    for folder in (store / "wrong", root / "unsafe", root / "alias",
+                   root / "missing-parent" / "drafts", linked / "drafts"):
         if folder.name == "unsafe":
             folder.mkdir()
             folder.chmod(0o755)
@@ -284,7 +287,7 @@ def refusal(root):
             assert w.child.stderr.read().startswith(b"Cannot edit.")
             assert not select.select([w.master], [], [], 0)[0]
         assert not (store / "sync-id").exists() and not (store / "lock").exists()
-    assert not (store / "wrong").exists()
+    assert not (store / "wrong").exists() and not (store / "drafts").exists()
     args = "--edit", private, store, "21"
     with window(root, *args) as w:
         w.screen()

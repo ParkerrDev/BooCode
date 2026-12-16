@@ -2024,6 +2024,8 @@ mode 0700 and its files with mode 0600. The files are unencrypted.
 kern/desktop/window.py --workspace /path/to/imported-store --recovery /path/to/private-editors
 ```
 
+If the recovery directory exists, you must own it and its mode must be
+0700. The desktop checks the path before requesting a workspace ID.
 The first launch creates a random `sync-id` in the store if missing.
 The title shows the first free desktop session number. Supply `--slot 2`
 to request session 2 explicitly. A busy slot or damaged snapshot stops

@@ -39,6 +39,28 @@ def refused(reason):
         raise AssertionError(f"expected {reason}")
 
 
+def rejected_directories(root):
+    scene = Workspace(copytree(ORIGINAL, root / "untouched"), editable=True)
+    public = root / "shared"
+    public.mkdir()
+    public.chmod(0o755)
+    regular = root / "file"
+    regular.write_bytes(b"")
+    alias = root / "alias"
+    alias.symlink_to(scene.directory)
+    dangling = root / "dangling"
+    dangling.symlink_to(root / "absent")
+    for path, reason in ((public, "0700"), (regular, "0700"), (dangling, "0700"),
+                         (root / "missing" / "drafts", "existing parent"),
+                         (alias / "drafts", "outside the store")):
+        for opening in (False, True):
+            with refused(reason):
+                Recovery(scene, path, opening=opening)
+            assert not (scene.directory / "sync-id").exists()
+            assert not (scene.directory / "lock").exists()
+    assert not (scene.directory / "drafts").exists() and not any(public.iterdir())
+
+
 def identities(root):
     scene = Workspace(copytree(ORIGINAL, root / "identity"), editable=True)
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -476,6 +498,7 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as fo
     wrong_envelopes()
     wrong_rows(base)
     compare_restore(base)
+    rejected_directories(base)
     identities(base)
     restart(base)
     damaged(base)
