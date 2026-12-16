@@ -306,7 +306,10 @@ fn face_metrics(n: usize, style: rune::TextStyle, out: &mut String) -> Result<us
     Ok(lists)
 }
 
-fn probe_view(_: &(), _: &mut rune::Cx<()>) -> rune::El {
+/// The state of the probe runtime, which has none.
+struct Probe;
+
+fn probe_view(_: &Probe, _: &mut rune::Cx<Probe>) -> rune::El {
     let style = rune_kit_core::MarkdownStyle::neutral(true)
         .body_font(crate::controls::BODY)
         .code_block_font(crate::controls::CODE);
@@ -317,8 +320,8 @@ fn probe_view(_: &(), _: &mut rune::Cx<()>) -> rune::El {
 
 /// A runtime with the desktop's font families, as the scenes set them.
 /// Text measured while it lives resolves faces as the scenes do.
-fn families() -> Runtime<()> {
-    let mut rt = Runtime::new((), probe_view, (400., 200.), rune::Env::new(true, 1.));
+fn families() -> Runtime<Probe> {
+    let mut rt = Runtime::new(Probe, probe_view, (400., 200.), rune::Env::new(true, 1.));
     rt.set_font_families(crate::typography::FAMILIES.0, crate::typography::FAMILIES.1);
     rt
 }
@@ -326,7 +329,7 @@ fn families() -> Runtime<()> {
 /// The height Rune gives one line of message text that holds inline code.
 /// Parley sizes such a line from the inline boxes of each run; the Kern
 /// port takes this measured height instead of modelling them.
-fn code_line(rt: &mut Runtime<()>) -> Result<f32> {
+fn code_line(rt: &mut Runtime<Probe>) -> Result<f32> {
     rt.frame(0.);
     rt.elements()
         .iter()

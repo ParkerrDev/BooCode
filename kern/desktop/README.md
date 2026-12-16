@@ -5,32 +5,37 @@ reference: it builds the window with Rune, and a reference generator freezes
 what Rune laid out for fixed sample states. The Kern window reads the same
 states and must lay out the same boxes, to the thousandth of a point.
 
-Run `./check`. It builds the Kern task and compares every box in the
-regions ported so far, for each sample scene.
+Run `./check`. It builds the Kern task and compares every box of the
+window, and the widest line of every wrapping text, for each sample scene.
 
 ## How it works
 
 `build.py` joins the fragments in `src/` into one Kern task (Kern has no
 imports yet) after the declarations in `reference/fonts.kn`, and compiles it
 with `$KERN build --io`. The task reads a state file named on its command
-line and prints one line per element: parent, role, key and the rounded box
-in 64ths of a point. `compare.py` rebuilds Rune's element paths from those
-lines and compares the boxes with the reference.
+line and prints one line per element: parent, role, key, the rounded box in
+64ths of a point and, for a wrapping text, its widest line. `compare.py`
+rebuilds Rune's element paths from those lines and compares the boxes and
+widths with the reference.
 
 | Fragment | Ported from | What it does |
 | --- | --- | --- |
 | `store.kn` | | Globals: the text arena, state tables, faces, the node arrays |
 | `forms.kn` | | Reads forms tables in text (integers, JSON strings, `~`) at run time |
 | `state.kn` | | Looks up the state tables and their cells by name |
-| `text.kn` | rune-text `measure`, `text_width` | Run widths from frozen advances and pair adjustments, greedy line breaking |
+| `text.kn` | rune-text `measure`, `text_width` | Run widths from frozen advances and pair adjustments, rich runs, greedy line breaking |
 | `tree.kn` | `rune::El` builders | The element tree in preorder arrays, setters, text styles |
-| `flex.kn` | rune-taffy (Taffy 0.15 flexbox) | Four passes over the preorder arrays in place of recursive layout |
+| `flex.kn` | rune-taffy (Taffy 0.15 flexbox) | Four passes over the preorder arrays in place of recursive layout; top margins, absolute children, columns scrolled to their end |
 | `emit.kn` | Rune element rects | Rounds each box to a 64th of a point and prints it |
 | `controls.kn` | `controls.rs` | `button`, `small`, `named`, `scroll` |
 | `identity.kn` | `identity.rs` | Monograms and provider marks |
 | `sidebar.kn` | `sidebar.rs`, `assets/brand.rs`, `grid.rs` edge | The project rail |
 | `toolbar.kn` | `view.rs` `toolbar`, `toolbar_actions`, `folder_button` | The bar above the panes |
-| `window.kn` | `view.rs` workspace, `frame.rs` | The workspace row, the main column, the window edge |
+| `markdown.kn` | rune-kit `Markdown` (the part messages use) | Paragraphs with strong and inline code runs, fenced code blocks, collapsed margins |
+| `messages.kn` | `view.rs` `bubble`, `user_bubble`, `prose`, `message_actions`; `controls.rs` `tool` | Prompts and replies with their action rows |
+| `minimap.kn` | `minimap.rs`, `minimap/controls.rs` | The turn map beside the timeline |
+| `pane.kn` | `grid.rs` `grid`, `pane_row`; `view.rs` `pane_view`, `history`, `composer`, `prompt_editor`, `prompt_tools`, `model_trigger`, `idle_send_button`, `insert_tools`; `drafts.rs` `save_for_later` | The tiles, the pane, its timeline and its composer |
+| `window.kn` | `view.rs` workspace, `frame.rs` | The workspace row, the main column, the window edge; two builds when a timeline shows |
 
 ## Reference
 
@@ -45,17 +50,33 @@ P3_KERN_REFERENCE=kern/desktop/reference cargo test -p omarchycode-desktop kern_
 | --- | --- |
 | `SCENE.kn` | The sample state as forms tables: window, palette, projects, threads, providers, panes, messages |
 | `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles |
-| `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, and the faces table |
+| `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, the faces table, and the height of a message line holding inline code |
 
 Scenes: `chat-black` and `chat-light` (1420 by 900, the sample conversation)
-and `compact-black` (680 by 640, no sidebar). The samples lay out with
-Rune's own faces: `check::open` drops its fonts guard before the first
-layout, so `fonts.kn` is measured without one as well.
+and `compact-black` (680 by 640, no sidebar). The samples lay out with the
+desktop's families (Inter, Liberation Mono) but not its bundled font:
+`check::open` drops its fonts guard before the scenes lay out. `fonts.kn`
+is measured the same way, under a runtime that sets the families
+(`rune::text::choose_families` alone does not change which mono font
+`advance` measures).
 
 Rune keeps a text run's width up to a 64th of a point less 0.001
 (`text_width`), rounds element positions and sizes to the nearest 64th, and
 lays out with flexbox defaults except that items do not shrink unless asked.
-Taffy scales a shrinking item by its inner flex basis, without padding.
+Taffy scales a shrinking item by its inner flex basis, without padding. A
+column scrolled to its end moves up by what its last child reaches past
+its bottom, counting the top padding but not the bottom one.
+
+Message text: rune-kit pads inline code with two U+202F each side, sized to
+3.5 points a side, sets code at 0.9 of the body size in the mono family and
+strong runs at weight 670. Parley sizes a line from the inline boxes of its
+runs, so a body line holding inline code is 23.797 high, not 22; the Kern
+window takes that height from `fonts.kn` (`markdown_code_line`), which the
+generator measures from a probe paragraph, instead of modelling the boxes.
+
+The turn map reads the timeline's size and the shown messages from the
+frame before (`on_layout_tx`, intersection observers). The Kern window lays
+out once without the map, reads both, and lays out again with it.
 
 ## Ported
 
@@ -64,10 +85,20 @@ Taffy scales a shrinking item by its inner flex basis, without padding.
 | Workspace row, main column, window edge | `view.rs` `workspace`, `window_header`; `frame.rs` `finish` | `./check`, 3 boxes a scene |
 | Project sidebar | `sidebar.rs`, `assets/brand.rs`, `grid.rs` `edge`, `identity.rs` | `./check`, 155 boxes in the chat scenes |
 | Toolbar | `view.rs` `toolbar`, `toolbar_actions`, `thread_controls`, `details_toggle`, `split_control`, `folder_button` | `./check`, 26 to 29 boxes a scene |
+| Tiles, one pane, timeline, composer | `grid.rs` `grid`, `pane_row`; `view.rs` `pane_view`, `history`, `composer` and its parts | `./check`, part of 98 boxes (chat) and 95 (compact) under `tiles` |
+| Messages: prompts, replies, action rows | `view.rs` `bubble`, `turn_actions`, `message_actions`, `user_bubble`, `prose`; `citations` `selectable_reply` key | `./check`, with all 8 wrapped text widths a scene |
+| Markdown in replies (subset) | rune-kit `Markdown::render` for paragraphs, `**strong**`, `` `code` `` and fenced code | `./check` |
+| Turn map | `minimap.rs` `Strip`, `with_minimap`; `minimap/controls.rs` `minimap`, `marks`, `track`, `turn_arrow` | `./check` |
 
-Not yet: the pane grid, the conversation, the composer, the
-inspector, pages and popups, hit testing and actions, rendering through
-Kern's CPU renderer, and a running window.
+All three scenes match in full: 282, 282 and 127 boxes.
+
+Not yet: split panes, tabs and pane headers, the blank draft and welcome
+views, edited and redone messages, saved work, attachments and quotes,
+markdown beyond the subset (headings, lists, quotes, links, emphasis,
+tables), the inspector, pages and popups, hit testing and actions,
+rendering through Kern's CPU renderer, and a running window. Text wraps at
+spaces only, where Rune's `wrap_anywhere` also breaks inside a word too
+wide for its line.
 
 ## Kern gaps
 
@@ -78,7 +109,9 @@ Kern's CPU renderer, and a running window.
 | No imports between Kern files | `build.py` joins fragments into one task | Open |
 | No text cells in native tables | `forms.kn` reads the state file at run time | The store agent is making forms tables native; read from its work when it lands |
 | No text shaping or font files | Advances and pairs frozen from Rune | Rune agent |
-| A reserved word used as a name (`open`, `number`, `target`, `table`, `icon`, `layout`) reports only `E03 expected a name` | Renamed | Open |
+| A reserved word used as a name (`open`, `number`, `target`, `table`, `icon`, `layout`, `close`) reports only `E03 expected a name` | Renamed | Open |
+| A procedure call standing as a statement that returns nonzero compiles, then fails at run time as `task failed (I/O, range or overflow)` with no location | Assign the result; found by bisecting with `warn` | Open |
+| Run-time failures name no procedure or line | `warn` markers in a scratch copy | Open |
 
 Design notes for Kern: a procedure called as a statement must return zero,
 so builders return 0 and leave the node in `cur` (open) or `made` (just
