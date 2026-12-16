@@ -1,34 +1,45 @@
 """Transport a detached thread search and switch via the native pane transaction."""
 from contextlib import ExitStack
-from functools import partial
 from dataclasses import dataclass
+from functools import partial
 from struct import iter_unpack, unpack_from
 import fcntl
 import os
 import weakref
-import subprocess
 
-from host import Display, HERE, Workspace, editor_transfer, staged_change
+from host import Display, HERE, NativePage, Workspace, page_bytes, editor_transfer, staged_change
 
 CHANGED = "Search changed. Search again before opening a thread."
 
 
-def request(scene, threads, query=None):
+def mode(query):
+    return "recent" if query is None else "lookup"
+
+
+def results_page(scene, threads, query, retain=None):
     if not isinstance(scene, Workspace) or not scene.editable:
         raise ValueError("Search needs a writable workspace.")
-    if (not 1 <= len(threads) <= 4 or len(set(threads)) != len(threads)
-            or not all(type(t) is int and 0 < t < 2**63 for t in threads)):
-        raise ValueError("Invalid search panes.")
-    if query is not None and (type(query) is not bytes or len(query) > 512):
-        raise ValueError("Shorten the search to 512 bytes.")
-    cmd = [HERE/"build/search", scene.directory, "search", "30" if query is None else "500",
-           *map(str, threads)]
-    result = subprocess.run(cmd, input=query or b"", capture_output=True, timeout=15)
-    if result.returncode:
-        raise ValueError(result.stderr.decode(errors="replace").strip() or "Cannot search threads.")
-    if len(result.stdout) > 786432 or not result.stdout.startswith(b"table search {\n"):
-        raise ValueError("Invalid thread results.")
-    return result.stdout
+    if not all(type(t) is int for t in threads) or (query is not None and type(query) is not bytes):
+        raise ValueError("Invalid search request.")
+    cmd = [HERE/"build/search", scene.directory, "results", mode(query), *map(str, threads)]
+    return NativePage(cmd, "Cannot search threads.", b"table search {\n", query or b"", retain)
+
+
+def request(scene, threads, query=None):
+    return results_page(scene, threads, query).read()
+
+
+def route(scene, args, data, handles=()):
+    cmd = [HERE/"build/search", scene.directory, *map(str, args)]
+    reply = page_bytes(cmd, "Cannot search threads.", data, handles=handles)
+    if not reply.endswith(b"\n") or len(reply) > 192:
+        raise ValueError(CHANGED)
+    plan = tuple(map(int, reply.split()))
+    if len(plan) == 2 and plan[0] == 29 and 1 <= plan[1] <= 4:
+        return plan
+    if 6 <= len(plan) <= 9 and plan[0] == 6:
+        return plan
+    raise ValueError(CHANGED)
 
 
 class Cell:
@@ -75,8 +86,13 @@ class Parked:
 class SearchPage(Display):
     def __init__(self, scene, source, args, query):
         self.source, self.args, self.query = source, args, query
-        self.data = request(scene, args[1:], query)
-        super().__init__(scene, page=(HERE/"catalog.kn").read_bytes() + self.data)
+        with ExitStack() as cleanup:
+            def retain(fd, start):
+                self.snapshot = cleanup.enter_context(open(f"/proc/self/fd/{fd}", "rb", buffering=0))
+                self.start = start
+
+            super().__init__(scene, page=results_page(scene, args[1:], query, retain))
+            self._cleanup.enter_context(cleanup.pop_all())
         try:
             if self.window.tree[0].key != "workspace-search" or self.window.record()[1] != (query or b""):
                 raise ValueError("Incorrect search snapshot.")
@@ -124,24 +140,38 @@ class Search:
         if (page is not self.current or source is not page.source or type(args) is not tuple
                 or len(args) != 2 or not all(type(n) is int for n in args)
                 or not 1 <= args[0] <= 500 or not 0 < args[1] < 2**63
-                or source.action(60) != ("find", page.args)
-                or page.window.record()[1] != (page.query or b"")
-                or page.window.action(60, args[0]) != ("open-thread", args)):
+                or source.action(60) != ("find", page.args)):
             raise ValueError(CHANGED)
-        slot, threads = page.args[0], page.args[1:]
-        _, target = args
-        if target not in threads and in_flight and in_flight(threads[slot-1]):
+        slot, *threads = page.args
+        sending = bool(in_flight and in_flight(threads[slot-1]))
+        action, pick = page.window.action(60, args[0], sending)
+        if pick != args or action not in ("open-thread", "sending"):
+            raise ValueError(CHANGED)
+        if action == "sending":
             raise ValueError("Undo or stop the send before replacing this pane.")
-        return partial(self._apply, page, source, threads, slot, target, recovery)
+        return partial(self._apply, page, source, pick, recovery)
 
-    def _apply(self, page, source, threads, slot, target, recovery):
-        if page is not self.current or request(self.scene, threads, page.query) != page.data:
+    def _apply(self, page, source, pick, recovery):
+        if page is not self.current:
             raise ValueError(CHANGED)
-        if target in threads:
-            source.send(29, threads.index(target)+1)
+        page.snapshot.seek(page.start)
+        fd = page.snapshot.fileno()
+        args = ("pick", mode(page.query), page.args[0], *pick, fd, *page.args[1:])
+        change = route(self.scene, args, page.query or b"", (fd,))
+        if change[0] == 29:
+            source.send(*change)
             self.current = None
             return None
-        return self.switch(source.handover(), (6, slot, target, 0, slot, *threads), recovery)
+        return self.switch(source.handover(), change, recovery)
+
+    def linked(self, panes, url, thread):
+        """Resolve a typed Markdown target against this store and current panes."""
+        if not isinstance(self.scene, Workspace) or not self.scene.editable:
+            raise ValueError("Open a writable workspace to follow a thread link.")
+        name, args = panes
+        if name != "find" or len(args) < 2 or not 1 <= args[0] < len(args):
+            raise ValueError(CHANGED)
+        return route(self.scene, ("link", args[0], thread, *args[1:]), url.encode())
 
     def switch(self, state, change, recovery):
         """Even an empty draft can have a redo history to park."""

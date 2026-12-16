@@ -1119,12 +1119,30 @@ completes. The renderer mounts 1 to 14 rows per page according to height.
 The pinned Rust panel uses a scrolling list. The keyboard selection and
 page controls here keep large lists bounded.
 
-Opening rechecks the source Window, active pane, order, current query,
-selected rank and id and the complete bounded result snapshot.
-The adapter uses `page.window.action(60, rank)` to recheck the last pick.
-Page input invalidates that pick. Clicking does not silently move the
-keyboard highlight if the switch fails. Existing
-panes focus in place. A switch uses the normal kind 6 pane transaction.
+Opening rechecks the source window and active pane. The adapter calls
+`page.window.action(60, rank, sending)` on the input thread. Page input
+invalidates the pick. The renderer checks the current query and selected
+rank. During a send it allows focus changes and refuses replacement.
+A failed switch leaves the keyboard highlight in place.
+
+The SlopLang `results` command selects 30 recent threads or up to 500
+matches after submission, including an empty query. It writes the tables
+directly into the renderer's anonymous file. The host seals the file against
+writes and resizing before opening the renderer. Each page keeps a read-only
+handle at the result offset until it closes. Closing a page or failing to
+start the renderer releases the handle.
+
+On selection the worker rewinds that handle and passes it to `pick`.
+The query travels separately on stdin. The existing `search` and `choose`
+commands still support callers using byte streams.
+Under a shared lock the reader checks pane order,
+matches the selected rank to its thread and compares every byte of the
+fresh results, including the end of the stream. The `link` command checks
+the exact Markdown URL against the existing 16-byte workspace identity
+and a live thread. It leaves imported workspaces without an identity
+unchanged. Both commands return the same kind of pane action. Action 29
+focuses a visible thread. Action 6 replaces the active pane and carries
+the previous pane order into the normal staged transaction.
 The store rechecks pane order and target existence under the write lock.
 The earlier query read and the write are separate. An edit between
 them can change a label or match, but cannot redirect the request to

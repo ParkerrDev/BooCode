@@ -1,6 +1,8 @@
 """Pipe adapter for a single long-lived Kern desktop task."""
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
+import fcntl
 import os
 from pathlib import Path
 import struct
@@ -51,6 +53,28 @@ def editor_transfer(mode, state, threads, extra=b"", *, slot=0, count=0, size=0,
     return data
 
 
+@dataclass(frozen=True)
+class NativePage:
+    command: list
+    fallback: str
+    prefix: bytes
+    body: bytes | None = field(default=None, repr=False)
+    retain: Callable[[int, int], None] | None = field(default=None, repr=False)
+
+    def read(self, output=subprocess.PIPE):
+        return page_bytes(self.command, self.fallback, self.body, output=output)
+
+
+def page_bytes(cmd, fallback, body=None, *, output=subprocess.PIPE, handles=()):
+    """Read one detached native page or report the store's refusal."""
+    stdin = subprocess.DEVNULL if body is None else None
+    result = subprocess.run(cmd, stdin=stdin, input=body, stdout=output, stderr=subprocess.PIPE,
+                            pass_fds=handles, timeout=15)
+    if result.returncode:
+        raise ValueError(result.stderr.decode(errors="replace").strip() or fallback)
+    return result.stdout
+
+
 def read_calls(scene, args):
     if not isinstance(scene, Workspace) or not scene.editable or len(args) != 4:
         raise ValueError("Select a saved reply to see its tool calls.")
@@ -79,18 +103,27 @@ def scene_file(scene, preview=None):
     # Pass the snapshot as an anonymous file, never as a named transcript.
     command = "desktop-view" if scene.editable else "workspace"
     cmd = [HERE / "build/store", scene.directory, command, *map(str, scene.threads)]
-    with os.fdopen(os.memfd_create("p3-workspace"), "wb") as state:
+    with os.fdopen(os.memfd_create("p3-workspace", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING), "wb") as state:
         state.write(layout.read_bytes())
-        state.flush()
-        if preview is None:
-            result = subprocess.run(cmd, stdout=state, stderr=subprocess.PIPE, timeout=15)
-            if result.returncode:
-                raise ValueError(result.stderr.decode(errors="replace").strip() or "Cannot load workspace.")
+        if isinstance(preview, NativePage):
+            state.write((HERE / "catalog.kn").read_bytes())
+            state.flush()
+            start = state.tell()
+            preview.read(state)
+            if os.pread(state.fileno(), len(preview.prefix), start) != preview.prefix:
+                raise ValueError(preview.fallback)
+        elif preview is None:
+            state.flush()
+            page_bytes(cmd, "Cannot load workspace.", output=state)
         else:
             state.write(preview)
             state.flush()
         if state.tell() >= 1048576:
             raise ValueError("Workspace exceeds the desktop text limit. Open fewer threads.")
+        if isinstance(preview, NativePage) and preview.retain is not None:
+            seals = fcntl.F_SEAL_WRITE | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SEAL
+            fcntl.fcntl(state, fcntl.F_ADD_SEALS, seals)
+            preview.retain(state.fileno(), start)
         yield Path(f"/proc/self/fd/{state.fileno()}"), (state.fileno(),)
 
 

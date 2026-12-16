@@ -1,5 +1,7 @@
 """Exercise the compiled reader, Search page and staged pane replacement offscreen."""
 from contextlib import closing, contextmanager
+import fcntl
+import os
 from pathlib import Path
 from struct import pack_into
 import subprocess
@@ -7,13 +9,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from catalog_test import paint
-from host import Display, HERE, connect, staged_change
+from host import Display, HERE, connect, scene_file, staged_change
 from panes_test import check_order, click, editors, fixture, image, point, store
 from recovery import Recovery
 from search import Search, request
 from transfer_test import materialize, split_state
-from window import replace_workspace
 from search_reference import REFERENCE, cases
+from window import replace_workspace
 from forms.storage import decode, encode
 from forms.table import Table, parse
 
@@ -54,6 +56,9 @@ def reference(scene):
         task = subprocess.run([HERE/"build/search", scene.directory, "search", "500", "2", "11"],
                               input=bad, capture_output=True, timeout=10)
         assert task.returncode and not task.stdout and b"512" in task.stderr
+        refuse(request, scene, (2, 11), bad)
+    for panes in ((), (2, 2), (11, 2), (0, 11), (2, 2**63), (2, 11, 1, 3, 4)):
+        refuse(request, scene, panes)
     assert image(scene) == before
 
 
@@ -176,14 +181,14 @@ def navigation(scene):
     assert image(scene) == before
 
 
-def choose(search, source, thread, recovery=None):
+def choose(search, source, thread, recovery=None, in_flight=None):
     with closing(submit(search, source, "")) as page:
         w = page.window
         for _ in range(60):
             if thread in visible(w):
                 name, args = click(w, f"thread-{thread}")
                 assert name == "open-thread"
-                return search.apply(page, source, args, recovery)
+                return search.prepare(page, source, args, recovery, in_flight)()
             move(w, w.action(64))
     raise AssertionError(thread)
 
@@ -195,7 +200,7 @@ def switching(scene):
         source.send(0, 1)
         first = split_state(source.handover(), (2, 11))[2]
         before = image(scene)
-        assert choose(search, source, 11) is None
+        assert choose(search, source, 11, in_flight=lambda t: t == 2) is None
         assert source.active == 2 and image(scene) == before
         source.send(14, value="other")
         source.send(11, 2, value="z")
@@ -262,6 +267,8 @@ def desktop_switch(scene):
         before = image(scene)
         with closing(search.load(source, source.action(60)[1], None)) as page:
             args = click(page.window, "thread-60")[1]
+            assert page.window.action(60, args[0], 2) == ("ignore", ())
+            assert page.window.action(60, args[0], 1) == ("sending", args)
             refuse(search.prepare, page, source, args, None, lambda thread: thread == 2)
             assert image(scene) == before and source.handover() == state
             abandoned = search.prepare(page, source, args)
@@ -369,6 +376,67 @@ def races(scene):
         assert source.handover() == state and not search.parked
 
 
+def routes(scene):
+    def run(args, data, expected=None, handles=()):
+        result = subprocess.run([HERE/"build/search", scene.directory, *map(str, args)],
+                                input=data, capture_output=True, timeout=10, pass_fds=handles)
+        if expected is None:
+            assert result.returncode and not result.stdout and result.stderr, args
+        else:
+            assert not result.returncode and not result.stderr, (args, result.stderr)
+            assert result.stdout == (" ".join(map(str, expected))+"\n").encode(), args
+
+    def pick(mode, active, rank, target, order, query, page, expected=None):
+        with os.fdopen(os.memfd_create("search-test"), "w+b") as snapshot:
+            snapshot.write(page)
+            snapshot.seek(0)
+            fd = snapshot.fileno()
+            run(("pick", mode, active, rank, target, fd, *order), query, expected, (fd,))
+
+    # An imported workspace with no identity must stay that way.
+    before = image(scene)
+    run(("link", 1, 60, 2, 11), b"p3code://thread/"+b"0"*32+b"/60")
+    assert image(scene) == before
+    prefix = b"p3code://thread/"+store(scene, "workspace-id").strip()+b"/"
+    count = 0
+    for size in range(1, 5):
+        order = (59, 58, 57, 56)[:size]
+        store(scene, "save-layout", *order)
+        before = image(scene)
+        snapshot = request(scene, order)
+        for active in range(1, size+1):
+            for target in (*order, 60):
+                expected = ((29, order.index(target)+1) if target in order
+                            else (6, active, target, 0, active, *order))
+                run(("link", active, target, *order), prefix+str(target).encode(), expected)
+                run(("choose", 30, active, 61-target, target, 0, *order), snapshot, expected)
+                pick("recent", active, 61-target, target, order, b"", snapshot, expected)
+                count += 3
+        assert image(scene) == before
+    for query in (b"", "  Ünïcode  ".encode(), b" "*512):
+        page = request(scene, order, query)
+        rank = len(results(page))
+        target = results(page)[-1][0]
+        args = ("choose", 500, 4, rank, target, len(query), *order)
+        expected = (29, order.index(target)+1) if target in order else (6, 4, target, 0, 4, *order)
+        run(args, query+page, expected)
+        pick("lookup", 4, rank, target, order, query, page, expected)
+        pick("recent", 4, rank, target, order, query, page)
+        pick("unknown", 4, rank, target, order, query, page)
+        for bad in (page[:-1], page+b"!", page.replace(b"table", b"Table", 1)):
+            run(args, query+bad)
+            pick("lookup", 4, rank, target, order, query, bad)
+    for active, rank, target in ((0, 1, 60), (5, 1, 60), (1, 0, 60), (1, 1, 59), (1, 31, 30)):
+        run(("choose", 30, active, rank, target, 0, *order), snapshot)
+    for url in (prefix+b"060", prefix+b"59", prefix+b"60\n", prefix+b"60\0", prefix[:-2]+b"z/60"):
+        run(("link", 1, 60, *order), url)
+    run(("link", 1, 9999, *order), prefix+b"9999")
+    run(("link", 1, 60, *reversed(order)), prefix+b"60")
+    run(("choose", 30, 1, 1, 60, 0, *reversed(order)), snapshot)
+    assert image(scene) == before
+    print("search:", count, "focus and replacement routes, query bounds and stale snapshots")
+
+
 def malformed(scene):
     data = request(scene, (2, 11))
     rows = data.splitlines(keepends=True)
@@ -382,6 +450,37 @@ def malformed(scene):
     path.write_bytes(encode(Table(table.columns, table.rows+extra)))
     assert [row[0] for row in results(request(scene, (2, 11), b""))] == list(range(4700, 4200, -1))
     assert not results(request(scene, (2, 11), b"alpha search"))
+    # The last visible hit can be beyond one comparison buffer.
+    large = tuple((n, 1, None, "t"*256, "Codex", "idle", None) for n in range(61, 561))
+    path.write_bytes(encode(Table(table.columns, table.rows+large)))
+    page = request(scene, (2, 11), b"")
+    assert len(page) > 131072
+    cmd = [HERE/"build/search", scene.directory, "choose", "500", "2", "500", "61", "0", "2", "11"]
+    assert subprocess.check_output(cmd, input=page, timeout=10) == b"6 2 61 0 2 2 11\n"
+    bad = subprocess.run(cmd, input=page[:-2]+b"!\n", capture_output=True, timeout=10)
+    assert bad.returncode and not bad.stdout
+    with connect(scene) as source:
+        search = Search(scene)
+        with closing(search.load(source, source.action(60)[1], b"")) as current:
+            fd = current.snapshot.fileno()
+            seals = fcntl.F_SEAL_WRITE | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW
+            assert fcntl.fcntl(fd, fcntl.F_GET_SEALS) & seals == seals
+            assert os.pread(fd, len(page)+1, current.start) == page
+            cmd[2:8] = ["pick", "lookup", "2", "500", "61", str(fd)]
+            current.snapshot.seek(current.start)
+            assert subprocess.check_output(cmd, input=b"", pass_fds=(fd,), timeout=10) == b"6 2 61 0 2 2 11\n"
+        assert current.snapshot.closed
+        # Failure after retaining the file must release it even if the renderer never starts.
+        retained = []
+
+        def reject(display, scene, *, page):
+            with scene_file(scene, page):
+                retained.append(display.snapshot)
+                raise ValueError("renderer refused")
+
+        with patch.object(Display, "__init__", reject):
+            refuse(search.load, source, source.action(60)[1], b"")
+        assert len(retained) == 1 and retained[0].closed
     path.write_bytes(b"damaged")
     refuse(request, scene, (2, 11))
 
@@ -390,6 +489,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         root = Path(directory)
         scene = fixture(root, "workspace")
+        routes(fixture(root, "routes"))
         reference(scene)
         navigation(scene)
         switching(scene)

@@ -47,7 +47,7 @@ def compare(root):
         calls = [
             (methods[0], [rust, "find", query.decode()], b""),
             (methods[1], [HERE / "build/store", directory, "find", query.decode()], b""),
-            (methods[2], [HERE / "build/search", directory, "search", "500", "2", "11"], query),
+            (methods[2], [HERE / "build/search", directory, "results", "lookup", "2", "11"], query),
         ]
         # Rotate the first process and reverse order on alternate passes.
         for n in range(WARMUP + SAMPLES if key in groups else 1):

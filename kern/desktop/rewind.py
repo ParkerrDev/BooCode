@@ -3,7 +3,7 @@ from contextlib import ExitStack, contextmanager
 from struct import pack
 import subprocess
 
-from host import Display, HERE, Workspace, deadline, editor_transfer
+from host import Display, HERE, Workspace, page_bytes, deadline, editor_transfer
 
 CHANGED = "Rewind changed. Review the latest turn again."
 INTERRUPTED = "Rewind interrupted. Reload to check the workspace."
@@ -21,12 +21,10 @@ def command(scene, verb, args):
 
 
 def review(scene, args):
-    result = subprocess.run(command(scene, "review", args), input=b"", capture_output=True, timeout=15)
-    if result.returncode:
-        raise ValueError(result.stderr.decode(errors="replace").strip() or CHANGED)
-    if not result.stdout.startswith(b"table rewind {\n") or len(result.stdout) > 790528:
+    data = page_bytes(command(scene, "review", args), CHANGED, b"")
+    if not data.startswith(b"table rewind {\n") or len(data) > 790528:
         raise ValueError("Invalid rewind review.")
-    return result.stdout
+    return data
 
 
 @contextmanager

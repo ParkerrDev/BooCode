@@ -1,5 +1,6 @@
 """Compose a private search reader from the store's actual find command."""
 import os
+import sys
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -30,8 +31,12 @@ def source():
         ("  var dir_n;", fields),
         ("  proc main() {", command),
         ("    # Decide the command before anything reuses want.",
+         '    if is(want,c,"link") { return search_link(); }\n'
+         '    if is(want,c,"choose") { return search_read(8,0); }\n'
+         '    if is(want,c,"results") { return search_read(4,1); }\n'
+         '    if is(want,c,"pick") { return search_read(8,1); }\n'
          '    if !is(want,c,"search") { fail("Expected a workspace search."); }\n'
-         '    if argc()>=3 { return search_read(); }'),
+         '    if argc()>=3 { return search_read(4,0); }'),
     ):
         if task.count(marker) != 1:
             raise ValueError("Store entry changed at " + marker)
@@ -44,5 +49,5 @@ if __name__ == "__main__":
         path = Path(root)/"search.kn"
         path.write_text(source())
         subprocess.run([os.environ["KERN"], "build", path, "--io", "--files",
-                        "--include", os.environ["KERN_TREE"], "-o", HERE/"build/search"],
+                        "--include", os.environ["KERN_TREE"], "-o", Path(sys.argv[1]) if len(sys.argv)>1 else HERE/"build/search"],
                        check=True, timeout=90)
