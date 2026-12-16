@@ -12,9 +12,9 @@ table palette {
 }
 
 table projects {
-  id name
-  1 "Harbor"
-  2 "Atlas"
+  id name folded
+  1 "Harbor" 0
+  2 "Atlas" 0
 }
 
 table threads {

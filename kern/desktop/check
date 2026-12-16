@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Build the Kern desktop window and compare its whole layout, the width of
 # every wrapping text and its rect paint records with what Rune laid out and
-# painted for each frozen sample. Two of Rune's rects a scene, the inline
-# code backgrounds, are not drawn yet.
+# painted for each frozen sample, and for the samples pressed once, after
+# the press. Two of Rune's rects a scene, the inline code backgrounds, are
+# not drawn yet.
 # With P3_KERN_FRAMES set to the folder desktop/src/samples/kern_reference.rs
 # wrote, also draw each sample's Rune instances through Kern's CPU renderer
 # in linear light and require every pixel within 2 of Rune's GPU frame.
@@ -12,7 +13,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
 python3 build.py
 status=0
-for scene in chat-black chat-light compact-black; do
+for scene in chat-black chat-light compact-black press-sidebar press-fold; do
   python3 compare.py build/desktop "reference/$scene.kn" "reference/$scene.boxes.kn" \
     --rects "reference/$scene.rects.kn" --undrawn 2 || status=1
 done

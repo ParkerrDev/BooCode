@@ -107,9 +107,10 @@ fn texts(rt: &Runtime<Studio>) -> Result<String> {
 }
 
 fn projects_and_threads(s: &Studio, out: &mut String) -> Result<()> {
-    out.push_str("table projects {\n  id name\n");
+    out.push_str("table projects {\n  id name folded\n");
     for p in &s.data.overview.projects {
-        writeln!(out, "  {} {}", p.id, cell(Some(&p.name))?)?;
+        let folded = i64::from(s.collapsed.contains(&p.id));
+        writeln!(out, "  {} {} {folded}", p.id, cell(Some(&p.name))?)?;
     }
     out.push_str("}\n\ntable threads {\n  id project title provider model status\n");
     for t in &s.data.overview.threads {
@@ -328,6 +329,56 @@ fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
     linear(dir, name, theme, size)
 }
 
+/// A press at the middle of the element keyed `key` in a sample: the state
+/// before it with the point in a `press` table, and what Rune laid out and
+/// painted after it. The pointer leaves before the frame, so nothing hovers.
+fn pressed(dir: &Path, name: &str, theme: &str, size: (u32, u32), key: &str) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (_store, _ids) = fixture(&root, theme)?;
+    let points = (
+        f32::from(u16::try_from(size.0)?),
+        f32::from(u16::try_from(size.1)?),
+    );
+    let mut rt = conversation(&root, points)?;
+    rt.settle_all();
+    rt.frame(0.);
+    let [x, y, w, h] = rt
+        .elements()
+        .iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .context("no element has the key to press")?
+        .rect;
+    let (px, py) = (x + w / 2., y + h / 2.);
+    let head = format!(
+        "# The {name} sample, theme {theme}, frozen from the Rust desktop by\n\
+         # desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.\n\
+         # The state before a press at the middle of {key}; the boxes after it.\n\n"
+    );
+    let state_before = state(&rt, points, theme)?;
+    // A frame after each event, as a window would draw, then time for every
+    // transition to finish.
+    rt.pointer_move(px, py);
+    rt.frame(0.1);
+    rt.pointer_down(px, py);
+    rt.frame(0.2);
+    rt.pointer_up(px, py);
+    rt.frame(0.3);
+    rt.pointer_leave();
+    rt.frame(0.4);
+    rt.settle_all();
+    rt.frame(5.);
+    rt.settle_all();
+    rt.frame(10.);
+    let press = format!("\ntable press {{\n  x y\n  {} {}\n}}\n", milli(px), milli(py));
+    std::fs::write(dir.join(format!("{name}.kn")), head.clone() + &state_before + &press)?;
+    std::fs::write(dir.join(format!("{name}.rects.kn")), head.clone() + &rects(&rt)?)?;
+    std::fs::write(
+        dir.join(format!("{name}.boxes.kn")),
+        head + &boxes(&rt)? + &texts(&rt)? + &hits(&rt, size)?,
+    )?;
+    Ok(())
+}
+
 /// The same scene blended in linear light, the only way Kern's CPU renderer
 /// blends, to tell its differences from the blending's. A fresh runtime, so
 /// its renderer uploads the atlases again.
@@ -357,7 +408,9 @@ fn kern_reference() -> Result<()> {
     std::env::set_current_dir(work.path())?;
     scene(&dir, "chat-black", "black", (1420, 900))?;
     scene(&dir, "chat-light", "light", (1420, 900))?;
-    scene(&dir, "compact-black", "black", (680, 640))
+    scene(&dir, "compact-black", "black", (680, 640))?;
+    pressed(&dir, "press-sidebar", "black", (1420, 900), "sidebar")?;
+    pressed(&dir, "press-fold", "black", (1420, 900), "fold-1")
 }
 
 /// Faces the Kern window measures text in: (size, weight, mono). The samples

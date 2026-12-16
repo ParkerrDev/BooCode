@@ -43,18 +43,28 @@
     return lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
   }
 
-  proc main() {
-    load_faces();
-    read_file(1);
-    state_tables();
-    palette();
-    base_ap = ap;
+  # The view built and laid out, twice when the conversation's timeline
+  # needs its own measured size (the minimap reads it).
+  proc view() {
     build();
     if tl_node >= 0 {
       tl_w = nfw[tl_node];
       tl_h = nfh[tl_node];
       observe();
       build();
+    }
+    return 0;
+  }
+
+  proc main() {
+    load_faces();
+    read_file(1);
+    state_tables();
+    palette();
+    base_ap = ap;
+    view();
+    if press() == 1 {
+      view();
     }
     emit();
     paint();

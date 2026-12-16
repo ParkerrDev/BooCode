@@ -208,21 +208,25 @@
     scroll(put(ar, ap, "project-list"));
     gap(cur, 2);
     let idc = column(st_projects, put(name, 0, "id"));
+    let fc = column(st_projects, put(name, 0, "folded"));
     let pc = column(st_threads, put(name, 0, "project"));
     var p = 0;
     while p < tb_rows[st_projects] {
       let id = int_cell(st_projects, p, idc);
       project_row(p);
-      var t = 0;
-      while t < tb_rows[st_threads] {
-        if int_cell(st_threads, t, pc) == id {
-          thread_row(t);
+      # A folded project shows its row only.
+      if int_cell(st_projects, p, fc) == 0 {
+        var t = 0;
+        while t < tb_rows[st_threads] {
+          if int_cell(st_threads, t, pc) == id {
+            thread_row(t);
+          }
+          t = t + 1;
         }
-        t = t + 1;
+        leaf(0);
+        keyed(made, putnum(ar, put(ar, ap, "project-gap-"), id));
+        height(made, 7);
       }
-      leaf(0);
-      keyed(made, putnum(ar, put(ar, ap, "project-gap-"), id));
-      height(made, 7);
       p = p + 1;
     }
     up();

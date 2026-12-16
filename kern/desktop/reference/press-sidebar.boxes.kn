@@ -1,0 +1,733 @@
+# The press-sidebar sample, theme black, frozen from the Rust desktop by
+# desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.
+# The state before a press at the middle of sidebar; the boxes after it.
+
+table boxes {
+  n path key role x y w h opacity text
+  0 "workspace" "workspace" "group" 0 0 1420000 900000 1000 ~
+  1 "workspace/main" "main" "group" 0 0 1420000 900000 1000 ~
+  2 "workspace/main/toolbar" "toolbar" "group" 0 0 1420000 52000 1000 ~
+  3 "workspace/main/toolbar/sidebar" "sidebar" "button" 14000 10000 32000 32000 1000 ~
+  4 "workspace/main/toolbar/sidebar/#0" ~ "icon" 21500 17500 17000 17000 1000 ~
+  5 "workspace/main/toolbar/folder" "folder" "button" 50000 9000 92531 34000 1000 ~
+  6 "workspace/main/toolbar/folder/#0" ~ "group" 59000 16000 20000 20000 1000 ~
+  7 "workspace/main/toolbar/folder/#0/#0" ~ "text" 61781 19875 14438 12250 1000 "HA"
+  8 "workspace/main/toolbar/folder/#1" ~ "text" 87000 17250 46531 17500 1000 "Harbor"
+  9 "workspace/main/toolbar/#2" ~ "text" 146531 17250 5047 17500 1000 "/"
+  10 "workspace/main/toolbar/#3" ~ "text" 155578 17250 181391 17500 1000 "Restore the last workspace"
+  11 "workspace/main/toolbar/tree-1" "tree-1" "button" 340969 10000 32000 32000 1000 ~
+  12 "workspace/main/toolbar/tree-1/#0" ~ "icon" 348469 17500 17000 17000 1000 ~
+  13 "workspace/main/toolbar/#5" ~ "group" 376969 26000 568734 0 1000 ~
+  14 "workspace/main/toolbar/new-bar" "new-bar" "button" 949703 10000 32000 32000 1000 ~
+  15 "workspace/main/toolbar/new-bar/#0" ~ "icon" 957203 17500 17000 17000 1000 ~
+  16 "workspace/main/toolbar/settings-bar" "settings-bar" "button" 985703 10000 32000 32000 1000 ~
+  17 "workspace/main/toolbar/settings-bar/#0" ~ "icon" 993203 17500 17000 17000 1000 ~
+  18 "workspace/main/toolbar/find-in-thread" "find-in-thread" "button" 1021703 10000 32000 32000 1000 ~
+  19 "workspace/main/toolbar/find-in-thread/#0" ~ "icon" 1029203 17500 17000 17000 1000 ~
+  20 "workspace/main/toolbar/delegate" "delegate" "button" 1057703 10000 32000 32000 1000 ~
+  21 "workspace/main/toolbar/delegate/#0" ~ "icon" 1065203 17500 17000 17000 1000 ~
+  22 "workspace/main/toolbar/changes" "changes" "button" 1093703 10000 32000 32000 1000 ~
+  23 "workspace/main/toolbar/changes/#0" ~ "icon" 1101203 17500 17000 17000 1000 ~
+  24 "workspace/main/toolbar/github" "github" "button" 1129703 9000 128375 34000 1000 ~
+  25 "workspace/main/toolbar/github/#0" ~ "icon" 1138703 17500 17000 17000 1000 ~
+  26 "workspace/main/toolbar/github/#1" ~ "text" 1163703 17250 85375 17500 1000 "Pull requests"
+  27 "workspace/main/toolbar/reload" "reload" "button" 1262078 10000 32000 32000 1000 ~
+  28 "workspace/main/toolbar/reload/#0" ~ "icon" 1269578 17500 17000 17000 1000 ~
+  29 "workspace/main/toolbar/split" "split" "button" 1298078 9000 71922 34000 1000 ~
+  30 "workspace/main/toolbar/split/#0" ~ "icon" 1307078 17500 17000 17000 1000 ~
+  31 "workspace/main/toolbar/split/#1" ~ "text" 1332078 17250 28922 17500 1000 "Split"
+  32 "workspace/main/toolbar/inspector" "inspector" "button" 1374000 10000 32000 32000 1000 ~
+  33 "workspace/main/toolbar/inspector/#0" ~ "icon" 1381500 17500 17000 17000 1000 ~
+  34 "workspace/main/tiles" "tiles" "group" 0 52000 1420000 848000 1000 ~
+  35 "workspace/main/tiles/row-0" "row-0" "group" 10000 61000 1400000 830000 1000 ~
+  36 "workspace/main/tiles/row-0/pane-1" "pane-1" "group" 10000 61000 1400000 830000 1000 ~
+  37 "workspace/main/tiles/row-0/pane-1/timeline-8" "timeline-8" "group" 10000 61000 1400000 682000 1000 ~
+  38 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation" "thread-8/conversation" "group" 10000 61000 1400000 682000 1000 ~
+  39 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1" "message-1" "group" 305000 73000 810000 76000 1000 ~
+  40 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#0" ~ "group" 305000 73000 810000 44000 1000 ~
+  41 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#0/#0" ~ "group" 631359 73000 28000 44000 1000 ~
+  42 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#0/#1" ~ "group" 659359 73000 455641 44000 1000 ~
+  43 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#0/#1/#0" ~ "text" 675359 84000 423641 22000 1000 "Can we reopen the last workspace without losing unsent drafts?"
+  44 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1" ~ "group" 305000 123000 810000 26000 1000 ~
+  45 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#0" ~ "group" 305000 136000 718000 0 1000 ~
+  46 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1" ~ "group" 1027000 124000 88000 24000 0 ~
+  47 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/edit-1" "edit-1" "button" 1027000 124000 28000 24000 0 ~
+  48 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/edit-1/#0" ~ "icon" 1035000 130000 12000 12000 0 ~
+  49 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/copy-1" "copy-1" "button" 1057000 124000 28000 24000 0 ~
+  50 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/copy-1/#0" ~ "icon" 1065000 130000 12000 12000 0 ~
+  51 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/fork-1" "fork-1" "button" 1087000 124000 28000 24000 0 ~
+  52 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/fork-1/#0" ~ "icon" 1095000 130000 12000 12000 0 ~
+  53 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2" "message-2" "group" 305000 167000 810000 107797 1000 ~
+  54 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#0" ~ "group" 305000 167000 810000 26000 1000 ~
+  55 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#0/#0" ~ "icon" 305000 172000 16000 16000 1000 ~
+  56 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#0/#1" ~ "text" 327000 171250 47047 17500 1000 "Claude"
+  57 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/response-2" "response-2" "group" 305000 199000 810000 45797 1000 ~
+  58 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/response-2/#0" ~ "group" 305000 199000 810000 45797 1000 ~
+  59 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/response-2/#0/b0" "b0" "text" 305000 199000 810000 45797 1000 "Yes. The window already remembers its open projects, but the composer only keeps its text in memory. I’ll save each draft alongside its pane in ⁦  ⁦workspace.json⁩  ⁩."
+  60 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2" ~ "group" 305000 250797 810000 24000 0 ~
+  61 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/copy-2" "copy-2" "button" 305000 250797 28000 24000 0 ~
+  62 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/copy-2/#0" ~ "icon" 313000 256797 12000 12000 0 ~
+  63 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/fork-2" "fork-2" "button" 335000 250797 28000 24000 0 ~
+  64 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/fork-2/#0" ~ "icon" 343000 256797 12000 12000 0 ~
+  65 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/reply-2" "reply-2" "button" 365000 250797 28000 24000 0 ~
+  66 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/reply-2/#0" ~ "icon" 373000 256797 12000 12000 0 ~
+  67 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/edit-2" "edit-2" "button" 395000 250797 28000 24000 0 ~
+  68 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/edit-2/#0" ~ "icon" 403000 256797 12000 12000 0 ~
+  69 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3" "message-3" "group" 305000 292797 810000 76000 1000 ~
+  70 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#0" ~ "group" 305000 292797 810000 44000 1000 ~
+  71 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#0/#0" ~ "group" 617406 292797 28000 44000 1000 ~
+  72 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#0/#1" ~ "group" 645406 292797 469594 44000 1000 ~
+  73 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#0/#1/#0" ~ "text" 661406 303797 437594 22000 1000 "Keep the cursor position too. Add a regression test for split panes."
+  74 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1" ~ "group" 305000 342797 810000 26000 1000 ~
+  75 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#0" ~ "group" 305000 355797 718000 0 1000 ~
+  76 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1" ~ "group" 1027000 343797 88000 24000 0 ~
+  77 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/edit-3" "edit-3" "button" 1027000 343797 28000 24000 0 ~
+  78 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/edit-3/#0" ~ "icon" 1035000 349797 12000 12000 0 ~
+  79 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/copy-3" "copy-3" "button" 1057000 343797 28000 24000 0 ~
+  80 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/copy-3/#0" ~ "icon" 1065000 349797 12000 12000 0 ~
+  81 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/fork-3" "fork-3" "button" 1087000 343797 28000 24000 0 ~
+  82 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/fork-3/#0" ~ "icon" 1095000 349797 12000 12000 0 ~
+  83 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4" "message-4" "group" 305000 386797 810000 265797 1000 ~
+  84 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#0" ~ "group" 305000 386797 810000 26000 1000 ~
+  85 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#0/#0" ~ "icon" 305000 391797 16000 16000 1000 ~
+  86 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#0/#1" ~ "text" 327000 391047 47047 17500 1000 "Claude"
+  87 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4" "response-4" "group" 305000 418797 810000 203797 1000 ~
+  88 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0" ~ "group" 305000 418797 810000 203797 1000 ~
+  89 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0/b0" "b0" "text" 305000 418797 810000 22000 1000 "Done. Each pane now restores its draft, cursor and selection independently."
+  90 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0/b1" "b1" "text" 305000 452797 810000 45797 1000 "I updated ⁦  ⁦session.rs⁩  ⁩ to save the selection with the text. Older workspaces still open with the cursor at the end of the draft."
+  91 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0/b2" "b2" "code" 305000 510594 810000 66000 1000 ~
+  92 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0/b2/#0" ~ "text" 318000 523594 784000 40000 1000 "let mut draft = TextEdit::new(saved.text);\ndraft.set_selection(saved.anchor, saved.cursor);"
+  93 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0/b3" "b3" "text" 305000 600594 810000 22000 1000 "The regression test reopens two panes with different drafts and checks both selections."
+  94 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2" ~ "group" 305000 628594 810000 24000 1000 ~
+  95 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/copy-4" "copy-4" "button" 305000 628594 28000 24000 1000 ~
+  96 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/copy-4/#0" ~ "icon" 313000 634594 12000 12000 1000 ~
+  97 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/fork-4" "fork-4" "button" 335000 628594 28000 24000 1000 ~
+  98 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/fork-4/#0" ~ "icon" 343000 634594 12000 12000 1000 ~
+  99 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/reply-4" "reply-4" "button" 365000 628594 28000 24000 1000 ~
+  100 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/reply-4/#0" ~ "icon" 373000 634594 12000 12000 1000 ~
+  101 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/edit-4" "edit-4" "button" 395000 628594 28000 24000 1000 ~
+  102 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/edit-4/#0" ~ "icon" 403000 634594 12000 12000 1000 ~
+  103 "workspace/main/tiles/row-0/pane-1/timeline-8/turn-map-8" "turn-map-8" "group" 42000 393000 40000 18000 1000 ~
+  104 "workspace/main/tiles/row-0/pane-1/timeline-8/turn-map-8/turns" "turns" "slider" 42000 393000 40000 18000 1000 ~
+  105 "workspace/main/tiles/row-0/pane-1/timeline-8/turn-map-8/turns/#0" ~ "group" 42000 398000 24000 8000 1000 ~
+  106 "workspace/main/tiles/row-0/pane-1/timeline-8/turn-map-8/turns/#0/tick-0" "tick-0" "group" 42000 397000 8000 2000 1000 ~
+  107 "workspace/main/tiles/row-0/pane-1/timeline-8/turn-map-8/turns/#0/tick-1" "tick-1" "group" 42000 405000 8000 2000 1000 ~
+  108 "workspace/main/tiles/row-0/pane-1/#1" ~ "group" 10000 743000 1400000 148000 1000 ~
+  109 "workspace/main/tiles/row-0/pane-1/#1/#0" ~ "group" 305000 759000 810000 116000 1000 ~
+  110 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Finput" "pane-1/input" "group" 317000 771000 786000 42000 1000 ~
+  111 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Finput/#!pane-1%2Fprompt" "pane-1/prompt" "textbox" 323000 771000 774000 22000 1000 ""
+  112 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools" "pane-1/tools" "group" 317000 829000 786000 34000 1000 ~
+  113 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fattach" "pane-1/attach" "button" 317000 830000 32000 32000 1000 ~
+  114 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fattach/#0" ~ "icon" 324500 837500 17000 17000 1000 ~
+  115 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fpath" "pane-1/path" "button" 352000 830000 32000 32000 1000 ~
+  116 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fpath/#0" ~ "icon" 359500 837500 17000 17000 1000 ~
+  117 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fprompts" "pane-1/prompts" "button" 387000 830000 32000 32000 1000 ~
+  118 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fprompts/#0" ~ "icon" 394500 837500 17000 17000 1000 ~
+  119 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Factions" "pane-1/actions" "button" 422000 830000 32000 32000 1000 ~
+  120 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Factions/#0" ~ "icon" 429500 837500 17000 17000 1000 ~
+  121 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsave-draft" "pane-1/save-draft" "button" 457000 830000 32000 32000 1000 ~
+  122 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsave-draft/#0" ~ "icon" 464500 837500 17000 17000 1000 ~
+  123 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#5" ~ "group" 492000 846000 406469 0 1000 ~
+  124 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fmodel" "pane-1/model" "button" 901469 830000 32000 32000 1000 ~
+  125 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fmodel/#0" ~ "icon" 908969 837500 17000 17000 1000 ~
+  126 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders" "pane-1/providers" "button" 936469 829000 131531 34000 1000 ~
+  127 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders/#0" ~ "icon" 945469 838000 16000 16000 1000 ~
+  128 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders/#1" ~ "text" 967469 837250 71531 17500 1000 "Sonnet 4.6"
+  129 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders/#2" ~ "icon" 1045000 839000 14000 14000 1000 ~
+  130 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsend" "pane-1/send" "button" 1071000 830000 32000 32000 1000 ~
+  131 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsend/#0" ~ "icon" 1077500 836500 19000 19000 1000 ~
+  132 "workspace/window-edge" "window-edge" "group" 0 0 1420000 900000 1000 ~
+}
+
+table texts {
+  n family size weight line tracking tw th truncate wrap
+  7 "Inter" 9800 700000 12250 0 14438 12250 1 0
+  8 "Inter" 14000 500000 17500 0 46531 17500 1 0
+  9 "Inter" 14000 400000 17500 0 5047 17500 0 0
+  10 "Inter" 14000 500000 17500 0 181391 17500 1 0
+  26 "Inter" 14000 400000 17500 0 85375 17500 0 0
+  31 "Inter" 14000 400000 17500 0 28922 17500 0 0
+  43 "Inter" 14000 400000 22000 0 423641 22000 0 1
+  56 "Inter" 14000 500000 17500 0 47047 17500 1 0
+  59 "Inter" 14000 400000 22000 0 808328 45797 0 1
+  73 "Inter" 14000 400000 22000 0 437594 22000 0 1
+  86 "Inter" 14000 500000 17500 0 47047 17500 1 0
+  89 "Inter" 14000 400000 22000 0 504922 22000 0 1
+  90 "Inter" 14000 400000 22000 0 781797 45797 0 1
+  92 "Liberation Mono" 13000 400000 20000 0 374469 40000 0 1
+  93 "Inter" 14000 400000 22000 0 580625 22000 0 1
+  111 "Inter" 14000 400000 22000 0 0 22000 0 1
+  128 "Inter" 14000 400000 17500 0 71531 17500 1 0
+}
+
+table hits {
+  y x count n
+  4 4 177 2
+  12 4 2 2
+  12 20 4 3
+  12 52 12 5
+  12 148 25 2
+  12 348 4 11
+  12 380 72 2
+  12 956 4 14
+  12 988 4 16
+  12 1020 1 2
+  12 1028 4 18
+  12 1060 4 20
+  12 1092 1 2
+  12 1100 4 22
+  12 1132 16 24
+  12 1260 1 2
+  12 1268 4 27
+  12 1300 9 29
+  12 1372 1 2
+  12 1380 4 32
+  12 1412 1 2
+  20 4 2 2
+  20 20 4 3
+  20 52 12 5
+  20 148 25 2
+  20 348 4 11
+  20 380 72 2
+  20 956 4 14
+  20 988 4 16
+  20 1020 1 2
+  20 1028 4 18
+  20 1060 4 20
+  20 1092 1 2
+  20 1100 4 22
+  20 1132 16 24
+  20 1260 1 2
+  20 1268 4 27
+  20 1300 9 29
+  20 1372 1 2
+  20 1380 4 32
+  20 1412 1 2
+  28 4 2 2
+  28 20 4 3
+  28 52 12 5
+  28 148 25 2
+  28 348 4 11
+  28 380 72 2
+  28 956 4 14
+  28 988 4 16
+  28 1020 1 2
+  28 1028 4 18
+  28 1060 4 20
+  28 1092 1 2
+  28 1100 4 22
+  28 1132 16 24
+  28 1260 1 2
+  28 1268 4 27
+  28 1300 9 29
+  28 1372 1 2
+  28 1380 4 32
+  28 1412 1 2
+  36 4 2 2
+  36 20 4 3
+  36 52 12 5
+  36 148 25 2
+  36 348 4 11
+  36 380 72 2
+  36 956 4 14
+  36 988 4 16
+  36 1020 1 2
+  36 1028 4 18
+  36 1060 4 20
+  36 1092 1 2
+  36 1100 4 22
+  36 1132 16 24
+  36 1260 1 2
+  36 1268 4 27
+  36 1300 9 29
+  36 1372 1 2
+  36 1380 4 32
+  36 1412 1 2
+  44 4 177 2
+  52 4 177 -1
+  60 4 177 -1
+  68 4 1 -1
+  68 12 175 36
+  68 1412 1 -1
+  76 4 1 -1
+  76 12 175 36
+  76 1412 1 -1
+  84 4 1 -1
+  84 12 83 36
+  84 676 53 43
+  84 1100 39 36
+  84 1412 1 -1
+  92 4 1 -1
+  92 12 83 36
+  92 676 53 43
+  92 1100 39 36
+  92 1412 1 -1
+  100 4 1 -1
+  100 12 83 36
+  100 676 53 43
+  100 1100 39 36
+  100 1412 1 -1
+  108 4 1 -1
+  108 12 175 36
+  108 1412 1 -1
+  116 4 1 -1
+  116 12 175 36
+  116 1412 1 -1
+  124 4 1 -1
+  124 12 127 36
+  124 1028 4 47
+  124 1060 4 49
+  124 1092 3 51
+  124 1116 37 36
+  124 1412 1 -1
+  132 4 1 -1
+  132 12 127 36
+  132 1028 4 47
+  132 1060 4 49
+  132 1092 3 51
+  132 1116 37 36
+  132 1412 1 -1
+  140 4 1 -1
+  140 12 127 36
+  140 1028 4 47
+  140 1060 4 49
+  140 1092 3 51
+  140 1116 37 36
+  140 1412 1 -1
+  148 4 1 -1
+  148 12 175 36
+  148 1412 1 -1
+  156 4 1 -1
+  156 12 175 36
+  156 1412 1 -1
+  164 4 1 -1
+  164 12 175 36
+  164 1412 1 -1
+  172 4 1 -1
+  172 12 175 36
+  172 1412 1 -1
+  180 4 1 -1
+  180 12 175 36
+  180 1412 1 -1
+  188 4 1 -1
+  188 12 175 36
+  188 1412 1 -1
+  196 4 1 -1
+  196 12 175 36
+  196 1412 1 -1
+  204 4 1 -1
+  204 12 37 36
+  204 308 101 59
+  204 1116 37 36
+  204 1412 1 -1
+  212 4 1 -1
+  212 12 37 36
+  212 308 101 59
+  212 1116 37 36
+  212 1412 1 -1
+  220 4 1 -1
+  220 12 37 36
+  220 308 101 59
+  220 1116 37 36
+  220 1412 1 -1
+  228 4 1 -1
+  228 12 37 36
+  228 308 101 59
+  228 1116 37 36
+  228 1412 1 -1
+  236 4 1 -1
+  236 12 37 36
+  236 308 101 59
+  236 1116 37 36
+  236 1412 1 -1
+  244 4 1 -1
+  244 12 37 36
+  244 308 101 59
+  244 1116 37 36
+  244 1412 1 -1
+  252 4 1 -1
+  252 12 37 36
+  252 308 4 61
+  252 340 3 63
+  252 364 1 36
+  252 372 3 65
+  252 396 4 67
+  252 428 123 36
+  252 1412 1 -1
+  260 4 1 -1
+  260 12 37 36
+  260 308 4 61
+  260 340 3 63
+  260 364 1 36
+  260 372 3 65
+  260 396 4 67
+  260 428 123 36
+  260 1412 1 -1
+  268 4 1 -1
+  268 12 37 36
+  268 308 4 61
+  268 340 3 63
+  268 364 1 36
+  268 372 3 65
+  268 396 4 67
+  268 428 123 36
+  268 1412 1 -1
+  276 4 1 -1
+  276 12 175 36
+  276 1412 1 -1
+  284 4 1 -1
+  284 12 175 36
+  284 1412 1 -1
+  292 4 1 -1
+  292 12 175 36
+  292 1412 1 -1
+  300 4 1 -1
+  300 12 175 36
+  300 1412 1 -1
+  308 4 1 -1
+  308 12 82 36
+  308 668 54 73
+  308 1100 39 36
+  308 1412 1 -1
+  316 4 1 -1
+  316 12 82 36
+  316 668 54 73
+  316 1100 39 36
+  316 1412 1 -1
+  324 4 1 -1
+  324 12 82 36
+  324 668 54 73
+  324 1100 39 36
+  324 1412 1 -1
+  332 4 1 -1
+  332 12 175 36
+  332 1412 1 -1
+  340 4 1 -1
+  340 12 175 36
+  340 1412 1 -1
+  348 4 1 -1
+  348 12 127 36
+  348 1028 4 77
+  348 1060 4 79
+  348 1092 3 81
+  348 1116 37 36
+  348 1412 1 -1
+  356 4 1 -1
+  356 12 127 36
+  356 1028 4 77
+  356 1060 4 79
+  356 1092 3 81
+  356 1116 37 36
+  356 1412 1 -1
+  364 4 1 -1
+  364 12 127 36
+  364 1028 4 77
+  364 1060 4 79
+  364 1092 3 81
+  364 1116 37 36
+  364 1412 1 -1
+  372 4 1 -1
+  372 12 175 36
+  372 1412 1 -1
+  380 4 1 -1
+  380 12 175 36
+  380 1412 1 -1
+  388 4 1 -1
+  388 12 175 36
+  388 1412 1 -1
+  396 4 1 -1
+  396 12 4 36
+  396 44 5 104
+  396 84 166 36
+  396 1412 1 -1
+  404 4 1 -1
+  404 12 4 36
+  404 44 5 104
+  404 84 166 36
+  404 1412 1 -1
+  412 4 1 -1
+  412 12 175 36
+  412 1412 1 -1
+  420 4 1 -1
+  420 12 37 36
+  420 308 101 89
+  420 1116 37 36
+  420 1412 1 -1
+  428 4 1 -1
+  428 12 37 36
+  428 308 101 89
+  428 1116 37 36
+  428 1412 1 -1
+  436 4 1 -1
+  436 12 37 36
+  436 308 101 89
+  436 1116 37 36
+  436 1412 1 -1
+  444 4 1 -1
+  444 12 175 36
+  444 1412 1 -1
+  452 4 1 -1
+  452 12 175 36
+  452 1412 1 -1
+  460 4 1 -1
+  460 12 37 36
+  460 308 101 90
+  460 1116 37 36
+  460 1412 1 -1
+  468 4 1 -1
+  468 12 37 36
+  468 308 101 90
+  468 1116 37 36
+  468 1412 1 -1
+  476 4 1 -1
+  476 12 37 36
+  476 308 101 90
+  476 1116 37 36
+  476 1412 1 -1
+  484 4 1 -1
+  484 12 37 36
+  484 308 101 90
+  484 1116 37 36
+  484 1412 1 -1
+  492 4 1 -1
+  492 12 37 36
+  492 308 101 90
+  492 1116 37 36
+  492 1412 1 -1
+  500 4 1 -1
+  500 12 175 36
+  500 1412 1 -1
+  508 4 1 -1
+  508 12 175 36
+  508 1412 1 -1
+  516 4 1 -1
+  516 12 175 36
+  516 1412 1 -1
+  524 4 1 -1
+  524 12 39 36
+  524 324 98 92
+  524 1108 38 36
+  524 1412 1 -1
+  532 4 1 -1
+  532 12 39 36
+  532 324 98 92
+  532 1108 38 36
+  532 1412 1 -1
+  540 4 1 -1
+  540 12 39 36
+  540 324 98 92
+  540 1108 38 36
+  540 1412 1 -1
+  548 4 1 -1
+  548 12 39 36
+  548 324 98 92
+  548 1108 38 36
+  548 1412 1 -1
+  556 4 1 -1
+  556 12 39 36
+  556 324 98 92
+  556 1108 38 36
+  556 1412 1 -1
+  564 4 1 -1
+  564 12 175 36
+  564 1412 1 -1
+  572 4 1 -1
+  572 12 175 36
+  572 1412 1 -1
+  580 4 1 -1
+  580 12 175 36
+  580 1412 1 -1
+  588 4 1 -1
+  588 12 175 36
+  588 1412 1 -1
+  596 4 1 -1
+  596 12 175 36
+  596 1412 1 -1
+  604 4 1 -1
+  604 12 37 36
+  604 308 101 93
+  604 1116 37 36
+  604 1412 1 -1
+  612 4 1 -1
+  612 12 37 36
+  612 308 101 93
+  612 1116 37 36
+  612 1412 1 -1
+  620 4 1 -1
+  620 12 37 36
+  620 308 101 93
+  620 1116 37 36
+  620 1412 1 -1
+  628 4 1 -1
+  628 12 175 36
+  628 1412 1 -1
+  636 4 1 -1
+  636 12 37 36
+  636 308 4 95
+  636 340 3 97
+  636 364 1 36
+  636 372 3 99
+  636 396 4 101
+  636 428 123 36
+  636 1412 1 -1
+  644 4 1 -1
+  644 12 37 36
+  644 308 4 95
+  644 340 3 97
+  644 364 1 36
+  644 372 3 99
+  644 396 4 101
+  644 428 123 36
+  644 1412 1 -1
+  652 4 1 -1
+  652 12 37 36
+  652 308 4 95
+  652 340 3 97
+  652 364 1 36
+  652 372 3 99
+  652 396 4 101
+  652 428 123 36
+  652 1412 1 -1
+  660 4 1 -1
+  660 12 175 36
+  660 1412 1 -1
+  668 4 1 -1
+  668 12 175 36
+  668 1412 1 -1
+  676 4 1 -1
+  676 12 175 36
+  676 1412 1 -1
+  684 4 1 -1
+  684 12 175 36
+  684 1412 1 -1
+  692 4 1 -1
+  692 12 175 36
+  692 1412 1 -1
+  700 4 1 -1
+  700 12 175 36
+  700 1412 1 -1
+  708 4 1 -1
+  708 12 175 36
+  708 1412 1 -1
+  716 4 1 -1
+  716 12 175 36
+  716 1412 1 -1
+  724 4 1 -1
+  724 12 175 36
+  724 1412 1 -1
+  732 4 1 -1
+  732 12 175 36
+  732 1412 1 -1
+  740 4 1 -1
+  740 12 175 36
+  740 1412 1 -1
+  748 4 1 -1
+  748 12 175 36
+  748 1412 1 -1
+  756 4 1 -1
+  756 12 175 36
+  756 1412 1 -1
+  764 4 1 -1
+  764 12 175 36
+  764 1412 1 -1
+  772 4 1 -1
+  772 12 39 36
+  772 324 97 111
+  772 1100 39 36
+  772 1412 1 -1
+  780 4 1 -1
+  780 12 39 36
+  780 324 97 111
+  780 1100 39 36
+  780 1412 1 -1
+  788 4 1 -1
+  788 12 39 36
+  788 324 97 111
+  788 1100 39 36
+  788 1412 1 -1
+  796 4 1 -1
+  796 12 175 36
+  796 1412 1 -1
+  804 4 1 -1
+  804 12 175 36
+  804 1412 1 -1
+  812 4 1 -1
+  812 12 175 36
+  812 1412 1 -1
+  820 4 1 -1
+  820 12 175 36
+  820 1412 1 -1
+  828 4 1 -1
+  828 12 175 36
+  828 1412 1 -1
+  836 4 1 -1
+  836 12 39 36
+  836 324 4 113
+  836 356 4 115
+  836 388 4 117
+  836 420 1 36
+  836 428 4 119
+  836 460 4 121
+  836 492 52 36
+  836 908 4 124
+  836 940 16 126
+  836 1068 1 36
+  836 1076 4 130
+  836 1108 38 36
+  836 1412 1 -1
+  844 4 1 -1
+  844 12 39 36
+  844 324 4 113
+  844 356 4 115
+  844 388 4 117
+  844 420 1 36
+  844 428 4 119
+  844 460 4 121
+  844 492 52 36
+  844 908 4 124
+  844 940 16 126
+  844 1068 1 36
+  844 1076 4 130
+  844 1108 38 36
+  844 1412 1 -1
+  852 4 1 -1
+  852 12 39 36
+  852 324 4 113
+  852 356 4 115
+  852 388 4 117
+  852 420 1 36
+  852 428 4 119
+  852 460 4 121
+  852 492 52 36
+  852 908 4 124
+  852 940 16 126
+  852 1068 1 36
+  852 1076 4 130
+  852 1108 38 36
+  852 1412 1 -1
+  860 4 1 -1
+  860 12 39 36
+  860 324 4 113
+  860 356 4 115
+  860 388 4 117
+  860 420 1 36
+  860 428 4 119
+  860 460 4 121
+  860 492 52 36
+  860 908 4 124
+  860 940 16 126
+  860 1068 1 36
+  860 1076 4 130
+  860 1108 38 36
+  860 1412 1 -1
+  868 4 1 -1
+  868 12 175 36
+  868 1412 1 -1
+  876 4 1 -1
+  876 12 175 36
+  876 1412 1 -1
+  884 4 1 -1
+  884 12 175 36
+  884 1412 1 -1
+  892 4 177 -1
+}
