@@ -3,6 +3,7 @@
 with the reference the Rust code produced (see src/provider/kern_reference.rs).
 
 Usage: compare.py [--codex | --plain] RUNNER [NAME...]
+       compare.py --limit RUNNER CODEX_RUNNER [NAME...]
        compare.py --serde CHECKER
 
 Set KERN_PROVIDER_SEEDS to a list of chunking seeds (default "a b c"):
@@ -24,6 +25,11 @@ and a message.
 With --plain the outputs under transcripts/plain run as command lines that
 are not stream-json, and consecutive text events are joined on both sides.
 
+With --limit the turns under transcripts/limit run until the time limit
+ends them: the Codex case under CODEX_RUNNER, the others under RUNNER. The
+runners are test builds whose hour is a few seconds; the message still names
+the hour, as the reference records it after a real one.
+
 With --serde, CHECKER (serde_main.kn) reads every text in serde/inputs.jsonl
 and must print "ok" or serde_json's message for each, as the Rust reference
 in reference/serde.jsonl records P3 reporting it.
@@ -44,11 +50,12 @@ LONG = 4096
 CODEX_ARGS = ["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "-"]
 codex = False
 plain = False
+limit = False
 # The runner finds a profile's command on PATH, as P3 does, so every name a
 # case uses leads to the Claude fake.
 BIN = tempfile.mkdtemp(prefix="kern-provider-bin.")
 atexit.register(shutil.rmtree, BIN, True)
-for command in ["claude", "agent", "opencode", "codex", "grok"]:
+for command in ["claude", "agent", "opencode", "codex", "grok", "agy"]:
     os.symlink(os.path.join(here, "fake", "claude"), os.path.join(BIN, command))
 PATH = BIN + os.pathsep + os.environ.get("PATH", "")
 
@@ -87,8 +94,8 @@ def sent(log):
     return lines
 
 
-def run_codex(runner, name, seed):
-    script = os.path.join(here, "transcripts", "codex", name + ".jsonl")
+def run_codex(runner, name, seed, kind="codex"):
+    script = os.path.join(here, "transcripts", kind, name + ".jsonl")
     case = {}
     if os.path.exists(script[:-6] + ".case"):
         with open(script[:-6] + ".case", encoding="utf-8") as f:
@@ -98,7 +105,7 @@ def run_codex(runner, name, seed):
         log = os.path.join(scratch, "requests")
         env = dict(os.environ, FAKE_TRANSCRIPT=script, FAKE_SEED=seed, FAKE_LOG=log)
         cmd = [runner, here, os.path.join(here, "fake", "codex")] + case.get("args", CODEX_ARGS)
-        if "cancel" in case:
+        if case.get("cancel") in ("before", "hung"):
             got = cancelled(cmd, prompt, env, case["cancel"])
         else:
             got = subprocess.run(cmd, input=prompt, env=env, capture_output=True, timeout=300)
@@ -107,7 +114,7 @@ def run_codex(runner, name, seed):
         if got.returncode != 2 or not got.stderr:
             return f"{name} (seed {seed}): expected a refusal, got status {got.returncode}, stderr {got.stderr[:300]!r}"
         return None
-    with open(os.path.join(here, "reference", "codex", name + ".jsonl"), "rb") as f:
+    with open(os.path.join(here, "reference", kind, name + ".jsonl"), "rb") as f:
         want = f.read()
     lines = [digest(line) if len(line) > LONG else line for line in got.stdout.split(b"\n")]
     out = b"\n".join(lines[:-1] + requests + [b""]) if lines and lines[-1] == b"" else b"\n".join(lines)
@@ -136,24 +143,43 @@ def joined(lines):
 def run(runner, name, seed):
     if codex:
         return run_codex(runner, name, seed)
+    if limit:
+        return run_limit(runner, name, seed)
     folder = os.path.join(here, "transcripts", "plain") if plain else os.path.join(here, "transcripts")
     transcript = os.path.join(folder, name + (".out" if plain else ".jsonl"))
+    return run_case(runner, name, seed, transcript, plain)
+
+
+def run_limit(runners, name, seed):
+    folder = os.path.join(here, "transcripts", "limit")
+    with open(os.path.join(folder, name + ".case"), encoding="utf-8") as f:
+        case = json.load(f)
+    if case.get("command") == "codex":
+        return run_codex(runners[1], name, seed, "limit")
+    out = os.path.join(folder, name + ".out")
+    transcript = out if os.path.exists(out) else os.path.join(folder, name + ".jsonl")
+    return run_case(runners[0], name, seed, transcript, transcript == out, "limit")
+
+
+def run_case(runner, name, seed, transcript, is_plain, kind=None):
     case = {}
     if os.path.exists(os.path.splitext(transcript)[0] + ".case"):
         with open(os.path.splitext(transcript)[0] + ".case", encoding="utf-8") as f:
             case = json.load(f)
     prompt = case.get("prompt", "Say hello.").encode() * case.get("times", 1)
     env = dict(os.environ, FAKE_TRANSCRIPT=transcript, FAKE_SEED=seed, PATH=PATH)
-    cmd = [runner, case.get("command", "claude")] + case.get("args", [] if plain else ["-p"])
-    if "cancel" in case:
+    cmd = [runner, case.get("command", "claude")] + case.get("args", [] if is_plain else ["-p"])
+    if case.get("cancel") in ("before", "hung"):
         got = cancelled(cmd, prompt, env, case["cancel"])
     else:
         got = subprocess.run(cmd, input=prompt, env=env, capture_output=True, timeout=300)
-    reference = os.path.join(here, "reference", "plain", name + ".jsonl") if plain else os.path.join(here, "reference", name + ".jsonl")
+    if kind is None:
+        kind = "plain" if is_plain else ""
+    reference = os.path.join(here, "reference", kind, name + ".jsonl")
     with open(reference, "rb") as f:
         want = f.read()
     lines = got.stdout.split(b"\n")
-    if plain:
+    if is_plain:
         lines = joined(lines)
     lines = [digest(line) if len(line) > LONG else line for line in lines]
     out = b"\n".join(lines)
@@ -228,7 +254,7 @@ def serde(checker):
 
 
 def main():
-    global codex, plain
+    global codex, plain, limit
     argv = sys.argv[1:]
     if argv and argv[0] == "--serde":
         serde(argv[1])
@@ -238,11 +264,16 @@ def main():
     if argv and argv[0] == "--plain":
         plain = True
         argv = argv[1:]
+    if argv and argv[0] == "--limit":
+        limit = True
+        argv = [(argv[1], argv[2])] + argv[3:]
     runner = argv[0]
     folder = os.path.join(here, "transcripts", "codex") if codex else os.path.join(here, "transcripts")
     extension = ".jsonl"
     if plain:
         folder, extension = os.path.join(here, "transcripts", "plain"), ".out"
+    if limit:
+        folder, extension = os.path.join(here, "transcripts", "limit"), ".case"
     names = argv[1:] or sorted(n[:-len(extension)] for n in os.listdir(folder) if n.endswith(extension))
     seeds = os.environ.get("KERN_PROVIDER_SEEDS", "a b c").split()
     jobs = [(n, s) for s in seeds for n in names]
@@ -250,7 +281,7 @@ def main():
         failures = [f for f in pool.map(lambda job: run(runner, *job), jobs) if f]
     for f in failures:
         print(f)
-    kind = "Codex scripts" if codex else "plain outputs" if plain else "transcripts"
+    kind = "Codex scripts" if codex else "plain outputs" if plain else "turns ended by the time limit" if limit else "transcripts"
     print(f"{len(jobs) - len(failures)} of {len(jobs)} runs ({len(names)} {kind}, "
           f"{len(seeds)} chunkings) match the Rust reference")
     sys.exit(1 if failures else 0)

@@ -1533,6 +1533,7 @@ task {
     if fault == 20 { m = put(otext, e, "Unknown OpenCode tool state"); }
     if fault == 21 { m = put(otext, e, "OpenCode stopped early"); }
     if fault == 22 { m = put(otext, e, "OpenCode failed. Check account, model and project settings."); }
+    if fault == 23 { m = put(otext, e, "Antigravity prompt exceeds the argument limit"); }
     if fault == 15 {
       m = put(otext, e, "Could not launch the provider (os error ");
       m = putnum(otext, m, fault_a);
@@ -1562,6 +1563,27 @@ task {
     return 0;
   }
 
+  # 1 when the argument in abuf starts with "--print=".
+  proc is_print_value(n) {
+    if n < 8 { return 0; }
+    copybytes(tmp, 0, abuf, 0, 8);
+    if is(tmp, 8, "--print=") { return 1; }
+    return 0;
+  }
+
+  # Antigravity without a print flag takes the prompt as one "--print="
+  # argument, shorter than 120,000 bytes, and nothing on standard input.
+  proc print_arg() {
+    if plen >= 120000 { fault = 23; return 0; }
+    if findbyte(prompt, 0, plen, 0) < plen { quit(); fail("a prompt with a NUL byte cannot be an argument"); }
+    let at = put(spec, slen, "--print=");
+    copybytes(spec, at, prompt, 0, plen);
+    spec[at + plen] = 0;
+    slen = at + plen + 1;
+    plen = 0;
+    return 0;
+  }
+
   # Format::detect: "claude -p", or "opencode run", then up to three pairs
   # of --model, --effort (Claude) or --tools with an empty value (Claude),
   # and nothing else. Anything else is plain text. Copy the program and the
@@ -1573,10 +1595,15 @@ task {
     var i = 1;
     var model_next = 0;
     var shape = 0;
+    var agy = 0;
+    var printed = 0;
     while i < argn {
       try let n = arg(i, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
       if n == 0 { quit(); fail("empty arguments cannot be passed to spawn yet"); }
       if i == 1 { shape = program(n); }
+      if i == 1 && is(abuf, n, "agy") { agy = 1; }
+      if i >= 2 && (is(abuf, n, "-p") || is(abuf, n, "--print") || is(abuf, n, "--prompt")) { printed = 1; }
+      if i >= 2 && is_print_value(n) == 1 { printed = 1; }
       if i == 2 && shape == 1 && !is(abuf, n, "-p") { shape = 0; }
       if i == 2 && shape == 2 && !is(abuf, n, "run") { shape = 0; }
       if i > 2 && i % 2 == 1 && i < 9 {
@@ -1599,6 +1626,7 @@ task {
     if shape == 0 {
       plain = 1;
       slen = at;
+      if agy == 1 && printed == 0 { return print_arg(); }
       return 0;
     }
     if shape == 2 {
@@ -1666,6 +1694,10 @@ task {
     fds[3] = cancel_fd();
     if cancelled() == 1 {
       fault = 16;
+      emit_error();
+      return 0;
+    }
+    if fault != 0 {
       emit_error();
       return 0;
     }

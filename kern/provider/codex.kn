@@ -396,18 +396,29 @@ task {
 
   # ---- Requests ----
 
+  # Wait until the server takes input (writing 1) or its output has data or
+  # has ended (0). The hour limit and a cancellation end the wait with their
+  # fault, and a wait that times out looks at the clock again.
   proc wait_for(writing) {
-    try let now = monotonic() else { quit(); fail("no monotonic clock"); }
-    if now >= deadline { fault = 13; return 13; }
-    pollfds[0] = -1;
-    pollfds[1] = -1;
-    pollfds[2] = -1;
-    pollfds[3] = fds[3];
-    if writing == 1 { pollfds[0] = fds[0]; }
-    if writing == 0 { pollfds[1] = fds[1]; }
-    try let ready = waitfds(pollfds, 4, writing, (deadline - now) / 1000000 + 1) else { quit(); fail("waitfds failed"); }
-    if bit(ready, 8) != 0 { fault = 12; return 12; }
-    return 0;
+    var want = 2;
+    if writing == 1 { want = 1; }
+    var tries = 0;
+    while tries < 1048576 {
+      try let now = monotonic() else { quit(); fail("no monotonic clock"); }
+      if now >= deadline { fault = 13; return 13; }
+      pollfds[0] = -1;
+      pollfds[1] = -1;
+      pollfds[2] = -1;
+      pollfds[3] = fds[3];
+      if writing == 1 { pollfds[0] = fds[0]; }
+      if writing == 0 { pollfds[1] = fds[1]; }
+      try let ready = waitfds(pollfds, 4, writing, (deadline - now) / 1000000 + 1) else { quit(); fail("waitfds failed"); }
+      if bit(ready, 8) != 0 { fault = 12; return 12; }
+      if bit(ready, want) != 0 { return 0; }
+      tries = tries + 1;
+    }
+    fault = 13;
+    return 13;
   }
 
   # Write wire[0, n) to the server, as `send` awaits write_all.

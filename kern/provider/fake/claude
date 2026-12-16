@@ -5,7 +5,9 @@ FAKE_TRANSCRIPT names a .jsonl file, or a .out file of plain output for a
 command line that is not stream-json. A .case file beside it may hold a JSON
 object with these optional keys:
 
-  command    the profile's command; "opencode" expects OpenCode's JSON flags
+  command    the profile's command; "opencode" expects OpenCode's JSON flags,
+             and "agy" without a print flag expects the prompt as a
+             --print= argument and nothing on standard input
   args       arguments expected before the stream-json flags (default ["-p"]),
              or all the arguments for a .out file (default none)
   prompt     the exact standard input expected (default "Say hello.")
@@ -19,8 +21,9 @@ object with these optional keys:
   exit       exit status (default 0)
   signal     a signal number to stop with instead of exiting
   nodump     true to make the process undumpable before that signal
-  hang       true to keep running, streams open, until killed; the file
-             FAKE_HUNG names, when set, is created once it waits
+  hang       true to keep running, streams open, until killed (600 seconds
+             at most), or the most seconds to wait; the file FAKE_HUNG
+             names, when set, is created once it waits
   seed       seed for the chunk sizes (default FAKE_SEED and the transcript name)
   chunk      largest chunk in bytes (default 700)
   whole      true to write the stream in one write
@@ -65,8 +68,13 @@ def stream(path, case):
 def main():
     path = os.environ["FAKE_TRANSCRIPT"]
     case = load(path)
+    prompt = case.get("prompt", "Say hello.").encode() * case.get("times", 1)
     if path.endswith(".out"):
         want = case.get("args", [])
+        printed = any(a in ("-p", "--print", "--prompt") or a.startswith("--print=") for a in want)
+        if case.get("command") == "agy" and not printed:
+            want = want + ["--print=" + prompt.decode()]
+            prompt = b""
     elif case.get("command") == "opencode":
         want = case.get("args", ["run"]) + ["--format", "json"]
     else:
@@ -76,7 +84,7 @@ def main():
         sys.exit(97)
     if not case.get("unread"):
         got = sys.stdin.buffer.read()
-        if got != case.get("prompt", "Say hello.").encode() * case.get("times", 1):
+        if got != prompt:
             sys.stderr.write(f"fake claude: prompt of {len(got)} bytes differs\n")
             sys.exit(98)
     if "diag" in case:
@@ -115,7 +123,7 @@ def main():
         if hung:
             with open(hung, "w", encoding="utf-8"):
                 pass
-        time.sleep(600)
+        time.sleep(600 if case["hang"] is True else case["hang"])
     if "signal" in case:
         if case.get("nodump"):
             # PR_SET_DUMPABLE 0: the signal kills without a core dump.

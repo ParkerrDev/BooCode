@@ -8,8 +8,9 @@ as one line, except these directives:
   @drain     read and log request lines until standard input ends
   @nonl      send the next line without its line feed
   @close     close standard output
-  @hang      keep running until killed; the file FAKE_HUNG names, when
-             set, is created once it waits
+  @hang [N]  keep running until killed, for N seconds at most (default
+             600); the file FAKE_HUNG names, when set, is created once it
+             waits
   @exit N    stop with status N
 
 Every request line read is appended, as read, to the file FAKE_LOG names.
@@ -105,7 +106,7 @@ def main():
                 if hung:
                     with open(hung, "w", encoding="utf-8"):
                         pass
-                time.sleep(600)
+                time.sleep(int(rest) if rest else 600)
             elif word == "@exit":
                 sys.exit(int(rest))
             continue

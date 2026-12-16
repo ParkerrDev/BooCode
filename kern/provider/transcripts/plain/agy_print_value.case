@@ -1,0 +1,7 @@
+{
+ "command": "agy",
+ "args": [
+  "--print=x"
+ ],
+ "cancel": "never"
+}

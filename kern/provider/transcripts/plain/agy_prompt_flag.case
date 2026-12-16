@@ -1,0 +1,9 @@
+{
+ "command": "agy",
+ "args": [
+  "-m",
+  "x",
+  "--prompt"
+ ],
+ "cancel": "never"
+}

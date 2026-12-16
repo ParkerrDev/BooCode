@@ -10,7 +10,9 @@
 //! client sent. The raw outputs under `transcripts/plain` run through the
 //! plain-text path of `communicate`, with text events joined.
 //! `reference/serde.jsonl` holds what P3 reports for each text
-//! in `serde/inputs.jsonl` when a Codex event line holds it.
+//! in `serde/inputs.jsonl` when a Codex event line holds it. The turns under
+//! `transcripts/limit` run until `execute`'s hour limit ends them, so their
+//! test runs only when asked.
 use super::{arguments, codex, communicate, execute, native::Format};
 use crate::{Output, Store, Tool, ToolState, run::Request, statistics::ModelUsage, turn::Watch};
 use serde_json::Value;
@@ -53,7 +55,8 @@ struct Case {
     args: Vec<String>,
     prompt: String,
     expand: Vec<(String, String, usize)>,
-    /// `before` cancels before the run starts, `hung` once the fake waits.
+    /// `before` cancels before the run starts, `hung` once the fake waits;
+    /// any other value never cancels, as when the time limit ends the turn.
     cancel: Option<String>,
 }
 
@@ -639,7 +642,9 @@ fn cancelled_turn() -> anyhow::Result<()> {
     let done = AtomicBool::new(false);
     let (mut lines, mut text, mut failure) = (Vec::new(), String::new(), None);
     let outcome = std::thread::scope(|scope| {
-        scope.spawn(|| cancel_when_hung(&hung, &cancel, &done));
+        if case.cancel.as_deref() == Some("hung") {
+            scope.spawn(|| cancel_when_hung(&hung, &cancel, &done));
+        }
         let outcome = execute(&req, &cancel, |event| {
             if let Err(e) = join(event, &ids, &mut text, &mut lines) {
                 failure.get_or_insert(e);
@@ -660,5 +665,38 @@ fn cancelled_turn() -> anyhow::Result<()> {
     }
     lines.push(String::new());
     std::fs::write(out, lines.join("\n"))?;
+    Ok(())
+}
+
+/// Turns that only `execute`'s hour limit ends, under `transcripts/limit`.
+/// Each runs for the whole hour, so they run side by side and only when
+/// asked.
+#[tokio::test]
+#[ignore = "each case runs for the hour the time limit allows"]
+async fn time_limits_match_the_kern_reference() -> anyhow::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("kern/provider")
+        .canonicalize()?;
+    let folder = root.join("transcripts/limit");
+    let mut cases = transcripts(&folder, "jsonl")?;
+    cases.extend(transcripts(&folder, "out")?);
+    let mut runs = tokio::task::JoinSet::new();
+    for transcript in cases {
+        let (root, dir) = (root.clone(), tempfile::tempdir()?);
+        runs.spawn(async move {
+            let lines = cancelled_run(&root, &transcript, dir.path()).await;
+            (transcript, lines)
+        });
+    }
+    let mut mismatched = Vec::new();
+    while let Some(joined) = runs.join_next().await {
+        let (transcript, lines) = joined?;
+        let reference = named(
+            &root.join("reference/limit"),
+            &transcript.with_extension("jsonl"),
+        )?;
+        settle(&lines?, &reference, writing(), &mut mismatched)?;
+    }
+    anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
     Ok(())
 }

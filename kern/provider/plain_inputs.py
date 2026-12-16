@@ -67,6 +67,14 @@ CASES = {
     "unread_big": (b"fine\n", {"unread": True, "times": 100000}),
     "prompt_big": (b"read it\n", {"times": 100000}),
     # Cancellation through execute.
+    # Antigravity takes the prompt as an argument unless a print flag is
+    # given. That happens in `command`, so these run the whole `execute`.
+    "agy_basic": (b"antigravity reply\n", {"command": "agy", "cancel": "never"}),
+    "agy_print": (b"printed\n", {"command": "agy", "args": ["--print"], "cancel": "never"}),
+    "agy_prompt_flag": (b"prompted\n", {"command": "agy", "args": ["-m", "x", "--prompt"], "cancel": "never"}),
+    "agy_print_value": (b"valued\n", {"command": "agy", "args": ["--print=x"], "cancel": "never"}),
+    "agy_edge": (b"edge\n", {"command": "agy", "prompt": "x", "times": 119999, "cancel": "never"}),
+    "agy_long": (b"never\n", {"command": "agy", "prompt": "x", "times": 120000, "cancel": "never"}),
     "cancel_hung": (b"partial ", {"hang": True, "cancel": "hung"}),
     "cancel_before": (b"x\n", {"cancel": "before"}),
 }
