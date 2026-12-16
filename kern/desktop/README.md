@@ -11,6 +11,35 @@ pointer input at each point of a grid and every rect the window paints,
 for each sample scene, and for scenes pressed once, after the press. With `P3_KERN_FRAMES` set to the folder the generator wrote, it also draws
 each scene through Kern's CPU renderer (see Rendering).
 
+## This branch and kern-port
+
+This folder was forked at `b97e7dd`, after the sidebar, toolbar,
+conversation, minimap and composer layouts. `kern-port` carries a much
+larger `kern/desktop` from that point: seventeen scenes, split panes, the
+picker, the welcome page, editing, input methods and a Python GTK host.
+Its README says it does not check color, opacity, rich text or glyph
+placement, and that its hit tests treat targets as rectangles.
+
+What this branch adds that `kern-port` lacks:
+
+- every rect Rune paints, with its fill, border, radii, ring bands and
+  clip (`color.kn`, `paint.kn`), and frames drawn through Kern's CPU
+  renderer within 2 of Rune's in linear light (`render.py`);
+- the color of every text and icon (`inked`, `luminance`,
+  `ink_on_accent`);
+- presses that change state (hiding the sidebar, folding a project, the
+  blur a press causes) and the state written back after a frame;
+- a C GTK 4 host that draws Kern's rects and text runs (`host/window.c`).
+
+The theme palette is ported twice. `kern/core` on `kern-port` has
+`palette`, checked against 1,315 cases from the Rust code; `theme.kn` here
+is checked against 20 theme files built to probe the edges (the 64 KiB
+cut through a character, the 512th line, Unicode spaces around keys, a
+vertical tab, a raw byte). Run through `kern/core`'s `palette`, all 20
+files and the three built-in names give the same colors as Rust. When the
+two trees merge, keep one of them; the 20 files in `reference/themes.kn`
+can join `kern/core/reference/palette.in`.
+
 ## How it works
 
 `desktop.kn` includes the declarations in `reference/fonts.kn` and, inside
