@@ -1,5 +1,6 @@
-"""Build the Kern desktop window: join the fragments in src/ into one task
-with the frozen faces from reference/fonts.kn, then compile it."""
+"""Build the Kern desktop window: write build/faces.kn, the proc that copies
+the frozen faces of reference/fonts.kn into the task's arrays, then compile
+desktop.kn, which includes it and the fragments in src/."""
 
 import os
 import re
@@ -8,28 +9,6 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FRAGMENTS = (
-    "store",
-    "forms",
-    "state",
-    "text",
-    "tree",
-    "flex",
-    "emit",
-    "color",
-    "paint",
-    "hit",
-    "press",
-    "controls",
-    "identity",
-    "sidebar",
-    "toolbar",
-    "markdown",
-    "messages",
-    "minimap",
-    "pane",
-    "window",
-)
 
 
 def loader(fonts):
@@ -61,22 +40,19 @@ def loader(fonts):
     return "\n".join(lines)
 
 
-def source():
-    fonts = (HERE / "reference" / "fonts.kn").read_text()
-    body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    body.insert(1, loader(fonts))
-    return "\n".join((fonts, "task {", *body, "}", ""))
-
-
 def main():
     kern = os.environ.get("KERN")
     if not kern:
         sys.exit("build.py: source ../env.sh first")
     out = HERE / "build"
     out.mkdir(exist_ok=True)
-    path = out / "desktop.kn"
-    path.write_text(source())
-    done = subprocess.run([kern, "build", str(path), "--io", "-o", str(out / "desktop")], timeout=300)
+    fonts = (HERE / "reference" / "fonts.kn").read_text()
+    (out / "faces.kn").write_text(loader(fonts))
+    done = subprocess.run(
+        [kern, "build", "desktop.kn", "--include", ".", "--io", "-o", "build/desktop"],
+        cwd=HERE,
+        timeout=300,
+    )
     sys.exit(done.returncode)
 
 

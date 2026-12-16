@@ -13,9 +13,11 @@ each scene through Kern's CPU renderer (see Rendering).
 
 ## How it works
 
-`build.py` joins the fragments in `src/` into one Kern task (Kern has no
-imports yet) after the declarations in `reference/fonts.kn`, and compiles it
-with `$KERN build --io`. The task reads a state file named on its command
+`desktop.kn` includes the declarations in `reference/fonts.kn` and, inside
+one task, the fragments in `src/`. `build.py` writes `build/faces.kn`, the
+proc that loads the faces into the task's arrays, and compiles the task
+with `$KERN build desktop.kn --include . --io`; an error names the fragment
+and line it is in. The task reads a state file named on its command
 line and prints one line per element: parent, role, key, the rounded box in
 64ths of a point and, for a wrapping text, its widest line. `compare.py`
 rebuilds Rune's element paths from those lines and compares the boxes and
@@ -166,7 +168,7 @@ a word too wide for its line.
 | --- | --- | --- |
 | Lists and native tables hold at most 256 rows | Pair adjustments split into `face_N_pairs_K` lists; `build.py` generates the loader | Open |
 | No floor or round for floats in tasks | `floor64` adds and subtracts 2^52 | Open |
-| No imports between Kern files | `build.py` joins fragments into one task | Open |
+| No imports between Kern files | `build.py` joined the fragments into one task | Closed in Kern: `include` (`docs/include.md`) |
 | No text cells in native tables | `forms.kn` reads the state file at run time | The store agent is making forms tables native; read from its work when it lands |
 | No text shaping or font files | Advances and pairs frozen from Rune | Rune agent |
 | No glyph rasterizer, so the window cannot draw its own text or icons | Rects only; Rune's frames for the rest | Rune agent |
