@@ -73,6 +73,7 @@ def rust(work):
                 rowid = 1 if name == "codex" else 2
                 assert read(image(store)).transactions[-1] == (Put("harness_modes", 1, (rowid, name, value)),)
         assert output(store, "harness") == want
+        assert output(store, "harness-page") == b"table harness {\n" + want + b"}\n"
     assert len(read(image(store)).transactions) == 4
     for line in CASES[2*len(changes):FIRST]:
         alias, end = json.JSONDecoder().raw_decode(line)
@@ -86,6 +87,24 @@ def rust(work):
     verify_images(store, expected)
     points(store)
     return store
+
+
+def renderer_actions(work):
+    # Replay the same frozen changes in renderer order, including a no-op.
+    store = fixture(work, "renderer", MAGIC)
+    for step, action in enumerate(("2 0 0", "1 0 1", "2 0 1", "2 1 1", "1 1 0"), 1):
+        before = image(store)
+        result = output(store, "set-harness", *action.split())
+        assert result == ("command lean\n" + "\n".join(CASES[2*step:2*step+2]) + "\n").encode()
+        assert output(store, "harness-page") == b"table harness {\n" + result + b"}\n"
+        if step == 4:
+            assert image(store) == before
+    assert len(read(image(store)).transactions) == 4
+    for bad in ("", "1 1", "1 0 1 1", "1 0 1 1 1", "1 0 1 1 1 0 0", "3 0 1", "0 0 1",
+                "1 -1 1", "1 2 1", "1 0 2", "1 0 -1", "1 0 1 0 1 0", "1 0 1 1 0 0",
+                "1 0 1 1 1 -1", "1 0 1 1 1 9223372036854775808", "codex 0 1"):
+        rejected(store, "set-harness", *bad.split())
+    rejected(store, "set-harness", "1", "1", "0", reason=CHANGED)
 
 
 def snapshot(store):
@@ -258,6 +277,7 @@ def damaged(work):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=os.environ["STORE_TMP"]) as folder:
         root = Path(folder)
+        renderer_actions(root)
         captions(rust(root))
         page(root)
         watched(root)

@@ -5404,10 +5404,13 @@ task(1) {
     return emit_int(mode_value[key]);
   }
 
-  proc mode_list() {
-    out_n=put(out,0,"command lean"); emit(10);
+  proc mode_list(page) {
+    out_n=0;
+    if page==1 { out_n=put(out,0,"table harness {"); emit(10); }
+    out_n=put(out,out_n,"command lean"); emit(10);
     emit_mode(1); emit(10);
     emit_mode(2); emit(10);
+    if page==1 { emit(125); emit(10); }
     return flush();
   }
 
@@ -5555,25 +5558,49 @@ task(1) {
     return 0;
   }
 
-  proc harness_cmd() {
-    if argc()==3 {
-      read_lock();
-      log_load();
-      load_modes(mode_table());
-      return mode_list();
-    }
-    if argc()!=5 && argc()!=6 && argc()!=9 { fail("Expected harness [codex|claude default|lean]"); }
-    let key=mode_arg();
-    let value=mode_setting(4);
-    if key==0 { fail("This harness has no BooCode launch"); }
+  proc harness_list(page) {
+    read_lock();
+    log_load();
+    load_modes(mode_table());
+    return mode_list(page);
+  }
+
+  proc harness_save(key,value,expected) {
     begin_write();
     check_log_tail();
     let t=mode_table();
     load_modes(t);
-    if argc()>=6 && mode_setting(5)!=mode_value[key] { fail("store: harness setting changed"); }
+    if expected>=0 && expected!=mode_value[key] { fail("store: harness setting changed"); }
     if argc()==9 { check_caption(key); }
     save_mode(t,key,value);
-    return mode_list();
+    return mode_list(0);
+  }
+
+  proc harness_cmd() {
+    if argc()==3 { return harness_list(0); }
+    if argc()!=5 && argc()!=6 && argc()!=9 { fail("Expected harness [codex|claude default|lean]"); }
+    let key=mode_arg();
+    let value=mode_setting(4);
+    if key==0 { fail("This harness has no BooCode launch"); }
+    var expected= -1;
+    if argc()>=6 { expected=mode_setting(5); }
+    return harness_save(key,value,expected);
+  }
+
+  # Consume the renderer action in its original order. A desktop save
+  # always carries the displayed mode, including a switch from a reply.
+  proc harness_change() {
+    if argc()!=6 && argc()!=9 { fail("Invalid launch change."); }
+    let key=number_arg(3);
+    let expected=number_arg(4);
+    let value=number_arg(5);
+    if key<1 || key>2 || expected<0 || expected>1 || value<0 || value>1 {
+      fail("Invalid launch choice.");
+    }
+    if argc()==9 && (number_arg(6)<1 || number_arg(7)<1 || number_arg(8)<0) {
+      fail("Invalid reply target.");
+    }
+    return harness_save(key,value,expected);
   }
 
   # In append-only histories the first key often gives the exact row.
@@ -6968,6 +6995,8 @@ task(1) {
     if is(want,c,"finish") && argc()==7 { return end_turn(number_arg(3),0); }
     if is(want,c,"recover") && argc()==5 { return end_turn(number_arg(3),1); }
     if is(want,c,"harness") { return harness_cmd(); }
+    if is(want,c,"harness-page") && argc()==3 { return harness_list(1); }
+    if is(want,c,"set-harness") { return harness_change(); }
     if is(want,c,"harness-lean") && argc()==4 { return mode_read(mode_arg()); }
     if is(want,c,"first-requests") && argc()==4 { return first_requests(number_arg(3),0); }
     if is(want,c,"first-request") && (argc()==5 || argc()==6) { return first_requests(number_arg(3),1); }

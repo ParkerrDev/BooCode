@@ -6,7 +6,6 @@ from host import Display, HERE, Workspace
 
 
 COMMAND = {1: "claude", 2: "codex"}
-MODE = {0: "default", 1: "lean"}
 
 
 @dataclass(frozen=True)
@@ -18,7 +17,7 @@ class Harness:
             raise ValueError("Open a writable workspace to choose a launch.")
 
     def _request(self, *args):
-        cmd = [HERE / "build/store", self.scene.directory, "harness", *args]
+        cmd = [HERE / "build/store", self.scene.directory, *args]
         result = subprocess.run(cmd, input=b"", capture_output=True, timeout=15)
         if result.returncode:
             reason = result.stderr.decode(errors="replace").strip()
@@ -28,21 +27,15 @@ class Harness:
         return result.stdout
 
     def page(self):
-        choices = self._request()
-        if len(choices) > 128 or not choices.startswith(b"command lean\n"):
+        choices = self._request("harness-page")
+        if len(choices) > 128 or not choices.startswith(b"table harness {\ncommand lean\n"):
             raise ValueError("Invalid launch settings.")
-        return Display(self.scene, page=(HERE / "catalog.kn").read_bytes() +
-                       b"table harness {\n" + choices + b"}\n")
+        return Display(self.scene, page=(HERE / "catalog.kn").read_bytes() + choices)
 
     def apply(self, state, args, recovery=None):
-        if len(args) not in (3, 6) or not all(type(x) is int for x in args):
+        if len(args) not in (3, 6) or not all(type(x) is int and 0 <= x < 2**63 for x in args):
             raise ValueError("Invalid launch change.")
-        key, expected, mode, *target = args
-        if key not in COMMAND or expected not in MODE or mode not in MODE:
-            raise ValueError("Invalid launch choice.")
-        if target and (min(target[:2]) < 1 or target[2] < 0):
-            raise ValueError("Invalid reply target.")
-        self._request(COMMAND[key], MODE[mode], MODE[expected], *map(str, target))
+        self._request("set-harness", *map(str, args))
         try:
             return Display(self.scene, state, recovery=recovery)
         except (OSError, ValueError, subprocess.SubprocessError) as error:

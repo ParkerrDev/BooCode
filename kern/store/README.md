@@ -1022,6 +1022,8 @@ their original formats.
 | --- | --- |
 | `harness` | `command lean` for `claude` then `codex`, including defaults |
 | `harness-lean COMMAND` | One `supported lean` row, both zero for unsupported commands |
+| `harness-page` | Return the complete desktop settings table under a read lock |
+| `set-harness KEY EXPECTED MODE [THREAD MESSAGE VERSION]` | Apply the numeric action from the desktop renderer |
 | `harness COMMAND MODE [EXPECTED]` | Save a choice from Settings or Providers and return both choices |
 | `first-requests THREAD` | Measured replies, keyed by message, in ascending order |
 | `first-request THREAD MESSAGE [VERSION]` | One saved assistant or error reply, even outside the batch |
@@ -1081,7 +1083,11 @@ control, or press Ctrl+H. Choose Harness default or P3 Code lean for
 Codex or Claude Code. The filled choice is current. On this page Ctrl+1
 switches Codex, Ctrl+2 switches Claude Code, Ctrl+R refreshes the choices
 and Escape goes back. A successful save returns to the conversation.
-The desktop passes the expected choice on every save.
+The desktop passes the expected choice on every save. The renderer sends
+`set-harness` with key 1 for Claude or 2 for Codex, then the displayed
+and requested modes (0 for default, 1 for lean). The store checks the
+expected mode and any reply target under the same lock as the write.
+Update the desktop adapter and store together.
 
 The [native view](../desktop/src/harness.kn) shows the exact first-request
 count below each measured reply. It uses the saved launch, even when the
