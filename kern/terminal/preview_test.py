@@ -179,7 +179,7 @@ class Reader(wire.Watch):
         super().__init__(*args, **kwargs)
         mode = {mode!r}
         if mode == 'off':
-            assert self.preview.reader is None and self.task.args[-1] == 'bound'
+            assert self.preview.reader is None and self.task.args[-1] == 'host'
             return
         assert self.preview.reader is not None
         if mode == 'closed':

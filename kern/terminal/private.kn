@@ -43,47 +43,160 @@
     return 0;
   }
 
-  proc session_reply() {
+  # Shared argument and cleanup routines for the worker and store helpers.
+  proc rw_next(n) {
+    rw_spec[n]=0;
+    return n+1;
+  }
+
+  proc rw_path_arg(n,j) {
+    try let size=arg(j,rw_path) else { return -1; }
+    if size<1 || size>4095 || (j!=1 && rw_path[0]!=47) { return -1; }
+    copybytes(rw_spec,n,rw_path,0,size);
+    return rw_next(n+size);
+  }
+
+  proc rw_ready(fd,writing) {
+    try let now_=monotonic() else { return 0; }
+    if now_>=rw_end { return 0; }
+    rw_wait[0]=fd;
+    try let ready=waitfds(rw_wait,1,writing,(rw_end-now_)/1000000+1) else { return 0; }
+    return ready;
+  }
+
+  proc rw_status_code(pid) {
+    try let code_=reap(pid,0) else {
+      if errno()==11 { return -1; }
+      return -2;
+    }
+    return code_;
+  }
+
+  proc rw_stop(pid) {
+    try kill(pid,9) else { return 0; }
+    return 0;
+  }
+
+  proc rw_close(fd) {
+    try close(fd) else { return 0; }
+    return 0;
+  }
+
+  proc rw_pause() {
+    try let pause_=waitfds(rw_wait,1,0,2) else { return 0; }
+    if pause_!=0 { return 0; }
+    return 1;
+  }
+
+  proc finish_child(pid,ok,immediate) {
+    rw_wait[0]=-1;
+    var i=0-immediate;
+    while ok==1 && i<100 {
+      let code_=rw_status_code(pid);
+      if code_==0 { return 1; }
+      if code_!=-1 { return 0; }
+      if i>=0 && rw_pause()==0 { i=100; }
+      i=i+1;
+    }
+    rw_stop(pid);
+    try let done_=reap(pid,1) else { return 0; }
+    if done_!=0 { return 0; }
+    return ok;
+  }
+
+  # Start the worker only once the locked snapshot has supplied the identity.
+  proc start_slot() {
+    var n=rw_path_arg(0,5);
+    if n<0 { fail("terminal: invalid session program"); }
+    n=rw_path_arg(n,rw_args+1);
+    if n<0 { fail("terminal: invalid private directory"); }
+    copybytes(rw_spec,n,workspace,0,32);
+    n=rw_next(n+32);
+    n=rw_next(put(rw_spec,n,"terminal"));
+    n=rw_next(putnum(rw_spec,n,slot_number));
+    n=rw_next(put(rw_spec,n,"panes"));
+    try let pid=spawn(rw_spec,n,16,slot_fds) else { fail("terminal: cannot start private session"); }
+    if pid<=0 { fail("terminal: invalid session process"); }
+    tx=slot_fds[1]; rx=slot_fds[2];
+    return 0;
+  }
+
+  proc slot_eof() {
+    slot_wait[0]=rx;
+    try let mask=waitfds(slot_wait,1,0,2000) else { return 0; }
+    return mask;
+  }
+
+  proc finish_slot() {
+    if local_slot==0 { return 0; }
+    rw_close(tx);
+    let ready=slot_eof();
+    rw_close(rx);
+    # A confirmed quit after Save unconfirmed may have lost the worker.
+    # Pipe EOF can precede exit by a few microseconds. Retry before sleeping.
+    if finish_child(slot_fds[0],ready,16)!=1 && blocked==0 { fail("terminal: private session stopped"); }
+    return 0;
+  }
+
+  proc reservation() {
     let reply=status_word();
-    if reply!=4 && (reply!=1 || startup==2) { fail("terminal: private session unavailable"); }
+    if reply!=4 && (reply!=1 || startup==2) { return 0; }
     slot_id=token();
     if reply==4 { opening_panes=1; }
     else {
       revision=token();
       let count=token();
-      if revision<0 || count<0 || count>68 { fail("terminal: invalid session reply"); }
+      if revision<0 || count<0 || count>68 { return 0; }
     }
-    if slot_id<1 || slot_id>16 || token_at!=reply_n+1 { fail("terminal: invalid session slot"); }
-    return 0;
+    if slot_id<1 || slot_id>16 || token_at!=reply_n+1 { return 0; }
+    if local_slot==1 && slot_number>0 && slot_id!=slot_number { return 0; }
+    return 1;
+  }
+
+  proc session_reply() {
+    if reservation()==1 { return 0; }
+    if local_slot==1 {
+      rw_close(tx);
+      rw_close(rx);
+      finish_child(slot_fds[0],0,0);
+    }
+    fail("terminal: private session unavailable");
   }
 
   proc session_args() {
     first_id=2;
-    if argc()>2 {
+    if args_end>2 {
       let n=arg(2,query);
       if is(query,n,"--open-view") { startup=1; first_id=3; }
       if is(query,n,"--deliver-review") { reviews=1; sending=1; }
       if is(query,n,"--edit") || is(query,n,"--deliver") || reviews==1 {
         if is(query,n,"--deliver") { sending=1; }
-        if argc()<6 { fail("terminal: missing session"); }
+        if args_end<6 { fail("terminal: missing session"); }
         first_id=6+sending; editing=1;
         if sending==1 { provider_n=arg(6,provider_name); }
         if reviews==1 && !is(provider_name,provider_n,"Grok") { fail("terminal: invalid review profile"); }
-        tx=number_arg(3); rx=number_arg(4);
-        if tx<3 || rx<3 || tx==rx { fail("terminal: invalid session"); }
-        let size=arg(5,workspace);
-        if is(workspace,size,"--open") { startup=2; }
-        else {
-          if size!=32 { fail("terminal: invalid session"); }
-          session_reply();
+        if is(query,arg(3,query),"--local") {
+          slot_number=number_arg(4);
+          if slot_number<0 || slot_number>16 { fail("terminal: invalid session slot"); }
+          local_slot=1; startup=2;
+        } else {
+          tx=number_arg(3); rx=number_arg(4);
+          if tx<3 || rx<3 || tx==rx { fail("terminal: invalid session"); }
+          let size=arg(5,workspace);
+          if is(workspace,size,"--open") { startup=2; }
+          else {
+            if size!=32 { fail("terminal: invalid session"); }
+            session_reply();
+          }
         }
       }
     }
-    if editing==1 && argc()>=first_id+3 && is(query,arg(first_id,query),"--rewind") {
+    if editing==1 && args_end>=first_id+3 && is(query,arg(first_id,query),"--rewind") {
       rw_args=first_id+1;
       first_id=first_id+3;
     }
-    if argc()>first_id+4 { fail("terminal: too many panes"); }
+    if local_slot==1 && rw_args==0 { fail("terminal: missing private directory"); }
+    if args_end>first_id+4 { fail("terminal: too many panes"); }
     return 0;
   }
 

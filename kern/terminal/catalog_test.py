@@ -1,5 +1,5 @@
 """Reuse real catalog rows through the compiled terminal with private stores."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
 import signal
@@ -244,6 +244,21 @@ def submission(root):
     print("terminal catalog: sent turn, compaction, desktop page, project draft isolation and second conversation")
 
 
+@contextmanager
+def slot_worker(private, workspace):
+    with subprocess.Popen([terminal.TASK.with_name("session"), private, workspace, "terminal", "1", "panes"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as worker:
+        try:
+            yield worker
+        finally:
+            worker.stdin.close()
+            worker.stdout.close()
+            try:
+                worker.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                worker.kill()
+
+
 def acknowledgement(root):
     # Hold back just the session reply after it has safely recorded the
     # new draft. A writer may enter only when the renderer is done.
@@ -251,8 +266,7 @@ def acknowledgement(root):
         store, private = fixture(root, "ack-" + str(lose), [(9, "answer")])
         with ExitStack() as stack:
             workspace = d.command(store, "workspace-id").strip().decode("ascii")
-            worker = stack.enter_context(terminal.slot_worker(
-                private, workspace, "1", subprocess.PIPE, subprocess.PIPE))
+            worker = stack.enter_context(slot_worker(private, workspace))
             tx, source = worker.stdin.fileno(), worker.stdout.fileno()
             reader, writer = os.pipe()
             stack.callback(os.close, reader)

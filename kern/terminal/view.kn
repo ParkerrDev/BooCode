@@ -68,9 +68,9 @@
   }
 
   proc restore(layout_id) {
-    if argc()>first_id {
+    if args_end>first_id {
       var i=first_id;
-      while i<argc() {
+      while i<args_end {
         let id=number_arg(i);
         open_thread(id);
         if pane_count!=i-first_id+1 { fail("terminal: duplicate thread"); }
@@ -234,8 +234,7 @@
     return format_assert(format_scan(1,0));
   }
 
-  # The host attaches a nonblocking slot worker only after receiving
-  # the locked identity. Bound its greeting before checking retry state.
+  # The session reservation and retry check share the snapshot lock.
   proc start_editor() {
     if tab_rows[thread_table]<1 { fail("store: no threads for recovery"); }
     let n=put(path,dir_n,"/sync-id");
@@ -252,6 +251,7 @@
     copybytes(query,0,workspace,0,32);
     query[32]=10;
     write(1,query,0,33);
+    if local_slot==1 { start_slot(); }
     try let now_=monotonic() else { fail("terminal: cannot time session startup"); }
     slot_deadline=now_+5000000000;
     session_reply();

@@ -60,6 +60,53 @@ def editor(private, store, *threads):
         assert task.wait(timeout=5) == 0
 
 
+def owned_slot(root):
+    store = synthetic(root, "owned-store")
+    private = root / "owned-private"
+    tools = terminal.TASK.parent
+    command = [tools / "terminal", store, "--edit", "--local", "16", tools / "session",
+               "--rewind", tools / "rewind", private, "2"]
+    env = {"PATH": ""}
+    text = "native 猫".encode()
+    packet = pack("<III", 120, 22, len(text)) + text
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, env=env) as task:
+        try:
+            task.stdin.write(packet)
+            task.stdin.flush()
+            assert select.select([task.stdout], [], [], 5)[0]
+            greeting = task.stdout.read(33)
+            assert greeting == identity(store).encode() + b"\n"
+            size, flags = unpack("<II", task.stdout.read(8))
+            assert not flags and 0 < size <= 4194304
+            body = task.stdout.read(size)
+            assert text in body and b"Slot 16" in body
+            children = Path(f"/proc/{task.pid}/task").glob("*/children")
+            worker, = [int(pid) for path in children for pid in path.read_text().split()]
+            occupied = subprocess.run(command, input=b"", env=env, capture_output=True, timeout=6)
+            assert occupied.returncode == 2 and occupied.stdout == greeting
+            assert b"private session" in occupied.stderr
+            task.stdin.close()
+            assert task.wait(timeout=5) == 0 and not task.stderr.read()
+            assert not Path(f"/proc/{worker}").exists()
+        finally:
+            if task.poll() is None:
+                task.kill()
+    assert saved(private, store, 16)[2][-1] == text.decode()
+    reopened = subprocess.run(command, input=pack("<III", 120, 22, 0), env=env,
+                              capture_output=True, check=True, timeout=6)
+    assert reopened.stdout == greeting + pack("<II", size, flags) + body
+    fake = root / "incorrect-slot"
+    fake.write_text("#!/bin/sh\necho $$ > \"$1/test-pid\"\necho 'reserved 15'\nexec /bin/sleep 20\n")
+    fake.chmod(0o700)
+    refused = subprocess.run([*command[:5], fake, *command[6:]], input=b"", env=env,
+                             capture_output=True, timeout=6)
+    assert refused.returncode == 2 and b"private session" in refused.stderr
+    pid = int((private / "test-pid").read_text())
+    assert not Path(f"/proc/{pid}").exists()
+    print("native editor: empty PATH, slot 16, contention, identical reopen and wrong-slot cleanup")
+
+
 def snapshots(root):
     store = synthetic(root, "rows")
     ops = {"start": b"", "resize": b"", "type": "墨😀é".encode(), "back": BACK, "tab": TAB,
@@ -437,6 +484,7 @@ if __name__ == "__main__":
         sys.exit(0)
     opening_frames(root)
     wrong_opening(root)
+    owned_slot(root)
     snapshots(root)
     selections(root)
     paste(root)

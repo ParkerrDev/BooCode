@@ -861,8 +861,8 @@ workspace lock file can still be created. The header-only check remains
 separate.
 
 A viewer requests `--open-view` and waits for
-`view` followed by LF. Both editor modes supply `--open` in place of
-the fixed workspace ID and wait for 32 lowercase hexadecimal digits
+`view` followed by LF. Both editor modes pass the worker path and
+slot number and wait for 32 lowercase hexadecimal digits
 followed by LF. The host waits up to 15 seconds for this reply before
 enabling terminal modes. The separate `--check-format` command and
 direct frame clients with explicit IDs still work. Rebuild the terminal
@@ -1144,13 +1144,18 @@ code. The first editor takes an exclusive lock to create a missing
 16-byte `sync-id`. Concurrent editors recheck its presence after
 acquiring the lock. Subsequent opens use a shared lock.
 
-The host passes the ends of two pipes to the renderer. On receipt of a
-valid workspace ID it starts `session PRIVATE WORKSPACE terminal SLOT panes`
-with the other two ends. The private worker tries the slot without
-waiting. The renderer allows five seconds for its reservation reply
-while holding the workspace lock. It rejects an invalid or incomplete
-reply and releases the lock on exit. A pending retry keeps the lock
-through [reconciliation](#recover-an-interrupted-retry).
+The Slop renderer starts `session PRIVATE WORKSPACE terminal SLOT panes`
+after reading the workspace ID under the lock. It owns the worker's
+request and reply pipes in both editor modes. The worker tries the slot
+without waiting. The renderer allows five seconds for a reservation,
+checks the requested slot and stops the worker on a malformed or late
+reply. A pending retry keeps the workspace lock through
+[reconciliation](#recover-an-interrupted-retry).
+
+The renderer closes the request pipe and waits for the worker at exit.
+Tests can still supply a pair of descriptors to exercise lost replies.
+The Python launcher checks the private path, manages the terminal
+and provides queue and provider transport for configured delivery.
 
 [private.kn](private.kn) reads the native [session protocol](../recovery/README.md#window-api)
 directly. The directory is owner-only (0700), and the session's lock
@@ -1604,11 +1609,13 @@ after 50 ms. Once a CSI sequence has begun it can span slower reads.
 The reply has two u32 values for screen byte count and pending escape
 state (1 requests a timeout, 0 needs none), then the ANSI screen. Zero
 screen bytes request exit. Terminal size is sampled on input and
-every 150 ms when idle. Private recovery uses its own pipes. The task
-takes the store path, optional `--edit TX RX WORKSPACE` and up to four
-thread IDs. TX writes session requests and RX reads replies.
+every 150 ms when idle. Private recovery uses its own pipes. The renderer accepts the store path, optional
+`--edit --local SLOT SESSION --rewind REWIND PRIVATE` and up to four
+thread IDs. SESSION and REWIND are absolute executable paths. Tests
+can supply `--edit TX RX WORKSPACE` instead, with two pipe descriptors.
 
-Only the opt-in host passes `--deliver TX RX WORKSPACE PROFILE` in
+Only the opt-in host passes `--deliver --local SLOT SESSION PROFILE`
+before the rewind arguments in
 place of the task's `--edit` arguments. Explicit Grok review uses
 `--deliver-review` in place of `--deliver`. Bit 2 in the frame's pending
 field requests another event after 150 ms of inactivity. Between input

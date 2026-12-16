@@ -234,6 +234,12 @@ def first_editors(root):
     print("opening: racing first editors shared one store identity and retained distinct drafts")
 
 
+def pipe(stack):
+    reader, writer = os.pipe()
+    return (stack.enter_context(os.fdopen(reader, "rb", buffering=0)),
+            stack.enter_context(os.fdopen(writer, "wb", buffering=0)))
+
+
 def locked_slot(root):
     # Feed the real renderer a slot greeting slowly or incorrectly. It
     # must retain the workspace lock while reserving and release on error.
@@ -242,8 +248,8 @@ def locked_slot(root):
     before = contents(store)
     for data in (b"ready 1 0 0\n", b"reserved 17\n", b"r"*64, b"reser"):
         with ExitStack() as stack:
-            source, tx = terminal.pipe(stack)
-            rx, sink = terminal.pipe(stack)
+            source, tx = pipe(stack)
+            rx, sink = pipe(stack)
             task = stack.enter_context(subprocess.Popen(
                 [d.BIN/"terminal", store, "--edit", str(tx.fileno()), str(rx.fileno()), "--open"],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

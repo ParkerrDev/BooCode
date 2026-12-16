@@ -325,22 +325,6 @@ def check_private(private, store):
         raise ValueError
 
 
-@contextmanager
-def slot_worker(private, workspace, slot, source, sink):
-    with subprocess.Popen([TASK.with_name("session"), private, workspace, "terminal", slot, "panes"],
-                          stdin=source, stdout=sink, stderr=subprocess.DEVNULL) as worker:
-        try:
-            yield worker
-        finally:
-            if worker.stdin is not None:
-                worker.stdin.close()
-                worker.stdout.close()
-            try:
-                worker.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                worker.kill()
-
-
 def delivery_api():
     # Viewer and editor-only sessions do not import the delivery stack.
     sys.path.insert(0, str(TASK.parent.parent))
@@ -383,49 +367,36 @@ def startup_reply(task, editing):
     raise WorkspaceError("Unexpected workspace reply. Check the terminal build.")
 
 
-def pipe(stack):
-    reader, writer = os.pipe()
-    return (stack.enter_context(os.fdopen(reader, "rb", buffering=0)),
-            stack.enter_context(os.fdopen(writer, "wb", buffering=0)))
-
-
-def private_channels(stack, private, store, delivery):
+def editor_args(private, slot, store, delivery):
     check_private(private, store)
-    source, tx = pipe(stack)
-    rx, sink = pipe(stack)
     mode = "--edit"
     if delivery:
         mode = "--deliver-review" if len(delivery) > 3 and delivery[3] else "--deliver"
-    extra = [mode, str(tx.fileno()), str(rx.fileno()), "--open"]
+    extra = [mode, "--local", slot, TASK.with_name("session").absolute()]
     if delivery:
         extra.append(delivery[0])
     extra.extend(["--rewind", TASK.with_name("rewind").absolute(), private.absolute()])
-    return extra, (tx, rx), (source, sink)
+    return extra
 
 
 @contextmanager
 def launch(private, slot, args, delivery=None, *, interactive=False):
     with ExitStack() as stack:
-        extra, channels, session_ends = ["--open-view"], (), ()
+        extra = ["--open-view"]
         if private is not None:
-            extra, channels, session_ends = private_channels(stack, private, args[0], delivery)
+            extra = editor_args(private, slot, args[0], delivery)
         elif delivery:
             raise ValueError
         task = stack.enter_context(subprocess.Popen(
             [TASK, args[0], *extra, *args[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, pass_fds=tuple(p.fileno() for p in channels), restore_signals=False))
+            stderr=subprocess.PIPE, restore_signals=False))
         try:
-            for descriptor in channels:
-                descriptor.close()
             workspace = startup_reply(task, private is not None)
             if interactive:
                 stack.enter_context(session())
             task.transport = None
             task.picks = None
             if private is not None:
-                stack.enter_context(slot_worker(private, workspace, slot, *session_ends))
-                for descriptor in session_ends:
-                    descriptor.close()
                 task.picks = Picks(private, args[0], workspace)
                 if delivery:
                     adapter = delivery_api().Transport(args[0], private, workspace, *delivery)
@@ -435,7 +406,14 @@ def launch(private, slot, args, delivery=None, *, interactive=False):
             yield task
         finally:
             if task.poll() is None:
-                task.kill()
+                # Closing the control pipe lets an interrupted editor reap
+                # its slot worker. A blocked renderer still has a deadline.
+                try:
+                    task.stdin.close()
+                    task.wait(timeout=.5)
+                except (OSError, subprocess.TimeoutExpired):
+                    task.kill()
+                    task.wait()
 
 
 def main(args):
