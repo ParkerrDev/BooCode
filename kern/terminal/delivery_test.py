@@ -1,6 +1,7 @@
 """Drive the opt-in terminal only on disposable PTYs and a local synthetic child."""
 import os
 from pathlib import Path
+import select
 import shutil
 import signal
 import subprocess
@@ -149,6 +150,23 @@ def stale(root):
     print("terminal send: changed destination, intervening turn, child thread and mismatched profile")
 
 
+def empty_recovery(root):
+    store = synthetic(root, "empty-recovery")
+    destination = root / "uncreated"
+    before = set(CLI.iterdir())
+    for command_line in (("--edit", "", store, "2"),
+                         args(store, "", 2, slot=1),
+                         ("--edit", "", "--new-workspace", destination)):
+        with window(CLI, *command_line) as w:
+            assert w.child.wait(timeout=5) == 64
+            assert w.child.stderr.read().startswith(b"usage:")
+            assert not select.select([w.master], [], [], 0)[0]
+        assert set(CLI.iterdir()) == before
+        assert not (store / "sync-id").exists() and not (store / "lock").exists()
+        assert not destination.exists()
+    print("terminal recovery: empty directory argument refused before opening the workspace")
+
+
 def slot_handoff(root):
     store, private = fixture(root, "handoff")
     before = workspace_files(store)
@@ -281,7 +299,7 @@ if __name__ == "__main__":
     for name in ("terminal.py", "transport.py"):
         shutil.copyfile(HERE / name, CLI / name)
     failures = []
-    for case in (success, cancel, stale, slot_handoff, competing, interrupted, absent, profiles):
+    for case in (empty_recovery, success, cancel, stale, slot_handoff, competing, interrupted, absent, profiles):
         try:
             case(root)
         except Exception as failure:

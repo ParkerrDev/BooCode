@@ -304,6 +304,9 @@ def first_workspace(store):
 def options(args):
     private, slot = None, "0"
     if len(args) >= 3 and args[0] == "--edit":
+        # An unset recovery path must never select the working directory.
+        if not args[1]:
+            raise ValueError
         private, args = Path(args[1]).absolute(), args[2:]
         if len(args) >= 3 and args[0] == "--slot":
             slot, args = args[1], args[2:]
