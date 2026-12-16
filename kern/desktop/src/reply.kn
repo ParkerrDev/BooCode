@@ -32,15 +32,27 @@
   }
 
   # A fresh desktop-view checks the slot, thread, role, id and version.
-  # Return original bytes for comparison, never rendered Markdown.
-  proc reply_source() {
+  # Compare the original bytes, including everything past the quote limit.
+  # Only the result may leave the fresh workspace reader.
+  proc reply_check() {
     let i = reply_matches(reply_number(3), reply_number(4), reply_number(5), reply_number(6));
     if i < 0 { fail("The response changed. Reopen the conversation."); }
     let c = msg_col(put(name, 0, "body"));
     let s = text_s(st_messages, i, c);
     let n = text_n(st_messages, i, c);
     if reply_start(s, s+n) == s+n { fail("empty response"); }
-    write(1, ar, s, n);
+    var pos = 0;
+    while pos < n {
+      var chunk = n - pos;
+      if chunk > 16384 { chunk = 16384; }
+      let got = read(0, out, 0, chunk);
+      if got == 0 || cmpbytes(out, 0, ar, s+pos, got) != 0 {
+        fail("The response changed. Reopen the conversation.");
+      }
+      pos = pos + got;
+    }
+    if read(0, out, 0, 1) != 0 { fail("The response changed. Reopen the conversation."); }
+    write(1, out, 0, put(out, 0, "match"));
     return 0;
   }
 

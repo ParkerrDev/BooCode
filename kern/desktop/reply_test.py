@@ -7,7 +7,7 @@ from struct import pack
 from tempfile import TemporaryDirectory
 
 from harness_test import draw, sample, text
-from host import HERE, Workspace, connect
+from host import HERE, Workspace, connect, scene_file
 from navigation_test import visual
 from panes_test import click, editors, fixture, image, point, store
 from reply import CHANGED, LIMIT, Reply
@@ -203,6 +203,24 @@ def panes(root):
     assert image(scene) == before
 
 
+def source_check(root):
+    # Split a UTF-8 scalar across the reader boundary. The last byte is
+    # outside the quote even when the first 600 scalars are identical.
+    body = "a" * 16383 + "界" + "b" * 65536 + "x"
+    scene = setup(root, "source-check", body)
+    raw = body.encode()
+    before = image(scene)
+    for data in (raw, raw[:-1], raw + b"x", raw[:-1] + b"y", b""):
+        with scene_file(scene) as (path, handles):
+            command = [HERE/"build/desktop", path, "--reply-check", "1", "2", "7", "1"]
+            result = subprocess.run(command, input=data, capture_output=True, pass_fds=handles, timeout=15)
+        if data == raw:
+            assert result.returncode == 0 and result.stdout == b"match" and not result.stderr
+        else:
+            assert result.returncode == 2 and not result.stdout and b"response changed" in result.stderr
+    assert image(scene) == before
+
+
 def stale(root):
     scene = setup(root, "stale", "original")
     with connect(scene) as w:
@@ -303,6 +321,7 @@ if __name__ == "__main__":
         prefixes(root)
         first_context(root)
         panes(root)
+        source_check(root)
         stale(root)
         revision(root)
         capacity(root)

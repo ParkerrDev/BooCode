@@ -34,10 +34,10 @@ class Reply:
         """On the worker, compare against a fresh locked native desktop-view."""
         self.checked = False
         with scene_file(self.scene) as (path, handles):
-            command = [HERE/"build/desktop", path, "--reply-source", *map(str, self.target)]
-            result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+            command = [HERE/"build/desktop", path, "--reply-check", *map(str, self.target)]
+            result = subprocess.run(command, input=self.body, capture_output=True,
                                     pass_fds=handles, timeout=15)
-        if result.returncode or result.stdout != self.body:
+        if result.returncode or result.stdout != b"match":
             raise ValueError(CHANGED)
         self.checked = True
 

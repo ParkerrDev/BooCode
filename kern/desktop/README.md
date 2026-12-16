@@ -1504,9 +1504,12 @@ before dispatching event 13.
    Reply, so the hook can also run in that branch. Skip detached pages.
 2. Consume a matched click. Run `pending.check` on the worker and await
    its result. It reads a fresh `desktop-view` under the store read lock.
-   The compiled task's `--reply-source SLOT THREAD MESSAGE VERSION` checks
+   The compiled task's `--reply-check SLOT THREAD MESSAGE VERSION` checks
    the displayed slot, thread, assistant role, positive message id,
-   revision and nonblank body. The adapter compares all original body bytes.
+   revision and nonblank body. It reads the displayed bytes from stdin
+   and compares the entire original response, including text beyond the
+   quotation limit. Only an exact match through EOF returns `match`.
+   Update the renderer and Reply adapter together.
 3. On the input thread call `pending.apply(window)` with the **current**
    window. It consumes the new frame itself. On success focus the composer,
    clear its manual scroll override, use query 36 to reveal the caret,

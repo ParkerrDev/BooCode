@@ -496,7 +496,7 @@
     read_panes();
     rewind_init();
     search_init();
-    if argc() == 7 && is(path, arg(2, path), "--reply-source") { return reply_source(); }
+    if argc() == 7 && is(path, arg(2, path), "--reply-check") { return reply_check(); }
     init_splits();
     base_ap = ap;
     if argc() > 2 {
