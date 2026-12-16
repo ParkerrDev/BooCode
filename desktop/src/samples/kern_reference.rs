@@ -184,13 +184,62 @@ fn instances(rt: &Runtime<Studio>) -> Vec<u8> {
     out
 }
 
-fn frame(rt: &mut Runtime<Studio>, path: &Path, size: (u32, u32)) -> Result<()> {
-    use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
+/// Rune's GPU frame as a PNG: blended in encoded sRGB as the desktop's 8-bit
+/// targets are, or in linear light.
+fn frame(rt: &mut Runtime<Studio>, path: &Path, size: (u32, u32), srgb: bool) -> Result<()> {
+    use rune::render::{
+        Gpu, OFFSCREEN_FORMAT, OFFSCREEN_FORMAT_LINEAR, Offscreen, Renderer, write_png,
+    };
+    let format = if srgb { OFFSCREEN_FORMAT } else { OFFSCREEN_FORMAT_LINEAR };
     let gpu = Gpu::try_new(Gpu::instance(), None).map_err(anyhow::Error::msg)?;
-    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
-    let target = Offscreen::new(&gpu.device, size.0, size.1);
+    let mut renderer = Renderer::new(&gpu.device, format);
+    renderer.set_srgb_blend(srgb);
+    let target = Offscreen::with_format(&gpu.device, size.0, size.1, format);
     renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, rt);
     write_png(path, size.0, size.1, &target.read(&gpu.device))?;
+    Ok(())
+}
+
+/// A little-endian header of width and height, then the pixels.
+fn sized(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(pixels.len().saturating_add(8));
+    out.extend_from_slice(&width.to_le_bytes());
+    out.extend_from_slice(&height.to_le_bytes());
+    out.extend_from_slice(pixels);
+    out
+}
+
+/// The rows of the first image page that the frame's image instances read.
+fn image_rows(rt: &Runtime<Studio>) -> u32 {
+    let mut rows = 1_u32;
+    // The kind is a whole number stored as a float: 7 is an image.
+    for i in rt.instances().iter().filter(|i| (i.params[1] - 7.).abs() < 0.5) {
+        let end = (i.uv[1] + i.uv[3]).ceil().to_u32().unwrap_or(u32::MAX);
+        rows = rows.max(end);
+    }
+    rows
+}
+
+/// Rune's glyph atlas (alpha) and image atlas (RGBA) after the frame, the
+/// used rows of each first page, for replaying the frame through Kern's
+/// CPU renderer. Returns the clear color too.
+fn atlases(rt: &mut Runtime<Studio>, dir: &Path, name: &str) -> Result<()> {
+    let rows = image_rows(rt);
+    let clear = rt.clear_color();
+    let buffers = rt.paint_buffers_mut();
+    let glyph_rows = buffers.atlas.page_rows(0).max(1);
+    let glyphs = buffers.atlas.page_data(0).context("no glyph atlas page")?;
+    let width = 2048_u32;
+    let used = usize::try_from(glyph_rows.saturating_mul(width))?;
+    let glyphs = glyphs.get(..used).context("the glyph atlas has no CPU copy")?;
+    std::fs::write(dir.join(format!("{name}.glyphs")), sized(width, glyph_rows, glyphs))?;
+    let page = buffers.images.pages.first().context("no image page")?;
+    let rows = rows.min(page.height);
+    let used = usize::try_from(rows.saturating_mul(page.width).saturating_mul(4))?;
+    let images = page.data().get(..used).context("the image atlas has no CPU copy")?;
+    std::fs::write(dir.join(format!("{name}.images")), sized(page.width, rows, images))?;
+    let words: Vec<String> = clear.iter().map(|c| c.to_bits().to_string()).collect();
+    std::fs::write(dir.join(format!("{name}.clear")), words.join(" "))?;
     Ok(())
 }
 
@@ -217,7 +266,27 @@ fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
         head + &boxes(&rt)? + &texts(&rt)?,
     )?;
     std::fs::write(dir.join(format!("{name}.instances")), instances(&rt))?;
-    frame(&mut rt, &dir.join(format!("{name}.png")), size)
+    atlases(&mut rt, dir, name)?;
+    frame(&mut rt, &dir.join(format!("{name}.png")), size, true)?;
+    linear(dir, name, theme, size)
+}
+
+/// The same scene blended in linear light, the only way Kern's CPU renderer
+/// blends, to tell its differences from the blending's. A fresh runtime, so
+/// its renderer uploads the atlases again.
+fn linear(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (_store, _ids) = fixture(&root, theme)?;
+    let points = (
+        f32::from(u16::try_from(size.0)?),
+        f32::from(u16::try_from(size.1)?),
+    );
+    let mut rt = conversation(&root, points)?;
+    rt.set_srgb_blend(false);
+    rt.settle_all();
+    rt.frame(0.);
+    std::fs::write(dir.join(format!("{name}.linear.instances")), instances(&rt))?;
+    frame(&mut rt, &dir.join(format!("{name}.linear.png")), size, false)
 }
 
 #[test]

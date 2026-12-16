@@ -7,6 +7,8 @@ states and must lay out the same boxes, to the thousandth of a point.
 
 Run `./check`. It builds the Kern task and compares every box of the
 window, and the widest line of every wrapping text, for each sample scene.
+With `P3_KERN_FRAMES` set to the folder the generator wrote, it also draws
+each scene through Kern's CPU renderer (see Rendering).
 
 ## How it works
 
@@ -78,6 +80,32 @@ The turn map reads the timeline's size and the shown messages from the
 frame before (`on_layout_tx`, intersection observers). The Kern window lays
 out once without the map, reads both, and lays out again with it.
 
+## Rendering
+
+The generator also writes, outside the repository (the atlases are large),
+each scene's paint instances, its glyph atlas, the used rows of its image
+atlas, its clear color and Rune's GPU frame, once blended as the desktop
+blends and once in linear light (`SCENE.linear.*`):
+
+```sh
+P3_KERN_REFERENCE=$HOME/.cache/p3-agents/desktop/ref cargo test -p omarchycode-desktop kern_reference -- --ignored
+```
+
+`render.py` packs them into a stream for Kern's CPU renderer (`rune/paint`
+in the Kern tree, tag `KRI3`), draws the frame in 128 point tiles because
+the renderer bounds its work at width times height times records, and
+compares the pixels with Rune's frame.
+
+| Frame | Pixels that differ from Rune's GPU frame |
+| --- | --- |
+| Linear light, all three scenes | Under 0.4%, none by more than 2 of 255 |
+| As the desktop blends (encoded sRGB) | About 5.6%, by up to 74: glyph edges, antialiased borders, translucent fills |
+
+So Kern's renderer draws P3's frames as Rune does in linear light. The
+desktop's 8-bit targets blend in encoded sRGB (Rune's `default_srgb_blend`),
+which Kern's renderer does not offer yet; `render.py` moves the colors into
+linear light, so solid areas match and only blended pixels differ.
+
 ## Ported
 
 | Region | Rust source replaced | Check |
@@ -89,16 +117,17 @@ out once without the map, reads both, and lays out again with it.
 | Messages: prompts, replies, action rows | `view.rs` `bubble`, `turn_actions`, `message_actions`, `user_bubble`, `prose`; `citations` `selectable_reply` key | `./check`, with all 8 wrapped text widths a scene |
 | Markdown in replies (subset) | rune-kit `Markdown::render` for paragraphs, `**strong**`, `` `code` `` and fenced code | `./check` |
 | Turn map | `minimap.rs` `Strip`, `with_minimap`; `minimap/controls.rs` `minimap`, `marks`, `track`, `turn_arrow` | `./check` |
+| Drawing a frame from Rune's paint instances | the GPU renderer, through Kern's `rune/paint` | `P3_KERN_FRAMES=... ./check`, every pixel within 2 in linear light |
 
 All three scenes match in full: 282, 282 and 127 boxes.
 
 Not yet: split panes, tabs and pane headers, the blank draft and welcome
 views, edited and redone messages, saved work, attachments and quotes,
 markdown beyond the subset (headings, lists, quotes, links, emphasis,
-tables), the inspector, pages and popups, hit testing and actions,
-rendering through Kern's CPU renderer, and a running window. Text wraps at
-spaces only, where Rune's `wrap_anywhere` also breaks inside a word too
-wide for its line.
+tables), the inspector, pages and popups, hit testing and actions, the
+window's own paint records (it draws Rune's so far), and a running window.
+Text wraps at spaces only, where Rune's `wrap_anywhere` also breaks inside
+a word too wide for its line.
 
 ## Kern gaps
 
@@ -112,6 +141,8 @@ wide for its line.
 | A reserved word used as a name (`open`, `number`, `target`, `table`, `icon`, `layout`, `close`) reports only `E03 expected a name` | Renamed | Open |
 | A procedure call standing as a statement that returns nonzero compiles, then fails at run time as `task failed (I/O, range or overflow)` with no location | Assign the result; found by bisecting with `warn` | Open |
 | Run-time failures name no procedure or line | `warn` markers in a scratch copy | Open |
+| The CPU renderer blends in linear light only; the desktop blends in encoded sRGB | `render.py` moves colors into linear light; blended pixels differ | Rune agent (`rune/paint`, listed as open in its README) |
+| The CPU renderer rejects a frame when width times height times records passes 2^26 (a 1420 by 900 frame, 52 records) | `render.py` draws 128 point tiles | Open |
 
 Design notes for Kern: a procedure called as a statement must return zero,
 so builders return 0 and leave the node in `cur` (open) or `made` (just
