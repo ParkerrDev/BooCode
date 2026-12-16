@@ -134,11 +134,13 @@ def styles():
     return f"list text_pixels {{ {bits} }}\n" + "list text_weights { 400 400 500 700 600 400 400 670 400 560 620 }"
 
 
+def word_fragment(rune, name):
+    # Rune resolves nested word imports from rune/. The desktop uses its parent.
+    return (rune / "word" / name).read_text().replace('include "word/', 'include "rune/word/')
+
+
 def source():
     rune = Path(os.environ["KERN_TREE"]) / "rune"
-    # The desktop resolves includes from the compiler root. The standalone
-    # word task resolves its shared buffers from the Rune directory.
-    word_storage = (rune / "word/storage.kn").read_text().replace('include "word/', 'include "rune/word/')
     scan = runpy.run_path(str(HERE.parent / "grapheme_source.py"))["scanner"](rune)
     libraries = [f'include "rune/{part}.kn"' for part in (
         "clipboard/copy", "clipboard/paste", "ime/step", "ime/cursor", "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
@@ -183,7 +185,7 @@ def source():
                "  buf break_bytes[131072];", "  buf break_flags[131072];", "  words break_size[512];",
                "  buf atom_face[2097153];", "  buf cached_face[131072];",
                'include "rune/visual/storage.kn"',
-               word_storage, scan,
+               word_fragment(rune, "storage.kn"), scan,
                'include "rune/line/solve.kn"']
     imports.extend(f'include "rune/font/{part}.kn"' for part in (
         "sfnt", "cmap", "features", "substitute", "position", "measure", "normalize", "marks", "runs",
@@ -194,7 +196,7 @@ def source():
     ))
     if (rune / "word/native.kn").is_file():
         imports.append('include "rune/word/native.kn"')
-    imports.extend(('include "rune/word/runs.kn"', 'include "rune/word/motion.kn"'))
+    imports.extend(('include "rune/word/runs.kn"', word_fragment(rune, "motion.kn")))
     # Load the word routines before the reconversion helpers and the
     # editor before the surrounding-text operations that record changes.
     origin, context = (HERE / "src/surrounding.kn").read_text().split("  proc ", 1)
