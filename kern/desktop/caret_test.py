@@ -9,8 +9,8 @@ from geometry_test import caret, field, replace
 from host import connect
 
 
-def query(window, anchor, focus, scroll=0):
-    window.request(36, scroll, anchor, focus, "")
+def query(window, anchor, focus, scroll=0, *, managed=False):
+    window.request(88 if managed else 36, scroll, anchor, focus, "")
     header = window.task.stdout.readline(384)
     if header == b"-1\n":
         return header
@@ -33,6 +33,7 @@ def replay():
     assert len(rows) == 369
     previous = None
     lines = 0
+    managed = 0
     with connect("split-black") as window:
         for row in rows:
             text, stop = json.JSONDecoder().raw_decode(row.lstrip())
@@ -47,8 +48,19 @@ def replay():
             actual = query(window, int(a), int(b), int(scroll))
             expected = json.loads(frozen).encode()
             assert actual == expected, (text[:30], a, b, scroll, actual, expected)
+            # Start at the same origin as the Rune capture. Compare its
+            # reveal target, then every visible byte at that offset.
+            if int(scroll) == 0:
+                window.viewport(0)
+                target = int(expected.splitlines()[0].split()[5])
+                translated = query(window, int(a), int(b), managed=True)
+                assert window.viewport(window.active) == (target / 64, False)
+                assert translated == query(window, int(a), int(b), target)
+                assert query(window, int(a), int(b), managed=True) == translated
+                managed += 1
             lines += actual.count(b"\n") - 1
         assert before == window.handover()
+    assert managed == 264
     return len(rows), lines
 
 

@@ -1,0 +1,163 @@
+  proc pointer_axis(x: f64, y: f64) {
+    var i = nodes;
+    while i > 0 {
+      i = i - 1;
+      if divider_axis[i] != 0 {
+        let left = snap(nfx[i]);
+        let top = snap(nfy[i]);
+        if x >= f64(left) && x < f64(left+snap(nfw[i])) &&
+           y >= f64(top) && y < f64(top+snap(nfh[i])) {
+          if divider_axis[i] == 2 { return 2; }
+          return 1;
+        }
+      }
+    }
+    return 0;
+  }
+
+  proc prompt_arabic(n, limit) {
+    var p = ntext_s[n];
+    let end = p+ntext_n[n];
+    var count = 0;
+    var found = 0;
+    while p < end {
+      let byte_ = ar[p];
+      if byte_ < 128 || byte_ >= 192 {
+        count = count + 1;
+        if limit != 0 && count > limit { return 0; }
+        # UTF-8 lead bytes for U+0600 through U+06FF.
+        if byte_ >= 216 && byte_ <= 219 {
+          if limit == 0 { return 1; }
+          found = 1;
+        }
+      }
+      p = p + 1;
+    }
+    return found;
+  }
+
+  # Query 87 uses the visible frame without refreshing it. Each of the
+  # four possible fields carries its actual Cairo clip and text metrics.
+  proc pointer_read(size_) {
+    if size_ < 16 || size_ > len(pointer_data) || (size_-16)%48 != 0 {
+      fail("invalid pointer payload");
+    }
+    var got = 0;
+    while got < size_ {
+      let n = read(0,pointer_data,got,size_-got);
+      if n == 0 { fail("short pointer payload"); }
+      got = got + n;
+    }
+    return 1;
+  }
+
+  proc pointer_coord(at): f64 {
+    let v = from_bits64(load64(pointer_data,at));
+    if !(v >= f64(-33554432) && v <= f64(33554432)) { fail("invalid pointer coordinate"); }
+    return v;
+  }
+
+  proc pointer_result(code, arg_, slot_, extra) {
+    store32(out,0,code);
+    store32(out,4,arg_);
+    store32(out,8,slot_);
+    store32(out,12,extra);
+    write(1,out,0,16);
+    return 0;
+  }
+
+  # Preserve the host's nearest-even conversion at half a 64th.
+  proc pointer_units(v: f64) {
+    let low = floor64(v);
+    let base = i64(low);
+    let twice = (v-low)*f64(2);
+    if twice > f64(1) || (twice == f64(1) && base%2 != 0) { return base+1; }
+    return base;
+  }
+
+  proc pointer_fields(x: f64, y: f64, mode, extend, size_) {
+    var at = size_;
+    while at > 16 {
+      at = at - 48;
+      let n = load32(pointer_data,at);
+      var offset_ = load32(pointer_data,at+4);
+      let height_ = load32(pointer_data,at+8);
+      let native = load32(pointer_data,at+12);
+      if n >= nodes || nrole[n] != 5 || np[n] < 0 || native > 1 ||
+         offset_ > 2147483647 || height_ > 2147483647 { fail("invalid pointer field"); }
+      let left = pointer_coord(at+16);
+      let top = pointer_coord(at+24);
+      let right = pointer_coord(at+32);
+      let bottom = pointer_coord(at+40);
+      if x >= left && x < right && y >= top && y < bottom {
+        let slot_ = (at-16)/48+1;
+        let pane = viewport_slot(n);
+        if load32(packet,0) == 93 { offset_ = prompt_scroll[pane]; }
+        if mode >= 4 {
+          let view = lesser(snap(nfh[n]),snap(nfh[np[n]]));
+          let limit = height_-view;
+          if limit > 0 {
+            var step = 3072;
+            if mode == 4 { step = -3072; }
+            let next = lesser(limit,greater(0,offset_+step));
+            if load32(packet,0) == 93 {
+              prompt_scroll[pane] = next;
+              prompt_manual[pane] = 1;
+            }
+            return pointer_result(87,next,slot_,0);
+          }
+        } else {
+          var code = 19+extend;
+          if x >= f64(0) && y >= f64(0) && (native == 1 || prompt_arabic(n,0) == 0) {
+            if pointer_byte(offset_,pointer_units(x*f64(64)),pointer_units(y*f64(64))) >= 0 {
+              code = 38+extend;
+            }
+          }
+          var word = 0;
+          if mode == 2 && extend == 0 { word = 1; }
+          return pointer_result(code,offset_,slot_,word);
+        }
+      }
+    }
+    if mode == 4 { return pointer_result(17,1,0,0); }
+    if mode == 5 { return pointer_result(17,0,0,0); }
+    return pointer_result(13,0,0,0);
+  }
+
+  proc pointer_route() {
+    let mode = load32(packet,4);
+    let flags = load32(packet,8);
+    let page = flags/2;
+    let size_ = load32(packet,16);
+    if mode > 5 || flags > 7 || load32(packet,12) != 0 { fail("invalid pointer request"); }
+    let x = pointer_coord(0);
+    let y = pointer_coord(8);
+    if mode >= 4 {
+      if page == 1 { return pointer_result(63+mode-4,0,0,0); }
+      if page == 2 { return pointer_result(75,mode-3,0,0); }
+    } else {
+      if mode > 1 && page >= 2 { return pointer_result(0,0,0,0); }
+      let axis = pointer_axis(x*f64(64),y*f64(64));
+      if axis != 0 { return pointer_result(21,mode,0,axis); }
+      if mode == 0 {
+        return pointer_result(21,0,0,0);
+      }
+    }
+    return pointer_fields(x,y,mode,flags%2,size_);
+  }
+  proc pointer_hit(key,n,at,trailing) {
+    var result=0;
+    if n<nodes {
+      let s=ntext_s[n];
+      let size_=ntext_n[n];
+      if key==115 && nrole[n]==5 { result=text_caret(s,size_,at,trailing); }
+    }
+    return result;
+  }
+
+  proc pointer_text(key) {
+    let result=pointer_hit(key,load32(packet,4),load32(packet,8),load32(packet,12));
+    store32(out,0,result);
+    write(1,out,0,4);
+    return 0;
+  }

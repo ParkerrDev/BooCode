@@ -142,6 +142,7 @@
     }
     let size_ = load32(packet, 16);
     let key = load32(packet, 0);
+    if key == 87 || key == 93 { return pointer_read(size_); }
     if key==150 { clipboard_event(); return 1; }
     if key == 108 || key == 109 || key == 111 {
       if size_ > len(follow_input) || (key == 108 && size_ > 5100) { fail("queue projection too large"); }
@@ -470,6 +471,7 @@
     var i = 0;
     while i < n { im_input[i] = 0; i = i + 1; }
     if key != 55 && result > 0 {
+      viewport_reset(0);
       if before_ != base_ap { compact_drafts(live_base); }
       reply_pending = 0;
       refresh();
@@ -492,6 +494,7 @@
       if key == 18 { reveal_caret(); }
       if key == 27 { project_action(); }
       if key == 104 && restore_batch(load32(packet,16)) == 1 {
+        viewport_reset(0);
         compact_drafts(base);
         reply_pending = 0;
         refresh();
@@ -533,6 +536,7 @@
         out[0] = result;
         write(1,out,0,1);
         if result == 2 {
+          viewport_reset(0);
           compact_drafts(base);
           reply_pending = 0;
           refresh();
@@ -542,8 +546,12 @@
       if key == 30 { export_editors(); }
       if key == 33 { shelf_record(load32(packet, 4)); }
       if key == 34 { pointer_query(); }
-      if key == 36 { caret_query(); }
-      if key == 81 || key == 82 { mixed_query_frame(key); }
+      if key == 87 || key == 93 { pointer_route(); }
+      if key == 36 || key == 88 { caret_query(key); }
+      if key == 91 { viewport_fallback(); }
+      if key == 92 { viewport_status(); }
+      if key == 115 { pointer_text(key); }
+      if key == 81 || key == 82 || key == 89 || key == 90 { mixed_query_frame(key); }
       if key == 37 {
         if im_n > 0 { workspace_reply(put(out, 0, "-1")); } else { visual_query(); }
       }
@@ -562,10 +570,12 @@
           frame_out();
         }
       }
-      if key != 150 && key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
+      if (key < 87 || key > 93) && key != 115 &&
+         key != 150 && key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
          key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && (key < 106 || key > 111) && key != 112 && key != 113 && key != 116 && key != 104 && key != 105 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;
+        if key != 16 && key != 17 && key != 44 && key != 65 { viewport_reset(0); }
         if live_event() == 1 {
           if base_ap != before_ {
             compact_drafts(base);

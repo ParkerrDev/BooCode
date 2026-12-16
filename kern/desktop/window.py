@@ -88,7 +88,6 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         notice_id = GLib.timeout_add(5000, dismiss)
 
     def composed(changed):
-        painter.scrolled.clear()
         if changed and autosave:
             autosave.changed()
         area.queue_draw()
@@ -167,7 +166,6 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         def insert():
             result = "changed" if busy or ime.mark or target is not window else target.paste(frame, text)
             if result == "inserted":
-                painter.scrolled.clear()
                 if autosave and not page:
                     autosave.changed()
                 area.queue_draw()
@@ -209,7 +207,6 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             request.cancel(window)
             resume(error)
         else:
-            painter.scrolled.clear()
             if autosave:
                 autosave.changed()
             resume()
@@ -236,7 +233,6 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                     ime.cancel()
                 schedule.accept(update, original, grant)
                 if update.change:
-                    painter.scrolled.clear()
                     autosave.changed()
                 note = message(update)
                 if note:
@@ -403,8 +399,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 else:
                     autosave.changed()
             painter.prompts.clear()
-            painter.offsets.clear()
-            painter.scrolled.clear()
+            window.viewport(0)
             if previous:
                 previous.close()
             notice.set_visible(False)
@@ -426,8 +421,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         window = (page or display).window
         input_focus()
         painter.prompts.clear()
-        painter.offsets.clear()
-        painter.scrolled.clear()
+        window.viewport(0)
         notice.set_visible(False)
         if isinstance(previous, SearchPage):
             search.close(previous)
@@ -884,8 +878,6 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
     def dispatch(*event):
         if event[0] != 17:
             ime.cancel()
-        if event[0] not in (16, 17):
-            painter.scrolled.clear()
         window.send(*event)
         if autosave and not page and event[0] in (0, 1, 2, 3, 4, 5, 6, 7, 11, 12, 14, 15, 19, 20, 35, 38, 39):
             autosave.changed()
@@ -897,22 +889,33 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             cancel()
             dispatch(16, 0, width, height)
 
+    def pointer_page():
+        if isinstance(page, SearchPage):
+            return 1
+        if isinstance(page, RewindPage):
+            return 2
+        return 3 if isinstance(page, Picker) else 0
+
     def click(gesture, count, x, y):
         nonlocal captured
-        if busy or (count > 1 and isinstance(page, (Picker, RewindPage))):
+        if busy:
             return
-        ime.cancel()
-        area.grab_focus()
-        captured = window.divider(x, y)
-        if captured:
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-            dispatch(21, min(count, 3), int(x), int(y))
-            return
+        kind = pointer_page()
+        if kind < 2 or count == 1:
+            ime.cancel()
+            area.grab_focus()
         extend = bool(gesture.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK)
-        event = painter.pointer_event(window, x, y, extend)
+        event, extra = painter.press(window, x, y, extend, count, kind)
+        if not event[0]:
+            return
+        captured = None
+        if event[0] == 21:
+            captured = (None, "col-resize", "row-resize")[extra]
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            return dispatch(*event)
         if event[0] != 13 or not action(0, x, y):
             dispatch(*event)
-            if count == 2 and event[0] in (19, 38):
+            if extra:
                 editor_action(35, 0)
 
     def release(_, count, x, y):
@@ -941,14 +944,15 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
     def scroll(_, dx, dy):
         if busy or not dy:
             return False
-        if isinstance(page, SearchPage):
-            return action(63 if dy < 0 else 64)
-        if isinstance(page, RewindPage):
-            return dispatch(75, 1 if dy < 0 else 2)
-        if painter.wheel(window, *pointer, dy):
+        code, arg = painter.scroll_event(window, *pointer, dy, pointer_page())
+        if code == 87:
             area.queue_draw()
             return True
-        return dispatch(17, int(dy < 0), *pointer)
+        if code in (63, 64):
+            return action(code)
+        if code == 75:
+            return dispatch(code, arg)
+        return dispatch(code, arg, *pointer)
 
     def copy_text(text):
         if not text:
@@ -974,7 +978,6 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             elif result == "limit":
                 notify("This text will not fit. Paste a shorter selection.")
             elif result == "inserted":
-                painter.scrolled.clear()
                 if autosave and not page:
                     autosave.changed()
                 area.queue_draw()

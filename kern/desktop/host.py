@@ -2,6 +2,7 @@
 from contextlib import ExitStack, contextmanager
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from math import isfinite
 import fcntl
 import os
 from pathlib import Path
@@ -269,6 +270,7 @@ class Window:
                 raise ValueError("short desktop run")
             self.tree.append(Node(int(parent), int(role), key, rect, kind, face, clip, wrap, run.decode()))
         self.layout = "".join(lines)
+        self.prompt_indices = {n: i for i, n in enumerate(self.tree) if n.role == 5}
 
     def reveal(self, top, extent, view):
         """Ask Rune for the vertical delta in logical points at scale one."""
@@ -279,18 +281,45 @@ class Window:
         self.request(34, round(offset * 64), round(x * 64), round(y * 64), "")
         return int(self.task.stdout.readline(16))
 
+    def viewport(self, pane):
+        """Read an editor's offset and manual flag. Pane zero resets the view."""
+        self.request(92, pane, 0, 0, "")
+        raw = self.task.stdout.read(8)
+        if len(raw) != 8:
+            raise ValueError("short viewport status")
+        offset, manual = struct.unpack("<II", raw)
+        if offset > 2147483647 or manual > 1:
+            raise ValueError("invalid viewport status")
+        return offset / 64, bool(manual)
+
+    def text_hit(self, node, offset, trailing=0):
+        """Return the prompt caret in this frame, or -1 on a miss."""
+        i = self.prompt_indices.get(node, -1)
+        if not 0 <= i < len(self.tree) or self.tree[i] is not node:
+            return -1
+        self.request(115, i, offset, trailing, "")
+        raw = self.task.stdout.read(4)
+        if len(raw) != 4:
+            raise ValueError("Short text hit response.")
+        return int.from_bytes(raw, "little") - 1
+
+    def fallback_origin(self, node, height, middle):
+        self.request(91, self.prompt_indices[node], height, middle, "")
+        return int(self.task.stdout.readline(16)) / 128
+
     def mixed_pane(self, pane, offset):
         """A second pane shares the same shaped layout without a caret."""
-        self.request(82, round(offset * 64), pane, 0, "")
+        self.request(90 if offset is None else 82, round((offset or 0) * 64), pane, 0, "")
         return mixed_geometry(self.task.stdout)
 
     def geometry(self, offset, size):
         """Read the visible part of the active editor in logical points."""
-        self.request(36, round(offset * 64), self.anchor, self.focus, "")
+        units = round((offset or 0) * 64)
+        self.request(88 if offset is None else 36, units, self.anchor, self.focus, "")
         stream = self.task.stdout
         header = stream.readline(384)
         if header == b"-1\n":
-            self.request(81, round(offset * 64), self.anchor, self.focus, "")
+            self.request(89 if offset is None else 81, units, self.anchor, self.focus, "")
             return mixed_geometry(stream)
         values = tuple(map(int, header.split()))
         if not header.endswith(b"\n") or len(values) != 15:
@@ -348,13 +377,34 @@ class Window:
             raise ValueError("Short clipboard selection.")
         return data.decode()
 
+    def pointer_route(self, mode, x, y, fields=(), flags=0, *, managed=False):
+        if not (isfinite(x) and isfinite(y) and max(abs(x), abs(y)) <= 33554432):
+            raise ValueError("invalid pointer position")
+        if len(fields) > 4:
+            raise ValueError("too many painted prompts")
+        body = bytearray(struct.pack("<dd", x, y))
+        for index, offset, height, native, clip in fields:
+            body.extend(struct.pack("<4I4d", index, round(offset * 64), round(height * 64), native, *clip))
+        self.task.stdin.write(struct.pack("<5I", 93 if managed else 87, mode, flags, 0, len(body)) + body)
+        self.task.stdin.flush()
+        raw = self.task.stdout.read(16)
+        if len(raw) != 16:
+            raise ValueError("short pointer decision")
+        code, arg, slot, extra = struct.unpack("<4I", raw)
+        if code not in (0, 13, 17, 19, 20, 21, 38, 39, 63, 64, 75, 87):
+            raise ValueError("invalid pointer decision")
+        if code in (19, 20, 38, 39, 87):
+            if not 1 <= slot <= len(fields) or extra > 1 or arg > 2147483647:
+                raise ValueError("invalid prompt decision")
+        elif code == 21:
+            if slot or extra > 2:
+                raise ValueError("invalid pointer cursor")
+        elif slot or extra:
+            raise ValueError("invalid pointer target")
+        return code, arg, slot, extra
+
     def divider(self, x, y):
-        for n in reversed(self.tree):
-            if n.role == 4:
-                left, top, w, h = n.rect
-                if left <= x < left + w and top <= y < top + h:
-                    return "row-resize" if n.key == "rows" else "col-resize"
-        return None
+        return (None, "col-resize", "row-resize")[self.pointer_route(0, x, y)[3]]
 
     def request(self, key, mods, x, y, value):
         data = value if key in (104, 105, 108, 109, 111) else value.encode()

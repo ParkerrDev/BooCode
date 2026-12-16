@@ -2051,6 +2051,43 @@ Pixel parity remains unverified.
 
 ## Native pointer geometry
 
+The GTK adapter uses [query 87](src/pointer.kn) for divider cursors
+and event 93 for presses and scrolling. The task checks painted fields in reverse order,
+using the actual Cairo clip. A stale field is left out until it is drawn
+again. The task selects native placement or a Pango byte lookup, requests
+word selection on an unmodified double click and clamps prompt scrolling
+in 48-point steps. A scrollable prompt consumes the wheel even at an end.
+Search and rewind pages handle the wheel before any prompt.
+
+Send five little-endian u32 values `(87, mode, flags, 0, payload_bytes)`.
+Mode 0 checks hover, 1 through 3 give the press count capped at three,
+4 scrolls up and 5 scrolls down. Use flags 0 for hover. For presses bit 0 extends a selection.
+The next two bits give the page (ordinary, search, rewind or picker).
+The payload starts with two binary64 coordinates in logical points.
+Up to four 48-byte prompt records follow in paint order. Each holds
+the node index, scroll and text height in 64ths, and native geometry
+flag as four u32 values, then left, top, right and bottom as binary64.
+
+The reply contains four u32 values. The first is the event or action,
+the second its argument, and the third the one-based prompt slot or
+zero. Event 21 reports the cursor in the fourth word (0 default,
+1 column resize, 2 row resize). For placement events 19, 20, 38 and 39 the fourth
+word requests word selection after placement. Events 19 and 20 need a
+Pango byte lookup. Events 38 and 39 use the returned scroll and coordinates
+rounded to the nearest 64th with ties to even. Reply 87 updates the
+painted field offset. Reply 0 ignores a repeated press. Query 87
+leaves selection, capture and scrolling unchanged. Event 93 uses the
+same packet and reply format. It reads the renderer's stored offset
+instead of the supplied one and applies successful wheel steps to that
+pane. The adapter sends zero in the unused offset slot.
+
+Query 115 resolves a logical byte position in a text node. Send
+`(115, node_index, byte_offset, trailing_scalars, 0)` as five little-endian
+u32 values. The adapter checks the current frame before sending. A prompt
+returns one plus the caret byte after advancing by the trailing count.
+Zero means a miss, including an index inside a UTF-8 scalar.
+This query leaves the selection and frame unchanged.
+
 Query 34 reads the last frame. Send five little-endian unsigned 32-bit
 words `(34, scroll_y_64, x_64, y_64, 0)`. The three distances are in 64ths
 of a logical point. Supply the field's nonnegative vertical scroll distance
@@ -2136,6 +2173,35 @@ lines, 294 nonempty ranges and 100 scroll adjustments. It also checks
 round trips with query 34, invalid grapheme interiors, page alignment,
 pane focus, malformed packets and a 32,769-line field. Run the
 [reference commands](#reference) to regenerate and compare the captures.
+
+### Renderer-owned prompt scrolling
+
+The GTK painter uses [managed viewport state](src/viewport.kn). Each
+pane number has a vertical offset and a flag for manual scrolling.
+Redrawing with a new painter, resizing the window and scrolling the
+conversation preserve the flag. Editing or moving the caret resumes
+automatic reveal. The renderer keeps this state out of saved drafts,
+undo history and handover bytes.
+
+* Requests 88, 89 and 90 have the same inputs and output format as
+  36, 81 and 82 respectively. Send zero for the scroll argument.
+  Active fields apply reveal before emitting visible rows or glyphs.
+  A passive mixed field only clamps its saved offset. Explicit probes
+  36, 81 and 82 still leave the renderer's viewport unchanged.
+* For a Pango fallback send `(91, node_index, height, midpoint, 0)`.
+  Both measurements are whole logical points. The midpoint is the
+  vertical center of the caret from the top of the unscrolled layout.
+  Send 4294967295 for a passive field. Read a signed decimal line with
+  the local origin in 128ths of a point.
+* Send `(92, pane_number, 0, 0, 0)` to inspect a pane. The two little-endian
+  u32 reply words give scroll in 64ths and the manual flag. Pane zero
+  clears all four slots on a display switch and returns two zeros.
+
+[The viewport replay](viewport_test.py) discards the painter on each
+redraw, scrolls away from the caret, resizes, edits and switches panes.
+It exercises native rows and forced Pango fallback. The caret replay
+also checks all 264 Rune captures starting at zero scroll against the
+managed reveal target and the translated explicit-offset reply.
 
 The GTK host uses these positions to draw the active field. It paints
 each visible UTF-8 span at Rune's baseline with Pango, with the clipped

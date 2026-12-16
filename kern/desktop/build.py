@@ -54,6 +54,7 @@ FRAGMENTS = (
     "editor",
     "workspace_keys",
     "geometry",
+    "viewport",
     "caret",
     "navigation",
     "input",
@@ -73,6 +74,7 @@ FRAGMENTS = (
     "editor_transfer",
     "history_transfer",
     "measure",
+    "pointer",
     "clipboard",
     "live",
 )
@@ -144,6 +146,7 @@ def source():
         "grapheme/properties", "grapheme/rules", "field/cluster", "grapheme/layout",
     )]
     # FontSource and FontGlyph are declared by the Unicode driver itself.
+    libraries.append((rune / "text/hit_rules.kn").read_text().split("fn hit_upper(")[0].rstrip())
     libraries.extend(line for line in (rune / "font/unicode.kn").read_text().splitlines()
                      if line.startswith("layout Font"))
     libraries.extend(f'include "text/{part}.kn"' for part in
@@ -189,6 +192,8 @@ def source():
     # Kern rejects the vl_prepare parameter named like our global atoms buffer.
     imports.append(re.sub(r"\batoms\b", "vl_atom_count", (rune/"visual/prepare.kn").read_text()))
     imports.extend(f'include "rune/visual/{part}.kn"' for part in ("geometry", "move", "strict"))
+    # The prompt uses scalar hits. Link spans belong to the Markdown renderer.
+    imports.append((rune / "text/hit.kn").read_text().split("  proc text_span(")[0])
     mixed = mixed_sources(rune, libraries)
     cut = mixed.index("  proc ")
     body[0] += (HERE / "src/binding_storage.kn").read_text()

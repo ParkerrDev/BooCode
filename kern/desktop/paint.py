@@ -182,13 +182,10 @@ def paint_mixed(ctx, field, x, y, faces, color):
 
 def paint_field(ctx, node, window, font, painter, color, accent):
     data = node.text.encode()
-    offset = painter.offsets.get(node.key, 0)
     if node.key == f"pane-{window.active}/prompt":
-        field = window.geometry(offset, len(data))
+        field = window.geometry(None, len(data))
     else:
-        field = window.mixed_pane(int(node.key[5]), offset)
-    if field and field.scroll != field.reveal and node.key not in painter.scrolled:
-        field = window.geometry(field.reveal, len(data))
+        field = window.mixed_pane(int(node.key[5]), None)
     if field is None:
         return False
     x, y, _, _ = node.rect
@@ -197,7 +194,6 @@ def paint_field(ctx, node, window, font, painter, color, accent):
         if not faces:
             return False
         paint_mixed(ctx, field, x, y, faces, color)
-    painter.offsets[node.key] = field.scroll
     painter.native[node.key] = field
     # Rasterize the visible byte spans on Rune's baselines. Pango must
     # not rewrap them or round the advance of every glyph independently.
@@ -276,23 +272,11 @@ def run(ctx, n, window, ink, muted, accent, painter):
         layout.set_attributes(attrs)
     height = layout.get_pixel_size()[1]
     if n.role == 5:
-        view = min(h, window.tree[n.parent].rect[3])
-        limit = max(0, height - view)
-        offset = min(painter.offsets.get(n.key, 0), limit)
+        middle = 0xffffffff
         if editing:
             caret, _ = layout.get_cursor_pos(window.focus)
-            if limit and n.key not in painter.scrolled:
-                # Pango centers the glyph caret inside the 22-point line.
-                # Reveal the entire row, including its leading.
-                middle = (caret.y + caret.height / 2) / Pango.SCALE
-                row = int(middle // 22) * 22
-                delta = window.reveal(row - offset, 22, view)
-                offset = min(limit, max(0, offset + delta))
-        painter.offsets[n.key] = offset
-        page = window.tree[0].key
-        detached = page in ("revision", "project-drafts", "queued-edit") or (
-            page == "new-project" and n.key == "pane-2/prompt")
-        top = y + (0 if detached else max(0, (view - height) / 2)) - offset
+            middle = (2 * caret.y + caret.height) // (2 * Pango.SCALE)
+        top = y + window.fallback_origin(n, height, middle)
         painter.prompts.append((n, ctx.clip_extents(), layout, top))
     else:
         top = y + max(0, (h - height) / 2)
@@ -316,47 +300,51 @@ def run(ctx, n, window, ink, muted, accent, painter):
 class Painter:
     def __init__(self, scene):
         state = layout_file(scene).read_text()
-        self.offsets = {}
         self.prompts = []
         self.ime_cursor = None
         self.native = {}
-        self.scrolled = set()
         self.palette = tuple(map(int, state.split("table palette {")[1].splitlines()[2].split()))
 
-    def wheel(self, window, x, y, delta):
-        for node, (left, top, right, bottom), layout, _ in reversed(self.prompts):
-            if not (left <= x < right and top <= y < bottom) or node not in window.tree:
+    def route(self, window, mode, x, y, flags):
+        # A redraw can lag a frame. Only pass metrics for unchanged nodes.
+        fields = []
+        painted = []
+        for prompt in self.prompts:
+            node, clip, layout, _ = prompt
+            index = window.prompt_indices.get(node)
+            if index is None:
                 continue
-            view = min(node.rect[3], window.tree[node.parent].rect[3])
             field = self.native.get(node.key)
-            limit = (field.height if field else layout.get_pixel_size()[1]) - view
-            if limit <= 0:
-                continue
-            self.scrolled.add(node.key)
-            step = 48 if delta > 0 else -48
-            self.offsets[node.key] = min(limit, max(0, self.offsets[node.key] + step))
-            return True
-        return False
+            height = field.height if field else layout.get_pixel_size()[1]
+            fields.append((index, 0, height, field is not None, clip))
+            painted.append(prompt)
+        code, arg, slot, extra = window.pointer_route(mode, x, y, fields, flags, managed=True)
+        return code, arg, painted[slot - 1] if slot else None, extra
+
+    def scroll_event(self, window, x, y, delta, page=0):
+        code, arg, _, _ = self.route(window, 5 if delta > 0 else 4, x, y, page * 2)
+        return code, arg
+
+    def wheel(self, window, x, y, delta):
+        return self.scroll_event(window, x, y, delta)[0] == 87
+
+    def press(self, window, x, y, extend=False, count=1, page=0):
+        code, arg, prompt, extra = self.route(window, min(count, 3), x, y, page * 2 + int(extend))
+        if code in (38, 39):
+            return (code, arg, round(x * 64), round(y * 64)), extra
+        if code in (19, 20):
+            node, _, layout, origin = prompt
+            _, arg, trailing = layout.xy_to_index(round((x - node.rect[0]) * Pango.SCALE),
+                                                  round((y - origin) * Pango.SCALE))
+            if trailing:
+                current = window.tree[window.prompt_indices[node]]
+                arg = window.text_hit(current, arg, trailing)
+                if arg < 0:
+                    return (0, 0, 0, 0), 0
+        return (code, arg, max(0, int(x)), max(0, int(y))), extra
 
     def pointer_event(self, window, x, y, extend=False):
-        """Use the last painted layout, including its scroll and clipping."""
-        at = max(0, int(x)), max(0, int(y))
-        for node, (left, top, right, bottom), layout, origin in reversed(self.prompts):
-            if not (left <= x < right and top <= y < bottom) or node not in window.tree:
-                continue
-            offset = self.offsets[node.key]
-            fallback = node.key not in self.native and re.search(r"[\u0600-\u06ff]", node.text)
-            if not fallback and window.pointer_byte(x, y, offset) >= 0:
-                # Keep both sides of a soft wrap, even at the same byte.
-                return (39 if extend else 38), round(offset * 64), round(x * 64), round(y * 64)
-            _, index, trailing = layout.xy_to_index(round((x - node.rect[0]) * Pango.SCALE),
-                                                   round((y - origin) * Pango.SCALE))
-            # Pango returns a byte index but counts trailing characters.
-            if trailing:
-                tail = node.text.encode()[index:].decode()
-                index += len(tail[:trailing].encode())
-            return (20 if extend else 19), index, *at
-        return 13, 0, *at
+        return self.press(window, x, y, extend)[0]
 
     def draw(self, ctx, window):
         self.ime_cursor = None

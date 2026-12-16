@@ -113,6 +113,14 @@
     return b;
   }
 
+  proc viewport_detached(hit) {
+    if workspace_key(0,put(name,0,"revision")) == 1 ||
+       workspace_key(0,put(name,0,"project-drafts")) == 1 ||
+       workspace_key(0,put(name,0,"queued-edit")) == 1 ||
+       (focus_pane[hit] == 2 && workspace_key(0,put(name,0,"new-project")) == 1) { return 1; }
+    return 0;
+  }
+
   # Both directions use the painted field origin. A detached document
   # starts at the top. The composer and the search box center short text.
   proc field_frame(hit, offset_y) {
@@ -124,10 +132,7 @@
     if field_view <= 0 || field_step <= 0 || height_ <= 0 { return 0; }
     field_scroll = lesser(offset_y, greater(0, height_ - field_view));
     field_origin = -field_scroll;
-    if height_ < field_view && workspace_key(0, put(name, 0, "revision")) == 0 &&
-       workspace_key(0, put(name, 0, "project-drafts")) == 0 &&
-       workspace_key(0, put(name, 0, "queued-edit")) == 0 &&
-       (focus_pane[hit] != 2 || workspace_key(0, put(name, 0, "new-project")) == 0) {
+    if height_ < field_view && viewport_detached(hit) == 0 {
       field_origin = (field_view - height_) / 2;
     }
     if mixed_field(hit) == 1 { field_origin = field_origin+snap(mixed_inset()); }

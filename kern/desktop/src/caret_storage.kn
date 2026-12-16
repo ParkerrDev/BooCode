@@ -13,3 +13,6 @@
   var prior_first;
   var focus_first;
   var focus_stop;
+  # Indexed by stable pane number, independent of tree and tab order.
+  words prompt_scroll[5];
+  words prompt_manual[5];

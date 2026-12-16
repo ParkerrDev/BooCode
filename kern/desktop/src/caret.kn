@@ -114,12 +114,9 @@
     return line;
   }
 
-  proc focus_header(hit, focus, side, visible, total, limit) {
-    let line = locate_focus(hit, focus, limit, side);
+  proc focus_header(hit, focus, line, visible, total, reveal_y) {
     let x = snap(field_x(ntext_s[hit], ntext_n[hit], focus_first, focus_stop, focus));
     let y = field_origin + line * field_step;
-    let delta = field_reveal(y, field_step, field_view, 0) / 2;
-    let reveal_y = lesser(greater(0, total - field_view), greater(0, field_scroll + delta));
     op = putnum(out, op, visible);
     metric(total / field_step);
     metric(total);
@@ -168,7 +165,7 @@
     return 0;
   }
 
-  proc field_geometry(hit, offset_y, anchor, focus) {
+  proc field_geometry(hit, offset_y, anchor, focus, managed) {
     if field_frame(hit, offset_y) == 0 || mixed_field(hit) == 1 { return 0; }
     let s = ntext_s[hit];
     let n = ntext_n[hit];
@@ -178,13 +175,16 @@
     field_metrics(nface[hit]);
     let total = snap(nch[hit]);
     let limit = wrap_limit(nfw[hit] - npl[hit] - npr[hit]);
-    let from_ = greater(0, field_top - field_origin) / field_step;
-    let line_end_ = lesser(total / field_step, (field_bottom - field_origin + field_step-1) / field_step);
-    if line_end_ <= from_ { return 0; }
     let r = active_row();
     var side = 0;
     if im_n == 0 && anchor == anchors[r] && focus == carets[r] { side = visual_side[r]; }
-    focus_header(hit, focus, side, line_end_-from_, total, limit);
+    let row_ = locate_focus(hit, focus, limit, side);
+    let reveal_y = viewport_move(field_scroll,field_origin+row_*field_step,field_step,field_view,total);
+    if managed == 1 { viewport_apply(hit,reveal_y,1); }
+    let from_ = greater(0, field_top - field_origin) / field_step;
+    let line_end_ = lesser(total / field_step, (field_bottom - field_origin + field_step-1) / field_step);
+    if line_end_ <= from_ { return 0; }
+    focus_header(hit, focus, row_, line_end_-from_, total, reveal_y);
     var first = 0;
     var line = 0;
     while line < line_end_ {
@@ -197,13 +197,22 @@
     return 1;
   }
 
-  proc caret_query() {
-    if field_geometry(active_field(), load32(packet, 4), load32(packet, 8), load32(packet, 12)) == 0 {
+  proc caret_query(key) {
+    let hit = active_field();
+    var offset_ = load32(packet,4);
+    var managed = 0;
+    if key == 88 && hit >= 0 {
+      managed = 1;
+      offset_ = prompt_scroll[viewport_slot(hit)];
+    }
+    if field_geometry(hit, offset_, load32(packet, 8), load32(packet, 12), managed) == 0 {
       op = put(out, op, "-1");
       out[op] = 10;
       op = op + 1;
+      return flush();
     }
-    return flush();
+    flush();
+    return 0;
   }
 
   # Emit only visible glyphs. All positions are relative to the field
@@ -245,26 +254,30 @@
     var hit = active_field();
     var a = load32(packet,8);
     var b = load32(packet,12);
-    if key == 82 {
+    if key == 82 || key == 90 {
       if a < 1 || a > 4 || b != 0 { return workspace_reply(put(out,0,"-1")); }
       hit = pane_field(a);
       a = 0;
       b = 0;
     }
-    if field_frame(hit,load32(packet,4)) == 0 || mixed_field(hit) == 0 ||
+    var offset_ = load32(packet,4);
+    if key >= 89 && hit >= 0 { offset_ = prompt_scroll[viewport_slot(hit)]; }
+    if field_frame(hit,offset_) == 0 || mixed_field(hit) == 0 ||
        mixed_boundary(a) == 0 || mixed_boundary(b) == 0 {
       return workspace_reply(put(out,0,"-1"));
     }
     let r = active_row();
     var side = 0;
-    if a == anchors[r] && b == carets[r] { side = visual_side[r]; }
+    if im_n == 0 && a == anchors[r] && b == carets[r] { side = visual_side[r]; }
     bh_caret(b,side,f32(0));
     let x = snap(bh_px(bh_result[0].x0));
     let y = field_origin+snap(bh_px(bh_result[0].y0));
     let h = field_origin+snap(bh_px(bh_result[0].y1))-y;
     let total = snap(nch[hit]);
-    let delta = field_reveal(y,h,field_view,0)/2;
-    let reveal_y = lesser(greater(0,total-field_view),greater(0,field_scroll+delta));
+    let reveal_y = viewport_move(field_scroll,y,h,field_view,total);
+    let before_ = field_scroll;
+    if key == 89 { viewport_apply(hit,reveal_y,1); }
+    if key == 90 { viewport_apply(hit,reveal_y,0); }
     let count = mixed_ink();
     let boxes = bh_select(a,b);
     op = putnum(out,0,count);
@@ -272,12 +285,12 @@
     metric(total);
     metric(field_view);
     metric(field_scroll);
-    if key == 82 { metric(field_scroll); } else { metric(reveal_y); }
+    if key == 82 || key == 90 { metric(field_scroll); } else { metric(reveal_y); }
     metric(field_origin);
     # A right-aligned first caret can sit exactly at the right edge.
     # Keep the stroke inside the field without shifting its logical x.
     let stroke = lesser(x,snap(nfw[hit])-96);
-    if key == 82 { field_rect(0,0,0,0); } else { clipped_rect(stroke,y,96,h); }
+    if key == 82 || key == 90 { field_rect(0,0,0,0); } else { clipped_rect(stroke,y+before_-field_scroll,96,h); }
     out[op] = 10;
     op = op+1;
     flush();

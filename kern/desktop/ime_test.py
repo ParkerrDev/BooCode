@@ -131,10 +131,13 @@ def drawing(scene):
         with patch.object(w, "geometry", return_value=None):
             fallback = draw(scene, w)
             assert fallback.ime_cursor
-            key = prompt(w).key
-            assert fallback.offsets[key] > 0
-            fallback.offsets[key] = 0
-            fallback.scrolled.add(key)
+            assert w.viewport(w.active)[0] > 0
+            _, (x, y, _, _), _, _ = next(item for item in fallback.prompts if item[0] == prompt(w))
+            for _ in range(100):
+                if w.viewport(w.active)[0] == 0:
+                    break
+                assert fallback.wheel(w, x+1, y+1, -1)
+            assert w.viewport(w.active) == (0, True)
             width, height = w.tree[0].rect[2:]
             surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, int(width), int(height))
             fallback.draw(cairo.Context(surface), w)

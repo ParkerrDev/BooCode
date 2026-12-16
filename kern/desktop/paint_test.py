@@ -86,22 +86,22 @@ with connect("split-black") as window:
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 2240, 550)
     window.send(14, 0, 0, 0, "\nlast line" * 12)
     painter.draw(cairo.Context(surface), window)
-    if painter.offsets["pane-2/prompt"] <= 0 or painter.offsets["pane-1/prompt"] != 0:
+    if window.viewport(2)[0] <= 0 or window.viewport(1)[0] != 0:
         raise SystemExit("caret reveal moved the wrong editor")
     node, (left, top, _, bottom), _, _ = painter.prompts[-1]
-    end_offset = painter.offsets[node.key]
+    end_offset = window.viewport(2)[0]
     native = painter.native[node.key]
     assert native.scroll == native.reveal == end_offset
     assert native.caret[2:] == (1.5, 22) and native.lines[-1].end == len(node.text.encode())
     assert painter.wheel(window, left + 2, top + 3, -1)
     painter.draw(cairo.Context(surface), window)
-    assert painter.offsets[node.key] == max(0, end_offset - 48)
+    assert window.viewport(2)[0] == max(0, end_offset - 48)
     assert painter.native[node.key].caret == (0, 0, 0, 0)
     assert not painter.wheel(window, left + 2, bottom + 3, -1)
     assert painter.wheel(window, left + 2, top + 3, 1)
-    painter.scrolled.clear()
+    assert window.viewport(2)[1]
     painter.draw(cairo.Context(surface), window)
-    assert painter.offsets[node.key] == end_offset
+    assert window.viewport(2)[0] == end_offset
     window.send(*painter.pointer_event(window, left + 1, bottom - 4))
     if window.focus != len(node.text.encode()) - len("last line"):
         raise SystemExit("click missed the last visible line after scrolling")
@@ -110,7 +110,7 @@ with connect("split-black") as window:
     window.send(11, 2, 0, 0, "a")
     window.send(0)
     painter.draw(cairo.Context(surface), window)
-    if window.focus != 0 or painter.offsets["pane-2/prompt"] != 0:
+    if window.focus != 0 or window.viewport(2)[0] != 0:
         raise SystemExit("caret did not return to the first line")
 
 with connect("split-black") as window:

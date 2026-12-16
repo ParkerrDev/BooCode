@@ -216,3 +216,4 @@
   words history_offset[4];
   words first_row[4];
   words stop_row[4];
+  buf pointer_data[208];

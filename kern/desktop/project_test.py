@@ -74,7 +74,7 @@ def form(scene, w):
     assert w.active == 2
     w.send(14, value="\n".join(f"/synthetic/{i}" for i in range(32)))
     painter = draw(scene, w)
-    assert painter.offsets["pane-2/prompt"] > 0
+    assert w.viewport(2)[0] > 0
     assert painter.wheel(w, *p, -1)
     w.send(11, 2, value="z")
     assert editors(w) == ["本", ""]
