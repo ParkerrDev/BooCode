@@ -8,7 +8,8 @@ path prefixes (all boxes without any) against BOXES, exactly, in thousandths
 of a point, and the widest line of each wrapping text against the text size
 Rune reported for it. A prefix starting with = names one path only.
 
-Where BOXES holds a hits table, also checks the element that takes pointer
+Where BOXES holds an inks table, also checks the color each text and icon
+draws in, by path, to 3 millionths. Where BOXES holds a hits table, also checks the element that takes pointer
 input at each point of its grid, by path; where it holds a palette table,
 the palette the window chose for its theme.
 
@@ -119,11 +120,15 @@ def check_hits(ours, theirs):
     return len(bad)
 
 
+def bits(v):
+    return struct.unpack("<f", struct.pack("<I", int(v)))[0]
+
+
 def kern_boxes(lines):
-    """Boxes by path, and the widest line of each wrapping text by path."""
-    paths, children, boxes, widths = [], {}, {}, {}
+    """Boxes, the widest line of each wrapping text and inks, by path."""
+    paths, children, boxes, widths, inks = [], {}, {}, {}, {}
     for line in lines:
-        parent, role, key, x, y, w, h, tw = line.split("\t")
+        parent, role, key, x, y, w, h, tw, *ink = line.split("\t")
         parent = int(parent)
         index = children.get(parent, 0)
         children[parent] = index + 1
@@ -133,7 +138,31 @@ def kern_boxes(lines):
         boxes[path] = (ROLES[int(role)], milli(int(x)), milli(int(y)), milli(int(w)), milli(int(h)))
         if int(tw) >= 0:
             widths[path] = milli(int(tw))
-    return boxes, widths
+        if ink and ink != ["~"]:
+            inks[path] = tuple(bits(v) for v in ink)
+    return boxes, widths, inks
+
+
+def rune_inks(path):
+    """The color of each text and icon by path, in millionths."""
+    text = open(path).read()
+    if "table inks {" not in text:
+        return None
+    paths = {int(m.group(1)): json.loads(m.group(2)) for m in ROW.finditer(text)}
+    body = text.partition("table inks {")[2].partition("}")[0].strip().splitlines()[1:]
+    rows = [[int(v) for v in line.split()] for line in body]
+    return {paths[r[0]]: tuple(r[1:]) for r in rows}
+
+
+def check_inks(ours, theirs):
+    """Prints the first differing colors; returns how many differ."""
+    near = lambda a, b: a is not None and all(abs(round(x * 1e6) - y) <= 3 for x, y in zip(a, b))
+    bad = [p for p in theirs if not near(ours.get(p), theirs[p])]
+    bad += sorted(ours.keys() - theirs.keys())
+    for p in bad[:12]:
+        mine = ours.get(p)
+        print(f"  {p} ink\n    rune {theirs.get(p)}\n    kern {mine and tuple(round(v * 1e6) for v in mine)}")
+    return len(bad)
 
 
 def rune_boxes(path):
@@ -232,7 +261,7 @@ def main():
         with open(args.paint, "wb") as f:
             for r in records:
                 f.write(struct.pack("<28f4I", *r, 0, 0, 0, 0))
-    our_boxes, our_widths = kern_boxes(lines)
+    our_boxes, our_widths, our_inks = kern_boxes(lines)
     their_boxes, their_widths = rune_boxes(args.reference)
     pick = lambda table: {p: v for p, v in table.items() if within(p, args.prefixes)}
     boxes = differ(pick(our_boxes), pick(their_boxes), "box")
@@ -240,6 +269,11 @@ def main():
     total = len(pick(their_boxes))
     texts = len(pick(their_widths))
     report = f"{total - boxes} of {total} boxes and {texts - widths} of {texts} wrapped text widths match"
+    inks = 0
+    their_inks = rune_inks(args.reference)
+    if their_inks is not None:
+        inks = check_inks(pick(our_inks), pick(their_inks))
+        report += f"; {len(pick(their_inks)) - inks} of {len(pick(their_inks))} text and icon colors match"
     hits = 0
     runs, rune_paths = rune_hits(args.reference)
     if runs:
@@ -259,7 +293,7 @@ def main():
         paint, drawn = check_rects(records, rects, args.undrawn)
         report += f"; {drawn} of {len(rects)} rects drawn and matched"
     print(f"{args.reference}: {report}")
-    sys.exit(1 if boxes or widths or hits or colors or paint else 0)
+    sys.exit(1 if boxes or widths or inks or hits or colors or paint else 0)
 
 
 if __name__ == "__main__":

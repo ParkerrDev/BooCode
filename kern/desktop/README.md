@@ -61,7 +61,7 @@ P3_KERN_REFERENCE=kern/desktop/reference cargo test -p omarchycode-desktop kern_
 | File | Contents |
 | --- | --- |
 | `SCENE.kn` | The sample state as forms tables: window (with the theme's name), projects, threads, providers, panes, messages; a pressed scene adds a press table, the point pressed |
-| `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles; then the element taking pointer input at each point of a grid 8 points apart (offset 4), as runs along each row; then the theme's palette |
+| `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles; then the color each text and icon draws in; then the element taking pointer input at each point of a grid 8 points apart (offset 4), as runs along each row; then the theme's palette |
 | `SCENE.rects.kn` | Rune's rect instances in paint order, every field in millionths |
 | `themes.kn` | From `kern_themes.rs`: the built-in palettes, and the palette of 20 theme files that try each rule of the parser (quotes, comments, three digit colors, light mode, white space, the 512 line and 64 KiB limits, bytes that are not UTF-8), each file written as a head, a comment line, empty lines, a tail and a raw byte |
 | `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, the faces table, and the height of a message line holding inline code |
@@ -149,6 +149,7 @@ only.
 | Turn map | `minimap.rs` `Strip`, `with_minimap`; `minimap/controls.rs` `minimap`, `marks`, `track`, `turn_arrow` | `./check` |
 | Drawing a frame from Rune's paint instances | the GPU renderer, through Kern's `rune/paint` | `P3_KERN_FRAMES=... ./check`, every pixel within 2 in linear light |
 | Hit testing | rune `pick.rs` interactive picking; the presses, drags, focus and selectable text the ported views attach | `./check`, all 19,824 grid points (chat) and 6,800 (compact) |
+| Text and icon colors | the `.color` of each ported text and `Icon::draw`; `identity.rs` monogram foreground; `theme.rs` `Colors::ink`; rune-core `Color::luminance` | `./check`, 116 of 116 (chat), 51 of 51 (compact), 53 and 95 (pressed) |
 | Themes: the built-in palettes and Omarchy theme files | `appearance.rs` `palette`, `parse` | `./check`, 3 of 3 built-in palettes, 20 of 20 theme files, and each scene's palette |
 | Rect paint: fills, borders, radii, ring bands, clips, the caret | the `.fill`, `.border` and `.radius` of the ported views; rune paint `primitives.rs`, `bands.rs`, `helpers.rs` caret; rune-core `Color`; `theme.rs` | `./check`, 25 of 27 rects (chat) and 12 of 14 (compact) |
 | Actions: hiding the sidebar, folding a project, the blur a press causes | `main.rs` `Action::ToggleSidebar`, `Action::Fold`; `sidebar.rs` `fold_project`, `projects`; rune `press.rs` `apply_press_focus` | `./check`, `press-sidebar` (133 boxes, 14 of 16 rects) and `press-fold` (234 boxes, 22 of 24 rects), all hit points |
@@ -162,8 +163,10 @@ tables), the inspector, pages and popups, actions other than the two
 above (a press on a text box, a link or a control that keeps focus changes
 nothing yet), hover and pressed looks, inline
 code backgrounds (they need each run's place in its line and the mono
-face's vertical metrics), the caret past a draft's start, glyph and icon
-records, and a running window.
+face's vertical metrics), the caret past a draft's start, which icon each
+icon node shows, glyph placement within a line (Kern has no glyph
+rasterizer; text colors are checked, positions only as boxes), and a
+running window.
 Text wraps at spaces only, where Rune's `wrap_anywhere` also breaks inside
 a word too wide for its line.
 

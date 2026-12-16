@@ -1,7 +1,9 @@
   # Output: one line per node in preorder, tab separated: parent, role,
   # key (~ for none), then x, y, width and height in 64ths of a point,
   # each rounded to the nearest 64th as Rune rounds element rects, and the
-  # widest line of a wrapping text in 64ths (-1 for other nodes).
+  # widest line of a wrapping text in 64ths (-1 for other nodes), then the
+  # color a text or icon draws in as four binary32 bit patterns, linear
+  # with straight alpha (~ for other nodes).
 
   proc snap(v: f32) {
     return i64(floor64(f64(v) * f64(64) + f64(1) / f64(2)));
@@ -47,6 +49,20 @@
       op = putnum(out, op, snap(ntw[n]));
     } else {
       op = putnum(out, op, -1);
+    }
+    tab();
+    let s = nink[n];
+    if s >= 0 {
+      op = putnum(out, op, i64(to_bits(cl_r[s])));
+      tab();
+      op = putnum(out, op, i64(to_bits(cl_g[s])));
+      tab();
+      op = putnum(out, op, i64(to_bits(cl_b[s])));
+      tab();
+      op = putnum(out, op, i64(to_bits(cl_a[s])));
+    } else {
+      out[op] = 126;
+      op = op + 1;
     }
     out[op] = 10;
     op = op + 1;

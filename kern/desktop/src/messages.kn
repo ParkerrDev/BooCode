@@ -30,6 +30,7 @@
     center(cur);
     radius(cur, f32(8));
     draw_icon(12);
+    inked(made, c_muted);
     return up();
   }
 
@@ -79,6 +80,7 @@
     radius(cur, f32(16));
     fill(cur, c_surface);
     text_at(3, s, n);
+    inked(made, c_text);
     nwrap[made] = 1;
     takes_input(made);
     up();
@@ -95,6 +97,7 @@
       document(s, n);
     } else {
       text_at(3, s, n);
+      inked(made, c_text);
       nwrap[made] = 1;
       takes_input(made);
     }
@@ -110,6 +113,7 @@
     full_w(cur);
     provider_mark(ps, pn, 16);
     text_at(2, ps, pn);
+    inked(made, c_text);
     truncate(made);
     shrink(made);
     min_w0(made);

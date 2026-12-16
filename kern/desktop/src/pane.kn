@@ -92,6 +92,7 @@
     node(5);
     keyed(cur, put(ar, pane_key(n), "/prompt"));
     takes_input(cur);
+    inked(cur, c_text);
     full_w(cur);
     nface[cur] = 1;
     nline[cur] = f32(22);
@@ -126,10 +127,12 @@
       ap = e;
       text_at(1, s, e - s);
     }
+    inked(made, c_text);
     truncate(made);
     min_w0(made);
     shrink(made);
     draw_icon(14);
+    inked(made, c_muted);
     return up();
   }
 
@@ -175,6 +178,11 @@
     }
     fill(cur, shade);
     draw_icon(19);
+    if empty_draft() == 0 {
+      inked(made, ink_on_accent());
+    } else {
+      inked(made, c_muted);
+    }
     up();
     return up();
   }

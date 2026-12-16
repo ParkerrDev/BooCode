@@ -153,6 +153,8 @@
   words ncy1:f32[4096];
   # Whether each node takes pointer input (hit.kn).
   words nhit[4096];
+  # The color slot a text or icon draws in, or -1.
+  words nink[4096];
   # The text box that shows the caret, or -1.
   var caret_node;
 

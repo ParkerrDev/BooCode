@@ -18,6 +18,7 @@
     }
     monogram(s, n, 20);
     text_at(2, s, n);
+    inked(made, c_text);
     truncate(made);
     shrink(made);
     min_w0(made);
@@ -27,10 +28,12 @@
   proc thread_title(id) {
     let r = thread_index(id);
     if r < 0 {
-      return text(2, put(ar, ap, "Conversation"));
+      text(2, put(ar, ap, "Conversation"));
+      return inked(made, c_text);
     }
     let c = column(st_threads, put(name, 0, "title"));
-    return text_at(2, text_s(st_threads, r, c), text_n(st_threads, r, c));
+    text_at(2, text_s(st_threads, r, c), text_n(st_threads, r, c));
+    return inked(made, c_text);
   }
 
   proc toolbar(width_: f32, rail) {
@@ -52,6 +55,7 @@
     folder_button(int_cell(st_panes, pane, column(st_panes, put(name, 0, "project"))));
     if alone && thread >= 0 {
       text(1, put(ar, ap, "/"));
+      inked(made, c_muted);
       thread_title(thread);
       min_w0(made);
       shrink(made);
@@ -94,6 +98,10 @@
       stroke(cur, c_line);
     }
     labeled(put(ar, ap, "Split"));
+    # The full split control draws its label muted.
+    if tb_rows[st_panes] >= 4 {
+      inked(nlast[made], c_muted);
+    }
     var available = width_;
     if rail == 1 {
       available = width_ - win_points(put(name, 0, "rail"));

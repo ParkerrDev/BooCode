@@ -106,6 +106,20 @@ fn texts(rt: &Runtime<Studio>) -> Result<String> {
     Ok(out)
 }
 
+/// The color each text and icon draws in: linear sRGB with straight alpha,
+/// in millionths.
+fn inks(rt: &Runtime<Studio>) -> Result<String> {
+    let mut out = String::from("\ntable inks {\n  n r g b a\n");
+    for (n, e) in rt.elements().iter().enumerate() {
+        let Some(c) = e.text_color else {
+            continue;
+        };
+        writeln!(out, "  {n} {} {} {} {}", micro(c.r), micro(c.g), micro(c.b), micro(c.a))?;
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
 fn projects_and_threads(s: &Studio, out: &mut String) -> Result<()> {
     out.push_str("table projects {\n  id name folded\n");
     for p in &s.data.overview.projects {
@@ -328,7 +342,7 @@ fn scene(dir: &Path, name: &str, theme: &str, size: (u32, u32)) -> Result<()> {
     )?;
     std::fs::write(
         dir.join(format!("{name}.boxes.kn")),
-        head + &boxes(&rt)? + &texts(&rt)? + &hits(&rt, size)? + &palette(theme)?,
+        head + &boxes(&rt)? + &texts(&rt)? + &inks(&rt)? + &hits(&rt, size)? + &palette(theme)?,
     )?;
     std::fs::write(dir.join(format!("{name}.instances")), instances(&rt))?;
     atlases(&mut rt, dir, name)?;
@@ -381,7 +395,7 @@ fn pressed(dir: &Path, name: &str, theme: &str, size: (u32, u32), key: &str) -> 
     std::fs::write(dir.join(format!("{name}.rects.kn")), head.clone() + &rects(&rt)?)?;
     std::fs::write(
         dir.join(format!("{name}.boxes.kn")),
-        head + &boxes(&rt)? + &texts(&rt)? + &hits(&rt, size)? + &palette(theme)?,
+        head + &boxes(&rt)? + &texts(&rt)? + &inks(&rt)? + &hits(&rt, size)? + &palette(theme)?,
     )?;
     Ok(())
 }

@@ -21,13 +21,16 @@
     size(cur, 32, 32);
     center(cur);
     draw_icon(17);
+    inked(made, c_muted);
     return up();
   }
 
   # An icon and a label closing an open button (controls::named).
   proc labeled(end) {
     draw_icon(17);
+    inked(made, c_muted);
     text(1, end);
+    inked(made, c_text);
     return up();
   }
 

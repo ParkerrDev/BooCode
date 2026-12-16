@@ -81,6 +81,19 @@
     return tone(r, g, b, cl_a[s] + (cl_a[o] - cl_a[s]) * t);
   }
 
+  # rune-core Color::luminance.
+  proc luminance(s): f32 {
+    return f32(2126) / f32(10000) * cl_r[s] + f32(7152) / f32(10000) * cl_g[s] + f32(722) / f32(10000) * cl_b[s];
+  }
+
+  # theme.rs Colors::ink: black on a light accent, white on a dark one.
+  proc ink_on_accent() {
+    if luminance(c_accent) > f32(179) / f32(1000) {
+      return tone(f32(0), f32(0), f32(0), f32(1));
+    }
+    return tone(f32(1), f32(1), f32(1), f32(1));
+  }
+
   # theme.rs Colors::current from the theme's palette: tint and signal
   # stay neutral on pure black.
   proc palette() {

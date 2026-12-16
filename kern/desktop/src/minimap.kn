@@ -157,6 +157,7 @@
     }
     center(cur);
     draw_icon(16);
+    inked(made, c_text);
     return up();
   }
 

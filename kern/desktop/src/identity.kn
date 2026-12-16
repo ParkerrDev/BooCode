@@ -91,8 +91,14 @@
     size(cur, size_, size_);
     center(cur);
     radius(cur, f32(size_) * (f32(27) / f32(100)));
-    fill(cur, alpha(ink(s, n), f32(14) / f32(100)));
+    let tone_ = ink(s, n);
+    fill(cur, alpha(tone_, f32(14) / f32(100)));
+    var fg = tone_;
+    if luminance(c_background) > f32(35) / f32(100) {
+      fg = mix(tone_, tone(f32(0), f32(0), f32(0), f32(1)), f32(68) / f32(100));
+    }
     text(4, initials(s, n, size_));
+    inked(made, fg);
     truncate(made);
     return up();
   }
@@ -114,7 +120,8 @@
 
   proc provider_mark(s, n, size_) {
     if artwork(s, n) == 1 {
-      return draw_icon(size_);
+      draw_icon(size_);
+      return inked(made, c_text);
     }
     return monogram(s, n, size_);
   }
