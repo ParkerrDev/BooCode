@@ -558,7 +558,10 @@ def watcher_completion(root):
             packet = pack("<I", len(launch)) + launch
             with closing(wire.Watch(store, 62, "Claude", client, 6000, packet, **options)) as watch:
                 assert select.select([watch.task.stdout], [], [], 8)[0]
-                assert watch.poll() == "started"
+                assert watch.poll() == "started" and watch.turn is None
+                turn = d.command(store, "send-resolve", 62, data=probe)[64:96]
+                assert watch.announcement in (b"started 62 " + turn + b" 0\n", b"started 62 " + turn + b" 1\n")
+                watch.turn = turn.decode("ascii")
                 if mode == "stopped":
                     watch.stop()
                 assert watch.task.wait(timeout=10) == 0

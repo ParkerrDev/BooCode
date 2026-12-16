@@ -542,8 +542,10 @@ and the same store directory for all participants in a workspace.
    start unless willing to cancel that start.
 5. Require exit zero and exactly 160 reply bytes. Keep the original
    PANE, THREAD and TOKEN. For a watcher that reported `started`, append
-   its 32 ASCII turn bytes to the reply and send `settle-watch`. The
-   controller checks the dispatch, receipt and turn together. A mismatch
+   the complete start line including its newline to the reply and send
+   `settle-watch`. The controller checks the dispatch, decimal thread,
+   turn, mode flag syntax and receipt together. Only expose the turn from
+   the store receipt after the controller replies `active`. A mismatch
    or sealed absence returns `disagree` and leaves the release pending.
    Without a live watcher, send the unchanged reply to `settle`.
    A live acceptance returns `active`. After `settle-watch`, forward the

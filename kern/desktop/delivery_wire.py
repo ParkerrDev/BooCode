@@ -19,7 +19,6 @@ HASH = rb'[a-f0-9]{64}'
 PRESETS = ("Claude", "Codex", "Grok", "OpenCode")
 PROVIDERS = b"|".join(name.encode("ascii") for name in PRESETS)
 TARGET = re.compile(rb'"(' + PROVIDERS + rb')" "(' + HASH + rb')" (?:~|"(' + HASH + rb')")\n')
-START = re.compile(rb'started (\d+) (' + HEX + rb') ([01])\n')
 
 
 class Phase(IntEnum):
@@ -200,8 +199,10 @@ class Controller:
             return "incomplete", pane
         if watcher is None:
             return self.event(pane, "settle", key=pane.token, data=proof)
-        turn = (watcher.turn or "").encode("ascii")
-        return self.event(pane, "settle-watch", key=pane.token, data=proof + turn)
+        result, pane = self.event(pane, "settle-watch", key=pane.token, data=proof + watcher.announcement)
+        if result == "active":
+            watcher.turn = proof[64:96].decode("ascii")
+        return result, pane
 
     def packet(self, pane, verb):
         return self.request(verb, pane.slot, pane.thread, key=pane.token)
@@ -217,6 +218,7 @@ class Watch:
         self.started_ns = monotonic_ns()
         self.expires = monotonic() + timeout_ms / 1000 + 65
         self.output = b""
+        self.announcement = b""
         self.turn = None
         self.preview = Preview(activity, desktop=desktop, decoder=BIN / "preview-wire")
         self.reviews = Reviews() if provider == "Grok" and review_ms is not None else None
@@ -295,12 +297,13 @@ class Watch:
         if len(self.output) > (READ_SIZE + MAX_RECORD if self.reviews else 2048) or monotonic() >= self.expires:
             raise ValueError("Invalid or overdue watcher response.")
         if self.turn is None:
-            start = START.match(self.output)
-            if start and int(start[1]) == self.thread:
-                self.turn = start[2].decode()
-                self.output = self.output[start.end():]
+            if self.announcement:
+                raise ValueError("Watcher start has not been verified.")
+            end = self.output.find(b"\n") + 1
+            if end:
+                self.announcement, self.output = self.output[:end], self.output[end:]
                 return "started"
-            if b"\n" in self.output or exited is not None:
+            if exited is not None:
                 raise ValueError("Watcher start was interrupted.")
         if self.reviews and self.turn:
             self.output = self.reviews.consume(self.output, self.thread, self.turn)

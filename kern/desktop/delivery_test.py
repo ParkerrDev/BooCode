@@ -846,6 +846,25 @@ def review_channels(root):
     print("delivery: spoofed text, lost preview, disconnected and blocked review readers failed closed")
 
 
+def start_splits(turn, tail):
+    from types import SimpleNamespace
+    from delivery_wire import Watch
+
+    line = b"started 61 " + turn.encode() + b" 0\n"
+    for split in range(len(line)):
+        watch = Watch.__new__(Watch)
+        watch.thread, watch.turn = 61, None
+        watch.output, watch.announcement, watch.reviews = b"", b"", Reviews()
+        watch.expires = time.monotonic() + 10
+        watch.task = SimpleNamespace(stdout=SimpleNamespace(fileno=lambda: 3), poll=lambda: None)
+        with patch("delivery_wire.os.read", side_effect=[line[:split], line[split:] + tail, b""]):
+            assert watch.poll() == "waiting"
+            assert watch.poll() == "started" and watch.announcement == line
+            assert watch.turn is None and watch.output == tail and watch.reviews.current is None
+            with unittest.TestCase().assertRaisesRegex(ValueError, "not been verified"):
+                watch.poll()
+
+
 def completion_splits(ask, clear, turn):
     # A single read can end a review and complete a turn, or split either frame.
     from types import SimpleNamespace
@@ -878,6 +897,7 @@ def review_frames(root):
     def frame(body, tid=61, key=ticket):
         return HEADER.pack(b"P3R1", len(body), tid, expires, turn.encode(), key) + body
     ask, clear = frame(text), frame(b"")
+    start_splits(turn, ask)
     completion_splits(ask, clear, turn)
     for i in range(1, len(ask)):
         reviews = Reviews()

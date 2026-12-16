@@ -109,6 +109,10 @@ def rows(store, name):
     return parse(success(run(store, "table", name, "1")).decode()).rows
 
 
+def announcement(turn, mode=b"0"):
+    return b"started 61 " + turn + b" " + mode + b"\n"
+
+
 def accepted_history(work):
     store, address = fixture(work, "accepted")
     with window(store, address) as w:
@@ -149,7 +153,7 @@ def accepted_history(work):
     assert watch(store, launch).returncode and image(store) == MAGIC
     with window(store, address) as w:
         assert not packet(w, "dispatch") and packet(w, "probe") == query
-        w.call("settle-watch", "stale", proof + key.encode())
+        w.call("settle-watch", "stale", proof + announcement(key.encode()))
         w.call("settle", "stale", proof[:90])
         w.call("settle", "uncertain", proof[:-1] + b"!")
         w.call("settle", "reconciled", proof)
@@ -267,7 +271,7 @@ def stale(work):
         refused(launch_store(store, launch), b"intervening turn")
         assert image(store) == before
         absent = resolve(store, query)
-        w.call("settle-watch", "disagree", absent + bytes(32))
+        w.call("settle-watch", "disagree", absent + announcement(b"0"*32))
         assert packet(w, "probe") == query
         w.call("settle", "recovered", absent)
     with window(store, after) as w:
@@ -286,10 +290,14 @@ def stale(work):
         assert proof[64:96] == turn.encode()
         other = (b"0" if turn[0] != "0" else b"1") + turn[1:].encode()
         w.call("settle-watch", "stale", proof)
-        w.call("settle-watch", "disagree", proof + other)
-        w.call("settle-watch", "uncertain", proof[:-1] + b"!" + turn.encode())
+        line = announcement(turn.encode(), b"1")
+        for bad in (other, announcement(other), line.replace(b"61 ", b"62 ", 1),
+                    line.replace(b"61 ", b"061 ", 1), b"?" + line[1:], line[:-1], line + b"x",
+                    line[:-3] + b":1\n", line[:-2] + b"2\n", line[:-1] + b"!", line + line):
+            w.call("settle-watch", "disagree", proof + bad)
+        w.call("settle-watch", "uncertain", proof[:-1] + b"!" + line)
         assert packet(w, "probe") == query and not packet(w, "dispatch")
-        w.call("settle-watch", "active", proof + turn.encode())
+        w.call("settle-watch", "active", proof + line)
         accepted(run(store, "recover", "61", turn))
         completion = b"P3D1" + (61).to_bytes(8, "little") + turn.encode() + b"\x01"
         w.call("done", "receipt")
