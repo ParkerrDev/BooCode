@@ -1,0 +1,16 @@
+{
+ "command": "codex",
+ "args": [
+  "exec",
+  "--skip-git-repo-check",
+  "--sandbox",
+  "workspace-write",
+  "-"
+ ],
+ "roots": [
+  "@BASE@/a",
+  "@BASE@/b",
+  "@BASE@/odd \"\\\t é"
+ ],
+ "lean": true
+}

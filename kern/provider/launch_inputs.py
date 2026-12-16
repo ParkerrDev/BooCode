@@ -8,7 +8,8 @@ Each NAME.case holds one request. `command` and `args` are the profile's,
 `roots` its project folders, `name` the profile name, `home` its account
 folder, `watch` false for a request without a watched thread, `delegated`
 true for a delegated one, `prompt` repeated `times` times, and `unlink` the
-names to take out of BASE/bin before the run. `files` lists the turn's
+names to take out of BASE/bin before the run. `lean` true asks for the
+lean launch, which P3 keeps per harness. `files` lists the turn's
 attached files, each a `name` and the bytes `hex` followed by `pad`
 copies of the byte `fill`; `tmp` replaces BASE/tmp as TMPDIR, and
 `mkdir` names folders under BASE to make first. `@BASE@` in a string
@@ -210,6 +211,20 @@ def files():
     case("files_tmp_slash", [A], tmp="@BASE@/tmp/", files=[text])
 
 
+def lean():
+    claude = {"command": "claude", "args": ["-p"]}
+    codex = {"command": "codex", "args": CODEX_ARGS}
+    case("lean_claude", [A], claude, lean=True)
+    case("lean_claude_roots", [A, B], claude, lean=True)
+    case("lean_claude_model", [A], {"command": "claude", "args": ["-p", "--model", "m", "--effort", "high"]}, lean=True)
+    case("lean_claude_unwatched", [A], claude, lean=True, watch=False)
+    case("lean_claude_text", [A], {"command": "claude", "args": ["chat"]}, lean=True)
+    case("lean_codex", [A], codex, lean=True)
+    case("lean_codex_roots", [A, B, ODD], codex, lean=True)
+    case("lean_codex_exec", [A], {"command": "codex", "args": ["exec", "-"]}, lean=True)
+    case("lean_opencode", [A], {"command": "opencode", "args": ["run"]}, lean=True)
+
+
 def main():
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
@@ -219,6 +234,7 @@ def main():
     failures()
     brainshell()
     files()
+    lean()
 
 
 if __name__ == "__main__":

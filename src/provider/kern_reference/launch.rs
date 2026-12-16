@@ -110,7 +110,7 @@ fn request(spec: &Value, base: &Path, store: &Store, thread: i64) -> anyhow::Res
         files: None,
         delegated: spec.get("delegated").and_then(Value::as_bool) == Some(true),
         link_pulls: false,
-        lean: false,
+        lean: spec.get("lean").and_then(Value::as_bool) == Some(true),
         profile: Profile {
             name: text("name", "Tester"),
             command: text("command", "plain"),

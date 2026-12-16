@@ -1,0 +1,10 @@
+{
+ "command": "opencode",
+ "args": [
+  "run"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "lean": true
+}

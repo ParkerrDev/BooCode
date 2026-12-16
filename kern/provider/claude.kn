@@ -15,6 +15,7 @@
 # and ARGS are its arguments. For a watched turn, "claude -p" with up to
 # three of "--model M" and "--effort E" runs with the stream-json flags,
 # "opencode run" with up to three of "--model M" runs with "--format json",
+# Claude with the lean launch's two flags when asked,
 # and each line becomes thread events. "bs" whose usage lacks the
 # structured protocol takes the prompt as a "Task: " argument and its
 # output is decoded into text and tools. Any other command line streams
@@ -2015,6 +2016,12 @@ task {
     spec[at] = 0;
     at = put(spec, at + 1, "--include-partial-messages");
     spec[at] = 0;
+    if l_lean == 1 {
+      at = put(spec, at + 1, "--strict-mcp-config");
+      spec[at] = 0;
+      at = put(spec, at + 1, "--disable-slash-commands");
+      spec[at] = 0;
+    }
     slen = add_dirs(at + 1);
     return 0;
   }
@@ -2209,7 +2216,7 @@ task {
   # One request, from its options to the reply or error.
   proc serve() {
     let first = l_options();
-    if first >= argc() { quit(); fail("usage: claude [--root DIR]... [--thread ID] [--delegated] [--home DIR] [--name NAME] [--file NAME PATH]... [--] PROGRAM [ARGS...] < PROMPT"); }
+    if first >= argc() { quit(); fail("usage: claude [--root DIR]... [--thread ID] [--delegated] [--home DIR] [--name NAME] [--lean] [--file NAME PATH]... [--] PROGRAM [ARGS...] < PROMPT"); }
     mlen = -1;
     plen = l_prefix();
     copybytes(prompt, 0, l_json, 0, plen);

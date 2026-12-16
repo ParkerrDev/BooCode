@@ -1302,7 +1302,7 @@ task {
   # spawn spec: PROGRAM agent --no-leader OPTIONS stdio.
   proc command() {
     let first = l_options();
-    if first >= argc() { quit(); fail("usage: grok [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--file NAME PATH]... [--] PROGRAM --prompt-file /dev/stdin [--model M [--reasoning-effort E]] < PROMPT"); }
+    if first >= argc() { quit(); fail("usage: grok [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--lean] [--file NAME PATH]... [--] PROGRAM --prompt-file /dev/stdin [--model M [--reasoning-effort E]] < PROMPT"); }
     if l_thread == 0 { quit(); fail("the Grok agent runs only for a watched turn, named by --thread"); }
     argb = first + 1;
     if shape() == 0 {

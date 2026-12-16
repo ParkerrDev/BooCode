@@ -17,7 +17,8 @@
 # it starts a thread and a turn with the prompt, refuses every request the
 # server makes, and turns the notices into thread events. Attached files
 # are written to a folder for the run and listed after the prompt, and the
-# turn's input names each PNG, JPEG, WebP and GIF as a local image. Every
+# turn's input names each PNG, JPEG, WebP and GIF as a local image. With
+# --lean the thread starts with the lean launch's overrides. Every
 # event is written to standard output as one JSON object per line, ending
 # with the reply or the error that P3 would show. Put
 # text/props/white_space.kn from the Kern tree and pow10.kn before this
@@ -70,9 +71,10 @@ layout Out {
 
 task {
   # The prompt, then the settings, constants and ids the requests quote,
-  # and the thread's config: 44 bytes around a JSON list of the folders, at
-  # most six bytes for each byte of l_opts and two more.
-  buf strs[25694272];
+  # and the thread's config: the lean launch's overrides and 44 bytes
+  # around a JSON list of the folders, at most six bytes for each byte of
+  # l_opts and two more.
+  buf strs[25694784];
   buf spec[22020096];
   buf abuf[131072];
   # Everything the server writes, at most the 32 MiB plus one byte P3 reads.
@@ -489,18 +491,48 @@ task {
   }
 
   # `initialized`, then thread/start.
-  # start's config for several folders, the object
-  # {"sandbox_workspace_write.writable_roots":FOLDERS}, at config_at().
-  proc writable() {
+  # One key of start's config, quoted, a colon and the literal value, after
+  # a comma unless it is the first, at e in strs; the end is returned.
+  proc config_key(e, which) {
+    var j = e;
+    if j > config_at() + 1 {
+      strs[j] = 44;
+      j = j + 1;
+    }
+    strs[j] = 34;
+    j = j + 1;
+    if which == 1 { j = put(strs, j, "features.apps"); }
+    if which == 2 { j = put(strs, j, "features.browser_use"); }
+    if which == 3 { j = put(strs, j, "features.computer_use"); }
+    if which == 4 { j = put(strs, j, "features.goals"); }
+    if which == 5 { j = put(strs, j, "features.image_generation"); }
+    if which == 6 { j = put(strs, j, "features.in_app_browser"); }
+    if which == 7 { j = put(strs, j, "features.plugins"); }
+    if which == 8 { j = put(strs, j, "mcp_servers"); }
+    if which == 9 { j = put(strs, j, "sandbox_workspace_write.writable_roots"); }
+    strs[j] = 34;
+    strs[j + 1] = 58;
+    j = j + 2;
+    if which < 8 { return put(strs, j, "false"); }
+    if which == 8 { return put(strs, j, "{}"); }
     let n = l_list();
+    copybytes(strs, j, l_json, 0, n);
+    return j + n;
+  }
+
+  # start's config at config_at(), with serde_json's sorted keys: the lean
+  # launch's overrides (harness::codex_overrides), then the folders as
+  # sandbox_workspace_write.writable_roots when there are several.
+  proc config() {
     let s = config_at();
     strs[s] = 123;
-    strs[s + 1] = 34;
-    var e = put(strs, s + 2, "sandbox_workspace_write.writable_roots");
-    strs[e] = 34;
-    strs[e + 1] = 58;
-    copybytes(strs, e + 2, l_json, 0, n);
-    e = e + 2 + n;
+    var e = s + 1;
+    var which = 1;
+    while l_lean == 1 && which <= 8 {
+      e = config_key(e, which);
+      which = which + 1;
+    }
+    if l_roots > 1 { e = config_key(e, 9); }
     strs[e] = 125;
     start[0].params.config.start = s;
     start[0].params.config.length = e + 1 - s;
@@ -529,7 +561,7 @@ task {
     start[0].params.config.start = 0;
     start[0].params.config.length = -1;
     start[0].params.config.kind = 0;
-    if l_roots > 1 { writable(); }
+    if l_lean == 1 || l_roots > 1 { config(); }
     start[0].params.ephemeral.start = 0;
     start[0].params.ephemeral.length = 0;
     start[0].params.ephemeral.kind = 3;
@@ -1291,7 +1323,7 @@ task {
   # start of the spawn spec: PROGRAM app-server.
   proc command() {
     let first = l_options();
-    if first >= argc() { quit(); fail("usage: codex [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--file NAME PATH]... [--] PROGRAM ARGS... < PROMPT"); }
+    if first >= argc() { quit(); fail("usage: codex [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--lean] [--file NAME PATH]... [--] PROGRAM ARGS... < PROMPT"); }
     if l_thread == 0 { quit(); fail("the Codex app server runs only for a watched turn, named by --thread"); }
     argb = first + 1;
     if shape() == 0 {

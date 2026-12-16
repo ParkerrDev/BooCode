@@ -1,0 +1,14 @@
+{
+ "command": "claude",
+ "args": [
+  "-p",
+  "--model",
+  "m",
+  "--effort",
+  "high"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "lean": true
+}

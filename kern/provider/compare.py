@@ -264,6 +264,8 @@ def launch_command(runners, case, base):
         cmd += ["--thread", "1"]
     if case.get("delegated"):
         cmd.append("--delegated")
+    if case.get("lean"):
+        cmd.append("--lean")
     if "home" in case:
         cmd += ["--home", at(case["home"])]
     cmd += ["--name", case.get("name", "Tester")]

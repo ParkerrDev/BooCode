@@ -13,6 +13,7 @@
   #   --root DIR        a project folder; the first is where the program runs
   #   --thread ID       the watched thread; without it the request is unwatched
   #   --delegated       start from the environment's whitelist alone
+  #   --lean            the lean launch, which P3 keeps for each harness
   #   --home DIR        the profile's account folder
   #   --name NAME       the profile's name, for messages
   #   --file NAME PATH  an attached file, named NAME, whose bytes are at PATH
@@ -106,10 +107,16 @@
       if is(l_arg, n, "--name") { which = 4; }
       if is(l_arg, n, "--delegated") { which = 5; }
       if is(l_arg, n, "--file") { which = 6; }
+      if is(l_arg, n, "--lean") { which = 7; }
       if which == 0 { fail("an unknown launch option"); }
       if which == 6 {
         l_attach(i, argn);
         i = i + 3;
+      }
+      if which == 7 {
+        if l_lean == 1 { fail("--lean is given twice"); }
+        l_lean = 1;
+        i = i + 1;
       }
       if which == 5 {
         l_delegated = 1;
