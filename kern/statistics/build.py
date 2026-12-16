@@ -24,7 +24,8 @@ def stage(root):
         ('  include "forms/native/write.kn"', '  include "state.kn"'),
         ("  proc main() {", '  include "statistics.kn"'),
         ("    var cmd=0;", '    if is(want,c,"statistics") { return statistics(0); }\n'
-                           '    if is(want,c,"usage-page") { return statistics(1); }'),
+                           '    if is(want,c,"usage-page") { return statistics(1); }\n'
+                           '    if is(want,c,"usage-view") { return statistics(2); }'),
     )
     for marker, hook in hooks:
         if source.count(marker) != 1:

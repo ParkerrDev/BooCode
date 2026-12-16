@@ -5,9 +5,10 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from unittest.mock import patch
 
 from catalog_test import click, paint
-from host import Display, HERE, Workspace, connect
+from host import Display, HERE, Workspace, connect, scene_file
 from panes_test import fixture, image, store
 from paint import FACES, Pango, PangoCairo, cairo
 from usage import snapshot, usage_page
@@ -307,11 +308,35 @@ def isolation(root):
         assert w.action(85) == ("pass", ()) and all(n.key != "usage" for n in w.tree)
 
 
+def transport(scene):
+    report = snapshot(scene, 24, now=NOW, zone="UTC")
+    layout = (HERE / "workspace.kn").read_bytes() + (HERE / "catalog.kn").read_bytes()
+    with patch("usage.Display", scene_file_adapter):
+        for tab in range(4):
+            with usage_page(scene, 24, tab, now=NOW, zone="UTC") as (path, handles):
+                header = f"table usage_view {{\ntab\n{tab}\n}}\n".encode()
+                assert path.read_bytes() == layout + header + report
+                assert len(handles) == 1
+        for tab in (-1, 4, True, "snapshot"):
+            try:
+                with usage_page(scene, 24, tab, now=NOW, zone="UTC"):
+                    raise AssertionError("invalid tab accepted")
+            except ValueError:
+                pass
+
+
+def scene_file_adapter(scene, *, page):
+    return scene_file(scene, page)
+
+
 def main():
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
         root = Path(folder)
         scene = Workspace(shutil.copytree(REF / "store", root / "tables"), editable=True)
         before = image(scene)
+        transport(scene)
+        with closing(usage_page(scene, 24, 0, zone="UTC")) as live:
+            assert live.window.tree[0].key == "usage"
         provider_ranges(scene)
         ranking_caps(root)
         exact_shares(scene)

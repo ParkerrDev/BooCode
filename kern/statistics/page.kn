@@ -60,9 +60,16 @@
     return emit(10);
   }
 
-  proc usagePage() {
+  proc usagePage(tab_,view) {
     scene_mode=1;
-    out_n=put(out,0,"table usage {");
+    out_n=0;
+    if tab_>=0 {
+      out_n=put(out,0,"table usage_view {"); emit(10);
+      out_n=put(out,out_n,"tab"); emit(10);
+      emit_int(tab_); emit(10); emit(125); emit(10);
+    }
+    let start=out_n;
+    out_n=put(out,out_n,"table usage {");
     emit(10);
     out_n=put(out,out_n,"threads replies unreported unpriced input cached created output reasoning tokens cost savings");
     emit(10);
@@ -90,5 +97,6 @@
     emit(125); emit(10);
     usageRanks(1,providers);
     usageRanks(65,modelCount);
+    if view==1 && out_n-start>917504 { fail("Invalid or oversized usage report."); }
     return flush();
   }

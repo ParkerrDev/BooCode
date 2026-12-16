@@ -35,7 +35,12 @@ def compare(root):
     for case, *args in CASES:
         want = (REF / f"{case}.out").read_bytes()
         got = run(root, *args)
-        page = compare_page(want, run(root, *args, verb="usage-page"))
+        raw = run(root, *args, verb="usage-page")
+        page = compare_page(want, raw)
+        span = {"day": "24", "week": "7", "month": "30", "quarter": "90"}[args[0]]
+        for tab in ("snapshot", "0", "1", "2", "3"):
+            header = b"" if tab == "snapshot" else f"table usage_view {{\ntab\n{tab}\n}}\n".encode()
+            assert run(root, span, tab, *args[1:], verb="usage-view") == header + raw
         if case == "day":
             assert page["by_provider"][-4:] == (
                 ("cost only", None, 1, None, 1, 0, 1),
@@ -109,6 +114,7 @@ def changes(root):
             log.write_bytes(frames)
             for verb in ("statistics", "usage-page"):
                 run(root, *DAY, code=2, verb=verb)
+            run(root, "24", "0", *DAY[1:], code=2, verb="usage-view")
             assert log.read_bytes() == frames
     # Replaying a second physical row with the same logical key must not double spend.
     log.write_bytes(MAGIC + record([Put("reply_usage", 1, row), Put("reply_usage", 1, (1000, *row[1:]))]))
@@ -129,6 +135,10 @@ def changes(root):
     # Long escaped labels would overflow the desktop buffer. No partial report is valid.
     overflow = [Put("reply_usage", 1, (1000+i, i+1, f"m{i}", "\x01"*4096, *row[4:]))
                 for i in range(50)]
+    log.write_bytes(MAGIC + record(overflow[:38]))
+    assert len(run(root, *DAY, verb="usage-page")) > 917504
+    for tab in ("snapshot", "0"):
+        run(root, "24", tab, *DAY[1:], code=2, verb="usage-view")
     log.write_bytes(MAGIC + record(overflow))
     run(root, *DAY, code=2, verb="usage-page")
     run(root, *DAY, code=2)
@@ -141,6 +151,12 @@ def changes(root):
 
 
 def invalid(root):
+    for args in ((), ("24", "0"), ("day", "0", "0"), ("024", "0", "0"),
+                 ("24", "0", "-1"), ("24", "0", "1", "../etc"),
+                 ("24", "0", "1", "UTC", "extra")):
+        run(root, *args, code=64, verb="usage-view")
+    for tab in ("-1", "4", "00", "", "snapshotx"):
+        run(root, "24", tab, *DAY[1:], code=64, verb="usage-view")
     for args in ((), ("day",), ("year", "0"), ("week", "-1"), ("day", "2145916800"),
                  ("day", "9223372036854775808"), ("day", "bad"), (*DAY, "extra"),
                  ("day", "1", "../etc"), ("day", "1", ""), ("day", "1", "/etc/localtime")):

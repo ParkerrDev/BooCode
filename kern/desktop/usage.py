@@ -1,31 +1,28 @@
-"""Read a native usage snapshot into a detached desktop renderer."""
-import subprocess
+"""Transport the native usage snapshot or open its detached renderer."""
 import time
 
-from host import Display, HERE, Workspace
+from host import Display, HERE, NativePage, Workspace, page_bytes
 
 
-RANGES = {24: "day", 7: "week", 30: "month", 90: "quarter"}
-
-
-def snapshot(scene, periods, *, now=None, zone=None):
-    if not isinstance(scene, Workspace) or not scene.editable or periods not in RANGES:
+def command(scene, periods, tab, now, zone):
+    if not isinstance(scene, Workspace) or not scene.editable or type(periods) is not int:
         raise ValueError("Invalid usage request.")
-    cmd = [HERE / "build/statistics", scene.directory, "usage-page", RANGES[periods],
+    cmd = [HERE / "build/statistics", scene.directory, "usage-view", str(periods), str(tab),
            str(int(time.time()) if now is None else now)]
     if zone is not None:
         cmd.append(zone)
-    result = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
-    if result.returncode:
-        raise ValueError(result.stderr.decode(errors="replace").strip() or "Cannot load usage.")
-    if not result.stdout.startswith(b"table usage {\n") or len(result.stdout) > 917504:
+    return cmd
+
+
+def snapshot(scene, periods, *, now=None, zone=None):
+    data = page_bytes(command(scene, periods, "snapshot", now, zone), "Cannot load usage.")
+    if not data.startswith(b"table usage {\n") or len(data) > 917504:
         raise ValueError("Invalid or oversized usage report.")
-    return result.stdout
+    return data
 
 
 def usage_page(scene, periods, tab, *, now=None, zone=None):
-    if tab not in range(4):
+    if type(tab) is not int:
         raise ValueError("Invalid usage tab.")
-    data = snapshot(scene, periods, now=now, zone=zone)
-    view = f"table usage_view {{\ntab\n{tab}\n}}\n".encode()
-    return Display(scene, page=(HERE / "catalog.kn").read_bytes() + view + data)
+    cmd = command(scene, periods, tab, now, zone)
+    return Display(scene, page=NativePage(cmd, "Cannot load usage.", b"table usage_view {\n"))

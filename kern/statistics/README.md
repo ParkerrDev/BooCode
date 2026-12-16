@@ -23,7 +23,7 @@ diff -u kern/statistics/reference/day.out "$work/day.out"
 Kern forms library, whitespace data and statistics sources under one
 temporary include root. It checks that each insertion point occurs once.
 The ordinary store build is unchanged. The staged binary retains the
-other store commands. The desktop invokes the fixed `usage-page` verb.
+other store commands. The desktop invokes the fixed `usage-view` verb.
 
 ## Writable desktop
 
@@ -71,10 +71,17 @@ those thresholds. Rounded shares need not add to exactly 100%. Exact
 ratios can differ from the Rust UI at floating-point boundaries and
 above its token conversion limit of 4,294,967,295,999.
 
-[usage.py](../desktop/usage.py) passes the clock and range to a separate
-`build/statistics DIR usage-page RANGE NOW [ZONE]` process. The command
-uses the same query, lock and bounds as the tagged report below.
-[page.kn](page.kn) emits five native tables in one response.
+[usage.py](../desktop/usage.py) runs
+`build/statistics DIR usage-view PERIODS TAB NOW [ZONE]`. SlopLang accepts
+24 hours or 7, 30 or 90 days. Tabs 0 through 3 select Overview, Providers,
+Models and Timeline. The helper writes a `usage_view` selection table and
+five report tables directly to the anonymous file shared with the renderer.
+Use `snapshot` in place of the tab for just the five tables. Both forms
+reject reports over 896 KiB before writing any output.
+
+The existing `usage-page RANGE NOW [ZONE]` command takes a named range
+and emits the same five tables. Both commands use the same query and lock
+as the tagged report below. [page.kn](page.kn) defines the table layout.
 
 | Table | Contents |
 | --- | --- |
@@ -85,8 +92,8 @@ uses the same query, lock and bounds as the tagged report below.
 
 The page preserves measured zero, unknown tokens, unreported cost and
 idle periods separately. Partial ranked totals carry an asterisk. Cost
-uses two to six decimal places. The host accepts up to 896 KiB of tables
-to reserve room for workspace declarations and labels. Labels show up to
+uses two to six decimal places. The desktop reserves 896 KiB for report tables
+and leaves room for workspace declarations and labels. Labels show up to
 64 Unicode scalars and can truncate to fit the column. At most 32 rows
 render on a page. No transcript, editor history or provider configuration
 is sent to the report renderer.

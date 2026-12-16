@@ -94,7 +94,17 @@
   include "page.kn"
 
   proc statistics(page) {
-    if dir_n==0 || calendar()!=0 { return 64; }
+    var view=0;
+    if page==2 { view=1; }
+    if dir_n==0 || calendar(view)!=0 { return 64; }
+    var tab_=-1;
+    if view==1 {
+      try let n=arg(4,want) else { return 64; }
+      if !is(want,n,"snapshot") {
+        if n!=1 || want[0]<48 || want[0]>51 { return 64; }
+        tab_=want[0]-48;
+      }
+    }
     read_lock();
     log_load();
     scope();
@@ -103,6 +113,6 @@
     sumProviders();
     rankGroups(1,providers);
     rankGroups(65,modelCount);
-    if page==1 { return usagePage(); }
+    if page!=0 { return usagePage(tab_,view); }
     return report();
   }

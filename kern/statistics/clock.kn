@@ -56,10 +56,10 @@
     return 0;
   }
 
-  proc readZone() {
+  proc readZone(index_) {
     var n=put(query,0,"/etc/localtime");
-    if argc()==6 {
-      try let size=arg(5,want) else { return 64; }
+    if argc()==index_+1 {
+      try let size=arg(index_,want) else { return 64; }
       if size<1 || size>128 || want[0]==47 || want[size-1]==47 { return 64; }
       if is(want,size,"UTC") { return 0; }
       var i=0;
@@ -97,19 +97,27 @@
     return stamp+offset;
   }
 
-  proc calendar() {
-    if argc()<5 || argc()>6 { return 64; }
+  proc calendar(view) {
+    if argc()<5+view || argc()>6+view { return 64; }
     try let n=arg(3,want) else { return 64; }
     interval=86400;
-    if is(want,n,"day") { periods=24; interval=3600; }
-    if is(want,n,"week") { periods=7; }
-    if is(want,n,"month") { periods=30; }
-    if is(want,n,"quarter") { periods=90; }
-    try let width=arg(4,query) else { return 64; }
+    if view==1 {
+      if is(want,n,"24") { periods=24; }
+      if is(want,n,"7") { periods=7; }
+      if is(want,n,"30") { periods=30; }
+      if is(want,n,"90") { periods=90; }
+    } else {
+      if is(want,n,"day") { periods=24; }
+      if is(want,n,"week") { periods=7; }
+      if is(want,n,"month") { periods=30; }
+      if is(want,n,"quarter") { periods=90; }
+    }
+    if periods==24 { interval=3600; }
+    try let width=arg(4+view,query) else { return 64; }
     try let stamp=parse64(query,0,width) else { return 64; }
     if periods==0 || stamp<0 || stamp>=2145916800 { return 64; }
     now=stamp;
-    if readZone()!=0 { return 64; }
+    if readZone(5+view)!=0 { return 64; }
     # Floor to a civil boundary, including the part of 1969 west of the epoch.
     oldest=((localTime(now)+86400)/interval-periods+1)*interval-86400;
     # Match SQLite's initial guess and three UTC corrections at an ambiguous or skipped hour.
