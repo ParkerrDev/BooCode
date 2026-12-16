@@ -17,7 +17,7 @@ const NUMBER: f32 = 92.;
 const MAX_MODELS: usize = 256;
 
 /// A model's name, or that its provider did not name it.
-fn model_name(m: &ModelTotals) -> String {
+pub(super) fn model_name(m: &ModelTotals) -> String {
     m.model
         .clone()
         .unwrap_or_else(|| format!("{} model not reported", provider_label(&m.harness)))
@@ -191,60 +191,71 @@ impl Studio {
         }
         line.child(figure(tokens(m.tokens.processed()), c.muted, 80.))
     }
+}
 
-    pub(super) fn time_table(&self, s: &Statistics, time: &str) -> El {
-        let c = self.data.colors;
-        let cost = self.accounts.statistics.metric == Metric::Cost;
-        let shown: Vec<_> = s
-            .providers
-            .iter()
-            .filter(|p| p.tokens.processed() > 0)
-            .take(6)
-            .collect();
-        let mut head = row().gap(12.).py(8.).px(8.).child(heading(c, time, None));
-        for p in &shown {
-            head = head.child(heading(c, &provider_label(&p.harness), Some(NUMBER)));
+fn provider_values(c: Colors, s: &Statistics, index: usize) -> El {
+    let mut values = row().gap(12.).flex_wrap();
+    for provider in s.providers.iter().take(64) {
+        let Some(&point) = provider.series.get(index).filter(|p| p.active()) else {
+            continue;
+        };
+        let name = provider_label(&provider.harness);
+        let cost = crate::statistics::price(point);
+        let count = tokens(point.tokens);
+        let detail = format!("{name}  {cost} · {count} tokens");
+        values = values.child(
+            row()
+                .center_y()
+                .gap(6.)
+                .min_w(0.)
+                .shrink()
+                .child(
+                    el().w(6.)
+                        .h(6.)
+                        .radius(3.)
+                        .fill(provider_color(c, &provider.harness)),
+                )
+                .child(text(detail).font(SMALL).color(c.muted).shrink().wrap()),
+        );
+    }
+    values
+}
+
+pub(super) fn time_table(c: Colors, s: &Statistics, time: &str) -> El {
+    const COST: f32 = 124.;
+    let head = row()
+        .gap(12.)
+        .py(8.)
+        .px(8.)
+        .child(heading(c, time, None))
+        .child(heading(c, "Cost", Some(COST)))
+        .child(heading(c, "Tokens", Some(80.)));
+    let mut table = col().key("usage-periods").child(head).child(rule(c));
+    let mut any = false;
+    for (i, period) in s.periods.iter().enumerate().rev().take(90) {
+        let total = s.period_total(i);
+        if !total.active() {
+            continue;
         }
-        if cost {
-            head = head.child(heading(c, "Total", Some(NUMBER)));
-        }
-        let mut table = col()
-            .key("usage-periods")
-            .child(head.child(heading(c, "Tokens", Some(80.))))
-            .child(rule(c));
-        let mut any = false;
-        for (i, period) in s.periods.iter().enumerate().rev() {
-            let points: Vec<_> = shown
-                .iter()
-                .map(|p| p.series.get(i).copied().unwrap_or_default())
-                .collect();
-            let used = points.iter().fold(0_u64, |n, p| n.saturating_add(p.tokens));
-            if used == 0 {
-                continue;
-            }
-            any = true;
-            let mut line = row().gap(12.).py(8.).px(8.).child(
+        any = true;
+        let cost = crate::statistics::price(total);
+        let line = row()
+            .gap(12.)
+            .child(
                 row()
                     .grow(1.)
                     .min_w(0.)
                     .child(text(period_label(period)).font(CELL).color(c.text)),
-            );
-            for (p, point) in shown.iter().zip(&points) {
-                let cell = match (cost, p.cost_usd) {
-                    (true, None) if point.tokens > 0 => "Unpriced".to_owned(),
-                    (true, _) => usd(point.cost_usd),
-                    (false, _) => tokens(point.tokens),
-                };
-                line = line.child(figure(cell, c.muted, NUMBER));
-            }
-            if cost {
-                let sum = points.iter().map(|p| p.cost_usd).sum::<f64>();
-                line = line.child(figure(usd(sum), c.text, NUMBER));
-            }
-            table = table
-                .child(line.child(figure(tokens(used), c.muted, 80.)))
-                .child(soft_rule(c));
-        }
-        if any { table } else { table.child(empty(c)) }
+            )
+            .child(figure(cost, c.text, COST).key(format!("usage-period-cost-{i}")))
+            .child(figure(tokens(total.tokens), c.text, 80.));
+        let entry = col()
+            .gap(6.)
+            .py(10.)
+            .px(8.)
+            .child(line)
+            .child(provider_values(c, s, i));
+        table = table.child(entry).child(soft_rule(c));
     }
+    if any { table } else { table.child(empty(c)) }
 }

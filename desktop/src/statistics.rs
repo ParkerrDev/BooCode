@@ -264,6 +264,14 @@ pub fn usd(value: f64) -> String {
     format!("${grouped}.{part}")
 }
 
+fn price(point: omarchycode::statistics::Point) -> String {
+    match point.cost() {
+        None => "Unpriced".into(),
+        Some(value) if point.unpriced > 0 => format!("{} partial", usd(value)),
+        Some(value) => usd(value),
+    }
+}
+
 /// T3's share: one decimal, never 0% for something or 100% for less than all.
 pub fn percent(share: f64) -> String {
     let p = share * 100.;
@@ -313,7 +321,132 @@ mod tests {
         settings::Page,
         tests::workspace,
     };
+    use anyhow::Context;
+    use omarchycode::statistics::{ModelUsage, Tokens};
     use rune::{Key, KeyEvent, Mods, Runtime};
+
+    fn usage_store(dir: &tempfile::TempDir) -> anyhow::Result<omarchycode::Store> {
+        std::fs::write(
+            dir.path().join("providers.json"),
+            r#"[{"name":"Echo","command":"cat","args":[]}]"#,
+        )?;
+        Ok(omarchycode::Store::at(dir.path())?)
+    }
+
+    fn usage(model: &str, tokens: u64, cost_usd: Option<f64>) -> ModelUsage {
+        ModelUsage {
+            model: Some(model.into()),
+            tokens: Some(Tokens {
+                output: tokens,
+                ..Tokens::default()
+            }),
+            cost_usd,
+        }
+    }
+
+    #[test]
+    fn model_and_provider_periods_include_every_report_once() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = usage_store(&dir)?;
+        let thread = store.thread(1, "Echo", None)?;
+        let now = 1_800_009_000_i64;
+        let earlier = now.saturating_sub(172_800);
+        let record = |name: &str, at, rows: &[ModelUsage]| {
+            store.record_reply((thread, "reply"), (name, at), rows, None)
+        };
+        record("a", earlier, &[usage("shared", 11, None)])?;
+        record(
+            "a",
+            now,
+            &[usage("shared", 3, Some(0.)), usage("second", 4, None)],
+        )?;
+        record("a", now, &[usage("shared", 8, Some(1.25))])?;
+        for provider in ["b", "c", "d", "e", "f", "g"] {
+            record(provider, now, &[usage("shared", 2, Some(0.25))])?;
+        }
+        record("empty", now, &[])?;
+        record(
+            "future",
+            now.saturating_add(1),
+            &[usage("shared", 100, Some(10.))],
+        )?;
+        for range in Range::ALL {
+            let report = store.usage_statistics(range, now)?;
+            let last = report.periods.len().saturating_sub(1);
+            let total = report.period_total(last);
+            assert_eq!((total.tokens, total.priced, total.unpriced), (27, 8, 1));
+            assert_eq!(price(total), "$2.75 partial");
+            assert_eq!(report.unreported(), 1);
+            let model = report
+                .models
+                .iter()
+                .find(|m| m.harness == "a" && m.model.as_deref() == Some("shared"))
+                .context("shared model")?;
+            assert_eq!(model.series.len(), report.periods.len());
+            let current = model.series.last().context("last period")?;
+            assert_eq!(
+                (current.tokens, current.cost(), current.priced),
+                (11, Some(1.25), 2)
+            );
+            if range.hourly() {
+                assert_eq!(model.tokens.processed(), 11);
+            } else {
+                let previous = report.period_total(last.saturating_sub(2));
+                assert_eq!((previous.tokens, previous.cost()), (11, None));
+                assert_eq!(model.series.get(last.saturating_sub(2)), Some(&previous));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn model_and_period_controls_show_the_selected_data() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = usage_store(&dir)?;
+        let id = store.thread(1, "Echo", None)?;
+        let now = 1_800_009_000_i64;
+        store.record_reply(
+            (id, "reply"),
+            ("claude", now),
+            &[usage("alpha", 3, Some(1.))],
+            None,
+        )?;
+        store.record_reply(
+            (id, "reply"),
+            ("codex", now),
+            &[usage("beta", 5, None)],
+            None,
+        )?;
+        for (width, range, key) in [(1420., Range::Month, "day"), (680., Range::Day, "hour")] {
+            let report = store.usage_statistics(range, now)?;
+            let last = report.periods.len().saturating_sub(1);
+            let mut rt = open(&dir, (width, 2000.))?;
+            rt.update(move |s, tx| {
+                s.show(Panel::Settings, tx);
+                s.set_section(Page::Usage);
+                let state = &mut s.accounts.statistics;
+                state.metric = Metric::Tokens;
+                state.range = range;
+                state.report = Some(Ok(report));
+                tx.settle();
+            });
+            rt.frame(0.);
+            click(&mut rt, "usage-model-0")?;
+            assert!(rt.find(&format!("usage-chart-{last}")).is_some());
+            let zone = format!("usage-model-chart-{last}");
+            assert!(rt.find(&zone).is_some());
+            click(&mut rt, "usage-metric-cost")?;
+            assert!(rt.find("usage-model-details-1").is_some());
+            assert!(rt.find(&zone).is_some());
+            click(&mut rt, "usage-model-0")?;
+            assert!(rt.find("usage-model-details-0").is_some());
+            click(&mut rt, "usage-metric-tokens")?;
+            click(&mut rt, &format!("usage-breakdown-{key}"))?;
+            assert!(rt.find(&zone).is_none());
+            assert!(rt.find(&format!("usage-period-cost-{last}")).is_some());
+        }
+        Ok(())
+    }
 
     fn press(rt: &mut Runtime<Studio>, key: Key, mods: Mods) {
         rt.update(move |app, tx| {

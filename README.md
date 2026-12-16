@@ -556,10 +556,16 @@ count what BooCode's replies used in the past 24 hours or the last 7, 30
 or 90 days, by this computer's local hour or day. The page gives the total
 and each provider's share, a daily or hourly chart, totals for processed,
 cached and uncached input, output and cache savings, the tokens by type
-and a breakdown by model or by day. Hover the chart for each provider's
-value on that day. Click a model for its cost per million tokens, cache hit
-rate and tokens by type. The page reads the store again each time it opens
-and when you press refresh.
+and a breakdown by model or period. Hover the chart to see which providers
+were active in that hour or day. Open a model to see its own chart, cost per
+million tokens, cache hit rate and tokens by type. If the model has no
+reported cost, its chart shows processed tokens.
+
+Choose **Day** or **Hour** on either tab to see cost and tokens together.
+Each row lists the providers that contributed to its total. **Partial**
+means the total includes only the reports with a known price. A gap in a
+cost line means the provider reported usage without a price. The page
+reads the store again each time it opens and when you press refresh.
 
 On the Usage page, press C for Cost, T for Tokens or L for Limits.
 On Cost or Tokens, Ctrl+Shift+1 through 4 select 24 hours, 7 days, 30 days
