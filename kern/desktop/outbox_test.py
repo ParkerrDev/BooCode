@@ -7,7 +7,7 @@ import time
 import unittest
 
 from delivery_test import CLIENT, FIRST, NEXT, TYPING, private, rows, workspace
-from delivery_editor import Change
+from delivery_editor import Change, current_editor
 from grok_review import Decision, DecisionResult, Requests, decide
 from host import Display
 from outbox import BUTTONS, Outbox, Schedule, controls, editors, message, refreshed, status
@@ -21,10 +21,10 @@ class Screen:
         self.schedule = Schedule(lambda: clock[0])
         for update in outbox.attach(window.editors()):
             self.schedule.accept(update, window)
-        self.schedule.paint(window, reset=True)
+        self.schedule.bind_renderer(window)
 
     def editor(self, slot):
-        return editors(self.window.editors())[slot-1]
+        return current_editor(self.window, slot)
 
     def type(self, text, slot=1):
         self.window.send(29, slot)
@@ -41,8 +41,7 @@ class Screen:
             update, grant = self.outbox.poll(editor, self.schedule.needs_binding(editor.thread))
         else:
             update = self.outbox.act(editor, command)
-        self.schedule.accept(update, self.window, grant, command)
-        self.schedule.paint(self.window)
+        self.schedule.accept(update, self.window, grant)
         if update.change:
             self.save()
         return update
@@ -55,7 +54,7 @@ class Screen:
 
     def advance(self, milliseconds, command, slot=1):
         self.clock[0] += milliseconds
-        assert self.schedule.next() == (self.editor(slot).thread, command)
+        assert self.schedule.next(self.window) == (command, slot)
         return self.act(command, slot)
 
 
@@ -238,6 +237,45 @@ class OutboxTest(unittest.TestCase):
                     self.assertEqual(window.record()[1], draft.encode())
                 self.assertEqual(a.handover(), b.handover())
 
+    def test_refusal_keeps_earlier_idle_binding(self):
+        from preview_test import snapshot
+
+        with screen(self.scene) as view:
+            view.type(FIRST, 2)
+            view.press("submit", 2)
+            before = dict(view.outbox.bound)
+            replacement = snapshot(first=70).replace(b" 62 ", b" 71 ")
+            with closing(Display(self.scene, page=replacement)) as page:
+                with self.assertRaisesRegex(ValueError, "Undo or stop"):
+                    view.schedule.check_layout(page.window)
+                with self.assertRaisesRegex(ValueError, "Stop the send"):
+                    view.outbox.attach(page.window.editors())
+            self.assertEqual(view.outbox.bound, before)
+            self.assertFalse(view.outbox.attach(view.window.editors()))
+            self.assertEqual(view.press("undo", 2).outcome, "recovered")
+
+    def test_cancel_due_tick_preserves_other_pane(self):
+        from preview_test import snapshot
+
+        with screen(self.scene) as view:
+            for slot in (2, 1):
+                view.type(FIRST, slot)
+                view.press("submit", slot)
+            view.clock[0] += 1000
+            schedule = view.schedule
+            self.assertEqual(schedule.next(view.window), ("tick", 2))
+            with closing(Display(self.scene, page=snapshot(first=70))) as page:
+                self.assertRaises(ValueError, schedule.check_layout, page.window)
+                schedule.cancel_tick(page.window)
+                self.assertEqual(schedule.next(view.window), ("tick", 2))
+            schedule.cancel_tick(view.window)
+            self.assertEqual(schedule.next(view.window), ("tick", 1))
+            view.advance(0, "tick")
+            view.press("undo", 1)
+            self.assertIsNone(schedule.due)
+            self.assertEqual(view.press("undo", 2).outcome, "recovered")
+            self.assertFalse(rows(self.scene, "reply_turns"))
+
     def test_inactive_countdown_and_withdraw(self):
         with screen(self.scene) as view:
             self.assertTrue(view.schedule.can_copy_draft())
@@ -247,7 +285,7 @@ class OutboxTest(unittest.TestCase):
             self.assertEqual(view.window.active, 2)
             self.assertEqual(view.schedule.escape(61), "undo")
             self.assertFalse(view.schedule.can_copy_draft())
-            self.assertIsNone(view.schedule.next())
+            self.assertIsNone(view.schedule.next(view.window))
             self.assertEqual(status(view.advance(1000, "tick")), 2)
             self.assertEqual(status(view.advance(1000, "tick")), 1)
             self.assertEqual(view.press("undo").outcome, "recovered")
@@ -296,7 +334,7 @@ class OutboxTest(unittest.TestCase):
             self.assertRaises(ValueError, refreshed, self.scene, view.window.handover(), view.window.editors())
             store(self.scene, "save-layout", 62)
             with closing(Display(self.scene)) as replacement:
-                self.assertRaises(ValueError, view.schedule.check_layout, replacement.window.editors())
+                self.assertRaises(ValueError, view.schedule.check_layout, replacement.window)
                 self.assertRaises(ValueError, view.outbox.attach, replacement.window.editors())
             self.assertEqual(view.press("undo").outcome, "recovered")
             self.assertEqual(view.editor(1).text, TYPING)

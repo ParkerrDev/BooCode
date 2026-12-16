@@ -33,6 +33,7 @@ FRAGMENTS = (
     "tool_event",
     "preview",
     "history",
+    "bindings",
     "outbox",
     "pane",
     "grid",
@@ -158,6 +159,10 @@ def source():
     projection = paragraph[:paragraph.index("  proc lb_wrap(")].rstrip()
     line_atoms = (rune / "linebreak/paragraph_storage.kn").read_text()
     line_atoms = line_atoms[:line_atoms.index("  buf lb_ends:")]
+    libraries.append((HERE / "src/queue_position.kn").read_text())
+    libraries.append((HERE / "src/queue_cursor.kn").read_text())
+    libraries.append((HERE / "src/send_policy.kn").read_text())
+    libraries.append((HERE / "src/send_deadline.kn").read_text())
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
     imports = [(HERE / "src/rewind_storage.kn").read_text(),
                (HERE / "src/search_storage.kn").read_text(),
@@ -184,6 +189,7 @@ def source():
     imports.extend(f'include "rune/visual/{part}.kn"' for part in ("geometry", "move", "strict"))
     mixed = mixed_sources(rune, libraries)
     cut = mixed.index("  proc ")
+    body[0] += (HERE / "src/binding_storage.kn").read_text()
     body[0] += mixed[:cut]
     imports.append(mixed[cut:])
     limits = HERE.parent / "limits"
@@ -210,6 +216,8 @@ def main():
     path = out / "desktop.kn"
     path.with_suffix(".faces").write_bytes(pack_faces())
     path.write_text(source())
+    subprocess.run([kern, "build", HERE / "outbox.kn", "--io", "--opt", "--include", HERE,
+                    "-o", out / "outbox"], check=True, timeout=30)
     subprocess.run([kern, "build", HERE / "limits_page.kn", "--io", "--opt",
                     "-o", out / "limits-page"], check=True, timeout=30)
     subprocess.run([kern, "build", HERE / "transfer.kn", "--io", "-o", out / "transfer"],

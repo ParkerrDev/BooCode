@@ -75,7 +75,7 @@ def accepted(root):
             w = page.window
             view.window = w
             assert not replace(preview).bind(w)
-            view.schedule.paint(w, reset=True)
+            view.schedule.bind_renderer(w)
             assert preview.bind(w)
             assert not preview.bind(w) and not replace(preview).bind(w)
             before = image(scene)
@@ -118,7 +118,7 @@ def refresh(view, stack):
     replacement = stack.enter_context(closing(refreshed(view.scene, w.handover(), w.editors(), view.schedule.expanded(w))))
     view.window = replacement.window
     assert not view.outbox.attach(view.window.editors())
-    view.schedule.paint(view.window, reset=True)
+    view.schedule.bind_renderer(view.window)
     view.schedule.refresh = False
 
 
@@ -370,10 +370,9 @@ def four_panes(root):
                 if ready():
                     return
                 view.clock[0] += 50
-                due = view.schedule.next()
+                due = view.schedule.next(view.window)
                 if due:
-                    thread, command = due
-                    view.act(command, ids.index(thread) + 1)
+                    view.act(*due)
                 time.sleep(.004)
             raise AssertionError([(t, body(view.window, t)) for t in ids])
 
@@ -427,7 +426,9 @@ def completed(root):
     print("preview: final native assistant message replaces the preview and owns its actions")
 
 
-def snapshot(count=1, first=61):
+def snapshot(count=1, first=61, *, panes=2):
+    threads = "".join(f'  {60+i} 1 "Pane {i}" "Codex" ~ "running"\n' for i in range(3, panes+1))
+    slots = "".join(f'  {i} 1 {60+i} "Codex" "draft {i}" ~ ~\n' for i in range(3, panes+1))
     header = f'''table activation {{
   thread
   0
@@ -440,17 +441,18 @@ table threads {{
   id project title provider model status
   {first} 1 "First" "Claude" ~ "running"
   62 1 "Second" "Codex" ~ "running"
-}}
+{threads}}}
 table panes {{
   number project thread provider draft scroll parent
   1 1 {first} "Claude" "left" ~ ~
   2 1 62 "Codex" "right" ~ ~
-}}
+{slots}}}
 table messages {{
   thread id role body version
 '''
     messages = [f'  {first} {i} "user" "Prompt {i}" 0' for i in range(1, count+1)]
-    return (header + "\n".join(messages) + '\n  62 4001 "user" "Question" 0\n}\n').encode()
+    messages.extend(f'  {60+i} {3999+i} "user" "Question" 0' for i in range(2, panes+1))
+    return (header + "\n".join(messages) + "\n}\n").encode()
 
 
 def bind(w, pane=1, thread=61, turn=TURN):

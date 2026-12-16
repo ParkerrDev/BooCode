@@ -1,0 +1,5 @@
+law valid(t,d) =
+  (main(t,d) >= 0) == (t >= 0 && 0 <= d <= 1000 && t <= 9223372036854775807-d)
+law cancel(t) = t < 0 || main(t,0) == 0
+law exact(t,d) = main(t,d) == -1 || d == 0 || (main(t,d) > t && main(t,d)-t == d)
+never wrap(t,d) = main(t,d) < -1

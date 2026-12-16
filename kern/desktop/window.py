@@ -24,7 +24,7 @@ from paint import Painter
 from recovery import Autosave, Recovery
 from reply import Reply
 from delivery_editor import current_editor
-from outbox import BUTTONS, Outbox, Schedule, editors, message, refreshed
+from outbox import BUTTONS, Outbox, Schedule, message, refreshed
 from queue_page import QueueAction, QueuePage, StaleQueue
 from project_form import ProjectForm, ProjectPage, check_format, fields
 
@@ -103,7 +103,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
     def draw(_, ctx, width, height):
         painter.draw(ctx, window)
         if not page and outbox:
-            schedule.drawn()
+            schedule.drawn(window)
         ime.place(painter.ime_cursor, Gdk.Rectangle)
 
     def confirm(shell, question, detail, choices, accept, cancelled=None):
@@ -229,7 +229,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             for update in result if attaching else (result,):
                 if update.change:
                     ime.cancel()
-                schedule.accept(update, original, grant, command)
+                schedule.accept(update, original, grant)
                 if update.change:
                     painter.scrolled.clear()
                     autosave.changed()
@@ -238,8 +238,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                     notify(note)
                 if update.reopen:
                     disabled = True
-            schedule.paint(original, reset=attaching)
             if attaching:
+                schedule.bind_renderer(original)
                 show_recovery_hint()
             if isinstance(command, QueueAction):
                 if command.action == "begin" and result.reason == "editing":
@@ -278,9 +278,15 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             command = source.front().request(command)
 
         def start(error):
+            nonlocal disabled
             if error and command not in ("stop", "undo", "poll"):
                 if command == "tick":
-                    schedule.due.pop(current_editor(original, slot).thread, None)
+                    try:
+                        schedule.cancel_tick(original)
+                    except (OSError, ValueError, subprocess.SubprocessError) as timer_error:
+                        disabled = True
+                        resume(f"Delivery paused. {timer_error}")
+                        return
                     error = f"Send paused. Undo or choose Send now after saving. {error}"
                 resume(error)
                 return
@@ -323,14 +329,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             schedule.refresh = False
             change_workspace(None, transcript=True)
             return True
-        due = schedule.next()
+        due = schedule.next(display.window)
         if due:
-            thread, command = due
-            for editor in editors(display.window.editors()):
-                if editor.thread == thread:
-                    return delivery(command, editor.pane)
-            schedule.due.pop(thread, None)
-            notify("The sending thread left this workspace. Reopen it to check the saved turn.")
+            return delivery(*due)
         return True
 
     def first_project(form, request):
@@ -365,7 +366,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 return False
             if schedule.current:
                 try:
-                    schedule.check_layout(replacement.window.editors())
+                    schedule.check_layout(replacement.window)
                 except (OSError, ValueError, subprocess.SubprocessError):
                     replacement.close()
                     raise
@@ -1298,6 +1299,8 @@ def main(argv):
     if not all((HERE / "build" / name).is_file() for name in ("desktop", "launch")):
         raise ValueError("Build the desktop with kern/desktop/check first.")
     plan = launch(argv)
+    if plan.enabled and not (HERE / "build/outbox").is_file():
+        raise ValueError("Build the delivery display with kern/desktop/check first.")
     if plan.route and not (HERE / "build/store").is_file():
         raise ValueError("Build the store with kern/desktop/check first.")
     if plan.route & 1:

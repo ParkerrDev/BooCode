@@ -1,0 +1,10 @@
+law range(p,d,h,a) = -1 <= main(p,d,h,a) <= 8
+law valid(p,d,h,a) =
+  (main(p,d,h,a) >= 0) ==
+  ((a == 0 && 0 <= p <= 9 && 0 <= d <= 1 && 0 <= h <= 9) ||
+   (65 <= a <= 66 && 1 <= p <= 9 && p == h && d == 1))
+law current(p,d,h,a) =
+  main(p,d,h,a) < 0 || (a == 0 && h > 0) || main(p,d,h,a) == max(p-1,0)
+law explicit(p,d,h) =
+  main(p,d,h,0) < 0 || h == 0 || main(p,d,h,0) == h-1
+never unpainted(p,h) = main(p,0,h,65) >= 0 || main(p,0,h,66) >= 0

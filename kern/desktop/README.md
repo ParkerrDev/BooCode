@@ -1429,14 +1429,86 @@ that draft with **Edit next** and review it before sending. Reopening a
 session never resumes delivery. **Check store** looks up the original
 release ticket without a second launch.
 
+[The native outbox](outbox.kn) derives the countdown, queue controls,
+Escape action, notice, preview lifecycle and next wakeup from each
+delivery update. The worker holds one process per delivery window. It
+shares the result with the UI thread. A zero delay leaves no deadline.
+Active watchers poll every 125 ms. A held prompt wakes at the next
+whole second. Reopening or reconciling uncertain delivery never starts
+a timer. [The rules](src/send_state.kn) have
+[strict laws](src/send_state.laws.kn) for refusal, conflicts, countdown
+boundaries and polling. [The replay](presentation_test.py) checks 40,441
+responses against the previous desktop behavior.
+
+The [pane planner](src/bindings.kn) runs in both the replacement
+renderer and the serialized worker. It checks the entire proposed
+layout before removing a binding. A move keeps its thread. Removing
+a thread with a countdown or active watcher refuses the whole plan,
+including changes to unrelated idle panes. Later worker I/O failures
+can still interrupt an accepted plan.
+
+The layout header has a little-endian u32 tag of 255, four delivery
+state bytes and four signed little-endian i64 thread IDs. Unused slots
+at the end are zero. Event 111 with this 40-byte header checks against
+the renderer's own panes. The worker takes the same header followed by
+four proposed thread IDs. Result 1 accepts, 2 refuses a busy pane.
+Only the worker returns eight additional bytes on success, one removal
+flag per old slot and one attachment flag per proposed slot. A malformed
+layout returns zero from the renderer and stops the worker protocol.
+
+The final byte of a normal presentation header keeps its two low bits
+for polling and queue selection. Bits 2 through 5 carry the native
+[draft and pane policy](src/send_policy.kn). Bit 7 marks this format.
+The desktop checks 41,600 transitions on each CPU target and verifies
+the [policy laws](src/send_policy.laws.kn) with a negative control.
+
+The [renderer](src/outbox.kn) orders up to four pending deadlines.
+Event 111 takes a delay in milliseconds in the second header word. Its
+80-byte body contains a thread ID, monotonic time and four pairs of
+thread IDs and absolute deadlines, all signed little-endian i64 values.
+Zero pairs pad the end. Thread zero with delay zero checks the layout
+and restores the schedule without moving deadlines. A named thread
+with delay zero cancels its timer. Rescheduling goes behind existing
+entries at the same deadline. The [deadline rule](src/send_deadline.kn)
+rejects negative clocks, delays above 1000 ms and signed overflow.
+
+The reply starts with the next one-based pane number, or zero if idle.
+The updated 64-byte schedule and four i64 pane thread IDs follow.
+A refusal returns 255 alone. The host caches the first deadline and
+pane until another update or renderer replacement. It checks the clock
+locally, so idle GTK ticks need no renderer round trip. Checking a
+replacement layout and routing a wakeup require no draft bytes. The
+worker still gets a fresh editor snapshot after the save barrier.
+
+Each 48-byte request contains eight single bytes for phase, queued count,
+stopping, running, first route present, reopen, outcome length and reason
+length. Signed little-endian i64 milliseconds follow, then two 16-byte
+fields for outcome and reason. The worker keeps long error text locally.
+The reply gives eight bytes for state, label, Escape action, terminal,
+retire preview, accept preview, notice size and original reason fallback.
+A little-endian u32 delay and one flag byte precede the UTF-8 notice.
+Bit 0 selects a poll instead of a tick. Bit 1 tells the renderer to follow
+the controller selection after a move, edit or withdrawal. This pipe carries no drafts or release requests.
+
 The [worker](outbox.py) serializes recovery, countdowns and watcher calls
 with the [bound controller](../send/README.md#desktop-transport). It
 rechecks the destination before release. The host reloads the transcript
 after acceptance and completion. A reload that would change another
 pane's text, selection or identity leaves the old window in place.
-Packet 44 updates the pane's controls. Packet 45 checks the exact UTF-8
-draft and directed selection before clearing it in a single native edit.
-The host separately checks thread, project, parent and pane.
+Packet 44 updates the pane's controls. Delivery sends packet 105 with
+the expected [editor header](../recovery/README.md#desktop-editor-block),
+the exact draft bytes and the proposed text. The renderer checks project,
+thread, parent, pane, directed selection, current bytes and available space
+in one request. A worker may clear the submitted draft or restore text to an
+empty editor. It cannot replace newer typing. A clear keeps the same undo
+step as packet 45 and leaves the focused pane in place.
+
+The one-byte reply is 0 for refusal, 1 for an unchanged empty editor or 2
+for a change followed by one frame. Refusal leaves ongoing composition
+intact. The host no longer reads all open drafts before and after the edit.
+[The measurement](measure_delivery.py) compares keyboard commands, packet
+45 with both snapshot reads and the conditional update. Every sample checks
+the final tree and editor history against the other two paths.
 
 This path supports top-level text turns up to 128 KiB with explicit
 Claude, Codex, Grok or OpenCode executables. The watcher timeout is 60 seconds.
@@ -1492,9 +1564,39 @@ saving restarts delivery. Use **Resume** when ready. The editor holds
 up to 128 KiB. Its unsaved changes are temporary. A stale save leaves
 the editor open so you can copy the text.
 
-The [host](queue_page.py) sends packet 65 with the visible pane,
-status, one-based position times 16 plus queue length and the trimmed
-140-scalar preview. ASCII and C1 controls become spaces. No preview
+The [send controller](../send/controller.kn) supplies a
+[bound-panel packet](../send/README.md) with the thread, queue version
+and up to nine excerpts. Each excerpt contains at most 140 scalars.
+ASCII and C1 controls become spaces. The [host](outbox.py) forwards
+the packet without decoding excerpts. It prepends the zero-based
+position and action as little-endian u32 values. Event 108 names the
+pane, delivery label and queue length in its envelope. Action 0 restores
+the position, 65 advances and 66 goes back. The renderer checks the
+current position, version, label and count before cycling. It checks
+every excerpt before applying the change and clears the input buffer.
+
+The desktop uses event 109 with the same envelope. Its first u32 is a
+one-based hint. For action 0, zero keeps the renderer's current position.
+Action 1 adds a 36-byte record from the previous renderer. Each of four
+entries holds a little-endian i64 thread and a one-byte position. The
+[renderer](src/queue_cursor.kn) restores by thread when panes move.
+A successful reply gives the position, an updated record and a frame.
+A single-row cycle returns 254 alone. A refusal returns 255 alone.
+
+After drawing, the host sends event 110 with slot zero and expects no
+reply. A nonzero slot queries a drawn row. The next word selects a
+one-based row or zero for the current row. The reply holds two little-endian
+i64 values for thread and version, then one position byte. Stale queries
+return 17 zero bytes. A new projection requires a fresh draw. Replacing
+the renderer preserves positions only. Unchanged delivery updates need
+no editor snapshot.
+
+The [position rule](src/queue_position.kn) hides the queue for conflict,
+uncertain delivery and session recovery. It clamps the position when a
+queue shrinks. For event 108 the renderer returns a one-byte position followed by a
+frame. Zero means hidden and 1 through 9 identify the visible row.
+A refusal returns 255 alone. The [tests](queue_test.py) compare native
+trees and layout with events 44 and 65. No preview
 goes into the workspace or editor handover. Text originally typed in
 the composer can still appear in its private undo history. The worker
 checks the original thread, slot, version, index and queue contents

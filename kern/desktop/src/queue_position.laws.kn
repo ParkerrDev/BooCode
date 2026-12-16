@@ -1,0 +1,21 @@
+law range(s,n,i,a) = main(s,n,i,a) == -1 || 0 <= main(s,n,i,a) <= n <= 9
+
+law hidden(s,n,i,a) =
+  (main(s,n,i,a) == 0) ==
+  (0 <= i <= 8 && a == 0 &&
+    ((n == 0 && (0 <= s <= 8 || s == 12)) ||
+     (1 <= n <= 9 && (s == 7 || s == 8 || s == 12))))
+
+law shown(s,n,i,a) =
+  (main(s,n,i,a) > 0) ==
+  ((1 <= s <= 6 || 9 <= s <= 11) && 1 <= n <= 9 &&
+   ((a == 0 && 0 <= i <= 8) || ((a == 65 || a == 66) && 0 <= i < n)))
+
+law restore(s,n,i) =
+  main(s,n,i,0) <= 0 || main(s,n,i,0) == min(n,i+1)
+law next(s,n,i) =
+  main(s,n,i,65) <= 0 || (i == n-1 && main(s,n,i,65) == 1) ||
+  (i < n-1 && main(s,n,i,65) == i+2)
+law previous(s,n,i) =
+  main(s,n,i,66) <= 0 || (i == 0 && main(s,n,i,66) == n) ||
+  (i > 0 && main(s,n,i,66) == i)

@@ -5,13 +5,6 @@ from delivery_wire import Entry
 from host import Display, HERE
 
 ACTIONS = {67: "earlier", 68: "later", 69: "begin", 70: "withdraw"}
-# Rust str::trim uses Unicode White_Space, excluding the extra ASCII separators
-# Python str.strip would remove. Keep control characters as spaces in previews.
-SPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
-
-
-def excerpt(text):
-    return "".join(" " if ord(c) < 32 or 127 <= ord(c) <= 159 else c for c in text.strip(SPACE)[:140])
 
 
 class StaleQueue(ValueError):
@@ -52,17 +45,9 @@ class QueueAction:
                 or self.source != Queued.capture(editor.pane, pane, self.source.index)):
             raise StaleQueue()
 
-    def selection(self, update):
-        if update.reason == "moved":
-            return self.source.index + (1 if self.action == "later" else -1)
-        if update.reason == "editing":
-            # A held follow-up may have returned to the front of the queue.
-            return update.pane.selected
-        return self.source.index
-
     def editing(self, update):
         source = self.source
-        target = Queued.capture(source.slot, update.pane, self.selection(update))
+        target = Queued.capture(source.slot, update.pane, update.pane.selected)
         if (self.action != "begin" or update.reason != "editing" or update.pane.running
                 or target.thread != source.thread or target.entries[target.index] != source.entries[source.index]):
             raise StaleQueue()

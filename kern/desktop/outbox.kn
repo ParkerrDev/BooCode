@@ -1,0 +1,134 @@
+include "src/send_policy.kn"
+include "src/send_state.kn"
+task {
+  # Projection requests carry public state only. A layout request
+  # carries thread IDs and states, never draft text or provider data.
+  include "src/binding_storage.kn"
+  buf record[48];
+  buf outcome[16];
+  buf reason[16];
+  buf answer[160];
+  var on;
+  var rn;
+  var state;
+  var terminal;
+  var reopen;
+
+  include "src/bindings.kn"
+
+  proc plan_layout() {
+    copybytes(binding_input,0,record,0,48);
+    var used = 48;
+    while used < len(binding_input) {
+      let n = read(0,binding_input,used,len(binding_input)-used);
+      if n == 0 { fail("short outbox layout"); }
+      used = used+n;
+    }
+    let result = binding_plan();
+    if result == 0 { fail("invalid outbox layout"); }
+    answer[0] = result;
+    write(1,answer,0,1);
+    if result == 1 { write(1,binding_actions,0,8); }
+    return 0;
+  }
+
+  proc receive() {
+    var used = 0;
+    while used < len(record) {
+      let n = read(0,record,used,len(record)-used);
+      if n == 0 {
+        if used != 0 { fail("short outbox state"); }
+        return 0;
+      }
+      used = used+n;
+    }
+    if record[0] == 255 { return 2; }
+    on = record[6];
+    rn = record[7];
+    if on == 0 || on > 16 || rn > 16 { fail("invalid outbox field"); }
+    var i = 2;
+    while i < 6 {
+      if record[i] > 1 { fail("invalid outbox flag"); }
+      i = i+1;
+    }
+    copybytes(outcome,0,record,16,on);
+    copybytes(reason,0,record,32,rn);
+    return 1;
+  }
+
+  proc notice() {
+    if reopen == 1 { return put(answer,13,"Delivery interrupted. Reopen this private session to check the saved turn."); }
+    if state == 7 { return put(answer,13,"Delivery unconfirmed. Check the store before sending again."); }
+    if state == 8 { return put(answer,13,"Keep both puts the recovered text in a paused queue and leaves this draft here."); }
+    if is(outcome,on,"blocked") {
+      if is(reason,rn,"local") { return put(answer,13,"Local commands cannot be delivered to a provider."); }
+      if is(reason,rn,"command") { return put(answer,13,"Local commands cannot join the send queue."); }
+      if is(reason,rn,"occupied") { return put(answer,13,"Clear the current draft before returning a queued prompt."); }
+      if is(reason,rn,"review") { return put(answer,13,"Use Edit next to review the recovered prompt."); }
+      if is(reason,rn,"busy") { return put(answer,13,"Finish or undo the current send first."); }
+      if is(reason,rn,"invalid") { return put(answer,13,"Enter a valid prompt first."); }
+      if is(reason,rn,"full") { return put(answer,13,"The queue is full."); }
+      if rn == 0 { return put(answer,13,"Cannot send this draft."); }
+      answer[7] = 1;
+    }
+    if is(outcome,on,"interrupted") { return put(answer,13,"Delivery interrupted. Check the saved turn before sending again."); }
+    if is(outcome,on,"recovered") && !is(reason,rn,"cancelled") && !is(reason,rn,"withdrawn") {
+      return put(answer,13,"Unsent text recovered. Review it before sending.");
+    }
+    if is(outcome,on,"failed") { return put(answer,13,"Provider request failed. Check the saved turn."); }
+    if is(outcome,on,"stopped") { return put(answer,13,"Stopped."); }
+    return 13;
+  }
+
+  proc project() {
+    let phase = record[0];
+    let count = record[1];
+    let ms = bitcast_i64(load64(record,8));
+    reopen = record[5];
+    var uncertain = 0;
+    var conflict = 0;
+    if is(outcome,on,"uncertain") || is(reason,rn,"no watcher") { uncertain = 1; }
+    if is(reason,rn,"draft-conflict") { conflict = 1; }
+    state = send_state(phase,ms,count,record[2],uncertain,conflict);
+    if state < 0 { fail("invalid outbox state"); }
+    terminal = 0;
+    if is(outcome,on,"completed") || is(outcome,on,"failed") ||
+       is(outcome,on,"stopped") || is(outcome,on,"interrupted") { terminal = 1; }
+    answer[0] = state;
+    answer[1] = state;
+    if (state == 4 || state == 5) && count > 0 && record[3] == 0 { answer[1] = 10; }
+    if state == 9 && record[4] == 0 { answer[1] = 11; }
+    if reopen == 1 { answer[1] = 12; }
+    answer[2] = 0;
+    if state >= 1 && state <= 3 { answer[2] = 1; }
+    if state == 4 || state == 5 { answer[2] = 2; }
+    if state == 9 { answer[2] = 3; }
+    answer[3] = terminal;
+    answer[4] = 0;
+    if phase != 5 || record[2] != 0 || reopen != 0 || state == 7 || state == 8 || terminal == 1 { answer[4] = 1; }
+    answer[5] = 0;
+    if is(outcome,on,"accepted") && phase == 5 && record[2] == 0 && reopen == 0 { answer[5] = 1; }
+    answer[7] = 0;
+    store32(answer,8,send_delay(state,ms,reopen));
+    answer[12] = 0;
+    if phase >= 4 { answer[12] = 1; }
+    # Follow a controller-selected row after a successful queue mutation.
+    if is(reason,rn,"moved") || is(reason,rn,"editing") || is(reason,rn,"withdrawn") {
+      answer[12] = answer[12]+2;
+    }
+    answer[12] = 128+answer[12]+4*send_policy(state);
+    let end = notice();
+    answer[6] = end-13;
+    write(1,answer,0,end);
+    return 0;
+  }
+
+  proc main() {
+    var kind = receive();
+    while kind != 0 {
+      if kind == 2 { plan_layout(); } else { project(); }
+      kind = receive();
+    }
+    return 0;
+  }
+}

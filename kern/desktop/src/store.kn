@@ -105,6 +105,9 @@
   words outbox_state[4];
   words outbox_count[4];
   words follow_position[4];
+  words follow_version[4];
+  words follow_painted[4];
+  buf follow_input[5136];
   words follow_size[4];
   buf follow_text[2240];
   var follow_table;

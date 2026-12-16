@@ -55,10 +55,10 @@ def late(scene, turn, thread=61):
 
 def install(view, display, stack):
     view.window = stack.enter_context(closing(display)).window
-    view.schedule.check_layout(view.window.editors())
+    view.schedule.check_layout(view.window)
     for update in view.outbox.attach(view.window.editors()):
         view.schedule.accept(update, view.window)
-    view.schedule.paint(view.window, reset=True)
+    view.schedule.bind_renderer(view.window)
     view.save()
 
 

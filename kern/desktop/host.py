@@ -275,7 +275,7 @@ class Window:
         return None
 
     def request(self, key, mods, x, y, value):
-        data = value if key in (104, 105) else value.encode()
+        data = value if key in (104, 105, 108, 109, 111) else value.encode()
         if 21 <= key <= 24:
             if not -65536 <= x <= 65536 or not -65536 <= y <= 65536:
                 raise ValueError("divider coordinate outside supported range")

@@ -1,0 +1,23 @@
+law invalid(p,m,c,s,u,d) =
+  (main(p,m,c,s,u,d,0,0) == -1) ==
+  (p < 0 || p > 5 || m < -1 || m > 3000 || c < 0 || c > 9 ||
+   s < 0 || s > 1 || u < 0 || u > 1 || d < 0 || d > 1)
+
+law uncertain(p,m,c,s,d) req 0 <= p <= 5 && -1 <= m <= 3000 && 0 <= c <= 9 &&
+  0 <= s <= 1 && 0 <= d <= 1 =
+  main(p,m,c,s,1,d,0,0) == 7 && main(p,m,c,s,1,d,0,1) == 0
+
+law conflict(p,m,c,s) req 0 <= p <= 5 && -1 <= m <= 3000 && 0 <= c <= 9 && 0 <= s <= 1 =
+  main(p,m,c,s,0,1,0,0) == (if p == 4 { 7 } else { 8 }) && main(p,m,c,s,0,1,0,1) == 0
+
+law countdown(m,c,s) req 0 <= m <= 3000 && 0 <= c <= 9 && 0 <= s <= 1 =
+  main(2,m,c,s,0,0,0,0) == (if m <= 1000 { 1 } else { if m <= 2000 { 2 } else { 3 } }) &&
+  main(2,m,c,s,0,0,0,1) == (if m == 0 { 1 } else { 1+(m-1)%1000 })
+
+law polling(p,m,c,s) req 4 <= p <= 5 && -1 <= m <= 3000 && 0 <= c <= 9 && 0 <= s <= 1 =
+  main(p,m,c,s,0,0,0,0) == (if s == 1 { 6 } else { p }) && main(p,m,c,s,0,0,0,1) == 125
+
+law resting(p,m,c,s) req 0 <= p <= 3 && p != 2 && -1 <= m <= 3000 && 0 <= c <= 9 && 0 <= s <= 1 =
+  main(p,m,c,s,0,0,0,0) == (if c > 0 { 9 } else { 0 }) && main(p,m,c,s,0,0,0,1) == 0
+
+never reopen_timer(p,m,c,s,u,d) = main(p,m,c,s,u,d,1,1) != 0
