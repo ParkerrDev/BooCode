@@ -506,22 +506,23 @@ fn face_metrics(n: usize, style: rune::TextStyle, out: &mut String) -> Result<us
     Ok(lists)
 }
 
-/// The state of the probe runtime, which has none.
-struct Probe;
+/// The state of the probe runtime: how far down its text sits, in points.
+struct Probe(f32);
 
-fn probe_view(_: &Probe, _: &mut rune::Cx<Probe>) -> rune::El {
+fn probe_view(probe: &Probe, _: &mut rune::Cx<Probe>) -> rune::El {
     let style = rune_kit_core::MarkdownStyle::neutral(true)
         .body_font(crate::controls::BODY)
         .code_block_font(crate::controls::CODE);
     rune::col()
         .w(400.)
+        .pt(probe.0)
         .child(rune_kit_core::Markdown::new("x `y`").render(&style))
 }
 
 /// A runtime with the desktop's font families, as the scenes set them.
 /// Text measured while it lives resolves faces as the scenes do.
 fn families() -> Runtime<Probe> {
-    let mut rt = Runtime::new(Probe, probe_view, (400., 200.), rune::Env::new(true, 1.));
+    let mut rt = Runtime::new(Probe(0.), probe_view, (400., 200.), rune::Env::new(true, 1.));
     rt.set_font_families(crate::typography::FAMILIES.0, crate::typography::FAMILIES.1);
     rt
 }
@@ -536,6 +537,49 @@ fn code_line(rt: &mut Runtime<Probe>) -> Result<f32> {
         .find_map(|e| e.text_size.filter(|_| e.role == "text"))
         .map(|[_, h]| h)
         .context("the probe laid out no text")
+}
+
+/// The top and bottom of the inline code chip Rune paints with the probe's
+/// text `down` points lower, relative to the text's top at `down` zero.
+fn chip_at(rt: &mut Runtime<Probe>, down: f32) -> Result<[f32; 2]> {
+    rt.update(|probe, _| probe.0 = down);
+    rt.settle_all();
+    rt.frame(0.);
+    let top = rt
+        .elements()
+        .iter()
+        .find(|e| e.role == "text" && e.text_size.is_some())
+        .map(|e| e.rect[1] - down)
+        .context("the probe laid out no text")?;
+    rt.instances()
+        .iter()
+        .find(|i| i.params[1].abs() < 0.5)
+        .map(|i| [i.rect[1] - top, i.rect[1] + i.rect[3] - top])
+        .context("the probe painted no code chip")
+}
+
+/// Where Rune paints the chip behind inline code on a line of message text
+/// that starts `y` points down: from `round(y + shift) + top` to
+/// `round(y + shift) + bottom`, since it rounds the run's baseline and its
+/// font's ascent and descent. `shift` is the baseline's offset modulo one
+/// point, found by moving the text down until the chip first moves.
+fn code_chip(rt: &mut Runtime<Probe>) -> Result<[f32; 3]> {
+    let [top, bottom] = chip_at(rt, 0.)?;
+    let (mut lo, mut hi) = (0_f32, 1_f32);
+    if chip_at(rt, hi)?[0] <= top {
+        anyhow::bail!("moving the probe down a point did not move its chip");
+    }
+    for _ in 0..32 {
+        let mid = lo.midpoint(hi);
+        if chip_at(rt, mid)?[0] > top {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let shift = 0.5 - hi;
+    let base = shift.round();
+    Ok([shift, top - base, bottom - base])
 }
 
 #[test]
@@ -560,10 +604,19 @@ fn kern_text_metrics() -> Result<()> {
         )?;
     }
     table.push_str("}\n");
+    let line = code_line(&mut rt)?;
+    let [shift, top, bottom] = code_chip(&mut rt)?;
     writeln!(
         table,
-        "\ntable markdown {{\n  code_line\n  {}\n}}",
-        milli(code_line(&mut rt)?)
+        "\n# A line of message text holding inline code: its height, and the chip\n\
+         # behind the code, from round(line top + code_shift) + code_top to\n\
+         # round(line top + code_shift) + code_bottom. code_shift is in\n\
+         # millionths of a point, the rest in thousandths.\n\
+         table markdown {{\n  code_line code_shift code_top code_bottom\n  {} {} {} {}\n}}",
+        milli(line),
+        micro(shift),
+        milli(top),
+        milli(bottom)
     )?;
     let chars: Vec<String> = glyphs().iter().map(|c| u32::from(*c).to_string()).collect();
     writeln!(out, "list glyph_codes {{ {} }}\n", chars.join(" "))?;

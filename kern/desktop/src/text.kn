@@ -220,6 +220,9 @@
     let y = nfy[dnode] + npt[dnode] + dtall;
     if f >= 0 {
       dtall = dtall + nline[dnode];
+      if drawing == 2 {
+        return 0;
+      }
       return draw_run(s, n, f, x0, y, nline[dnode]);
     }
     let h = line_h(s, n, f);
@@ -231,8 +234,17 @@
       while q < s + n && rf[q] == face {
         q = q + 1;
       }
-      if face != 15 {
+      if drawing == 1 && face != 15 {
         draw_run(p, q - p, face, x0 + f32(span(s, p - s, -1)), y, h);
+      }
+      if drawing == 2 && face == 8 {
+        if chips >= len(chip_x) {
+          fail("too many inline code runs in one text");
+        }
+        chip_x[chips] = x0 + f32(span(s, p - s, -1));
+        chip_w[chips] = f32(span(p, q - p, 8));
+        chip_y[chips] = y;
+        chips = chips + 1;
       }
       p = q;
     }
@@ -240,7 +252,7 @@
   }
 
   proc note_line(s, n, f) {
-    if drawing == 1 {
+    if drawing > 0 {
       draw_line(s, n, f);
     }
     tall = tall + line_h(s, n, f);
@@ -299,4 +311,31 @@
       }
     }
     return count;
+  }
+  # The hard lines of a text that does not wrap.
+  proc note_lines(s, n, f) {
+    var p = s;
+    let end = s + n;
+    while p <= end {
+      var q = p;
+      while q < end && ar[q] != 10 {
+        q = q + 1;
+      }
+      note_line(p, q - p, f);
+      p = q + 1;
+    }
+    return 0;
+  }
+
+  # Notes each line of text node n, as laid out, from its content top.
+  proc text_lines(n) {
+    dnode = n;
+    dtall = f32(0);
+    if nwrap[n] == 1 {
+      if wrap_lines(ntext_s[n], ntext_n[n], nface[n], nfw[n] - npl[n] - npr[n]) == 0 {
+        fail("a wrapping text has no lines");
+      }
+      return 0;
+    }
+    return note_lines(ntext_s[n], ntext_n[n], nface[n]);
   }

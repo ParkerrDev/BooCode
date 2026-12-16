@@ -64,7 +64,7 @@ window).
 | `emit.kn` | Rune element rects | Rounds each box to a 64th of a point and prints it |
 | `theme.kn` | `appearance.rs` `palette` and its theme file parser | The built-in palettes, and the palette of an Omarchy `colors.toml` the state carries in a `theme_file` table |
 | `color.kn` | rune-core `Color` (`srgb`, `alpha`, `mix`, sRGB transfer), `theme.rs` `Colors::current` | Color slots in linear light and the palette's |
-| `paint.kn` | rune `paint/build/primitives.rs` (fill and border), `bands.rs` (rings), `helpers.rs` (caret) | The rect instances of every box that fills or strokes, in paint order, with their clips |
+| `paint.kn` | rune `paint/build/primitives.rs` (fill and border), `bands.rs` (rings), `helpers.rs` (caret), rune-text `decorations.rs` (inline code chips) | The rect instances of every box that fills or strokes and of every inline code chip, in paint order, with their clips |
 | `draw.kn` | rune paint's text pass, up to the glyphs | Each text's laid out lines as runs of one face, for a host to draw |
 | `hit.kn` | rune `pick.rs` `element_at_with` with `Pick::interactive` | The topmost element taking pointer input at each point of the grid |
 | `press.kn` | `main.rs` `Action::ToggleSidebar` and `Action::Fold`; `sidebar.rs` `fold_project`; rune `press.rs` `apply_press_focus` | Picks a state's press, applies its action and the focus change, and the view is built again |
@@ -95,7 +95,7 @@ P3_KERN_REFERENCE=kern/desktop/reference cargo test -p omarchycode-desktop kern_
 | `SCENE.boxes.kn` | Every element Rune laid out: path, key, role, box, opacity, text; then the text elements' resolved styles; then the color each text and icon draws in; then the element taking pointer input at each point of a grid 8 points apart (offset 4), as runs along each row; then the theme's palette |
 | `SCENE.rects.kn` | Rune's rect instances in paint order, every field in millionths |
 | `themes.kn` | From `kern_themes.rs`: the built-in palettes, and the palette of 20 theme files that try each rule of the parser (quotes, comments, three digit colors, light mode, white space, the 512 line and 64 KiB limits, bytes that are not UTF-8), each file written as a head, a comment line, empty lines, a tail and a raw byte |
-| `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, the faces table, and the height of a message line holding inline code |
+| `fonts.kn` | Advances and pair adjustments per face, Kern lists of binary32 bits, the faces table, and for a message line holding inline code its height and where the chip behind the code goes |
 
 Scenes: `chat-black` and `chat-light` (1420 by 900, the sample conversation)
 and `compact-black` (680 by 640, no sidebar). `press-sidebar` and
@@ -122,6 +122,15 @@ strong runs at weight 670. Parley sizes a line from the inline boxes of its
 runs, so a body line holding inline code is 23.797 high, not 22; the Kern
 window takes that height from `fonts.kn` (`markdown_code_line`), which the
 generator measures from a probe paragraph, instead of modelling the boxes.
+
+Rune paints the chip behind inline code (rune-text `decorations.rs`) from
+the run's place on its line, 3.5 points past each end, and from the run's
+baseline rounded to a pixel, up by the mono font's rounded ascent and down
+by its rounded descent. Rune does not report a baseline, so the generator
+moves the probe paragraph down by fractions of a point until its chip
+first moves: that gives the baseline's offset modulo one point
+(`code_shift`), and the chip's top and bottom from the rounded baseline
+(`code_top`, `code_bottom`).
 
 The turn map reads the timeline's size and the shown messages from the
 frame before (`on_layout_tx`, intersection observers). The Kern window lays
@@ -210,19 +219,17 @@ keyboard input; its glyphs are Pango's, not Rune's.
 | Text and icon colors | the `.color` of each ported text and `Icon::draw`; `identity.rs` monogram foreground; `theme.rs` `Colors::ink`; rune-core `Color::luminance` | `./check`, 116 of 116 (chat), 51 of 51 (compact), 53 and 95 (pressed) |
 | A running window | the desktop's window loop: Rune's frame, paint and press handling, and the state it keeps | `./check` for the state written back; by hand on a desk for the window |
 | Themes: the built-in palettes and Omarchy theme files | `appearance.rs` `palette`, `parse` | `./check`, 3 of 3 built-in palettes, 20 of 20 theme files, and each scene's palette |
-| Rect paint: fills, borders, radii, ring bands, clips, the caret | the `.fill`, `.border` and `.radius` of the ported views; rune paint `primitives.rs`, `bands.rs`, `helpers.rs` caret; rune-core `Color`; `theme.rs` | `./check`, 25 of 27 rects (chat) and 12 of 14 (compact) |
-| Actions: hiding the sidebar, folding a project, the blur a press causes | `main.rs` `Action::ToggleSidebar`, `Action::Fold`; `sidebar.rs` `fold_project`, `projects`; rune `press.rs` `apply_press_focus` | `./check`, `press-sidebar` (133 boxes, 14 of 16 rects) and `press-fold` (234 boxes, 22 of 24 rects), all hit points |
+| Rect paint: fills, borders, radii, ring bands, clips, the caret, inline code chips | the `.fill`, `.border` and `.radius` of the ported views; rune paint `primitives.rs`, `bands.rs`, `helpers.rs` caret; rune-text `decorations.rs`; rune-core `Color`; `theme.rs` | `./check`, every rect: 27 of 27 (chat) and 14 of 14 (compact) |
+| Actions: hiding the sidebar, folding a project, the blur a press causes | `main.rs` `Action::ToggleSidebar`, `Action::Fold`; `sidebar.rs` `fold_project`, `projects`; rune `press.rs` `apply_press_focus` | `./check`, `press-sidebar` (133 boxes, 16 of 16 rects) and `press-fold` (234 boxes, 24 of 24 rects), all hit points |
 
-All five scenes match in full: 282, 282, 127, 133 and 234 boxes.
+All five scenes match in full: 282, 282, 127, 133 and 234 boxes, and every rect Rune paints in each.
 
 Not yet: split panes, tabs and pane headers, the blank draft and welcome
 views, edited and redone messages, saved work, attachments and quotes,
 markdown beyond the subset (headings, lists, quotes, links, emphasis,
 tables), the inspector, pages and popups, actions other than the two
 above (a press on a text box, a link or a control that keeps focus changes
-nothing yet), hover and pressed looks, inline
-code backgrounds (they need each run's place in its line and the mono
-face's vertical metrics), the caret past a draft's start, which icon each
+nothing yet), hover and pressed looks, the caret past a draft's start, which icon each
 icon node shows, glyph placement within a line (Kern has no glyph
 rasterizer; text colors are checked, positions only as boxes), and in the
 running window icons, ellipses, placeholders, hover and keyboard input.

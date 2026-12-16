@@ -69,7 +69,11 @@ table faces {
   8 12600 400000 1 0
 }
 
+# A line of message text holding inline code: its height, and the chip
+# behind the code, from round(line top + code_shift) + code_top to
+# round(line top + code_shift) + code_bottom. code_shift is in
+# millionths of a point, the rest in thousandths.
 table markdown {
-  code_line
-  23797
+  code_line code_shift code_top code_bottom
+  23797 15625 6000 20000
 }

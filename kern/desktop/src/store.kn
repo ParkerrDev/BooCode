@@ -102,6 +102,12 @@
   var drawing;
   var dnode;
   var dtall:f32;
+  # While painting (drawing 2), each inline code run of node dnode: its
+  # left edge, width and line top.
+  words chip_x:f32[256];
+  words chip_w:f32[256];
+  words chip_y:f32[256];
+  var chips;
   # The arena end once the state is read, where each build starts again.
   var base_ap;
   # The timeline box of the first build, which the turn map reads as the

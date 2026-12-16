@@ -180,11 +180,60 @@
     return record(n, f32(0), f32(0), f32(0), f32(0));
   }
 
+  # rune-text decorations.rs for inline code k of the text painting: a
+  # rounded rect in the surface color, 3.5 points past each end of the run
+  # and from the line's rounded baseline up and down by the code font's
+  # rounded ascent and descent (reference/fonts.kn markdown).
+  proc chip(n, k) {
+    if op > len(out) - 8192 {
+      flush();
+    }
+    out[op] = 80;
+    op = op + 1;
+    let room = f32(7) / f32(2);
+    let l = snapped(chip_x[k] - room);
+    let r = snapped(chip_x[k] + chip_w[k] + room);
+    let base = snapped(chip_y[k] + f32(markdown_code_shift[0]) / f32(1000000));
+    let top = base + f32(markdown_code_top[0]) / f32(1000);
+    fields4(l, top, r - l, base + f32(markdown_code_bottom[0]) / f32(1000) - top);
+    fields4(f32(4), f32(4), f32(4), f32(4));
+    rgba(c_surface, 0);
+    rgba(-1, 0);
+    fields4(f32(0), f32(0), f32(0), f32(1));
+    fields4(f32(0), f32(0), f32(0), f32(0));
+    fields4(ncx0[n], ncy0[n], ncx1[n], ncy1[n]);
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  # The chips behind the inline code of rich text n, which Rune paints
+  # with the text, before its glyphs.
+  proc code_chips(n) {
+    if nrole[n] != 2 || nface[n] >= 0 || ntext_n[n] == 0 || nfw[n] <= f32(0) || nfh[n] <= f32(0) {
+      return 0;
+    }
+    if findbyte(rf, ntext_s[n], ntext_n[n], 8) >= ntext_s[n] + ntext_n[n] {
+      return 0;
+    }
+    chips = 0;
+    drawing = 2;
+    text_lines(n);
+    drawing = 0;
+    var k = 0;
+    while k < chips {
+      chip(n, k);
+      k = k + 1;
+    }
+    return 0;
+  }
+
   proc paint() {
     clips();
     var n = 0;
     while n < nodes {
       paint_node(n);
+      code_chips(n);
       if n == caret_node {
         caret(n);
       }
