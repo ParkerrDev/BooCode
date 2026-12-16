@@ -1,0 +1,13 @@
+{"event":"progress","text":"Model m1"}
+{"event":"preview","text":"Hel"}
+{"event":"preview","text":"lo"}
+{"event":"tool","name":"bash","state":"running","detail":""}
+{"event":"tool","name":"bash","state":"completed","detail":"1 line"}
+{"event":"tool","name":"grep","state":"failed","detail":"3 lines"}
+{"event":"tool","name":"ls","state":"completed","detail":""}
+{"event":"progress","text":"Thinking\tabout\nit"}
+{"event":"session","session":"s1","usage":"{\"budget\":5,\"cached\":3,\"input\":1,\"output\":2,\"window\":4}"}
+{"event":"reply","text":"Hello"}
+{"args": ["--help"], "cwd": "@BASE@/a", "env": {"ANTHROPIC_API_KEY": "placeholder", "BS_LEARN": "1", "CLAUDE_CONFIG_DIR": "stale", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GIT_REFLOG_ACTION": "stale", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "OMARCHYCODE_ATTACHMENTS": "stale", "OMARCHYCODE_THREAD": "77", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "TMPDIR": "@BASE@/tmp", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "bs", "stdin": ""}
+{"args": ["protocol"], "cwd": "@BASE@/a", "env": {"ANTHROPIC_API_KEY": "placeholder", "BS_LEARN": "1", "CLAUDE_CONFIG_DIR": "stale", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GIT_REFLOG_ACTION": "stale", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "OMARCHYCODE_ATTACHMENTS": "stale", "OMARCHYCODE_THREAD": "77", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "TMPDIR": "@BASE@/tmp", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "bs", "stdin": ""}
+{"args": ["rpc"], "cwd": "@BASE@/a", "env": {"ANTHROPIC_API_KEY": "placeholder", "BS_LEARN": "1", "CLAUDE_CONFIG_DIR": "stale", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GIT_REFLOG_ACTION": "stale", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "OMARCHYCODE_ROOTS": "[\"@BASE@/a\"]", "OMARCHYCODE_THREAD": "1", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "TMPDIR": "@BASE@/tmp", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "bs", "stdin": ["{\"id\":\"turn\",\"op\":\"turn\",\"text\":\"Say hello.\",\"version\":1}\n"]}

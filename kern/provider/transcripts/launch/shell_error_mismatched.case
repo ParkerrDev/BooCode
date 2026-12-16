@@ -1,0 +1,16 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "events": [
+   {
+    "type": "error",
+    "message": "x",
+    "id": "other"
+   }
+  ]
+ }
+}

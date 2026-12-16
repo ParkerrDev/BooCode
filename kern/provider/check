@@ -7,12 +7,14 @@ build=$here/.build
 mkdir -p "$build"
 python3 "$here/pow10.py" --check
 # launch_layouts.kn goes among a runner's layouts, and launch_vars.kn,
-# launch.kn and serde.kn inside its task, each in place of its marker line.
+# launch.kn, serde.kn and shell.kn inside its task, each in place of its
+# marker line.
 splice() {
   sed -e '/^# launch_layouts.kn$/{r '"$here/launch_layouts.kn" -e 'd}' \
     -e '/^  # launch_vars.kn$/{r '"$here/launch_vars.kn" -e 'd}' \
     -e '/^  # launch.kn$/{r '"$here/launch.kn" -e 'd}' \
-    -e '/^  # serde.kn$/{r '"$here/serde.kn" -e 'd}' "$1"
+    -e '/^  # serde.kn$/{r '"$here/serde.kn" -e 'd}' \
+    -e '/^  # shell.kn$/{r '"$here/shell.kn" -e 'd}' "$1"
 }
 { cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/claude.kn"; } > "$build/claude.kn"
 rm -f "$build/claude"
@@ -84,24 +86,6 @@ if [ "$status" -ne 2 ] || ! grep -q "dump core" "$build/refused.out"; then
   exit 1
 fi
 echo "6 unsupported command lines, 2 bad cancel descriptors and 1 signal that can dump core refused"
-
-# The legacy brainshell is refused when its usage offers the structured
-# protocol, whose path is not ported. Words are split at Unicode white space.
-refuse_bs() {
-  local path=$1 want=$2 status=0
-  printf 'x' | PATH="$path" FAKE_TRANSCRIPT="$build/structured.out" "$build/claude" "${launch[@]}" bs >"$build/refused.out" 2>&1 || status=$?
-  if [ "$status" -ne 2 ] || ! grep -q "$want" "$build/refused.out"; then
-    echo "expected a refusal saying '$want' for bs on $path" >&2
-    exit 1
-  fi
-}
-ln -sf "$here/fake/claude" "$build/bin/bs"
-printf 'x' >"$build/structured.out"
-echo '{"command": "bs", "usage": "Usage:\n  bs protocol  Print it\n  bs rpc\n"}' >"$build/structured.case"
-refuse_bs "$build/bin:$PATH" "structured protocol"
-echo '{"command": "bs", "usage": "bs\u2003protocol\r\n\u00a0bs\u0085rpc x"}' >"$build/structured.case"
-refuse_bs "$build/bin:$PATH" "structured protocol"
-echo "2 brainshells with the structured protocol refused"
 
 # Codex profiles that codex::active rejects never reach the app server.
 refuse_codex() {

@@ -1,0 +1,15 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "events": [
+   {
+    "type": "error",
+    "message": "bad\u0007 thing\nhere!"
+   }
+  ]
+ }
+}

@@ -1,0 +1,62 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "events": [
+   {
+    "type": "start",
+    "session": "s1",
+    "model": "m1"
+   },
+   {
+    "type": "text",
+    "text": "Hel"
+   },
+   {
+    "type": "text",
+    "text": "lo"
+   },
+   {
+    "type": "tool",
+    "name": "bash"
+   },
+   {
+    "type": "tool_done",
+    "name": "bash",
+    "failed": false,
+    "lines": 1
+   },
+   {
+    "type": "tool_done",
+    "name": "grep",
+    "failed": true,
+    "lines": 3
+   },
+   {
+    "type": "tool_done",
+    "name": "ls",
+    "failed": false
+   },
+   {
+    "type": "progress",
+    "message": "Thinking\tabout\nit"
+   },
+   {
+    "type": "usage",
+    "input": 1,
+    "output": 2,
+    "cached": 3,
+    "window": 4,
+    "budget": 5
+   },
+   {
+    "type": "result",
+    "session": "s1",
+    "text": "Hello"
+   }
+  ]
+ }
+}

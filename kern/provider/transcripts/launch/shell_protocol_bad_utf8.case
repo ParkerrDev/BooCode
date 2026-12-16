@@ -1,0 +1,12 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "protocol": {
+   "hex": "7b22ff227d"
+  }
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "events": [
+   "{\"id\":\"x\",\"id\":\"turn\",\"version\":2,\"version\":1,\"type\":\"text\",\"type\":\"start\",\"session\":\"s1\",\"model\":\"m1\"}",
+   {
+    "type": "result",
+    "session": "s1",
+    "text": "done"
+   }
+  ]
+ }
+}

@@ -14,7 +14,9 @@ emptied by the caller, so the script reads nothing from it.
 What it then does depends on the arguments, as the real programs differ:
 
 * `--help` prints a usage without the structured protocol, as the legacy
-  brainshell does.
+  brainshell does, unless the case has a `shell` script.
+* With a `shell` script in BASE/case.json, `bs` plays a structured
+  brainshell (see `shell`).
 * `app-server` answers Codex's handshake, then the turn with the agent
   message `launched`, and reads until its input ends or it is stopped.
 * `stdio` reads the first request line and exits, so the client sees the
@@ -115,8 +117,116 @@ def app_server(args):
     sys.stdin.buffer.read()
 
 
+# The usage of a brainshell that speaks the structured protocol, and the
+# capabilities execute requires of it.
+USAGE = "Usage:\n  bs protocol\n  bs rpc [ARGS]\n  bs TASK\n"
+CAPABILITIES = ["turn", "text", "tool", "tool_done", "progress", "usage",
+                "permission", "cancel", "resume", "result"]
+
+
+def case():
+    """The case being run, from BASE/case.json, or nothing."""
+    here = os.path.dirname(os.path.abspath(sys.argv[0]))
+    try:
+        with open(os.path.join(here, "..", "case.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def blob(value):
+    """Scripted output: a text, or {"hex": ...} for any bytes."""
+    if isinstance(value, dict):
+        return bytes.fromhex(value["hex"])
+    return value.encode()
+
+
+def emit(data):
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+
+
+def note(line):
+    """Append what the shell read after its request to BASE/report.jsonl."""
+    here = os.path.dirname(os.path.abspath(sys.argv[0]))
+    base = os.path.dirname(here)
+    with open(os.path.join(base, "report.jsonl"), "a", encoding="utf-8") as out:
+        out.write(json.dumps({"read": short(line.decode("utf-8", "replace"), base)}, sort_keys=True) + "\n")
+
+
+def event(item, ident):
+    """One event line: the item with the request's id and version 1
+    unless it names its own."""
+    line = dict(item)
+    line.setdefault("id", ident)
+    line.setdefault("version", 1)
+    return json.dumps(line, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+
+
+def play(item, ident):
+    """One step of a shell script. A string is written as a line, an
+    object without `do` as an event, and `do` names an action: `raw`
+    writes the bytes `hex`, `read` reads a line of input and notes it,
+    `stderr` writes `bytes` bytes of diagnostics, `wait` reads until the
+    input ends, `kill` sends itself `signal`, `text` writes a text event of
+    `bytes` copies of `fill`, `repeat` writes `event` `count` times and
+    `pad` writes `event` with spaces after it up to `size` bytes."""
+    if isinstance(item, str):
+        emit(item.encode() + b"\n")
+        return
+    action = item.get("do")
+    if action is None:
+        emit(event(item, ident))
+    elif action == "raw":
+        emit(bytes.fromhex(item["hex"]))
+    elif action == "read":
+        note(sys.stdin.buffer.readline())
+    elif action == "stderr":
+        sys.stderr.buffer.write(b"x" * item["bytes"])
+        sys.stderr.buffer.flush()
+    elif action == "wait":
+        sys.stdin.buffer.read()
+    elif action == "kill":
+        os.kill(os.getpid(), item["signal"])
+        time.sleep(10)
+    elif action == "text":
+        emit(event({"type": "text", "text": item.get("fill", "x") * item["bytes"]}, ident))
+    elif action == "repeat":
+        emit(event(item["event"], ident) * item["count"])
+    elif action == "pad":
+        line = event(item["event"], ident)[:-1]
+        emit(line + b" " * (item["size"] - len(line) - 1) + b"\n")
+
+
+def shell(args, script):
+    """A structured brainshell: `--help` prints `help`, `protocol` prints
+    `protocol`, and `rpc` reads its request, reports it and plays
+    `events`, each exiting with its status."""
+    if args == ["--help"]:
+        report(args, b"")
+        emit(blob(script.get("help", USAGE)))
+        return script.get("help_status", 0)
+    if args[:1] == ["protocol"]:
+        report(args, b"")
+        emit(blob(script.get("protocol", json.dumps({"version": 1, "capabilities": CAPABILITIES}))))
+        return script.get("protocol_status", 0)
+    request = sys.stdin.buffer.readline()
+    report(args, [request])
+    try:
+        ident = json.loads(request).get("id")
+    except ValueError:
+        ident = None
+    for item in script.get("events", []):
+        play(item, ident)
+    return script.get("status", 0)
+
+
 def main():
     args = sys.argv[1:]
+    script = case().get("shell")
+    if script is not None and os.path.basename(sys.argv[0]) == "bs" and (
+            args == ["--help"] or args[:1] in (["protocol"], ["rpc"])):
+        return shell(args, script)
     if args == ["--help"]:
         report(args, b"")
         sys.stdout.write("Usage:\n  bs TASK\n")

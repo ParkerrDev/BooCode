@@ -18,7 +18,9 @@
 # Claude with the lean launch's two flags when asked,
 # and each line becomes thread events. "bs" whose usage lacks the
 # structured protocol takes the prompt as a "Task: " argument and its
-# output is decoded into text and tools. Any other command line streams
+# output is decoded into text and tools, while "bs" that speaks it gets
+# one request line and answers with event lines, as the structured
+# protocol has them. Any other command line streams
 # its output as text. The program starts in the first folder with the
 # environment P3 gives it, in a new process group, and gets the prompt on
 # its input while both output streams are read. Attached files are written
@@ -27,8 +29,8 @@
 # Every event is written to standard output as one JSON object per line,
 # ending with the reply or the error that P3 would show. Put
 # text/props/white_space.kn from the Kern tree and pow10.kn before this
-# file, and splice launch_layouts.kn, launch_vars.kn and launch.kn in place
-# of their markers.
+# file, and splice launch_layouts.kn, launch_vars.kn, serde.kn, launch.kn
+# and shell.kn in place of their markers.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
@@ -65,8 +67,19 @@ layout Totals { input_tokens: u64, output_tokens: u64, cache_read_input_tokens: 
 layout Out {
   event: Text, tokens: u64, text: Text, name: Text, state: Text, detail: Text,
   elapsed: u64, id: Text, rows: u64, model: Text, uncached: u64, cached: u64,
-  cache_write: u64, output: u64, reasoning: u64, cost: u64, message: Text, present: u64
+  cache_write: u64, output: u64, reasoning: u64, cost: u64, message: Text,
+  session: Text, usage: Text, present: u64
 }
+# The structured brainshell: one event, the answer of `bs protocol`, the
+# request and the refusal of a permission.
+layout Rpc {
+  id: Value, version: Value, type: Value, message: Value, session: Value, model: Value,
+  text: Value, name: Value, failed: Value, lines: Value, what: Value, input: Value,
+  output: Value, cached: Value, window: Value, budget: Value
+}
+layout Proto { version: Value, capabilities: Value }
+layout Req { id: Text, model: Text, op: Text, session: Text, text: Text, version: i64, present: u64 }
+layout Approve { allow: Value, id: Text, op: Text, version: i64 }
 
 task {
   # The prompt, the spawn spec and one argument at a time.
@@ -115,6 +128,17 @@ task {
   words fds[4];
   words chosen[8];
   words costs:u64[8];
+  # The structured brainshell: the event, protocol answer, request and
+  # refusal records, the session the start named, the last usage, one
+  # capability's name and which capabilities were listed.
+  buf rpc: Rpc[1];
+  buf proto: Proto[1];
+  buf request: Req[1];
+  buf denial: Approve[1];
+  buf session[8192];
+  buf usage_text[256];
+  buf caps[16];
+  words seen[10];
 
   var pid;
   var slen;
@@ -182,8 +206,32 @@ task {
   var adds;
   var cexec;
   var ocrun;
+  # The structured brainshell: whether it runs, its input once the request
+  # is written, its output until then, whether the result came, the lines
+  # handled, the session's length (-1 before the start), the usage's
+  # length, the text streamed, the refusal in `sorted`, one capability's
+  # length and the result's session and text in arena2.
+  var rpc_on;
+  var rpc_in;
+  var rpc_out;
+  var rpc_done;
+  var sh_lines;
+  var sh_session_n;
+  var sh_usage_n;
+  var sh_emitted;
+  var sh_deny;
+  var sh_deny_n;
+  var cap_n;
+  var res_skind;
+  var res_s;
+  var res_sn;
+  var res_tkind;
+  var res_t;
+  var res_tn;
 
   # launch_vars.kn
+
+  # serde.kn
 
   # launch.kn
 
@@ -1202,8 +1250,18 @@ task {
     return 0;
   }
 
+  # shell.kn
+
   # One line of standard output, with its line feed when nl is 1.
   proc line(at, n, nl) {
+    if rpc_on == 1 {
+      var k = n;
+      if nl == 1 {
+        k = k - 1;
+        if k > 0 && data[at + k - 1] == 13 { k = k - 1; }
+      }
+      return sh_line(at, k);
+    }
     lines = lines + 1;
     let bad = check_utf8(at, n);
     if bad != 0 { return bad; }
@@ -1254,6 +1312,7 @@ task {
       if r != 0 { return r; }
     }
     used = 0;
+    if rpc_on == 1 { return sh_finish(); }
     if consumed >= 33554433 { fault = 7; return 7; }
     if finished == 0 || in_step == 1 || reply_blank() == 1 || findbyte(reply, 0, rlen, 0) < rlen { fault = 8; return 8; }
     return 0;
@@ -1558,6 +1617,7 @@ task {
     let got = read(fds[2], diag, dlen, 8388609 - dlen);
     if got == 0 { return shut(2); }
     dlen = dlen + got;
+    if dlen > 8388608 && rpc_on == 1 { fault = 29; return 29; }
     if dlen > 8388608 { fault = 10; return 10; }
     return 0;
   }
@@ -1567,6 +1627,21 @@ task {
   proc feed() {
     var n = plen - ppos;
     if n > 4096 { n = 4096; }
+    if rpc_on == 1 {
+      # The request goes to the shell whole before its output is read, and
+      # its input stays open for refusals until the result.
+      try write(fds[0], sorted, ppos, n) else {
+        fault = 28;
+        return l_message(15, errno());
+      }
+      ppos = ppos + n;
+      if ppos == plen {
+        rpc_in = fds[0];
+        fds[0] = -1;
+        fds[1] = rpc_out;
+      }
+      return 0;
+    }
     try write(fds[0], prompt, ppos, n) else {
       if errno() == 32 { return shut(0); }
       fault = 14;
@@ -1834,6 +1909,35 @@ task {
       copybytes(otext, e, l_msg, 0, l_msg_n);
       m = e + l_msg_n;
     }
+    if fault == 29 { m = put(otext, e, "Shell diagnostics exceeded 8 MiB"); }
+    if fault == 30 { m = put(otext, e, "Shell stream ended before the result"); }
+    if fault == 31 { m = put(otext, e, "Data after shell result"); }
+    if fault == 32 { m = put(otext, e, "Too many shell events"); }
+    if fault == 33 { m = put(otext, e, "Mismatched RPC reply"); }
+    if fault == 34 { m = put(otext, e, "Malformed RPC event"); }
+    if fault == 35 { m = put(otext, e, "Expected shell start"); }
+    if fault == 36 { m = put(otext, e, "Invalid event label"); }
+    if fault == 37 { m = put(otext, e, "Streamed text exceeds 2 MiB"); }
+    if fault == 38 { m = put(otext, e, "Missing tool status"); }
+    if fault == 39 { m = put(otext, e, "Incomplete token counts"); }
+    if fault == 40 { m = put(otext, e, "Unsupported shell event"); }
+    if fault == 41 { m = put(otext, e, "Shell session changed during a turn"); }
+    if fault == 42 { m = put(otext, e, "Invalid final shell reply"); }
+    if fault == 43 {
+      m = put(otext, e, "Shell failed after result (");
+      if exit_status < 256 {
+        m = put(otext, m, "exit status: ");
+        m = putnum(otext, m, exit_status);
+      } else {
+        m = put(otext, m, "signal: ");
+        m = putnum(otext, m, exit_status - 256);
+        m = signal_name(m, exit_status - 256);
+      }
+      m = put(otext, m, ")");
+    }
+    if fault == 44 { m = put(otext, e, "Unsupported protocol version"); }
+    if fault == 45 { m = put(otext, e, "Missing capabilities"); }
+    if fault == 46 { m = put(otext, e, "Required RPC capability unavailable"); }
     outrec[0].event.start = 0;
     outrec[0].event.length = e;
     outrec[0].message.start = e;
@@ -2026,9 +2130,42 @@ task {
     return 0;
   }
 
+  # configured for the structured shell, in spec: "bs rpc", then the
+  # profile's arguments without a leading "run". `request` takes the model
+  # from the argument after the first -m or --model.
+  proc rpc_command(first) {
+    let argn = argc();
+    var at = put(spec, 0, "bs");
+    spec[at] = 0;
+    at = put(spec, at + 1, "rpc");
+    spec[at] = 0;
+    at = at + 1;
+    mlen = -1;
+    var model_next = 0;
+    var i = first + 1;
+    while i < argn {
+      try let n = arg(i, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
+      if model_next == 1 {
+        copybytes(model, 0, abuf, 0, n);
+        mlen = n;
+        model_next = 2;
+      }
+      if model_next == 0 && (is(abuf, n, "-m") || is(abuf, n, "--model")) { model_next = 1; }
+      if i > first + 1 || !is(abuf, n, "run") {
+        copybytes(spec, at, abuf, 0, n);
+        spec[at + n] = 0;
+        at = at + n + 1;
+      }
+      i = i + 1;
+    }
+    slen = at;
+    return 0;
+  }
+
   # Stop the provider's whole process group after a fault, as execute does.
   proc stop() {
     halt();
+    sh_close();
     shut(0);
     shut(1);
     shut(2);
@@ -2166,6 +2303,31 @@ task {
     return help_fault(25);
   }
 
+  # rpc::protocol: what `bs protocol` prints with its input closed and its
+  # errors discarded, within 12 seconds, must name version 1 and every
+  # capability the structured path needs.
+  proc protocol() {
+    var at = put(hspec, 0, "bs");
+    hspec[at] = 0;
+    at = put(hspec, at + 1, "protocol");
+    hspec[at] = 0;
+    copybytes(hspec, at + 1, l_env, 0, l_env_n);
+    try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
+    try let p = spawn(hspec, at + 1 + l_env_n, 16 + l_mode, hids) else {
+      fault = 28;
+      return l_message(6, errno());
+    }
+    hpid = p;
+    try close(hids[1]) else { quit(); fail("could not close the input of bs protocol"); }
+    fds[1] = hids[2];
+    hused = 0;
+    let r = help_run(t0 + 12000000000);
+    if r != 0 { return r; }
+    let checked = sh_protocol();
+    if checked == 0 { rpc_on = 1; }
+    return checked;
+  }
+
   # structured::available for `bs`: its usage, from `bs --help` with its
   # input closed and its errors discarded, must come within 12 seconds. A
   # usage naming both `bs protocol` and `bs rpc` means the structured path.
@@ -2191,9 +2353,7 @@ task {
     fds[1] = hids[2];
     let r = help_run(t0 + 12000000000);
     if r != 0 { return r; }
-    if hint(1) == 1 && hint(2) == 1 {
-      quit(); fail("this bs speaks the structured protocol, whose path is not ported");
-    }
+    if hint(1) == 1 && hint(2) == 1 { return protocol(); }
     return 0;
   }
 
@@ -2216,16 +2376,18 @@ task {
   # One request, from its options to the reply or error.
   proc serve() {
     let first = l_options();
-    if first >= argc() { quit(); fail("usage: claude [--root DIR]... [--thread ID] [--delegated] [--home DIR] [--name NAME] [--lean] [--file NAME PATH]... [--] PROGRAM [ARGS...] < PROMPT"); }
+    if first >= argc() { quit(); fail("usage: claude [--root DIR]... [--thread ID] [--delegated] [--home DIR] [--name NAME] [--lean] [--file NAME PATH]... [--turn ID] [--prompt PATH] [--session S] [--] PROGRAM [ARGS...] < PROMPT"); }
     mlen = -1;
     plen = l_prefix();
     copybytes(prompt, 0, l_json, 0, plen);
+    let context = plen;
     var got = read(0, prompt, plen, len(prompt) - plen);
     while got > 0 {
       plen = plen + got;
       if plen == len(prompt) { quit(); fail("the prompt exceeds 16 MiB"); }
       got = read(0, prompt, plen, len(prompt) - plen);
     }
+    let context_n = plen - context;
     if l_save() != 0 {
       fault = 28;
       emit_error();
@@ -2250,6 +2412,13 @@ task {
       emit_error();
       return 0;
     }
+    if rpc_on == 1 {
+      rpc_command(first);
+      task_fault = 0;
+      plain = 0;
+      rpc_in = -1;
+      sh_session_n = -1;
+    }
     if launchable() != 0 {
       emit_error();
       return 0;
@@ -2257,6 +2426,7 @@ task {
     l_edits(1, ckind);
     if slen + l_env_n > len(spec) { quit(); fail("the command line and its environment exceed 22 MiB"); }
     copybytes(spec, slen, l_env, 0, l_env_n);
+    if rpc_on == 1 { sh_request(context, context_n); }
     try let p = spawn(spec, slen + l_env_n, 128 + l_mode, ids) else {
       fault = 28;
       fault_a = l_message(4, errno());
@@ -2267,6 +2437,10 @@ task {
     fds[0] = ids[1];
     fds[1] = ids[2];
     fds[2] = ids[3];
+    if rpc_on == 1 {
+      rpc_out = fds[1];
+      fds[1] = -1;
+    }
     let r = run();
     if r != 0 {
       stop();
@@ -2275,6 +2449,16 @@ task {
     }
     try let code = reap(pid, 1) else { quit(); fail("could not reap the provider"); }
     exit_status = code;
+    if rpc_on == 1 {
+      if dumps_core(code) == 1 { quit(); fail("the shell died by a signal that can dump core, and reap does not report whether it did, which P3 shows"); }
+      if code != 0 {
+        fault = 43;
+        emit_error();
+        return 0;
+      }
+      emit_reply(0);
+      return 0;
+    }
     if plain == 1 {
       if dumps_core(code) == 1 { quit(); fail("the provider died by a signal that can dump core, and reap does not report whether it did, which P3 shows"); }
       if code != 0 || reply_blank() == 1 { fault = 18; }

@@ -1,0 +1,26 @@
+{
+ "command": "bs",
+ "args": [
+  "run",
+  "--model",
+  "x",
+  "more"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "events": [
+   {
+    "type": "start",
+    "session": "s1",
+    "model": "m1"
+   },
+   {
+    "type": "result",
+    "session": "s1",
+    "text": "done"
+   }
+  ]
+ }
+}

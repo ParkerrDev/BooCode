@@ -1,0 +1,61 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "events": [
+   {
+    "type": "start",
+    "session": "s1",
+    "model": "m1"
+   },
+   {
+    "type": "tool_done",
+    "name": "a",
+    "failed": false,
+    "lines": 0
+   },
+   {
+    "type": "tool_done",
+    "name": "b",
+    "failed": false,
+    "lines": -1
+   },
+   {
+    "do": "raw",
+    "hex": "7b2274797065223a22746f6f6c5f646f6e65222c226e616d65223a2263222c226661696c6564223a66616c73652c226c696e6573223a312e302c226964223a227475726e222c2276657273696f6e223a317d0a"
+   },
+   {
+    "type": "tool_done",
+    "name": "d",
+    "failed": false,
+    "lines": "2"
+   },
+   {
+    "type": "tool_done",
+    "name": "e",
+    "failed": false,
+    "lines": 18446744073709551615
+   },
+   {
+    "type": "tool_done",
+    "name": "f",
+    "failed": false,
+    "lines": 18446744073709551616
+   },
+   {
+    "type": "tool_done",
+    "name": "g",
+    "failed": false,
+    "lines": null
+   },
+   {
+    "type": "result",
+    "session": "s1",
+    "text": "done"
+   }
+  ]
+ }
+}

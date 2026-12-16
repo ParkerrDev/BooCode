@@ -8,8 +8,10 @@
 //! `run_with_files` does before `execute` starts. The reference holds the
 //! events, the reply or error, the report lines, then what is left in
 //! BASE/tmp when there is anything, with BASE written as `@BASE@` and the
-//! random part of a turn's file folder as XXXXXX.
-use super::{flush, join, last, settle, store, transcripts, writing};
+//! random part of a turn's file folder as XXXXXX. A watched turn that
+//! completes a brainshell session adds a `session` line before its last
+//! event.
+use super::{Field, flush, join, last, object, settle, store, transcripts, writing};
 use crate::{Profile, Store, files::TurnFiles, run::Request, turn::Watch};
 use serde_json::Value;
 use std::{
@@ -105,6 +107,7 @@ fn request(spec: &Value, base: &Path, store: &Store, thread: i64) -> anyhow::Res
     };
     let times = spec.get("times").and_then(Value::as_u64).unwrap_or(1);
     let prompt = text("prompt", "Say hello.").repeat(usize::try_from(times)?);
+    let context = format!("{}{prompt}", text("context", ""));
     let watched = spec.get("watch").and_then(Value::as_bool) != Some(false);
     Ok(Request {
         files: None,
@@ -120,7 +123,7 @@ fn request(spec: &Value, base: &Path, store: &Store, thread: i64) -> anyhow::Res
             usage_account: None,
         },
         roots: list("roots")?,
-        text: prompt.clone(),
+        text: context,
         thread,
         watch: if watched {
             Some(Watch::new(store, thread, "turn", &prompt, None)?)
@@ -168,6 +171,36 @@ fn attach(
     TurnFiles::save(&db, db.last_insert_rowid(), &drafts)
 }
 
+/// Store the case's brainshell `session` for the thread's previous
+/// message, under the request's scope or the case's `scope`, then add the
+/// turn's own message, as a thread that resumes a session holds them.
+fn seed(spec: &Value, store: &Store, req: &Request) -> anyhow::Result<()> {
+    let Some(session) = spec.get("session").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    let scope = match spec.get("scope").and_then(Value::as_str) {
+        Some(scope) => scope.to_owned(),
+        None => blake3::hash(&serde_json::to_vec(&(&req.profile, &req.roots))?)
+            .to_hex()
+            .to_string(),
+    };
+    let db = store.db()?;
+    db.execute(
+        "INSERT INTO messages(thread,role,body) VALUES(?,'assistant','earlier')",
+        [req.thread],
+    )?;
+    let earlier = db.last_insert_rowid();
+    db.execute(
+        "INSERT INTO bs_sessions VALUES(?,?,?,?,NULL)",
+        rusqlite::params![req.thread, scope, earlier, session],
+    )?;
+    db.execute(
+        "INSERT INTO messages(thread,role,body) VALUES(?,'user','now')",
+        [req.thread],
+    )?;
+    Ok(())
+}
+
 /// One case through `execute`, run by `launches_match_the_kern_reference`
 /// with BASE/bin as its path. It writes the lines to BASE/events.
 #[test]
@@ -186,6 +219,7 @@ fn launch_turn() -> anyhow::Result<()> {
     let dir = tempfile::tempdir_in(&base)?;
     let (store, thread) = store(dir.path())?;
     let mut req = request(&spec, &base, &store, thread)?;
+    seed(&spec, &store, &req)?;
     let mut lines = Vec::new();
     if let Some(Value::Array(items)) = spec.get("files") {
         let files = items
@@ -218,6 +252,16 @@ fn turn(req: &Request, lines: &mut Vec<String>) -> anyhow::Result<()> {
         return Err(e);
     }
     flush(&mut text, lines)?;
+    if let Some((_, session, usage)) = req.watch.as_ref().and_then(|w| w.completed.get()) {
+        let mut fields = vec![
+            ("event", Field::Text("session")),
+            ("session", Field::Text(session)),
+        ];
+        if let Some(usage) = usage {
+            fields.push(("usage", Field::Text(usage)));
+        }
+        lines.push(object(&fields)?);
+    }
     lines.push(last(&outcome)?);
     Ok(())
 }

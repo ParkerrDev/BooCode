@@ -1,0 +1,28 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "events": [
+   {
+    "type": "start",
+    "session": "s1",
+    "model": "m1"
+   },
+   {
+    "do": "repeat",
+    "count": 262144,
+    "event": {
+     "type": "usage",
+     "input": 1,
+     "output": 2,
+     "cached": 3,
+     "window": 4,
+     "budget": 5
+    }
+   }
+  ]
+ }
+}

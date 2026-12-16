@@ -1,0 +1,10 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "help": "Usage:\n  bs protocol\n"
+ }
+}

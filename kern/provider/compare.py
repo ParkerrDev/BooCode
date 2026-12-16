@@ -271,6 +271,13 @@ def launch_command(runners, case, base):
     cmd += ["--name", case.get("name", "Tester")]
     for i, item in enumerate(case.get("files", [])):
         cmd += ["--file", item["name"], sources(base, i, item)]
+    if watched and command == "bs":
+        own = os.path.join(base, "message")
+        with open(own, "wb") as f:
+            f.write(case.get("prompt", "Say hello.").encode() * case.get("times", 1))
+        cmd += ["--turn", "turn", "--prompt", own]
+        if "session" in case and "scope" not in case:
+            cmd += ["--session", case["session"]]
     return cmd + [command] + args
 
 
@@ -301,18 +308,20 @@ def left(base):
 
 
 def run_launch(runners, name):
-    with open(os.path.join(here, "transcripts", "launch", name + ".case"), encoding="utf-8") as f:
+    path = os.path.join(here, "transcripts", "launch", name + ".case")
+    with open(path, encoding="utf-8") as f:
         case = json.load(f)
-    prompt = case.get("prompt", "Say hello.").encode() * case.get("times", 1)
+    prompt = case.get("context", "").encode() + case.get("prompt", "Say hello.").encode() * case.get("times", 1)
     with tempfile.TemporaryDirectory() as scratch:
         base = os.path.realpath(scratch)
         layout(base, case.get("unlink", []))
+        shutil.copy(path, os.path.join(base, "case.json"))
         for folder in case.get("mkdir", []):
             os.makedirs(os.path.join(base, folder))
         got = subprocess.run(launch_command(runners, case, base), input=prompt, env=environment(base, case),
                              capture_output=True, timeout=300)
         report = os.path.join(base, "report.jsonl")
-        lines = joined(got.stdout.split(b"\n"))[:-1]
+        lines = [digest(line) if len(line) > LONG else line for line in joined(got.stdout.split(b"\n"))[:-1]]
         if os.path.exists(report):
             with open(report, "rb") as f:
                 lines += f.read().split(b"\n")[:-1]

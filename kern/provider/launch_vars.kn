@@ -60,6 +60,17 @@
   var l_name_n;
   var l_delegated;
   var l_lean;
+  # The structured shell's turn id, own message and resumed session:
+  # whether each was given, then its start and length in l_opts.
+  var l_turn;
+  var l_turn_at;
+  var l_turn_n;
+  var l_own;
+  var l_own_at;
+  var l_own_n;
+  var l_session;
+  var l_session_at;
+  var l_session_n;
   var l_json_n;
   var l_env_n;
   var l_msg_n;
