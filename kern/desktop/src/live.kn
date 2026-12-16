@@ -173,11 +173,12 @@
       }
       return 1;
     }
-    if size_ != 0 && key != 11 && key != 12 && key != 14 && key != 25 && key != 26 && key != 31 && key != 45 && key != 65 {
+    if key == 112 && size_ > 32 { fail("draft command too long"); }
+    if size_ != 0 && key != 112 && key != 11 && key != 12 && key != 14 && key != 25 && key != 26 && key != 31 && key != 45 && key != 65 {
       fail("unexpected window text");
     }
     if (key != 31 && size_ > 65536 && ((key != 14 && key != 45) || size_ > 131072)) ||
-       size_ > len(drafts) || (key != 45 && size_ > len(ar) - base_ap) {
+       size_ > len(drafts) || (key != 45 && key != 112 && size_ > len(ar) - base_ap) {
       fail("window event too large");
     }
     # Keep the current frame intact until a text event is accepted.
@@ -480,6 +481,7 @@
         write(1,out,0,ok_n+1);
         frame_out();
       }
+      if key == 112 { shelf_change(); }
       if key == 113 { project_fields(); }
       if key == 28 {
         if load32(packet, 4) == 2 {
@@ -524,7 +526,7 @@
         }
       }
       if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
-         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && key != 113 && key != 104 && key != 105 &&
+         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && key != 112 && key != 113 && key != 104 && key != 105 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;
         if live_event() == 1 {

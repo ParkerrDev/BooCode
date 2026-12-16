@@ -535,7 +535,11 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 return True
             command = ("list",)
         else:
-            command = catalog.change(window, name, *args)
+            try:
+                command = catalog.change(window, name, *args)
+            except ValueError as error:
+                resume(error)
+                return True
             if name in ("commit", "copy"):
                 saving_edit = command[2]
         future = worker.submit(catalog.page, *command)

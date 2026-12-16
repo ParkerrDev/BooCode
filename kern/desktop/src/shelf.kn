@@ -187,6 +187,8 @@
     full_h(cur);
     gap(cur, 10);
     pad(cur, margin, 22, margin, 20);
+    shelf_cursor = 0;
+    shelf_shown = 0;
     if shelf_edit > 0 {
       shelf_editor();
       return up();
@@ -207,7 +209,7 @@
       shelf_item(count);
       count = count + 1;
     }
-    shelf_cursor = 0;
+    shelf_shown = count;
     if count > 0 && (count < size_ || int_cell(t, 0, column(t, put(name, 0, "more"))) == 1) {
       shelf_cursor = int_cell(shelf_rows, count - 1, column(shelf_rows, put(name, 0, "seq")));
     }

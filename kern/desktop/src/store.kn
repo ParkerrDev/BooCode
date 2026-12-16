@@ -52,6 +52,7 @@
   var shelf_undo;
   var shelf_edit;
   var shelf_cursor;
+  var shelf_shown;
   words hd_s[1024];
   words hd_n[1024];
   var heads;

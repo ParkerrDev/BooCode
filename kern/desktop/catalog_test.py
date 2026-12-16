@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from unittest.mock import patch
 
 import cairo
 
@@ -116,6 +117,64 @@ def revision(scene):
         assert not any(n.key == "draft-0" for n in other.window.tree)
 
 
+def refused(cat, window, action, *args, reason="draft page changed"):
+    before = window.record()
+    try:
+        cat.change(window, action, *args)
+    except ValueError as error:
+        assert reason in str(error)
+    else:
+        raise AssertionError((action, args))
+    assert window.record() == before
+
+
+def actions(scene):
+    cat = Catalog(scene, 1)
+    other = Catalog(scene, 1 + (1 << 32))
+    with connect(scene) as w:
+        refused(cat, w, "copy")
+    for i in range(8):
+        cat.request("save", None, f"example {i}".encode())
+    with closing(cat.page()) as page:
+        w = page.window
+        w.send(16, 0, 480, 360)
+        version = w.record(1)[0]
+        assert cat.change(w, "remove", 1) == ("remove", version, b"")
+        action, (cursor,) = click(w, "draft-older")
+        assert cat.change(w, action, cursor) == ("list", str(cursor), b"")
+        for request in (("remove", 0), ("remove", 8), ("undo",), ("forget",),
+                        ("copy",), ("commit", 1), ("search", 0), ("list", cursor+1), ("unknown",)):
+            refused(cat, w, *request)
+        refused(other, w, "remove", 1)
+        w.send(16, 0, 1600, 1200)
+        refused(cat, w, "list", cursor)
+        assert cat.change(w, "remove", 8) == ("remove", w.record(8)[0], b"")
+        w.send(32, 1)
+        w.send(14, value='\n雪 "quoted"')
+        body = w.record()[1]
+        for request in (("commit", 2), ("remove", 1), ("list", 0), ("sent",)):
+            refused(cat, w, *request)
+        refused(other, w, "commit", 1)
+        with patch.object(w, "request", wraps=w.request) as request:
+            frozen = cat.change(w, "commit", 1)
+            request.assert_called_once()
+        assert frozen == ("edit", version, body)
+        w.send(14, value=" later")
+        assert cat.change(w, "copy") == ("save", None, body+b" later")
+        assert frozen == ("edit", version, body)
+        w.send(32, 0)
+        refused(cat, w, "commit", 1)
+
+
+def titles(scene):
+    raw = 'A\nB\0C\u200bD\u00a0"' + "雪"*93
+    cat = Catalog(scene, 1, raw)
+    page = cat.request("list")
+    expected = r'A B C D \"' + "雪"*87
+    assert page.startswith(b'table shelf {\nproject older more title\n1 0 0 "' +
+                           expected.encode() + b'"\n}\ntable drafts {\n')
+
+
 def pagination(scene):
     cat = Catalog(scene, 1, "Wide project name " * 5)
     for n in range(17):
@@ -146,14 +205,21 @@ def pagination(scene):
         assert click(w, "draft-older")[0] == "list"
         w.send(32, 1)
         assert w.record()[1] == w.record(1)[1]
+        assert cat.change(w, "commit", 1) == ("edit", *w.record(1))
+        w.send(14, value="x")
+        assert len(w.record()[1]) == 131073
+        refused(cat, w, "commit", 1, reason="128 KiB")
+        refused(cat, w, "copy", reason="128 KiB")
+        w.send(11, 2, value="z")
+        assert cat.change(w, "commit", 1) == ("edit", *w.record(1))
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
-        for test in (revision, pagination):
+        for test in (revision, actions, titles, pagination):
             scene = Workspace(shutil.copytree(HERE.parent / "store/reference/store",
                                               Path(folder) / test.__name__), editable=True)
             test(scene)
             assert subprocess.run([HERE / "build/store", scene.directory, "layout"],
                                   capture_output=True, timeout=10, check=True).stdout == b"id\n2\n11\n"
-    print("desktop catalog: project isolation, stale edits, save copy, revisions, undo, paging and insertion passed")
+    print("desktop catalog: single-request edits, stale routes, project isolation, stale edits, save copy, revisions, undo, paging and insertion passed")

@@ -8,8 +8,8 @@ import sqlite3
 import tempfile
 
 from catalog import Catalog
-from catalog_test import click, paint
-from host import HERE, connect
+from catalog_test import click, paint, refused
+from host import connect
 from panes_test import fixture, image, store
 
 
@@ -34,7 +34,7 @@ def results(catalog, query):
 
 
 def reference(scene, cat):
-    source = (HERE.parents[1] / "src/store.rs").read_text()
+    source = (Path(__file__).resolve().parents[2] / "src/store.rs").read_text()
     query = re.search(r'"(SELECT body FROM prompts WHERE instr[^"]+)"', source)[1]
     before = image(scene)
     with closing(sqlite3.connect(":memory:")) as db:
@@ -76,11 +76,20 @@ def navigation(scene, cat):
             assert click(w, "draft-0") == ("insert", (1,))
             assert not any(n.key.startswith(("edit-draft", "remove-draft")) for n in w.tree)
             assert next(n.rect[3] for n in w.tree if n.role == 5) >= 18
+            _, (cursor,) = click(w, "draft-older")
+            refused(cat, w, "remove", 1)
+            refused(cat, w, "copy")
             w.send(14, 0, 0, 0, "nEeDlE")
+            refused(cat, w, "search", cursor)
+            assert cat.change(w, "list", 0) == ("list", "0", b"")
             assert not any(n.key == "draft-0" for n in w.tree)
             assert w.action(18) == click(w, "sent-search") == ("search", (0,))
             paint(scene, w)
             command = cat.change(w, "search", 0)
+            w.send(14, value="x"*507)
+            refused(cat, w, "search", 0, reason="512 bytes")
+            w.send(11, 2, value="z")
+            assert cat.change(w, "search", 0) == command
         bodies = []
         for _ in range(50):
             with closing(cat.page(*command)) as page:

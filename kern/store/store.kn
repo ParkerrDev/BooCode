@@ -283,6 +283,10 @@ task(1) {
   var allow_root_list;
   var watch_packet;
   buf out[1048576];
+  # One 128 KiB draft can expand sixfold when quoted as JSON.
+  buf shelf_rows[786560];
+  var shelf_title;
+  var shelf_size;
   var scene_mode;
   var out_n;
 
@@ -4587,21 +4591,84 @@ task(1) {
     return 0;
   }
 
-  proc draft_page(project,before) {
-    out_n=put(out,0,"table drafts {"); emit(10);
+  # The desktop sends body, NUL, then the display title. Neither field
+  # can contain NUL. Check the complete frame before taking the lock.
+  proc shelf_read(action) {
+    let size=read_up_to(0,131072+1+384+1);
+    # Search backward within the bounded title. An earlier NUL stays
+    # in the body for the same validation used by the drafts command.
+    shelf_title=size;
+    while shelf_title>0 && size-shelf_title<=384 && arena[shelf_title-1]!=0 {
+      shelf_title=shelf_title-1;
+    }
+    if shelf_title==0 || size>131072+1+384 { fail("Invalid project draft body."); }
+    let n=shelf_title-1;
+    if n>0 && action!=1 && action!=2 { fail("Invalid project draft body."); }
+    shelf_size=size-shelf_title;
+    if shelf_size>384 || utf8(arena,shelf_title,shelf_size)!=size { fail("Invalid project draft title."); }
+    var at=shelf_title;
+    var chars=0;
+    while at<size && chars<96 {
+      at=at+char_size(at);
+      chars=chars+1;
+    }
+    if at!=size { fail("Invalid project draft title."); }
+    if action==1 || action==2 { return n; }
+    return -1;
+  }
+
+  proc shelf_header(project,before,more) {
+    out_n=put(out,0,"table shelf {"); emit(10);
+    out_n=put(out,out_n,"project older more title"); emit(10);
+    emit_int(project); emit(32);
+    if before>0 { emit(49); } else { emit(48); }
+    emit(32); emit_int(more); emit(32);
+    emit_text(shelf_title,shelf_size); emit(10);
+    emit(125); emit(10);
+    return 0;
+  }
+
+  proc drafts_header() {
+    out_n=put(out,out_n,"table drafts {"); emit(10);
     out_n=put(out,out_n,"seq id body parallel"); emit(10);
+    return 0;
+  }
+
+  proc draft_page(project,before,shelf) {
+    out_n=0;
+    if shelf==0 { drafts_header(); }
     var i=tab_rows[draft_rows]-1;
     var count=0;
-    while i>=0 && count<16 {
+    var kept=0;
+    var more=0;
+    while i>=0 && count<16 && more==0 {
       let seq=integer_at(draft_rows,0,i);
       if (before==0 || seq<before) && integer_at(draft_rows,1,i)==project && cl[cell(draft_rows,3,i)]>=0 {
+        if shelf==1 && cl[cell(draft_rows,3,i)]>131072 { fail("Invalid project draft size."); }
         emit_int(seq); emit(32);
         emit_cell_text(tab_first[draft_rows]+2,i); emit(32);
         emit_cell_text(tab_first[draft_rows]+3,i); emit(32);
         emit_int(draft_parallel(project,i)); emit(10);
         count=count+1;
+        if shelf==1 {
+          # Count earlier newlines but exclude the candidate's final LF.
+          # Keep a large first row whole so the cursor always advances.
+          if kept>0 && kept+out_n-1>393216 { more=1; }
+          else {
+            copybytes(shelf_rows,kept,out,0,out_n);
+            kept=kept+out_n;
+          }
+          out_n=0;
+        }
       }
       i=i-1;
+    }
+    if shelf==1 {
+      if count==16 { more=1; }
+      shelf_header(project,before,more);
+      drafts_header();
+      copybytes(out,out_n,shelf_rows,0,kept);
+      out_n=out_n+kept;
     }
     room(64);
     emit(125); emit(10);
@@ -4665,7 +4732,7 @@ task(1) {
     fail("Choose list, save, edit, remove, undo or forget");
   }
 
-  proc drafts_cmd() {
+  proc drafts_cmd(shelf) {
     if argc()<4 { fail("Choose a project"); }
     let project=number_arg(3);
     let action=draft_action();
@@ -4675,7 +4742,8 @@ task(1) {
       if before<0 { fail("Invalid draft cursor"); }
     }
     var n=-1;
-    if action==1 || action==2 { n=read_up_to(0,131073); }
+    if shelf==1 { n=shelf_read(action); }
+    else { if action==1 || action==2 { n=read_up_to(0,131073); } }
     let id=arena_used;
     if action>=2 {
       # Match by exact bytes against validated stored IDs. A malformed
@@ -4696,7 +4764,7 @@ task(1) {
     }
     load_drafts();
     draft_apply(project,id,action,n);
-    return draft_page(project,before);
+    return draft_page(project,before,shelf);
   }
 
   # Disabled names also apply to an existing desktop Grok preset.
@@ -7000,7 +7068,8 @@ task(1) {
     if is(want,c,"harness-lean") && argc()==4 { return mode_read(mode_arg()); }
     if is(want,c,"first-requests") && argc()==4 { return first_requests(number_arg(3),0); }
     if is(want,c,"first-request") && (argc()==5 || argc()==6) { return first_requests(number_arg(3),1); }
-    if is(want,c,"drafts") { return drafts_cmd(); }
+    if is(want,c,"drafts") { return drafts_cmd(0); }
+    if is(want,c,"draft-page") { return drafts_cmd(1); }
     if is(want,c,"compact") && argc()==3 { return compact_cmd(); }
     var action=0;
     if argc()==4 || argc()==5 {

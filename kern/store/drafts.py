@@ -1,6 +1,7 @@
 """Compare explicit saves, immutable replacements and local undo with Rust."""
 from contextlib import ExitStack
 import fcntl
+import json
 import os
 from pathlib import Path
 import re
@@ -24,8 +25,17 @@ STALE = b"Draft changed elsewhere. Save a copy to keep this text.\n"
 EXPIRED = b"Undo expired. Reopen project drafts.\n"
 
 
-def calls(work, retire):
-    store = fixture(work, f"drafts-{retire}", START)
+TITLE = 'Café "quoted" \\ 例'
+SHELF = b"table shelf {\nproject older more title\n"
+
+
+def shelf_header(project, older, more, title=TITLE):
+    quoted = json.dumps(title, ensure_ascii=False)
+    return SHELF + f"{project} {int(older)} {int(more)} {quoted}\n}}\n".encode()
+
+
+def calls(work, retire, desktop=False):
+    store = fixture(work, f"drafts-{retire}-{desktop}", START)
     expected = actual = apply(EMPTY, [SETUP], KEYS)
     names = {}
     earliest = int(time.time()) - 1
@@ -37,7 +47,11 @@ def calls(work, retire):
         aliases = {v: k for k, v in names.items()}
         args = [aliases.get(a, a) for a in command.split()]
         before = image(store)
-        p = run(store, *args, data=bytes.fromhex(body))
+        data = bytes.fromhex(body)
+        if desktop:
+            args[0] = "draft-page"
+            data += b"\0" + TITLE.encode()
+        p = run(store, *args, data=data)
         after = image(store)
         if answer != "ok":
             assert (p.returncode, p.stdout, p.stderr) == (2, b"", (answer + "\n").encode()), (command, p)
@@ -55,7 +69,13 @@ def calls(work, retire):
             assert after == before, command
         normal = normalize(actual, names, earliest, int(time.time()) + 1)
         assert normal == expected, (command, normal, expected)
-        pages.append(page_ids(p.stdout.decode(), names))
+        page = p.stdout
+        if desktop:
+            older = args[2] == "list" and int(args[3]) > 0
+            header = shelf_header(args[1], older, len(ids(page)) == 16)
+            assert page.startswith(header), (args, page[:96])
+            page = page[len(header):]
+        pages.append(page_ids(page.decode(), names))
         tables(store, actual)
         if retire:
             compact(store)
@@ -79,6 +99,43 @@ def invoke(store, op="list", *args, data=None, error=None):
 
 def ids(page):
     return re.findall(rb'^\d+ "([a-f0-9]{32})" ', page, re.M)
+
+
+def desktop_limits(work):
+    def page(store, cursor=0, title=TITLE):
+        p = run(store, "draft-page", "1", "list", str(cursor), data=b"\0"+title.encode())
+        assert not p.returncode and not p.stderr, p.stderr
+        return p.stdout
+
+    store = fixture(work, "desktop", None)
+    for i in range(17):
+        raw = invoke(store, "save", data=str(i).encode())
+        assert page(store) == shelf_header(1, False, i >= 15) + raw
+    assert page(store, 2) == shelf_header(1, True, False) + invoke(store, "list", "2")
+    title = "😀"*96
+    assert page(store, title=title) == shelf_header(1, False, True, title) + raw
+    before = image(store)
+    for frame in (b"missing", b"x\0\xff", b"x\0a\0b", b"x\0"+b"a"*97,
+                  b"x\0"+title.encode()+b"a", b"a"*131073+b"\0"):
+        p = run(store, "draft-page", "1", "save", data=frame)
+        assert p.returncode == 2 and not p.stdout and image(store) == before
+
+    for delta in (-1, 0, 1):
+        store = fixture(work, f"boundary-{delta}", None)
+        # Each single-digit sequence and its ID, quotes and LF cost 42 bytes.
+        for i in range(3):
+            raw = invoke(store, "save", data=bytes([97+i])*(131072-42+(delta+1 if i == 0 else 0)))
+        prefix, rows = raw.split(b"seq id body parallel\n")
+        body, undo = rows.split(b"}\ntable undo {\n")
+        assert len(body)-1 == 393216+delta, len(body)
+        if delta > 0:
+            body = b"".join(body.splitlines(keepends=True)[:2])
+        expected = prefix+b"seq id body parallel\n"+body+b"}\ntable undo {\n"+undo
+        assert page(store) == shelf_header(1, False, delta > 0)+expected
+    invoke(store, "save", data=b"\x01"*131072)
+    large = page(store)
+    assert large.startswith(shelf_header(1, False, True)) and len(ids(large)) == 1
+    assert large.count(b"\\u0001") == 131072
 
 
 def limits(work):
@@ -220,6 +277,8 @@ if __name__ == "__main__":
         work = Path(directory)
         calls(work, False)
         calls(work, True)
+        calls(work, False, desktop=True)
+        desktop_limits(work)
         limits(work)
         expiry(work)
         interruptions(work)
