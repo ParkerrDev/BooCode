@@ -1,0 +1,15 @@
+{
+ "command": "plain",
+ "args": [
+  "chat"
+ ],
+ "roots": [
+  "@BASE@/link"
+ ],
+ "files": [
+  {
+   "name": "notes.txt",
+   "hex": "68656c6c6f0a"
+  }
+ ]
+}

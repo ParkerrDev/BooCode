@@ -1,0 +1,21 @@
+{
+ "command": "codex",
+ "args": [
+  "exec",
+  "--skip-git-repo-check",
+  "--sandbox",
+  "workspace-write",
+  "-"
+ ],
+ "roots": [
+  "@BASE@/a",
+  "@BASE@/b",
+  "@BASE@/odd \"\\\t é"
+ ],
+ "files": [
+  {
+   "name": "shot.png",
+   "hex": "89504e470d0a1a0a706978656c73"
+  }
+ ]
+}

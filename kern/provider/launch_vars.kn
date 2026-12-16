@@ -20,6 +20,35 @@
   words l_info[12];
   # The message of the fault that stopped a launch.
   buf l_msg[1048576];
+  # The attached files: each name and source in l_opts, its size and its
+  # type as l_kind_of tells it.
+  words l_file_at[256];
+  words l_file_n[256];
+  words l_src_at[256];
+  words l_src_n[256];
+  words l_size[256];
+  words l_kind[256];
+  # One file's bytes, with room for one past the 50 MiB a file may hold.
+  buf l_data[52428801];
+  # The turn's file folder, one path, random bytes for the folder's name,
+  # and the texts of one manifest entry.
+  buf l_dir[4096];
+  buf l_file[4096];
+  buf l_rand[8];
+  buf l_text[8192];
+  buf l_entry: LaunchFile[1];
+  buf l_picture: LaunchImage[1];
+  # The line before the manifest, then the manifest from l_man_at; and
+  # Codex's image items, each after a comma.
+  buf l_man[262144];
+  buf l_imgs[262144];
+  var l_files;
+  var l_raw_n;
+  var l_dir_n;
+  var l_written;
+  var l_man_at;
+  var l_man_n;
+  var l_imgs_n;
   var l_used;
   var l_roots;
   var l_thread;

@@ -1,0 +1,39 @@
+{
+ "command": "codex",
+ "args": [
+  "exec",
+  "--skip-git-repo-check",
+  "--sandbox",
+  "workspace-write",
+  "-"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "files": [
+  {
+   "name": "notes.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "shot.png",
+   "hex": "89504e470d0a1a0a706978656c73"
+  },
+  {
+   "name": "photo.jpg",
+   "hex": "ffd8ff6a706567"
+  },
+  {
+   "name": "live.heic",
+   "hex": "000000186674797068656963"
+  },
+  {
+   "name": "anim.gif",
+   "hex": "474946383961"
+  },
+  {
+   "name": "pic.webp",
+   "hex": "524946460000000057454250"
+  }
+ ]
+}

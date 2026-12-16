@@ -14,16 +14,18 @@
 # folder, with the environment P3 gives it, in a new process group, with
 # standard error discarded. It speaks JSON-RPC over the pipes: it
 # initializes, opens a session in that folder, sends the prompt, answers
-# the agent's requests and turns its updates into thread events. Every
-# event is written to standard output as one JSON object per line, ending
-# with the reply or the error that P3 would show. A permission request
-# that P3 would put to the user is refused, because that needs an approval
-# channel. Put text/props/white_space.kn from the Kern tree and pow10.kn
-# before this file, and splice launch_vars.kn, serde.kn and launch.kn in
-# place of their markers.
+# the agent's requests and turns its updates into thread events. Attached
+# files are written to a folder for the run and listed after the prompt.
+# Every event is written to standard output as one JSON object per line,
+# ending with the reply or the error that P3 would show. A permission
+# request that P3 would put to the user is refused, because that needs an
+# approval channel. Put text/props/white_space.kn from the Kern tree and
+# pow10.kn before this file, and splice launch_layouts.kn,
+# launch_vars.kn, serde.kn and launch.kn in place of their markers.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
+# launch_layouts.kn
 
 # What the agent sends.
 layout Params { sessionId: Value, update: Value, toolCall: Value, options: Value, present: u64 }
@@ -155,8 +157,9 @@ task {
   }
 
   # Every failure after the agent starts kills it first, so no agent
-  # outlives a refusal.
+  # outlives a refusal, and removes the attached files.
   proc quit() {
+    l_discard();
     return halt();
   }
 
@@ -1299,7 +1302,7 @@ task {
   # spawn spec: PROGRAM agent --no-leader OPTIONS stdio.
   proc command() {
     let first = l_options();
-    if first >= argc() { quit(); fail("usage: grok [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--] PROGRAM --prompt-file /dev/stdin [--model M [--reasoning-effort E]] < PROMPT"); }
+    if first >= argc() { quit(); fail("usage: grok [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--file NAME PATH]... [--] PROGRAM --prompt-file /dev/stdin [--model M [--reasoning-effort E]] < PROMPT"); }
     if l_thread == 0 { quit(); fail("the Grok agent runs only for a watched turn, named by --thread"); }
     argb = first + 1;
     if shape() == 0 {
@@ -1369,7 +1372,8 @@ task {
     return 0;
   }
 
-  proc main() {
+  # One request, from its options to the reply or error.
+  proc serve() {
     command();
     plen = l_prefix();
     copybytes(strs, 0, l_json, 0, plen);
@@ -1378,6 +1382,16 @@ task {
       plen = plen + got;
       if plen == 16777216 { quit(); fail("the prompt exceeds 16 MiB"); }
       got = read(0, strs, plen, 16777216 - plen);
+    }
+    if l_save() != 0 {
+      fault = 28;
+      emit_error();
+      return 0;
+    }
+    if plen + l_man_n > 16777216 { quit(); fail("the prompt and its attached files exceed 16 MiB"); }
+    if l_files > 0 {
+      copybytes(strs, plen, l_man, 0, l_man_n);
+      plen = plen + l_man_n;
     }
     if utf8(strs, 0, plen) != plen { quit(); fail("the prompt is not UTF-8"); }
     fds[0] = -1;
@@ -1414,5 +1428,11 @@ task {
     emit_reply(1);
     emit_reply(0);
     return 0;
+  }
+
+  proc main() {
+    let r = serve();
+    l_discard();
+    return r;
   }
 }

@@ -9,7 +9,8 @@
 #   claude [OPTIONS] PROGRAM ARGS... < PROMPT
 #
 # OPTIONS describe the request, as launch.kn reads them: its project
-# folders, watched thread, delegation, account folder and profile name.
+# folders, watched thread, delegation, account folder, profile name and
+# attached files.
 # PROGRAM is the provider profile's command, found on PATH as P3 finds it,
 # and ARGS are its arguments. For a watched turn, "claude -p" with up to
 # three of "--model M" and "--effort E" runs with the stream-json flags,
@@ -19,14 +20,18 @@
 # output is decoded into text and tools. Any other command line streams
 # its output as text. The program starts in the first folder with the
 # environment P3 gives it, in a new process group, and gets the prompt on
-# its input while both output streams are read. Every event is written to
-# standard output as one JSON object per line, ending with the reply or the
-# error that P3 would show. Put text/props/white_space.kn from the Kern
-# tree and pow10.kn before this file, and splice launch_vars.kn and
-# launch.kn in place of their markers.
+# its input while both output streams are read. Attached files are written
+# to a folder for the run, listed after the prompt and, for "codex exec
+# ... -" and "opencode run", named in the arguments as P3 names them.
+# Every event is written to standard output as one JSON object per line,
+# ending with the reply or the error that P3 would show. Put
+# text/props/white_space.kn from the Kern tree and pow10.kn before this
+# file, and splice launch_layouts.kn, launch_vars.kn and launch.kn in place
+# of their markers.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
+# launch_layouts.kn
 layout Usage { input_tokens: u64, cache_creation_input_tokens: u64, cache_read_input_tokens: u64, present: u64 }
 layout Message { usage: Usage, content: Value }
 layout Delta { type: Text, text: Text }
@@ -169,9 +174,13 @@ task {
   var hpid;
   var hused;
   # The command for the account folder's variable: 1 codex, 2 claude, 0
-  # any other; 1 when it gets an --add-dir for each further folder.
+  # any other; 1 when it gets an --add-dir for each further folder; 1 for
+  # "codex exec", whose images go before a final "-", and for "opencode
+  # run", which names every file.
   var ckind;
   var adds;
+  var cexec;
+  var ocrun;
 
   # launch_vars.kn
 
@@ -185,8 +194,9 @@ task {
   }
 
   # Every failure after the provider starts kills it first, so no provider
-  # outlives a refusal.
+  # outlives a refusal, and removes the attached files.
   proc quit() {
+    l_discard();
     return halt();
   }
 
@@ -1910,12 +1920,35 @@ task {
     return e;
   }
 
+  # arguments: the attached files, "--image PATH" for each PNG, JPEG, WebP
+  # and GIF with which 1 (save's images()), or "--file PATH" for every one
+  # with which 2, at `at` in the spec.
+  proc file_args(at, which) {
+    var e = at;
+    var k = 0;
+    while k < l_files {
+      if which == 2 || (l_kind[k] >= 2 && l_kind[k] <= 5) {
+        if which == 1 { e = put(spec, e, "--image"); }
+        if which == 2 { e = put(spec, e, "--file"); }
+        spec[e] = 0;
+        let p = l_path_of(k);
+        copybytes(spec, e + 1, l_file, 0, p);
+        e = e + 1 + p;
+        spec[e] = 0;
+        e = e + 1;
+      }
+      k = k + 1;
+    }
+    return e;
+  }
+
   # Format::detect: for a watched turn, "claude -p", or "opencode run",
   # then up to three pairs of --model, --effort (Claude) or --tools with an
   # empty value (Claude), and nothing else. Anything else is plain text.
   # Copy the program and the arguments from argument `first` on into the
-  # spawn spec, with the stream-json flags for Claude and the further
-  # folders, and keep the value after the first --model.
+  # spawn spec, with the stream-json flags for Claude, the further folders
+  # and the attached files as arguments names them, and keep the value
+  # after the first --model.
   proc command(first) {
     let argn = argc();
     var at = 0;
@@ -1931,6 +1964,10 @@ task {
       if at + n + 1 > 4194304 { quit(); fail("the command line exceeds 4 MiB"); }
       if j == 1 { shape = program(n); }
       if j == 1 { kinds(n); }
+      if j == 1 && is(abuf, n, "opencode") { ocrun = 2; }
+      if j == 2 && ocrun == 2 && is(abuf, n, "run") { ocrun = 1; }
+      if j == 2 && ckind == 1 && is(abuf, n, "exec") { cexec = 1; }
+      if j >= 3 && cexec == 1 && i == argn - 1 && is(abuf, n, "-") { at = file_args(at, 1); }
       if j == 1 && is(abuf, n, "agy") { agy = 1; }
       if j >= 2 && (is(abuf, n, "-p") || is(abuf, n, "--print") || is(abuf, n, "--prompt")) { printed = 1; }
       if j >= 2 && is_print_value(n) == 1 { printed = 1; }
@@ -1951,6 +1988,7 @@ task {
       at = at + n + 1;
       i = i + 1;
     }
+    if ocrun == 1 { at = file_args(at, 2); }
     let count = argn - first + 1;
     if count < 3 || count % 2 == 0 || l_thread == 0 { shape = 0; }
     format = shape;
@@ -2168,9 +2206,10 @@ task {
     return fault;
   }
 
-  proc main() {
+  # One request, from its options to the reply or error.
+  proc serve() {
     let first = l_options();
-    if first >= argc() { quit(); fail("usage: claude [--root DIR]... [--thread ID] [--delegated] [--home DIR] [--name NAME] [--] PROGRAM [ARGS...] < PROMPT"); }
+    if first >= argc() { quit(); fail("usage: claude [--root DIR]... [--thread ID] [--delegated] [--home DIR] [--name NAME] [--file NAME PATH]... [--] PROGRAM [ARGS...] < PROMPT"); }
     mlen = -1;
     plen = l_prefix();
     copybytes(prompt, 0, l_json, 0, plen);
@@ -2179,6 +2218,16 @@ task {
       plen = plen + got;
       if plen == len(prompt) { quit(); fail("the prompt exceeds 16 MiB"); }
       got = read(0, prompt, plen, len(prompt) - plen);
+    }
+    if l_save() != 0 {
+      fault = 28;
+      emit_error();
+      return 0;
+    }
+    if plen + l_man_n > len(prompt) { quit(); fail("the prompt and its attached files exceed 16 MiB"); }
+    if l_files > 0 {
+      copybytes(prompt, plen, l_man, 0, l_man_n);
+      plen = plen + l_man_n;
     }
     command(first);
     fds[0] = -1;
@@ -2243,5 +2292,11 @@ task {
     }
     emit_reply(0);
     return 0;
+  }
+
+  proc main() {
+    let r = serve();
+    l_discard();
+    return r;
   }
 }

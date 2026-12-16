@@ -15,14 +15,18 @@
 # the environment P3 gives it, in a new process group, with standard error
 # discarded. It speaks JSON-RPC over the pipes:
 # it starts a thread and a turn with the prompt, refuses every request the
-# server makes, and turns the notices into thread events. Every event is
-# written to standard output as one JSON object per line, ending with the
-# reply or the error that P3 would show. Put text/props/white_space.kn from
-# the Kern tree and pow10.kn before this file, and splice launch_vars.kn,
-# serde.kn and launch.kn in place of their markers.
+# server makes, and turns the notices into thread events. Attached files
+# are written to a folder for the run and listed after the prompt, and the
+# turn's input names each PNG, JPEG, WebP and GIF as a local image. Every
+# event is written to standard output as one JSON object per line, ending
+# with the reply or the error that P3 would show. Put
+# text/props/white_space.kn from the Kern tree and pow10.kn before this
+# file, and splice launch_layouts.kn, launch_vars.kn, serde.kn and
+# launch.kn in place of their markers.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
+# launch_layouts.kn
 
 # What the server sends.
 layout Thread { id: Value }
@@ -65,8 +69,10 @@ layout Out {
 }
 
 task {
-  # The prompt, then the settings, constants and ids the requests quote.
-  buf strs[19402752];
+  # The prompt, then the settings, constants and ids the requests quote,
+  # and the thread's config: 44 bytes around a JSON list of the folders, at
+  # most six bytes for each byte of l_opts and two more.
+  buf strs[25694272];
   buf spec[22020096];
   buf abuf[131072];
   # Everything the server writes, at most the 32 MiB plus one byte P3 reads.
@@ -161,6 +167,7 @@ task {
   proc const_at() { return 17301504; }
   proc thread_at() { return 17305600; }
   proc model_at() { return 18354176; }
+  proc config_at() { return 19402752; }
 
   # Kill the provider's whole process group, as execute does after a fault.
   proc halt() {
@@ -170,8 +177,9 @@ task {
   }
 
   # Every failure after the provider starts kills it first, so no provider
-  # outlives a refusal.
+  # outlives a refusal, and removes the attached files.
   proc quit() {
+    l_discard();
     return halt();
   }
 
@@ -481,6 +489,25 @@ task {
   }
 
   # `initialized`, then thread/start.
+  # start's config for several folders, the object
+  # {"sandbox_workspace_write.writable_roots":FOLDERS}, at config_at().
+  proc writable() {
+    let n = l_list();
+    let s = config_at();
+    strs[s] = 123;
+    strs[s + 1] = 34;
+    var e = put(strs, s + 2, "sandbox_workspace_write.writable_roots");
+    strs[e] = 34;
+    strs[e + 1] = 58;
+    copybytes(strs, e + 2, l_json, 0, n);
+    e = e + 2 + n;
+    strs[e] = 125;
+    start[0].params.config.start = s;
+    start[0].params.config.length = e + 1 - s;
+    start[0].params.config.kind = 5;
+    return 0;
+  }
+
   proc send_start() {
     cat = const_at() + 64;
     var e = put(strs, cat, "initialized");
@@ -502,6 +529,7 @@ task {
     start[0].params.config.start = 0;
     start[0].params.config.length = -1;
     start[0].params.config.kind = 0;
+    if l_roots > 1 { writable(); }
     start[0].params.ephemeral.start = 0;
     start[0].params.ephemeral.length = 0;
     start[0].params.ephemeral.kind = 3;
@@ -538,7 +566,10 @@ task {
     wire[at + 2] = 91;
     input[0].text.start = 0;
     input[0].text.length = plen;
-    try let w1 = jsonwrite(wire, at + 3, input, 0, strs) else { return too_big(); }
+    try let i1 = jsonwrite(wire, at + 3, input, 0, strs) else { return too_big(); }
+    if i1 + l_imgs_n >= len(wire) { return too_big(); }
+    copybytes(wire, i1, l_imgs, 0, l_imgs_n);
+    let w1 = i1 + l_imgs_n;
     wire[w1] = 93;
     tail[0].serviceTier.start = tier_at();
     tail[0].serviceTier.length = tier_n;
@@ -1260,7 +1291,7 @@ task {
   # start of the spawn spec: PROGRAM app-server.
   proc command() {
     let first = l_options();
-    if first >= argc() { quit(); fail("usage: codex [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--] PROGRAM ARGS... < PROMPT"); }
+    if first >= argc() { quit(); fail("usage: codex [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--file NAME PATH]... [--] PROGRAM ARGS... < PROMPT"); }
     if l_thread == 0 { quit(); fail("the Codex app server runs only for a watched turn, named by --thread"); }
     argb = first + 1;
     if shape() == 0 {
@@ -1317,7 +1348,8 @@ task {
     return 0;
   }
 
-  proc main() {
+  # One request, from its options to the reply or error.
+  proc serve() {
     command();
     plen = l_prefix();
     copybytes(strs, 0, l_json, 0, plen);
@@ -1326,6 +1358,16 @@ task {
       plen = plen + got;
       if plen == 16777216 { quit(); fail("the prompt exceeds 16 MiB"); }
       got = read(0, strs, plen, 16777216 - plen);
+    }
+    if l_save() != 0 {
+      fault = 28;
+      emit_error();
+      return 0;
+    }
+    if plen + l_man_n > 16777216 { quit(); fail("the prompt and its attached files exceed 16 MiB"); }
+    if l_files > 0 {
+      copybytes(strs, plen, l_man, 0, l_man_n);
+      plen = plen + l_man_n;
     }
     cat = const_at();
     mlen = -1;
@@ -1362,5 +1404,11 @@ task {
     }
     emit_reply(0);
     return 0;
+  }
+
+  proc main() {
+    let r = serve();
+    l_discard();
+    return r;
   }
 }

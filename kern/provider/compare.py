@@ -40,7 +40,9 @@ With --launch the requests under transcripts/launch run in a fresh folder
 laid out as src/provider/kern_reference/launch.rs lays it out, with only
 the environment it gives, under the runner P3 would pick for them. The
 programs are fake/launch, whose report of how each started is appended to
-the events, with the folder written as @BASE@.
+the events, then what is left in BASE/tmp, with the folder written as @BASE@
+and the random part of a turn's file folder as XXXXXX. Attached files are
+written under BASE/src and given to the runner with --file.
 
 With --serde, CHECKER (serde_main.kn) reads every text in serde/inputs.jsonl
 and must print "ok" or serde_json's message for each, as the Rust reference
@@ -50,6 +52,7 @@ import atexit
 import concurrent.futures
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -234,8 +237,9 @@ def layout(base, unlink):
         os.remove(os.path.join(base, "bin", name))
 
 
-def environment(base):
-    env = {"PATH": base + "/bin", "HOME": base, "TMPDIR": base + "/tmp"}
+def environment(base, case):
+    tmp = case.get("tmp", "@BASE@/tmp").replace("@BASE@", base)
+    env = {"PATH": base + "/bin", "HOME": base, "TMPDIR": tmp}
     env.update(LANG="C.UTF-8", USER="tester", BS_LEARN="1", FAKE_CANARY="kept",
                OMARCHYCODE_THREAD="77", OMARCHYCODE_ATTACHMENTS="stale", GIT_REFLOG_ACTION="stale",
                CODEX_HOME="stale", CLAUDE_CONFIG_DIR="stale", GROK_HOME="stale",
@@ -263,7 +267,35 @@ def launch_command(runners, case, base):
     if "home" in case:
         cmd += ["--home", at(case["home"])]
     cmd += ["--name", case.get("name", "Tester")]
+    for i, item in enumerate(case.get("files", [])):
+        cmd += ["--file", item["name"], sources(base, i, item)]
     return cmd + [command] + args
+
+
+def sources(base, i, item):
+    """Write attached file i under BASE/src, its padding as a hole when
+    the fill is zero, and return its path."""
+    path = os.path.join(base, "src", str(i))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    head, pad, fill = bytes.fromhex(item["hex"]), item.get("pad", 0), item.get("fill", 0)
+    with open(path, "wb") as f:
+        f.write(head)
+        if fill:
+            f.write(bytes([fill]) * pad)
+        else:
+            f.truncate(len(head) + pad)
+    return path
+
+
+def left(base):
+    """What BASE/tmp still holds after a run, as one line, or nothing."""
+    top = os.path.join(base, "tmp")
+    found = []
+    for at, dirs, files in os.walk(top):
+        found += [os.path.relpath(os.path.join(at, n), top) for n in dirs + files]
+    if not found:
+        return []
+    return [json.dumps({"left": sorted(found)}, separators=(",", ":"), ensure_ascii=False).encode()]
 
 
 def run_launch(runners, name):
@@ -273,14 +305,18 @@ def run_launch(runners, name):
     with tempfile.TemporaryDirectory() as scratch:
         base = os.path.realpath(scratch)
         layout(base, case.get("unlink", []))
-        got = subprocess.run(launch_command(runners, case, base), input=prompt, env=environment(base),
+        for folder in case.get("mkdir", []):
+            os.makedirs(os.path.join(base, folder))
+        got = subprocess.run(launch_command(runners, case, base), input=prompt, env=environment(base, case),
                              capture_output=True, timeout=300)
         report = os.path.join(base, "report.jsonl")
         lines = joined(got.stdout.split(b"\n"))[:-1]
         if os.path.exists(report):
             with open(report, "rb") as f:
                 lines += f.read().split(b"\n")[:-1]
+        lines += left(base)
         out = b"\n".join(lines + [b""]).replace(base.encode(), b"@BASE@")
+        out = re.sub(rb"tasto-files-[A-Za-z0-9]{6}", b"tasto-files-XXXXXX", out)
     with open(os.path.join(here, "reference", "launch", name + ".jsonl"), "rb") as f:
         want = f.read()
     if got.returncode != 0 or got.stderr or out != want:

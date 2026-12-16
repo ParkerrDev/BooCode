@@ -4,38 +4,72 @@
 The tests link this script into BASE/bin under each command name and put
 that folder first on PATH. Every run appends one JSON line to
 BASE/report.jsonl with the name it was started as, its arguments, its
-working folder, its whole environment and what it read, with BASE written
-as @BASE@ and each text over 4096 bytes as its length and FNV-1a hash. The environment
-can be emptied by the caller, so the script reads nothing from it.
+working folder, its whole environment, what it read and, when BASE/tmp
+holds anything, what is there: each entry's path under BASE/tmp, its mode
+and, for a file, its size and SHA-256. Texts have BASE written as
+@BASE@, the random part of a turn's file folder as XXXXXX, and each text
+over 4096 bytes as its length and FNV-1a hash. The environment can be
+emptied by the caller, so the script reads nothing from it.
 
 What it then does depends on the arguments, as the real programs differ:
 
 * `--help` prints a usage without the structured protocol, as the legacy
   brainshell does.
-* `app-server` or `stdio` reads the first request line and exits, so the
-  client sees the server close before it answers.
+* `app-server` answers Codex's handshake, then the turn with the agent
+  message `launched`, and reads until its input ends or it is stopped.
+* `stdio` reads the first request line and exits, so the client sees the
+  server close before it answers.
 * `-p ... --output-format stream-json` answers with one stream-json result.
 * `run ... --format json` answers with one OpenCode text event.
 * An argument `hang` waits silently, so only the time limit ends the run.
 * Anything else reads its input and prints `launched`.
 """
+import hashlib
 import json
 import os
+import re
 import sys
 import time
 
+# The random part of the folder that holds a turn's attached files.
+FOLDER = re.compile(r"tasto-files-[A-Za-z0-9]{6}")
 
-def short(text, base):
-    """A text with the case's folder written as @BASE@, and over 4096 bytes
-    as its length and FNV-1a hash, so that it does not depend on where the
-    folder is."""
-    data = text.replace(base, "@BASE@").encode("utf-8", "surrogateescape")
-    if len(data) <= 4096:
-        return data.decode("utf-8", "surrogateescape")
+
+def fnv(data):
     h = 0xCBF29CE484222325
     for b in data:
         h = ((h ^ b) * 0x100000001B3) % (1 << 64)
-    return f"{len(data)} bytes, fnv {h:016x}"
+    return f"{h:016x}"
+
+
+def short(text, base):
+    """A text with the case's folder written as @BASE@ and a turn's file
+    folder as tasto-files-XXXXXX, and over 4096 bytes as its length and
+    FNV-1a hash, so that it does not depend on where the folders are."""
+    text = FOLDER.sub("tasto-files-XXXXXX", text.replace(base, "@BASE@"))
+    data = text.encode("utf-8", "surrogateescape")
+    if len(data) <= 4096:
+        return data.decode("utf-8", "surrogateescape")
+    return f"{len(data)} bytes, fnv {fnv(data)}"
+
+
+def listing(base):
+    """What BASE/tmp holds, in name order: [path, mode] for a folder and
+    [path, mode, size, SHA-256] for a file."""
+    top = os.path.join(base, "tmp")
+    found = []
+    for at, dirs, files in os.walk(top):
+        dirs.sort()
+        for name in sorted(dirs + files):
+            path = os.path.join(at, name)
+            info = os.lstat(path)
+            entry = [short(os.path.relpath(path, top), base), f"{info.st_mode & 0o7777:o}"]
+            if name in files:
+                with open(path, "rb") as f:
+                    data = f.read()
+                entry += [len(data), hashlib.sha256(data).hexdigest()]
+            found.append(entry)
+    return found
 
 
 def report(args, read):
@@ -46,10 +80,39 @@ def report(args, read):
         "args": [short(a, base) for a in args],
         "cwd": short(os.getcwd(), base),
         "env": {k: short(v, base) for k, v in sorted(os.environ.items())},
-        "stdin": short(read.decode("utf-8", "replace"), base),
     }
+    if isinstance(read, list):
+        line["stdin"] = [short(r.decode("utf-8", "replace"), base) for r in read]
+    else:
+        line["stdin"] = short(read.decode("utf-8", "replace"), base)
+    found = listing(base)
+    if found:
+        line["tmp"] = found
     with open(os.path.join(here, "..", "report.jsonl"), "a", encoding="utf-8") as out:
         out.write(json.dumps(line, sort_keys=True) + "\n")
+
+
+def answer(value):
+    sys.stdout.write(json.dumps(value, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def app_server(args):
+    """Codex's handshake and one turn, as transcripts/codex/basic.jsonl
+    holds them. The four lines up to the turn's request are reported apart,
+    before the turn starts, as the client stops the server once the turn
+    completes."""
+    read = [sys.stdin.buffer.readline()]
+    answer({"id": 1, "result": {"userAgent": "codex/0.0"}})
+    read += [sys.stdin.buffer.readline(), sys.stdin.buffer.readline()]
+    answer({"id": 2, "result": {"thread": {"id": "th1"}, "model": "gpt-test"}})
+    read.append(sys.stdin.buffer.readline())
+    report(args, read)
+    answer({"id": 3, "result": {"turn": {"id": "tu1", "status": "inProgress"}}})
+    turn = {"threadId": "th1", "turnId": "tu1"}
+    answer({"method": "item/completed", "params": dict(turn, item={"type": "agentMessage", "id": "m1", "text": "launched"})})
+    answer({"method": "turn/completed", "params": {"threadId": "th1", "turn": {"id": "tu1", "status": "completed"}}})
+    sys.stdin.buffer.read()
 
 
 def main():
@@ -58,7 +121,10 @@ def main():
         report(args, b"")
         sys.stdout.write("Usage:\n  bs TASK\n")
         return 0
-    if "app-server" in args or "stdio" in args:
+    if "app-server" in args:
+        app_server(args)
+        return 0
+    if "stdio" in args:
         report(args, sys.stdin.buffer.readline())
         return 0
     read = sys.stdin.buffer.read()

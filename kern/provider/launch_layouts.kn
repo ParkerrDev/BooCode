@@ -1,0 +1,8 @@
+# ---- How P3 starts a provider: the layouts of launch.kn ----
+#
+# Spliced among a runner's layouts, after its Text layout.
+
+# An attached file as the manifest lists it, its keys in serde_json's order.
+layout LaunchFile { bytes: i64, mime: Text, name: Text, path: Text }
+# An attached image as Codex's turn/start reads it.
+layout LaunchImage { path: Text, type: Text }

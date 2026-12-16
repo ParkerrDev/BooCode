@@ -4,10 +4,13 @@
 //! a fresh folder BASE laid out by `layout`, through `execute` in a child
 //! test process whose environment is exactly `environment`. The program is
 //! `fake/launch`, which appends what it was started with to
-//! BASE/report.jsonl. The reference holds the events, the reply or error,
-//! then the report lines, with BASE written as `@BASE@`.
+//! BASE/report.jsonl. A case's attached files are staged and saved as
+//! `run_with_files` does before `execute` starts. The reference holds the
+//! events, the reply or error, the report lines, then what is left in
+//! BASE/tmp when there is anything, with BASE written as `@BASE@` and the
+//! random part of a turn's file folder as XXXXXX.
 use super::{flush, join, last, settle, store, transcripts, writing};
-use crate::{Profile, run::Request, turn::Watch};
+use crate::{Profile, Store, files::TurnFiles, run::Request, turn::Watch};
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
@@ -24,6 +27,10 @@ const NAMES: [&str; 7] = ["claude", "codex", "grok", "opencode", "agy", "bs", "p
 const PYTHON: &str = "/usr/bin/python3";
 /// A folder name that JSON and messages must escape.
 const ODD: &str = "odd \"\\\t é";
+/// What marks the folder that holds a turn's attached files.
+const FOLDER: &str = "tasto-files-";
+/// The most entries `left` lists.
+const MAX_LEFT: usize = 4096;
 
 /// The folders, links and programs every case starts from.
 fn layout(root: &Path, base: &Path) -> std::io::Result<()> {
@@ -48,13 +55,17 @@ fn layout(root: &Path, base: &Path) -> std::io::Result<()> {
 
 /// The whole environment a case starts with. Stale values show which
 /// variables `execute` replaces or removes, and `FAKE_CANARY` which survive
-/// a delegated run's whitelist.
-fn environment(base: &Path) -> Vec<(String, String)> {
+/// a delegated run's whitelist. TMPDIR is the case's `tmp` or BASE/tmp.
+fn environment(base: &Path, spec: &Value) -> Vec<(String, String)> {
     let at = |rest: &str| format!("{}{rest}", base.display());
+    let tmp = spec.get("tmp").and_then(Value::as_str).map_or_else(
+        || at("/tmp"),
+        |t| t.replace("@BASE@", &base.display().to_string()),
+    );
     let mut env = vec![
         (String::from("PATH"), at("/bin")),
         (String::from("HOME"), at("")),
-        (String::from("TMPDIR"), at("/tmp")),
+        (String::from("TMPDIR"), tmp),
     ];
     for (key, value) in [
         ("LANG", "C.UTF-8"),
@@ -77,7 +88,7 @@ fn environment(base: &Path) -> Vec<(String, String)> {
 }
 
 /// One case's request, with `@BASE@` in its strings replaced by BASE.
-fn request(spec: &Value, base: &Path, dir: &Path) -> anyhow::Result<Request> {
+fn request(spec: &Value, base: &Path, store: &Store, thread: i64) -> anyhow::Result<Request> {
     let base = base.display().to_string();
     let text = |key: &str, default: &str| {
         spec.get(key)
@@ -92,7 +103,6 @@ fn request(spec: &Value, base: &Path, dir: &Path) -> anyhow::Result<Request> {
         };
         Ok(items.iter().map(|s| s.replace("@BASE@", &base)).collect())
     };
-    let (store, thread) = store(dir)?;
     let times = spec.get("times").and_then(Value::as_u64).unwrap_or(1);
     let prompt = text("prompt", "Say hello.").repeat(usize::try_from(times)?);
     let watched = spec.get("watch").and_then(Value::as_bool) != Some(false);
@@ -113,44 +123,149 @@ fn request(spec: &Value, base: &Path, dir: &Path) -> anyhow::Result<Request> {
         text: prompt.clone(),
         thread,
         watch: if watched {
-            Some(Watch::new(&store, thread, "turn", &prompt, None)?)
+            Some(Watch::new(store, thread, "turn", &prompt, None)?)
         } else {
             None
         },
     })
 }
 
+/// The bytes of one attached file: `hex`, then `pad` bytes `fill`.
+fn bytes(item: &Value) -> anyhow::Result<(String, Vec<u8>)> {
+    let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
+    let hex = item.get("hex").and_then(Value::as_str).unwrap_or_default();
+    let mut data = Vec::new();
+    for pair in hex.as_bytes().chunks(2) {
+        data.push(u8::from_str_radix(std::str::from_utf8(pair)?, 16)?);
+    }
+    let pad = usize::try_from(item.get("pad").and_then(Value::as_u64).unwrap_or(0))?;
+    let fill = u8::try_from(item.get("fill").and_then(Value::as_u64).unwrap_or(0))?;
+    let size = data
+        .len()
+        .checked_add(pad)
+        .ok_or_else(|| anyhow::anyhow!("too large"))?;
+    data.resize(size, fill);
+    Ok((name.into(), data))
+}
+
+/// Stage the files and save them for one message, as `run_with_files`
+/// does: the turn's folder, manifest and file paths, or the error that
+/// stops the turn before it starts.
+fn attach(
+    store: &Store,
+    thread: i64,
+    files: &[(String, Vec<u8>)],
+) -> crate::Result<Option<TurnFiles>> {
+    let db = store.db()?;
+    let mut drafts = Vec::new();
+    for (name, data) in files {
+        drafts.push(Store::stage_in(&db, name, data)?);
+    }
+    db.execute(
+        "INSERT INTO messages(thread,role,body) VALUES(?,'user','x')",
+        [thread],
+    )?;
+    TurnFiles::save(&db, db.last_insert_rowid(), &drafts)
+}
+
 /// One case through `execute`, run by `launches_match_the_kern_reference`
-/// with BASE/tmp as its `TMPDIR`. It writes the lines to BASE/events.
+/// with BASE/bin as its path. It writes the lines to BASE/events.
 #[test]
 #[ignore = "the launch reference test runs it for each case"]
 fn launch_turn() -> anyhow::Result<()> {
-    let Some(base) = std::env::var_os("TMPDIR")
+    let Some(base) = std::env::var_os("PATH")
         .map(PathBuf::from)
-        .and_then(|tmp| tmp.parent().map(Path::to_path_buf))
+        .and_then(|bin| bin.parent().map(Path::to_path_buf))
     else {
         return Ok(());
     };
     let Ok(spec) = std::fs::read(base.join("case.json")) else {
         return Ok(());
     };
-    let dir = tempfile::tempdir()?;
-    let req = request(&serde_json::from_slice(&spec)?, &base, dir.path())?;
+    let spec: Value = serde_json::from_slice(&spec)?;
+    let dir = tempfile::tempdir_in(&base)?;
+    let (store, thread) = store(dir.path())?;
+    let mut req = request(&spec, &base, &store, thread)?;
+    let mut lines = Vec::new();
+    if let Some(Value::Array(items)) = spec.get("files") {
+        let files = items
+            .iter()
+            .map(bytes)
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        match attach(&store, thread, &files) {
+            Ok(saved) => req.files = saved,
+            Err(e) => lines.push(last(&Err(e))?),
+        }
+    }
+    if lines.is_empty() {
+        turn(&req, &mut lines)?;
+    }
+    lines.push(String::new());
+    std::fs::write(base.join("events"), lines.join("\n"))?;
+    Ok(())
+}
+
+/// The events and outcome of `execute` for one request.
+fn turn(req: &Request, lines: &mut Vec<String>) -> anyhow::Result<()> {
     let cancel = AtomicBool::new(false);
-    let (mut lines, mut text, mut failure) = (Vec::new(), String::new(), None);
-    let outcome = super::execute(&req, &cancel, |event| {
-        if let Err(e) = join(event, &[], &mut text, &mut lines) {
+    let (mut text, mut failure) = (String::new(), None);
+    let outcome = super::execute(req, &cancel, |event| {
+        if let Err(e) = join(event, &[], &mut text, lines) {
             failure.get_or_insert(e);
         }
     });
     if let Some(e) = failure {
         return Err(e);
     }
-    flush(&mut text, &mut lines)?;
+    flush(&mut text, lines)?;
     lines.push(last(&outcome)?);
-    lines.push(String::new());
-    std::fs::write(base.join("events"), lines.join("\n"))?;
     Ok(())
+}
+
+/// The paths under BASE/tmp, sorted, as one line, or nothing when it is
+/// empty: a turn removes its file folder when it ends.
+fn left(base: &Path) -> anyhow::Result<Option<String>> {
+    let top = base.join("tmp");
+    let (mut found, mut pending) = (Vec::new(), vec![top.clone()]);
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            let path = entry?.path();
+            anyhow::ensure!(found.len() < MAX_LEFT, "too much is left in BASE/tmp");
+            if path.symlink_metadata()?.is_dir() {
+                pending.push(path.clone());
+            }
+            found.push(path.strip_prefix(&top)?.display().to_string());
+        }
+    }
+    found.sort();
+    if found.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::to_string(
+        &serde_json::json!({ "left": found }),
+    )?))
+}
+
+/// The text with the random part of each turn's file folder as XXXXXX.
+fn folders(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(FOLDER) {
+        let end = at.saturating_add(FOLDER.len());
+        let (Some(head), Some(tail)) = (rest.get(..end), rest.get(end..)) else {
+            break;
+        };
+        out.push_str(head);
+        rest = match (tail.get(..6), tail.get(6..)) {
+            (Some(random), Some(after)) if random.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+                out.push_str("XXXXXX");
+                after
+            }
+            _ => tail,
+        };
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Lay out a fresh BASE for one case, run it and return its lines.
@@ -160,17 +275,22 @@ async fn launch(root: &Path, case: &Path) -> anyhow::Result<Vec<String>> {
     layout(root, &base)?;
     std::fs::copy(case, base.join("case.json"))?;
     let spec: Value = serde_json::from_slice(&std::fs::read(case)?)?;
-    let unlink: Vec<String> = match spec.get("unlink") {
-        Some(names) => serde_json::from_value(names.clone())?,
-        None => Vec::new(),
+    let names = |key: &str| -> anyhow::Result<Vec<String>> {
+        Ok(match spec.get(key) {
+            Some(names) => serde_json::from_value(names.clone())?,
+            None => Vec::new(),
+        })
     };
-    for name in unlink {
+    for name in names("unlink")? {
         std::fs::remove_file(base.join("bin").join(name))?;
+    }
+    for dir in names("mkdir")? {
+        std::fs::create_dir_all(base.join(dir))?;
     }
     let status = Command::new(std::env::current_exe()?)
         .args(["--exact", CHILD, "--ignored", "--quiet", "--test-threads=1"])
         .env_clear()
-        .envs(environment(&base))
+        .envs(environment(&base, &spec))
         .stdout(Stdio::null())
         .status()
         .await?;
@@ -181,7 +301,11 @@ async fn launch(root: &Path, case: &Path) -> anyhow::Result<Vec<String>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(e.into()),
     }
-    let text = text.replace(&base.display().to_string(), "@BASE@");
+    if let Some(line) = left(&base)? {
+        text.push_str(&line);
+        text.push('\n');
+    }
+    let text = folders(&text.replace(&base.display().to_string(), "@BASE@"));
     Ok(text.lines().map(String::from).collect())
 }
 
