@@ -17,6 +17,9 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+import threading
+import time
 
 here = os.path.dirname(os.path.abspath(__file__))
 LONG = 4096
@@ -49,7 +52,10 @@ def run(runner, name, seed):
     prompt = case.get("prompt", "Say hello.").encode() * case.get("times", 1)
     env = dict(os.environ, FAKE_TRANSCRIPT=transcript, FAKE_SEED=seed)
     cmd = [runner, os.path.join(here, "fake", "claude")] + case.get("args", ["-p"])
-    got = subprocess.run(cmd, input=prompt, env=env, capture_output=True, timeout=300)
+    if "cancel" in case:
+        got = cancelled(cmd, prompt, env, case["cancel"])
+    else:
+        got = subprocess.run(cmd, input=prompt, env=env, capture_output=True, timeout=300)
     with open(os.path.join(here, "reference", name + ".jsonl"), "rb") as f:
         want = f.read()
     lines = [digest(line) if len(line) > LONG else line for line in got.stdout.split(b"\n")]
@@ -57,6 +63,37 @@ def run(runner, name, seed):
     if got.returncode != 0 or got.stderr or out != want:
         return f"{name} (seed {seed}): status {got.returncode}, stderr {got.stderr[:300]!r}\n" + first_difference(want, out)
     return None
+
+
+def cancelled(cmd, prompt, env, when):
+    """Run with a cancel pipe: its write end closes before the run starts
+    ("before") or once the fake has written everything and waits ("hung"),
+    after the same pause the Rust reference allows."""
+    with tempfile.TemporaryDirectory() as scratch:
+        hung = os.path.join(scratch, "hung")
+        r, w = os.pipe()
+        env = dict(env, P3_CANCEL_FD=str(r), FAKE_HUNG=hung)
+        if when == "before":
+            os.close(w)
+
+        def watch():
+            for _ in range(3000):
+                if os.path.exists(hung):
+                    time.sleep(0.3)
+                    break
+                time.sleep(0.01)
+            os.close(w)
+
+        waiter = threading.Thread(target=watch) if when == "hung" else None
+        if waiter:
+            waiter.start()
+        try:
+            got = subprocess.run(cmd, input=prompt, env=env, capture_output=True, timeout=300, pass_fds=(r,))
+        finally:
+            os.close(r)
+            if waiter:
+                waiter.join()
+    return got
 
 
 def first_difference(want, got):

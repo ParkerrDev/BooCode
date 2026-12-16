@@ -1,0 +1,5 @@
+{
+ "hang": true,
+ "cancel": "hung",
+ "stderr": "permission required: x cannot ask for approval\n"
+}

@@ -3,13 +3,15 @@
 //! through the real `communicate` and `native::read` path. Every output event
 //! becomes one normalized JSON line, followed by the reply or the error. With
 //! `P3_KERN_REFERENCE=write` the lines replace `kern/provider/reference`;
-//! otherwise they must match it.
-use super::{arguments, communicate, native::Format};
+//! otherwise they must match it. A transcript whose case names `cancel` runs
+//! through the whole `execute` path instead, in a child test process.
+use super::{arguments, communicate, execute, native::Format};
 use crate::{Output, Store, Tool, ToolState, run::Request, statistics::ModelUsage, turn::Watch};
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 use tokio::process::Command;
@@ -18,6 +20,10 @@ const MAX_CASES: usize = 1024;
 const MAX_STRINGS: usize = 1 << 20;
 /// Longer strings are written as their length and FNV-1a hash.
 const LONG: usize = 4096;
+/// The ignored test that runs one cancelled turn.
+const CHILD: &str = "provider::kern_reference::cancelled_claude_run";
+/// How long to wait, in 10 ms steps, for the fake to stop and wait.
+const HANG_STEPS: u32 = 3000;
 
 enum Field<'a> {
     Text(&'a str),
@@ -28,6 +34,8 @@ struct Case {
     args: Vec<String>,
     prompt: String,
     expand: Vec<(String, String, usize)>,
+    /// `before` cancels before the run starts, `hung` once the fake waits.
+    cancel: Option<String>,
 }
 
 fn fnv(text: &str) -> u64 {
@@ -154,7 +162,7 @@ fn strings(transcript: &[u8], case: &Case) -> Vec<String> {
             Value::String(s) => found.push(s),
             Value::Array(items) => stack.extend(items),
             Value::Object(map) => {
-                stack.extend(map.into_iter().flat_map(|(k, v)| [Value::String(k), v]))
+                stack.extend(map.into_iter().flat_map(|(k, v)| [Value::String(k), v]));
             }
             _ => (),
         }
@@ -186,6 +194,7 @@ fn case(transcript: &Path) -> anyhow::Result<Case> {
         args,
         prompt: prompt.repeat(usize::try_from(times)?),
         expand,
+        cancel: spec.get("cancel").and_then(Value::as_str).map(String::from),
     })
 }
 
@@ -248,17 +257,78 @@ async fn replay(
     if let Some(e) = failure {
         return Err(e);
     }
-    lines.push(match &outcome {
+    lines.push(last(&outcome)?);
+    Ok(lines)
+}
+
+/// The final line: the reply, or the error that ended the run.
+fn last(outcome: &crate::Result<String>) -> anyhow::Result<String> {
+    match outcome {
         Ok(reply) => object(&[
             ("event", Field::Text("reply")),
             ("text", Field::Text(reply)),
-        ])?,
+        ]),
         Err(e) => object(&[
             ("event", Field::Text("error")),
             ("message", Field::Text(&e.to_string())),
-        ])?,
-    });
-    Ok(lines)
+        ]),
+    }
+}
+
+/// `execute` finds Claude Code on the path, so a cancelled turn runs in a
+/// child test process whose path starts with the fake.
+async fn cancelled_run(
+    root: &Path,
+    transcript: &Path,
+    scratch: &Path,
+) -> anyhow::Result<Vec<String>> {
+    let bin = scratch.join("bin");
+    if !bin.exists() {
+        std::fs::create_dir_all(&bin)?;
+        std::os::unix::fs::symlink(root.join("fake/claude"), bin.join("claude"))?;
+    }
+    let (hung, out) = (scratch.join("hung"), scratch.join("events"));
+    for stale in [&hung, &out] {
+        if stale.exists() {
+            std::fs::remove_file(stale)?;
+        }
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path)))?;
+    let status = Command::new(std::env::current_exe()?)
+        .args(["--exact", CHILD, "--ignored", "--quiet", "--test-threads=1"])
+        .env("PATH", path)
+        .env("FAKE_TRANSCRIPT", transcript)
+        .env("FAKE_HUNG", &hung)
+        .env("KERN_REFERENCE_OUT", &out)
+        .stdout(Stdio::null())
+        .status()
+        .await?;
+    anyhow::ensure!(
+        status.success(),
+        "{CHILD} failed for {}",
+        transcript.display()
+    );
+    Ok(std::fs::read_to_string(&out)?
+        .lines()
+        .map(String::from)
+        .collect())
+}
+
+/// Cancel once the fake has written its transcript and waits, after a pause
+/// that lets every written line through first.
+fn cancel_when_hung(hung: &Path, cancel: &AtomicBool, done: &AtomicBool) {
+    for _ in 0..HANG_STEPS {
+        if done.load(Ordering::Acquire) {
+            return;
+        }
+        if hung.exists() {
+            std::thread::sleep(Duration::from_millis(300));
+            cancel.store(true, Ordering::Release);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn transcripts(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
@@ -286,7 +356,12 @@ async fn claude_runs_match_the_kern_reference() -> anyhow::Result<()> {
     let thread = store.thread(1, "Claude", None)?;
     let mut mismatched = Vec::new();
     for transcript in transcripts(&root.join("transcripts"))? {
-        let mut text = replay(&root, &transcript, &store, thread).await?.join("\n");
+        let lines = if case(&transcript)?.cancel.is_some() {
+            cancelled_run(&root, &transcript, dir.path()).await?
+        } else {
+            replay(&root, &transcript, &store, thread).await?
+        };
+        let mut text = lines.join("\n");
         text.push('\n');
         let name = transcript.with_extension("jsonl");
         let name = name
@@ -301,5 +376,52 @@ async fn claude_runs_match_the_kern_reference() -> anyhow::Result<()> {
         }
     }
     anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
+    Ok(())
+}
+
+/// One cancelled turn through `execute`, run by `cancelled_run`.
+#[test]
+#[ignore = "claude_runs_match_the_kern_reference runs it for cancelled turns"]
+fn cancelled_claude_run() -> anyhow::Result<()> {
+    let var = |key| std::env::var_os(key).map(PathBuf::from);
+    let (Some(transcript), Some(hung), Some(out)) = (
+        var("FAKE_TRANSCRIPT"),
+        var("FAKE_HUNG"),
+        var("KERN_REFERENCE_OUT"),
+    ) else {
+        return Ok(());
+    };
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("kern/provider")
+        .canonicalize()?;
+    let case = case(&transcript)?;
+    let dir = tempfile::tempdir()?;
+    std::fs::write(
+        dir.path().join("providers.json"),
+        r#"[{"name":"Claude","command":"claude","args":["-p"]}]"#,
+    )?;
+    let store = Store::at(dir.path())?;
+    let thread = store.thread(1, "Claude", None)?;
+    let req = request(&store, thread, &root, &case)?;
+    let ids = strings(&std::fs::read(&transcript)?, &case);
+    let cancel = AtomicBool::new(case.cancel.as_deref() == Some("before"));
+    let done = AtomicBool::new(false);
+    let (mut lines, mut failure) = (Vec::new(), None);
+    let outcome = std::thread::scope(|scope| {
+        scope.spawn(|| cancel_when_hung(&hung, &cancel, &done));
+        let outcome = execute(&req, &cancel, |event| {
+            if let Err(e) = record(event, &ids, &mut lines) {
+                failure.get_or_insert(e);
+            }
+        });
+        done.store(true, Ordering::Release);
+        outcome
+    });
+    if let Some(e) = failure {
+        return Err(e);
+    }
+    lines.push(last(&outcome)?);
+    lines.push(String::new());
+    std::fs::write(out, lines.join("\n"))?;
     Ok(())
 }

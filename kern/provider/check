@@ -28,4 +28,7 @@ refuse "$fake" -p --model
 refuse "$fake" -p --tools x
 refuse "$fake" -p --tools ''
 refuse "$fake" -p --model a --model b --model c --model d
-echo "7 unsupported command lines refused"
+# A cancel descriptor that is not a number is refused the same way.
+P3_CANCEL_FD=x refuse "$fake" -p
+P3_CANCEL_FD=-3 refuse "$fake" -p
+echo "7 unsupported command lines and 2 bad cancel descriptors refused"

@@ -14,6 +14,8 @@ object with these optional keys:
   diag       [text, count] writes text*count to standard error first
   exit       exit status (default 0)
   signal     a signal number to stop with instead of exiting
+  hang       true to keep running, streams open, until killed; the file
+             FAKE_HUNG names, when set, is created once it waits
   seed       seed for the chunk sizes (default FAKE_SEED and the transcript name)
   chunk      largest chunk in bytes (default 700)
 
@@ -26,6 +28,7 @@ import os
 import random
 import signal
 import sys
+import time
 
 FLAGS = ["--output-format", "stream-json", "--verbose", "--include-partial-messages"]
 
@@ -86,6 +89,12 @@ def main():
     if "stderr" in case:
         sys.stderr.write(case["stderr"])
         sys.stderr.flush()
+    if case.get("hang"):
+        hung = os.environ.get("FAKE_HUNG")
+        if hung:
+            with open(hung, "w", encoding="utf-8"):
+                pass
+        time.sleep(600)
     if "signal" in case:
         os.kill(os.getpid(), case["signal"])
     sys.exit(case.get("exit", 0))
