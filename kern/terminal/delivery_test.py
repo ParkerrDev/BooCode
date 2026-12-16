@@ -266,6 +266,48 @@ def interrupted(root):
     print("terminal send: lost acknowledgement, explicit proof on restart, no replay or duplicate launch")
 
 
+def damaged_absence(root):
+    store, private = fixture(root, "damaged-absence")
+    # The real store seals the missing launch. Damage only the reply in
+    # the isolated adapter so the controller must withhold the draft.
+    adapter = CLI / "transport.py"
+    original = adapter.read_text()
+    watch = CLI / ".build/watch"
+    spare = watch.with_name("unused-watch")
+    watch.rename(spare)
+    try:
+        adapter.write_text(original + """
+original_store = wire.store
+def damaged_store(directory, verb, *args, **kwargs):
+    result = original_store(directory, verb, *args, **kwargs)
+    if verb == "send-resolve":
+        return result[:-1] + bytes([result[-1] ^ 1])
+    return result
+wire.store = damaged_store
+""")
+        with window(CLI, *args(store, private, 61)) as w:
+            w.screen()
+            w.screen(paste(PROMPT)+SEND, marker=b"Sending in")
+            result = wait(w, b"Unconfirmed")
+            assert result[0, 20][1] == "> ▏"
+            assert "Unconfirmed" in w.screen(CHECK)[0, 0][1]
+            w.finish(0, QUIT)
+    finally:
+        adapter.write_text(original)
+        spare.rename(watch)
+    ticket, = rows(store, "send_tickets")
+    assert ticket[10:] == (0, "", "") and 61 not in saved(private, store)
+    with window(CLI, *args(store, private, 61)) as w:
+        assert "Unconfirmed" in w.screen()[0, 0][1]
+        assert "Unconfirmed" in w.screen(SEND)[0, 0][1]
+        result = w.screen(CHECK, marker=b"Draft recovered")
+        assert "paired" in result[0, 19][1]
+        w.finish(0, QUIT)
+    assert saved(private, store)[61][-1] == PROMPT.decode()
+    assert tuple(rows(store, "send_tickets")) == (ticket,) and not rows(store, "reply_turns")
+    print("terminal send: damaged absence receipt, explicit recovery after restart, no resend")
+
+
 def absent(root):
     store, private = fixture(root, "absent")
     # Leave the compiled controller and store in place. A missing watch
@@ -299,7 +341,8 @@ if __name__ == "__main__":
     for name in ("terminal.py", "transport.py"):
         shutil.copyfile(HERE / name, CLI / name)
     failures = []
-    for case in (empty_recovery, success, cancel, stale, slot_handoff, competing, interrupted, absent, profiles):
+    for case in (empty_recovery, success, cancel, stale, slot_handoff, competing, interrupted,
+                 absent, damaged_absence, profiles):
         try:
             case(root)
         except Exception as failure:
