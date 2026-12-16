@@ -210,6 +210,26 @@
     return workspace_reply(put(out, 0, "ignore"));
   }
 
+  # Only a live edit page can issue a transaction. History pages never
+  # provide text for a save, including when a shortcut is replayed.
+  proc revision_request() {
+    let t = find_table(put(name,0,"revision_target"));
+    let kind = load32(packet,4);
+    let n = load32(packet,16);
+    if revision_table < 0 || t < 0 || revision_depth != 0 || kind < 7 || kind > 10 ||
+       tb_rows[t] != 1 || n == 0 || load32(packet,8) != 0 || load32(packet,12) != 0 {
+      return shelf_bytes(put(out,0,"refused"),-1,-1);
+    }
+    let binding = cell_at(t,0,column(t,put(name,0,"binding")));
+    if cb[binding] != n || cmpbytes(ar,ca[binding],drafts,0,n) != 0 ||
+       (kind == 8 && int_cell(revision_table,0,column(revision_table,put(name,0,"older"))) <= 0) ||
+       (kind == 9 && int_cell(revision_table,0,column(revision_table,put(name,0,"redo"))) != 1) {
+      return shelf_bytes(put(out,0,"refused"),-1,-1);
+    }
+    if kind == 7 || kind == 10 { return shelf_bytes(put(out,0,"edit"),-1,draft_cell(0)); }
+    return shelf_bytes(put(out,0,"history"),-1,-1);
+  }
+
   proc revision_action(key) {
     if key == 12 {
       let saved = cell_at(revision_table, 0, column(revision_table, put(name, 0, "body")));

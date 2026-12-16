@@ -46,7 +46,8 @@ def store_source(source):
     if is(want,c,"report-target") && argc()==8 { return report_target(); }
     if is(want,c,"crash-report") && argc()==4 { return crash_report(number_arg(3)); }
     if is(want,c,"diagnose") && argc()==5 { return crash_prompt(number_arg(3),number_arg(4)); }
-    if is(want,c,"revision") && argc()==7 { return revision_page(); }
+    if is(want,c,"revision") && argc()==7 { return revision_page(0); }
+    if is(want,c,"revision-page") { return revision_page(1); }
     if is(want,c,"catalog") && argc()==4 { return catalog_page(); }
     if is(want,c,"pick-root") && argc()==7 { return pick_root(number_arg(3),number_arg(4)); }
     if is(want,c,"pick-review") && argc()==7 { return pick_review(number_arg(3),number_arg(4),number_arg(5),1); }

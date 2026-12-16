@@ -33,6 +33,92 @@ def refuse(scene, reason, operation):
     assert image(scene) == before
 
 
+def binding(root):
+    scene = fixture(root, "binding")
+    target = (1, 1139, 2, 2, 2, 11)
+    rev = Revision(scene, target)
+    for bad in ((), target[:4], target + (4, 5, 6), (0, *target[1:]), (3, *target[1:]),
+                (*target[:3], 0, 2, 11), (*target[:3], 3, 2, 11)):
+        refuse(scene, "Invalid message selection", Revision(scene, bad).page)
+    for bad in (target[:-1], (*target[:4], 11, 2), (*target[:5], 3)):
+        refuse(scene, "Workspace changed", Revision(scene, bad).page)
+    refuse(scene, "no longer in this pane", Revision(scene, (2, *target[1:])).page)
+    refuse(scene, "Invalid revision request", lambda: rev.page(-1))
+    before = image(scene)
+    with closing(rev.page()) as page, closing(rev.page(1)) as older:
+        w = page.window
+        replace(w, "preserve this edit 🐈")
+        record = w.record()
+        old_record = older.window.record()
+
+        def check_refused(view, kind, x=0, y=0):
+            view.request(116, kind, x, y, " ".join(map(str, target)))
+            assert view.read_record(262144) == ("refused", b"")
+            assert view.record() == (record if view is w else old_record)
+
+        for kind in (0, 6, 9, 11, 2**32-1):
+            check_refused(w, kind)
+        check_refused(w, 7, 1)
+        check_refused(w, 7, 0, 1)
+        for kind in (7, 8, 9, 10):
+            check_refused(older.window, kind)
+        assert rev.change(w, 8) == ((8, *target), None)
+        for kind in (7, 10):
+            assert rev.change(w, kind) == ((kind, *target), record[1])
+        for owner, view in ((rev, older.window), (Revision(scene, (1, 1126, 0, 2, 2, 11)), w),
+                            (Revision(scene, (1, 1139, 2, 1, 2, 11)), w)):
+            try:
+                owner.change(view, 7)
+            except ValueError as error:
+                assert "editor changed" in str(error)
+            else:
+                raise AssertionError("accepted text from a different revision page")
+        other = Revision(fixture(root, "other-workspace"), target)
+        with closing(other.page()) as foreign:
+            replace(foreign.window, "another workspace")
+            try:
+                rev.change(foreign.window, 7)
+            except ValueError as error:
+                assert "workspace changed" in str(error)
+            else:
+                raise AssertionError("crossed workspace with identical message ids")
+        assert image(scene) == before and w.record() == record
+        replace(w, "")
+        assert rev.change(w, 7) == ((7, *target), b"")
+        replace(w, record[1].decode())
+        store(scene, "save-layout", 2, 3)
+        for depth in (0, 1):
+            refuse(scene, "Workspace changed", lambda: rev.page(depth))
+        assert w.record() == record
+    for count in range(1, 5):
+        for slot in range(1, count+1):
+            order = list(range(3, count+2))
+            order.insert(slot-1, 2)
+            store(scene, "save-layout", *order)
+            current = Revision(scene, (slot, 1139, 2, count, *order))
+            with closing(current.page()) as page:
+                assert current.change(page.window, 7) == ((7, *current.target), page.window.record()[1])
+    print("desktop revisions: 10 pane positions, stale siblings, history and crossed editors refused")
+
+
+def packet_limits(root):
+    scene = fixture(root, "packet")
+    rev = Revision(scene, (1, 1126, 0, 1, 2, 11))
+    with closing(rev.page()) as page:
+        w = page.window
+        block = "🐈"*32768
+        replace(w, block)
+        w.send(14, value=block)
+        assert rev.change(w, 7)[1] == (block*2).encode()
+        for value in ("", "1 1126 0 1 2", "1 1126 0 1 2 11 ", "0"*160):
+            w.request(116, 7, 0, 0, value)
+            assert w.read_record(262144) == ("refused", b"")
+        assert rev.change(w, 10)[1] == (block*2).encode()
+    with connect(scene) as source:
+        source.request(116, 7, 0, 0, "1 1126 0 1 2 11")
+        assert source.read_record(262144) == ("refused", b"")
+
+
 def replay(root):
     scene, direct = fixture(root, "replay"), fixture(root, "direct")
     for message, version, role in ((1139, 2, "prompt"), (1126, 0, "reply"), (993, 0, "error")):
@@ -185,6 +271,6 @@ def race(root):
 
 
 with TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as folder:
-    for test in replay, abort, branch, race:
+    for test in binding, packet_limits, replay, abort, branch, race:
         test(Path(folder))
 print("desktop revisions: prompt, reply, error, history, undo, redo, fork, race and abort passed")

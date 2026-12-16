@@ -429,6 +429,7 @@ def connect(scene, *, preview=None, state=None, measured=None):
                     task.stdin.flush()
                 try:
                     window = Window(task)
+                    window.scene = scene
                 except ValueError as error:
                     task.kill()
                     reason = task.stderr.read().decode(errors="replace").strip()

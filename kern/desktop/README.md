@@ -1663,7 +1663,18 @@ the stored message. Escape in the editor confirms before discarding
 unsaved changes. A failed save leaves the editor open. Unsaved message
 edits live only in that window and are excluded from composer recovery.
 
-The [transaction](../branch/README.md#desktop-pane-transactions) validates
+Opening the editor or browsing history checks the entire saved pane
+order, message owner and version. The host checks the workspace before
+requesting an edit. Event 116 takes the operation in the modifier word,
+zero coordinates and up to 160 bytes of the original selection from
+`revision_target`. The renderer compares the selection and reads the
+current text in one request. Save and fork return `edit` and the exact
+bytes, including a zero-length edit. Undo and redo return `history`
+without text. A mismatched page, a read-only view or an unavailable
+operation returns `refused` without text. Each response uses the draft
+record format with an ASCII label, byte count, newline and body.
+
+The [transaction](../branch/README.md#desktop-pane-transactions) rechecks
 the pane order, owner and version before issuing a preview. The renderer
 must accept it with all surviving drafts intact before the store commits.
 The editor accepts at most 256 KiB, subject to the 1 MiB workspace limit.

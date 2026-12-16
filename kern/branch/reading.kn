@@ -1,13 +1,7 @@
   # Depth starts at zero for the visible message. Inspect a single
   # earlier version without popping either stack or touching the log.
-  proc revision_page() {
-    let thread=number_arg(3);
-    let id=number_arg(4);
-    let version=number_arg(5);
-    let depth=number_arg(6);
+  proc revision_read(thread,id,version,depth,bound) {
     if thread<=0 || id<=0 || version<0 || depth<0 { fail("Invalid revision request."); }
-    read_lock();
-    log_load();
     let m=write_messages();
     let r=lookup(m,id);
     if r<0 || integer_at(m,1,r)!=thread { fail("Message no longer in this pane."); }
@@ -42,7 +36,34 @@
     emit_int(newer); emit(32);
     emit_text(cv[body],cl[body]); emit(10);
     emit(125); emit(10);
+    if bound==1 {
+      out_n=put(out,out_n,"table revision_target {"); emit(10);
+      out_n=put(out,out_n,"binding"); emit(10); emit(34);
+      var field=4;
+      while field<argc() {
+        if field>4 { emit(32); }
+        emit_int(number_arg(field));
+        field=field+1;
+      }
+      emit(34); emit(10);
+      emit(125); emit(10);
+    }
     return flush();
+  }
+
+  proc revision_page(bound) {
+    read_lock();
+    log_load();
+    if bound==0 {
+      return revision_read(number_arg(3),number_arg(4),number_arg(5),number_arg(6),0);
+    }
+    # Use the same slot, version and pane order as pane-change.
+    if argc()<9 || argc()>12 { fail("Invalid message selection."); }
+    let slot_=number_arg(4);
+    let active=number_arg(7);
+    let count=pane_expect(panes_table(),write_threads());
+    if slot_<1 || slot_>count || active<1 || active>count { fail("Invalid message selection."); }
+    return revision_read(picks[slot_-1],number_arg(5),number_arg(6),number_arg(3),1);
   }
 
   # Match SQLite lower() for the catalog without folding the original

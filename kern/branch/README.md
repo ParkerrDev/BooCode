@@ -87,6 +87,16 @@ replaced text. The result includes the role, depth, earlier version count,
 redo availability and full body. Reading an older version leaves both
 stacks alone. Desktop reads reject bodies over 256 KiB.
 
+The detached desktop editor uses
+`store DIR revision-page DEPTH SLOT MESSAGE VERSION ACTIVE THREAD...`.
+Both pane numbers start at one. Supply the complete displayed order of
+one through four threads. The reader checks it under the same shared
+lock as the owner and version. A changed sibling pane invalidates the
+selection even if the message is still visible. The response appends a
+`revision_target` table with one `binding` string containing the arguments
+from slot through the final thread, in decimal separated by single spaces.
+The original `revision` query keeps its single-table response.
+
 [panes.kn](panes.kn) stages the new order and related records in one
 KTL1 frame. It replays that frame in memory and emits the new
 `desktop-view` as a little-endian 32-bit byte length followed by Kern forms.
