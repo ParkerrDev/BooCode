@@ -38,8 +38,12 @@ def refusal(scene):
     with connect(scene) as w:
         w.send(31, 1, 12, 12, "a👩‍💻b")
         before = w.handover()
-        for offset, count in ((-1, 1), (0, 2), (-6, 1), (-3, 2), (0, 0)):
-            assert not delete_surrounding(w, surrounding(w)[0], offset, count)
+        for offset, count in ((-1, 1), (0, 2), (-6, 1), (-3, 2), (0, 0), (0, -1),
+                              (0, 4097), (-4097, 1), (4097, 1), (1 << 32, 1),
+                              (-(1 << 32), 1), (0, (1 << 32) + 1)):
+            ticket = surrounding(w)[0]
+            assert not delete_surrounding(w, ticket, offset, count)
+            assert not delete_surrounding(w, ticket, 0, 1)
             assert w.handover() == before
         ticket = surrounding(w)[0]
         w.send(29, 2)
@@ -83,9 +87,13 @@ def callbacks(scene):
         read, delete = signals["retrieve-surrounding"], signals["delete-surrounding"]
         assert read(ctx)
         ctx.set_surrounding_with_selection.assert_called_once_with("a😀b", -1, 1, 5)
-        busy = True
-        assert not read(ctx) and not delete(ctx, 0, 1)
-        busy = False
+        for callback in (lambda: read(ctx), lambda: delete(ctx, 0, 1)):
+            busy = True
+            assert not callback()
+            busy = False
+            assert not delete(ctx, 0, 1)
+            assert w.record()[1] == "a😀b".encode() and not changes
+            assert read(ctx)
         w.send(29, 2)
         assert not delete(ctx, 0, 1)
         w.send(29, 1)

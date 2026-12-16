@@ -68,10 +68,12 @@ class InputMethod:
             ctx.focus_in()
 
     def retrieve(self, ctx):
-        if ctx is not self.context or not self.available():
+        if ctx is not self.context:
+            return False
+        self.ticket = None
+        if not self.available():
             return False
         data = surrounding(self.window)
-        self.ticket = None
         if data is None:
             return False
         self.ticket, _, anchor, focus, text = data
@@ -79,9 +81,11 @@ class InputMethod:
         return True
 
     def delete(self, ctx, offset, count):
-        if ctx is not self.context or self.mark or not self.available():
+        if ctx is not self.context:
             return False
         ticket, self.ticket = self.ticket, None
+        if self.mark or not self.available():
+            return False
         if ticket is None:
             # A direct request is meaningful only inside this filtered key.
             if not self.filtering:

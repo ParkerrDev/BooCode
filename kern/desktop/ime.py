@@ -111,6 +111,8 @@ def surrounding(window):
 
 
 def delete_surrounding(window, ticket, offset, count):
-    if not -4096 <= offset <= 4096 or not 0 < count <= 4096:
-        return False
+    # The renderer consumes the ticket even on refusal. Encode values
+    # outside the wire format as an invalid request without wrapping.
+    if not -(1 << 31) <= offset < 1 << 31 or not 0 <= count <= ABSENT:
+        offset = count = 0
     return _request(window, 98, ticket, offset & 0xffffffff, count) == 1
