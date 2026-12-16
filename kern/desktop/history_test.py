@@ -98,6 +98,36 @@ def dense_replies(path):
                 assert drafts(window) == original
 
 
+def shared_replies(path):
+    # Each reply fits alone. Together they exceed the tree. Scrolling
+    # the plain reply must start from its actual bottom in both panes.
+    body = "**x**\n\n"*2100
+    data = long_scene(34).replace("3101000 ~", "~ ~")
+    path.write_text(data.replace('"user" "Prompt 34"', '"assistant" '+json.dumps(body)))
+    with connect(path) as window:
+        original = drafts(window)
+        for width in (2240, 2100):
+            window.send(16, 0, width, 550)
+            assert sum(n.text == "x" for n in window.tree) == 2100
+            assert sum(n.text == body for n in window.tree) == 1
+            bottom = window.scroll.copy()
+            for pane, thread in enumerate((8, 7)):
+                x, y, w, h = node(window, f"thread-{thread}/conversation").rect
+                point = int(x+w/2), int(y+h/2)
+                window.send(17, 1, *point)
+                moved = bottom.copy()
+                moved[pane] -= 48*64
+                assert window.scroll == moved, (window.scroll, moved)
+                window.send(17, 0, *point)
+                assert window.scroll == bottom
+            assert drafts(window) == original
+        window.send(25, 1, 10034, 0, "short")
+        assert window.scroll[1] == bottom[0]
+        assert all(n.text != body for n in window.tree)
+        window.send(25, 1, 10034, 0, body)
+        assert window.scroll == bottom and drafts(window) == original
+
+
 def refuse(path, packet=b""):
     result = subprocess.run(["build/desktop", path, "--live"], input=packet,
                             capture_output=True, timeout=10)
@@ -108,6 +138,7 @@ def refuse(path, packet=b""):
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "long.kn"
     dense_replies(path)
+    shared_replies(path)
     path.write_text(long_scene(2048))
     with connect(path) as window:
         original = drafts(window)

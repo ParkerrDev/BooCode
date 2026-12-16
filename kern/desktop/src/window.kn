@@ -105,6 +105,15 @@
     }
     if again == 1 {
       build();
+      var redraw = 0;
+      r = 0;
+      while r < tb_rows[st_panes] {
+        if tl_node[r] >= 0 && history_count[r] > 32 {
+          redraw = redraw + reconcile_history(r);
+        }
+        r = r + 1;
+      }
+      if redraw > 0 { build(); }
     }
     return 0;
   }

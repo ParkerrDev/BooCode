@@ -171,6 +171,27 @@
     return 0;
   }
 
+  # A detached reply can fit as Markdown on its own but share the
+  # mounted tree with a second large reply. Use the displayed height
+  # for scrolling and for the next handover, including plain fallbacks.
+  proc reconcile_history(r) {
+    let base = 2048 * r;
+    var i = first_row[r];
+    var changed = 0;
+    while i < stop_row[r] {
+      let at = base + i;
+      let height_ = snap(nch[mnode[at]]);
+      if height_ != history_height[at] {
+        history_height[at] = height_;
+        if i < history_dirty[r] { history_dirty[r] = i; }
+        changed = 1;
+      }
+      i = i + 1;
+    }
+    if changed == 1 { history_window(r); }
+    return changed;
+  }
+
   # The two spacers stand in for complete ranges of unmounted bubbles.
   # The parent supplies one gap between each spacer and its neighbor.
   proc spacer(length_) {
@@ -193,6 +214,7 @@
     var i = start;
     while i < end {
       bubble(history_row[mbase + i], ps, pn);
+      mnode[mbase + i] = made;
       i = i + 1;
     }
     if end < mcount {
