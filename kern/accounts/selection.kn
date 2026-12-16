@@ -58,6 +58,11 @@
     return flush();
   }
 
+  proc choice_command(size) {
+    if size!=pf[3] || cmpbytes(arena,pf[2],source_key,0,size)!=0 { return 0; }
+    return 1;
+  }
+
   proc choice_target() {
     try let n=arg(11,source_key) else { fail("Invalid provider"); }
     let row=named_profile(n);
@@ -69,7 +74,7 @@
     }
     load_profile(row);
     try let size=arg(13,source_key) else { fail("Invalid harness"); }
-    if versions_meta[row]!=number_arg(12) || size!=pf[3] || cmpbytes(arena,pf[2],source_key,0,size)!=0 {
+    if versions_meta[row]!=number_arg(12) || choice_command(size)==0 {
       fail("Provider changed. Reopen settings to see the latest values.");
     }
     return row;

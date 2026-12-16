@@ -5,9 +5,6 @@ import subprocess
 from host import Display, HERE, Workspace
 
 
-COMMAND = {1: "claude", 2: "codex"}
-
-
 @dataclass(frozen=True)
 class Harness:
     scene: Workspace

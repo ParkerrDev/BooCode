@@ -3,13 +3,11 @@ from contextlib import ExitStack, contextmanager
 import struct
 import subprocess
 
-from harness import COMMAND
 import handoff
 from delivery_editor import editors
 from host import Display, HERE, Workspace, deadline
 
 TOOL = HERE / "build/picker"
-PICKER_COMMAND = {**COMMAND, 4: "opencode"}
 
 
 def provider(octets):
@@ -131,12 +129,14 @@ class Picker(Display):
     def apply(self, state, args, session=None):
         version, profile, action, last, revision, next_version, mode, *fields = args
         counts, octets = fields[:5], fields[5:]
-        if (action not in (1, 2, 3) or mode not in PICKER_COMMAND or not -1 <= profile < 2**63 or
+        if (type(action) is not int or action not in (1, 2, 3) or
+                type(mode) is not int or not 0 <= mode <= 9 or
+                type(profile) is not int or not -1 <= profile < 2**63 or
                 len(counts) != 5 or not all(type(i) is int and 0 <= i < 2**63 for i in counts) or
                 not all(type(i) is int and 0 <= i < 2**63 for i in (version, last, revision, next_version))):
             raise ValueError("Invalid provider choice.")
         request = (self.thread, self.project, version, self.current, profile, action, last,
-                   revision, provider(octets), next_version, PICKER_COMMAND[mode], *counts, *self.threads)
+                   revision, provider(octets), next_version, mode, *counts, *self.threads)
         with ExitStack() as cleanup:
             with staged(self.scene.directory, request, session) as (dest, preview):
                 if (action == 2) != (dest != self.thread):

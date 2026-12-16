@@ -12,6 +12,12 @@ def source():
     task = runpy.run_path(str(HERE.parent / "accounts/build.py"))["source"](picker=True)
     hooks = [
         ("  var dir_n;", "  var picker_mode;\n  var picker_private;"),
+        ("    if size!=pf[3] || cmpbytes(arena,pf[2],source_key,0,size)!=0 { return 0; }",
+         """    if picker_mode==2 && size==1 && source_key[0]>=48 && source_key[0]<=57 {
+      let mode=transfer_mode();
+      if mode>0 && source_key[0]==48+mode { return 1; }
+      return 0;
+    }"""),
         ("  proc choice_commit(t,thread,version,dest) {", (HERE / "picker_store.kn").read_text()),
         ("    if save==0 { return choice_display(thread,project,version,a,current,action,last,context); }",
          """    if picker_mode==3 {

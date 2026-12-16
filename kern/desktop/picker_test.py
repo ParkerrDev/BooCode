@@ -332,6 +332,11 @@ def proof(root):
         state = w.handover()
         with closing(Picker(scene, opening)) as page:
             choice = review(page, "Codex", "Hand off to Codex on a new branch", "Hand off")
+            for mode in (0, 1, 3, 4, 9):
+                changed = list(choice)
+                changed[6] = mode
+                with refused(scene, w, "changed elsewhere"):
+                    page.apply(state, changed)
             for i in range(7, 12):
                 changed = list(choice)
                 changed[i] += 1

@@ -822,6 +822,9 @@ name as decimal bytes. Only the confirmed choice emits `assign-provider`.
   identify an exact preset, the pending sender and a lean launch.
 - `picker-assign` takes the arguments of `assign`, the four preview
   counts, the selected lean bit, then one to four pane IDs in saved order.
+  The desktop sends a single mode digit in the command slot. The writer
+  checks it against the locked profile using the same rule as the preview.
+  Existing callers can still pass the command name.
   The [native writer](picker_store.kn) checks these values, the thread,
   history and both profile versions under the exclusive lock. A fork
   updates its pane in the same KTL1 frame.
