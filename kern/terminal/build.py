@@ -103,7 +103,7 @@ def program():
     # Validate the profile arguments without retaining the launcher offsets.
     calls = change(calls, "      profile_first[r]=a;\n", "")
     archive = HERE.parent / "send"
-    fields, digest = (archive / "digest.kn").read_text().split("  proc ", 1)
+    fields, digest = runpy.run_path(str(archive / "digest_source.py"))["digest_source"]().split("  proc ", 1)
     declarations, checks = (archive / "archive.kn").read_text().split("  proc ", 1)
     project = runpy.run_path(str(HERE.parent / "projects/build.py"))
     components = {
@@ -168,7 +168,7 @@ def rewind_task(root, binary):
     branch.stage(root, Path(os.environ["KERN_TREE"]))
     plan = root / "branch.kn"
     plan.write_text(change(plan.read_text(), "    br_load();", ""))
-    fields, digest = (HERE.parent / "send/digest.kn").read_text().split("  proc ", 1)
+    fields, digest = branch.digest_source().split("  proc ", 1)
     state, guard = (HERE / "rewind_guard.kn").read_text().split("  proc ", 1)
     private = (HERE.parent / "recovery/session.kn").read_text()
     send = (HERE.parent / "send/snapshot.kn").read_text()

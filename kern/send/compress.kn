@@ -1,0 +1,85 @@
+  # Portable block operation for compilers without b3compress.
+  # The sender supplies the chaining value, counter and domain flags.
+  words b3_v[16];
+  words b3_block[16];
+  words b3_perm[112];
+  var b3_ready;
+  buf b3_tmp[64];
+
+  # Expand BLAKE3's fixed message permutation once. Each row selects
+  # the original sixteen words in the order used in that round.
+  proc b3_init() {
+    b3_perm[16]=2; b3_perm[17]=6; b3_perm[18]=3; b3_perm[19]=10;
+    b3_perm[20]=7; b3_perm[21]=0; b3_perm[22]=4; b3_perm[23]=13;
+    b3_perm[24]=1; b3_perm[25]=11; b3_perm[26]=12; b3_perm[27]=5;
+    b3_perm[28]=9; b3_perm[29]=14; b3_perm[30]=15; b3_perm[31]=8;
+    var i=0;
+    while i<16 { b3_perm[i]=i; i=i+1; }
+    var base=32;
+    while base<112 {
+      i=0;
+      while i<16 {
+        b3_perm[base+i]=b3_perm[base-16+b3_perm[16+i]];
+        i=i+1;
+      }
+      base=base+16;
+    }
+    b3_ready=1;
+    return 0;
+  }
+
+  # Work on four distinct state words. Mask each sum to 32 bits and
+  # rotate the XOR results right by 16, 12, 8 and 7 bits respectively.
+  proc b3_mix(a,b,c,d,j) {
+    let a1=bit(b3_v[a]+b3_v[b]+b3_block[b3_perm[j]],4294967295);
+    let r16=i64(bxor(u64(b3_v[d]),u64(a1)));
+    let d1=shr(r16,16)+shl(bit(r16,65535),16);
+    let c1=bit(b3_v[c]+d1,4294967295);
+    let r12=i64(bxor(u64(b3_v[b]),u64(c1)));
+    let b1=shr(r12,12)+shl(bit(r12,4095),20);
+    let a2=bit(a1+b1+b3_block[b3_perm[j+1]],4294967295);
+    let r8=i64(bxor(u64(d1),u64(a2)));
+    let d2=shr(r8,8)+shl(bit(r8,255),24);
+    let c2=bit(c1+d2,4294967295);
+    let r7=i64(bxor(u64(b1),u64(c2)));
+    b3_v[a]=a2; b3_v[d]=d2; b3_v[c]=c2;
+    b3_v[b]=shr(r7,7)+shl(bit(r7,127),25);
+    return 0;
+  }
+
+  proc b3_portable(b3_off,b3_width,b3_parent) {
+    if b3_width<1 || b3_width>64 { return 1; }
+    if b3_ready==0 { b3_init(); }
+    if b3_parent==1 { copybytes(b3_tmp,0,b3_tree,b3_off,b3_width); }
+    else { copybytes(b3_tmp,0,arena,b3_off,b3_width); }
+    var i=b3_width;
+    while i<64 { b3_tmp[i]=0; i=i+1; }
+    i=0;
+    while i<16 { b3_block[i]=load32(b3_tmp,i*4); i=i+1; }
+    i=0;
+    while i<8 { b3_v[i]=load32(b3_state,i*4); i=i+1; }
+    b3_v[8]=1779033703; b3_v[9]=3144134277;
+    b3_v[10]=1013904242; b3_v[11]=2773480762;
+    b3_v[12]=load32(b3_state,32);
+    b3_v[13]=load32(b3_state,36);
+    b3_v[14]=b3_width;
+    b3_v[15]=load32(b3_state,40);
+    var round=0;
+    while round<112 {
+      b3_mix(0,4,8,12,round);
+      b3_mix(1,5,9,13,round+2);
+      b3_mix(2,6,10,14,round+4);
+      b3_mix(3,7,11,15,round+6);
+      b3_mix(0,5,10,15,round+8);
+      b3_mix(1,6,11,12,round+10);
+      b3_mix(2,7,8,13,round+12);
+      b3_mix(3,4,9,14,round+14);
+      round=round+16;
+    }
+    i=0;
+    while i<8 {
+      store32(b3_state,i*4,i64(bxor(u64(b3_v[i]),u64(b3_v[i+8]))));
+      i=i+1;
+    }
+    return 0;
+  }

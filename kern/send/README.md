@@ -632,9 +632,14 @@ It also regenerates 34 [digest vectors](reference/digests.out) from
 one byte through 131,288 bytes. Without `--rust`, the send check uses
 the frozen vectors and skips the fresh Rust target comparison.
 
-The [native BLAKE3 implementation](digest.kn) prepares the seven
-message word orders once per process. Each compression reads the
-original block through those orders. The vectors check short inputs
+The [Slop BLAKE3 implementation](digest.kn) assigns the block flags
+and chunk numbers and reduces adjacent chaining values in place.
+It carries an odd leaf to the next level. The [build helper](digest_source.py)
+checks whether the target compiler accepts `b3compress` for one block of
+at most 64 bytes. If the compiler reports that operation as unknown,
+the sender, store, Rewind and sync builds use [portable Metal compression](compress.kn).
+Other compiler errors stop the build. Both paths zero-pad partial blocks
+and share the same chunk and tree logic. The vectors check short inputs
 after a large tree, partial blocks, odd leaf counts and both sides of
 the 128 KiB boundary. The private receipt format stays unchanged.
 

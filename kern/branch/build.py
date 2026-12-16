@@ -1,6 +1,7 @@
 """Build the native store with branch commands, or just the read-only planner."""
 import argparse
 import os
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,6 +10,10 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 CORE = HERE.parent / "core"
 STORE = HERE.parent / "store" / "store.kn"
+
+
+def digest_source():
+    return runpy.run_path(str(HERE.parent / "send/digest_source.py"))["digest_source"]()
 
 
 def stage(root, tree):
@@ -134,7 +139,8 @@ def build(root, output, planner=False):
         declarations = []
         shutil.copyfile(send / "archive_link.kn", root / "archive_link.kn")
         for part in ("digest.kn", "ledger.kn", "archive.kn", "archive_store.kn", "picked.kn"):
-            fields, procs = (send / part).read_text().split("  proc ", 1)
+            content = digest_source() if part == "digest.kn" else (send / part).read_text()
+            fields, procs = content.split("  proc ", 1)
             declarations.append(fields)
             (root / part).write_text("  proc " + procs)
         (root / "send_state.kn").write_text("".join(declarations))

@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,8 @@ def source(*, arm=False):
     controller = (HERE / "controller.kn").read_text()
     prefix, _ = split(controller, "  proc main()")
     data, actions = split(prefix, "  proc offset(r)")
-    digest_fields, digest = (HERE / "digest.kn").read_text().split("  proc ", 1)
+    blocks = runpy.run_path(str(HERE / "digest_source.py"))
+    digest_fields, digest = blocks["digest_source"](arm=arm).split("  proc ", 1)
     bridge_fields, bridge = (HERE / "bridge.kn").read_text().split("  proc ", 1)
     live, receipts = split((HERE / "durable.kn").read_text(), "  proc receipt()")
     return "".join([scoped(data), globals_, (HERE / "state.kn").read_text(),

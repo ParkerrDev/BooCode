@@ -70,8 +70,8 @@ def source():
     if pair_active==1 { pair_start=start; pair_size=n; return 0; }
     return publish_frame(start,n);""")
     headers = runpy.run_path(str(HERE.parent / "projects/build.py"))["header_source"]()
-    digest = (HERE.parent / "send/digest.kn").read_text()
-    digest = once(digest, "b3_tree[1032]", "b3_tree[8192]")
+    digest = runpy.run_path(str(HERE.parent / "send/digest_source.py"))["digest_source"]()
+    digest = once(digest, "b3_tree[4128]", "b3_tree[32768]")
     digest = once(digest, "n>131288", "n>1048576")
     digest_fields, digest_code = digest.split("  proc ", 1)
     return "\n".join(['include "text/props/white_space.kn"', constants, layout, "task(1) {",
