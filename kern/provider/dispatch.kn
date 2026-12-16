@@ -1,0 +1,179 @@
+# Run a request through the runner P3's `execute` picks.
+#
+# This ports the choice `execute` in src/provider.rs makes between
+# `codex::communicate`, `grok::communicate` and every other path:
+# `codex::active` with `known_options` in src/provider/codex.rs and
+# `grok::options` in src/provider/grok.rs. Usage:
+#
+#   dispatch [OPTIONS] PROGRAM ARGS... < PROMPT
+#
+# OPTIONS are the launch options launch.kn reads. A watched turn whose
+# profile is exactly `codex exec --skip-git-repo-check --sandbox
+# workspace-write`, an optional `--model M`, at most two `-c` settings of
+# reasoning effort or service tier and a final `-` runs on codex; one whose
+# profile is `grok --prompt-file /dev/stdin` with an optional `--model M`
+# and then an optional `--reasoning-effort E` runs on grok; every other
+# request runs on claude, which also handles the brainshell. The runner is
+# the file of that name in the dispatcher's own folder. It gets the same
+# arguments, streams, environment and folder, and the dispatcher exits as
+# it does. A spawn spec cannot hold an empty argument, so an option whose
+# value is empty is passed as --NAME= instead, which launch.kn reads the
+# same way.
+
+task {
+  # One argument, the spawn spec, the runner's path and the profile's
+  # arguments as each was compared.
+  buf a[131072];
+  buf spec[16777216];
+  buf tmp[64];
+  words ids[4];
+  # 1 at an option whose first value is an empty argument.
+  buf inline[65536];
+  var first;
+  var watched;
+
+  # Whether argument i is the literal `which` names.
+  proc arg_is(i, which) {
+    if i >= argc() { return 0; }
+    try let n = arg(i, a) else { fail("an argument exceeds 128 KiB"); }
+    var m = 0;
+    if which == 1 { m = put(tmp, 0, "codex"); }
+    if which == 2 { m = put(tmp, 0, "exec"); }
+    if which == 3 { m = put(tmp, 0, "--skip-git-repo-check"); }
+    if which == 4 { m = put(tmp, 0, "--sandbox"); }
+    if which == 5 { m = put(tmp, 0, "workspace-write"); }
+    if which == 6 { m = put(tmp, 0, "--model"); }
+    if which == 7 { m = put(tmp, 0, "-"); }
+    if which == 8 { m = put(tmp, 0, "-c"); }
+    if which == 9 { m = put(tmp, 0, "grok"); }
+    if which == 10 { m = put(tmp, 0, "--prompt-file"); }
+    if which == 11 { m = put(tmp, 0, "/dev/stdin"); }
+    if which == 12 { m = put(tmp, 0, "--reasoning-effort"); }
+    if n == m && cmpbytes(a, 0, tmp, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  # Whether argument i starts with "model_reasoning_effort=" or
+  # "service_tier=".
+  proc setting(i) {
+    try let n = arg(i, a) else { fail("an argument exceeds 128 KiB"); }
+    let m = put(tmp, 0, "model_reasoning_effort=");
+    if n >= m && cmpbytes(a, 0, tmp, 0, m) == 0 { return 1; }
+    let t = put(tmp, 0, "service_tier=");
+    if n >= t && cmpbytes(a, 0, tmp, 0, t) == 0 { return 1; }
+    return 0;
+  }
+
+  # Skip the launch options; the program's index is kept in `first`, and
+  # whether the turn is watched in `watched`.
+  proc options() {
+    let argn = argc();
+    var i = 1;
+    while i < argn {
+      try let n = arg(i, a) else { fail("an argument exceeds 128 KiB"); }
+      if n < 2 || a[0] != 45 || a[1] != 45 {
+        first = i;
+        return 0;
+      }
+      if n == 2 {
+        first = i + 1;
+        return 0;
+      }
+      let eq = findbyte(a, 0, n, 61);
+      var values = -1;
+      if is(a, eq, "--delegated") || is(a, eq, "--lean") { values = 0; }
+      if is(a, eq, "--root") || is(a, eq, "--home") || is(a, eq, "--name") { values = 1; }
+      if is(a, eq, "--turn") || is(a, eq, "--prompt") || is(a, eq, "--session") { values = 1; }
+      if is(a, eq, "--thread") {
+        values = 1;
+        watched = 1;
+      }
+      if is(a, eq, "--file") { values = 2; }
+      if values < 0 { fail("an unknown launch option"); }
+      if eq < n { values = values - 1; }
+      if i >= len(inline) { fail("more than 65,535 launch arguments"); }
+      if eq == n && values > 0 && i + 1 < argn {
+        try let v = arg(i + 1, a) else { fail("an argument exceeds 128 KiB"); }
+        if v == 0 { inline[i] = 1; }
+      }
+      i = i + 1 + values;
+    }
+    first = i;
+    return 0;
+  }
+
+  # codex::active: the four fixed arguments, then known_options.
+  proc codex() {
+    if watched == 0 || arg_is(first, 1) == 0 { return 0; }
+    let p = first + 1;
+    if arg_is(p, 2) == 0 || arg_is(p + 1, 3) == 0 || arg_is(p + 2, 4) == 0 || arg_is(p + 3, 5) == 0 { return 0; }
+    var rest = p + 4;
+    let argn = argc();
+    if argn - rest >= 2 && arg_is(rest, 6) == 1 { rest = rest + 2; }
+    if argn - rest < 1 || arg_is(argn - 1, 7) == 0 { return 0; }
+    let pairs = argn - 1 - rest;
+    if pairs > 4 || pairs % 2 == 1 { return 0; }
+    var k = rest;
+    while k < argn - 1 {
+      if arg_is(k, 8) == 0 || setting(k + 1) == 0 { return 0; }
+      k = k + 2;
+    }
+    return 1;
+  }
+
+  # grok::options: the prompt file, then nothing, a model, or a model and
+  # a reasoning effort.
+  proc grok() {
+    if watched == 0 || arg_is(first, 9) == 0 { return 0; }
+    let p = first + 1;
+    if arg_is(p, 10) == 0 || arg_is(p + 1, 11) == 0 { return 0; }
+    let left = argc() - p - 2;
+    if left == 0 { return 1; }
+    if left == 2 && arg_is(p + 2, 6) == 1 { return 1; }
+    if left == 4 && arg_is(p + 2, 6) == 1 && arg_is(p + 4, 12) == 1 { return 1; }
+    return 0;
+  }
+
+  proc main() {
+    options();
+    if first >= argc() { fail("usage: dispatch [OPTIONS] [--] PROGRAM [ARGS...] < PROMPT"); }
+    try let own = arg(0, a) else { fail("the dispatcher's path exceeds 128 KiB"); }
+    var slash = -1;
+    var i = 0;
+    while i < own {
+      if a[i] == 47 { slash = i; }
+      i = i + 1;
+    }
+    if slash < 0 { fail("run the dispatcher by a path, so that its runners are found beside it"); }
+    copybytes(spec, 0, a, 0, slash + 1);
+    var at = slash + 1;
+    if codex() == 1 {
+      at = put(spec, at, "codex");
+    } else {
+      if grok() == 1 { at = put(spec, at, "grok"); } else { at = put(spec, at, "claude"); }
+    }
+    spec[at] = 0;
+    at = at + 1;
+    let argn = argc();
+    var k = 1;
+    while k < argn {
+      try let n = arg(k, a) else { fail("an argument exceeds 128 KiB"); }
+      if n == 0 { fail("empty arguments cannot be passed to spawn yet"); }
+      if at + n + 2 > len(spec) { fail("the arguments exceed 16 MiB"); }
+      copybytes(spec, at, a, 0, n);
+      at = at + n;
+      if k < first && inline[k] == 1 {
+        spec[at] = 61;
+        at = at + 1;
+        k = k + 1;
+      }
+      spec[at] = 0;
+      at = at + 1;
+      k = k + 1;
+    }
+    try let pid = spawn(spec, at, 42, ids) else { fail("the runner could not start"); }
+    try let status = reap(pid, 1) else { fail("could not reap the runner"); }
+    if status >= 256 { return 128 + status - 256; }
+    return status;
+  }
+}

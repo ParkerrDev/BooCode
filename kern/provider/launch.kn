@@ -24,6 +24,9 @@
   #   --session S       the structured shell session the turn resumes
   #   --                the end of the options
   #
+  # An option with a value can also be given as --NAME=VALUE, which is how
+  # an empty value passes through a spawn spec (see dispatch.kn); for
+  # --file, VALUE is the name.
   # Roots, the name, file names, the turn and the session must be UTF-8,
   # as Rust's strings are.
 
@@ -38,6 +41,24 @@
     l_used = l_used + n;
     l_msg_n = n;
     return at;
+  }
+
+  # The value after the `=` of the option in l_arg, copied to l_opts as
+  # l_value copies one.
+  proc l_inline() {
+    let n = l_arg_n - l_eq - 1;
+    if l_used + n > len(l_opts) { fail("the launch options exceed 1 MiB"); }
+    copybytes(l_opts, l_used, l_arg, l_eq + 1, n);
+    let at = l_used;
+    l_used = l_used + n;
+    l_msg_n = n;
+    return at;
+  }
+
+  # The option's first value: after its `=`, or the next argument.
+  proc l_first(i, argn) {
+    if l_eq >= 0 { return l_inline(); }
+    return l_value(i + 1, argn);
   }
 
   # 1 when the n bytes at `at` in l_opts are UTF-8.
@@ -60,7 +81,7 @@
   # One option with a value, named by the argument in l_arg: 1 root,
   # 2 thread, 3 home, 4 name, 8 turn, 9 prompt, 10 session.
   proc l_option(which, i, argn) {
-    let at = l_value(i + 1, argn);
+    let at = l_first(i, argn);
     let n = l_msg_n;
     if which == 1 {
       if l_roots == 256 { fail("at most 256 project folders"); }
@@ -106,18 +127,20 @@
   }
 
   # An attached file: its name and the path of its bytes, the values of the
-  # option at i.
+  # option at i. The path's index is returned.
   proc l_attach(i, argn) {
     if l_files == 256 { fail("at most 256 attached files"); }
-    let at = l_value(i + 1, argn);
+    let at = l_first(i, argn);
     if l_utf8(at, l_msg_n) == 0 { fail("an attached file's name must be UTF-8"); }
     l_file_at[l_files] = at;
     l_file_n[l_files] = l_msg_n;
-    l_src_at[l_files] = l_value(i + 2, argn);
+    var path = i + 2;
+    if l_eq >= 0 { path = i + 1; }
+    l_src_at[l_files] = l_value(path, argn);
     l_src_n[l_files] = l_msg_n;
     if l_msg_n == 0 || l_msg_n > 4095 { fail("an attached file's path must hold 1 to 4095 bytes"); }
     l_files = l_files + 1;
-    return 0;
+    return path;
   }
 
   # Read the launch options. The index of the program's argument is
@@ -129,22 +152,24 @@
       try let n = arg(i, l_arg) else { fail("an argument exceeds 128 KiB"); }
       if n < 2 || l_arg[0] != 45 || l_arg[1] != 45 { return i; }
       if n == 2 { return i + 1; }
+      l_arg_n = n;
+      l_eq = findbyte(l_arg, 0, n, 61);
+      var name = n;
+      if l_eq < n { name = l_eq; } else { l_eq = -1; }
       var which = 0;
-      if is(l_arg, n, "--root") { which = 1; }
-      if is(l_arg, n, "--thread") { which = 2; }
-      if is(l_arg, n, "--home") { which = 3; }
-      if is(l_arg, n, "--name") { which = 4; }
-      if is(l_arg, n, "--delegated") { which = 5; }
-      if is(l_arg, n, "--file") { which = 6; }
-      if is(l_arg, n, "--lean") { which = 7; }
-      if is(l_arg, n, "--turn") { which = 8; }
-      if is(l_arg, n, "--prompt") { which = 9; }
-      if is(l_arg, n, "--session") { which = 10; }
+      if is(l_arg, name, "--root") { which = 1; }
+      if is(l_arg, name, "--thread") { which = 2; }
+      if is(l_arg, name, "--home") { which = 3; }
+      if is(l_arg, name, "--name") { which = 4; }
+      if is(l_arg, name, "--delegated") { which = 5; }
+      if is(l_arg, name, "--file") { which = 6; }
+      if is(l_arg, name, "--lean") { which = 7; }
+      if is(l_arg, name, "--turn") { which = 8; }
+      if is(l_arg, name, "--prompt") { which = 9; }
+      if is(l_arg, name, "--session") { which = 10; }
       if which == 0 { fail("an unknown launch option"); }
-      if which == 6 {
-        l_attach(i, argn);
-        i = i + 3;
-      }
+      if l_eq >= 0 && (which == 5 || which == 7) { fail("--delegated and --lean take no value"); }
+      if which == 6 { i = l_attach(i, argn) + 1; }
       if which == 7 {
         if l_lean == 1 { fail("--lean is given twice"); }
         l_lean = 1;
@@ -157,6 +182,7 @@
       if which < 5 || which > 7 {
         l_option(which, i, argn);
         i = i + 2;
+        if l_eq >= 0 { i = i - 1; }
       }
     }
     return i;

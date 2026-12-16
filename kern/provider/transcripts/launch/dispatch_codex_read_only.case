@@ -1,0 +1,13 @@
+{
+ "command": "codex",
+ "args": [
+  "exec",
+  "--skip-git-repo-check",
+  "--sandbox",
+  "read-only",
+  "-"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ]
+}

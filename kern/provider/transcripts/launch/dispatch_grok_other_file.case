@@ -1,0 +1,10 @@
+{
+ "command": "grok",
+ "args": [
+  "--prompt-file",
+  "/dev/fd/0"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ]
+}

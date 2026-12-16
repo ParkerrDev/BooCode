@@ -398,6 +398,41 @@ def shells():
     shell("shell_root_bad", ["@BASE@/link"], events=[START, RESULT])
 
 
+def dispatched():
+    """Profiles at the edges of the shapes execute runs on Codex's app
+    server and Grok's stdio agent; every other one runs as text."""
+    fixed = CODEX_ARGS[:4]
+    effort, tier = "model_reasoning_effort=high", "service_tier=fast"
+    for name, args in [
+        ("codex_model", fixed + ["--model", "m", "-"]),
+        ("codex_settings", fixed + ["--model", "m", "-c", effort, "-c", tier, "-"]),
+        ("codex_tier_only", fixed + ["-c", tier, "-"]),
+        ("codex_effort_prefix", fixed + ["-c", "model_reasoning_effort=", "-"]),
+        ("codex_three_settings", fixed + ["-c", effort, "-c", tier, "-c", effort, "-"]),
+        ("codex_other_setting", fixed + ["-c", "model=x", "-"]),
+        ("codex_odd_setting", fixed + ["-c", "-"]),
+        ("codex_model_twice", fixed + ["--model", "a", "--model", "b", "-"]),
+        ("codex_model_alone", fixed + ["--model", "-"]),
+        ("codex_no_dash", fixed + ["--model", "m"]),
+        ("codex_fixed_only", fixed),
+        ("codex_settings_first", fixed + ["-c", effort, "--model", "m", "-"]),
+        ("codex_read_only", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"]),
+    ]:
+        case("dispatch_" + name, [A], {"command": "codex", "args": args})
+    case("dispatch_codex_path", [A], {"command": "@BASE@/bin/codex", "args": CODEX_ARGS})
+    for name, args in [
+        ("grok_model", GROK_ARGS + ["--model", "m"]),
+        ("grok_model_effort", GROK_ARGS + ["--model", "m", "--reasoning-effort", "high"]),
+        ("grok_effort_only", GROK_ARGS + ["--reasoning-effort", "high"]),
+        ("grok_effort_first", GROK_ARGS + ["--reasoning-effort", "high", "--model", "m"]),
+        ("grok_extra", GROK_ARGS + ["--model", "m", "--reasoning-effort", "high", "x"]),
+        ("grok_model_alone", GROK_ARGS + ["--model"]),
+        ("grok_other_file", ["--prompt-file", "/dev/fd/0"]),
+    ]:
+        case("dispatch_" + name, [A], {"command": "grok", "args": args})
+    case("dispatch_grok_unwatched", [A], {"command": "grok", "args": GROK_ARGS}, watch=False)
+
+
 def main():
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
@@ -409,6 +444,7 @@ def main():
     files()
     lean()
     shells()
+    dispatched()
 
 
 if __name__ == "__main__":

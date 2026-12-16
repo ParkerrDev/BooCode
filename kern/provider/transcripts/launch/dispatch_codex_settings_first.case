@@ -1,0 +1,17 @@
+{
+ "command": "codex",
+ "args": [
+  "exec",
+  "--skip-git-repo-check",
+  "--sandbox",
+  "workspace-write",
+  "-c",
+  "model_reasoning_effort=high",
+  "--model",
+  "m",
+  "-"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ]
+}

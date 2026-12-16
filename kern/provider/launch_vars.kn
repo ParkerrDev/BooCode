@@ -50,6 +50,9 @@
   var l_man_n;
   var l_imgs_n;
   var l_used;
+  # The current option's length and the index of its `=`, or -1.
+  var l_arg_n;
+  var l_eq;
   var l_roots;
   var l_thread;
   var l_thread_at;

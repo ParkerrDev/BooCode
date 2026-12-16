@@ -4,7 +4,7 @@ with the reference the Rust code produced (see src/provider/kern_reference.rs).
 
 Usage: compare.py [--codex | --grok | --plain] RUNNER [NAME...]
        compare.py --limit RUNNER CODEX_RUNNER [NAME...]
-       compare.py --launch RUNNER CODEX_RUNNER GROK_RUNNER [NAME...]
+       compare.py --launch DISPATCH [NAME...]
        compare.py --serde CHECKER
 
 Set KERN_PROVIDER_SEEDS to a list of chunking seeds (default "a b c"):
@@ -38,8 +38,8 @@ the hour, as the reference records it after a real one.
 
 With --launch the requests under transcripts/launch run in a fresh folder
 laid out as src/provider/kern_reference/launch.rs lays it out, with only
-the environment it gives, under the runner P3 would pick for them. The
-programs are fake/launch, whose report of how each started is appended to
+the environment it gives, through DISPATCH (dispatch.kn), which starts the
+runner P3 would pick from its own folder. The programs are fake/launch, whose report of how each started is appended to
 the events, then what is left in BASE/tmp, with the folder written as @BASE@
 and the random part of a turn's file folder as XXXXXX. Attached files are
 written under BASE/src and given to the runner with --file.
@@ -247,17 +247,13 @@ def environment(base, case):
     return env
 
 
-def launch_command(runners, case, base):
-    """The runner P3 would pick and the options that describe the request."""
+def launch_command(dispatch, case, base):
+    """The dispatcher, which picks the runner P3 would, and the options
+    that describe the request."""
     at = lambda text: text.replace("@BASE@", base)
     watched = case.get("watch", True)
     command, args = case.get("command", "plain"), case.get("args", [])
-    runner = runners[0]
-    if watched and command == "codex" and args[:4] == CODEX_ARGS[:4] and args[-1:] == ["-"]:
-        runner = runners[1]
-    if watched and command == "grok" and args[:2] == ["--prompt-file", "/dev/stdin"]:
-        runner = runners[2]
-    cmd = [runner]
+    cmd = [dispatch]
     for root in case.get("roots", []):
         cmd += ["--root", at(root)]
     if watched:
@@ -278,7 +274,7 @@ def launch_command(runners, case, base):
         cmd += ["--turn", "turn", "--prompt", own]
         if "session" in case and "scope" not in case:
             cmd += ["--session", case["session"]]
-    return cmd + [command] + args
+    return cmd + [at(command)] + [at(arg) for arg in args]
 
 
 def sources(base, i, item):
@@ -307,7 +303,7 @@ def left(base):
     return [json.dumps({"left": sorted(found)}, separators=(",", ":"), ensure_ascii=False).encode()]
 
 
-def run_launch(runners, name):
+def run_launch(dispatch, name):
     path = os.path.join(here, "transcripts", "launch", name + ".case")
     with open(path, encoding="utf-8") as f:
         case = json.load(f)
@@ -318,7 +314,7 @@ def run_launch(runners, name):
         shutil.copy(path, os.path.join(base, "case.json"))
         for folder in case.get("mkdir", []):
             os.makedirs(os.path.join(base, folder))
-        got = subprocess.run(launch_command(runners, case, base), input=prompt, env=environment(base, case),
+        got = subprocess.run(launch_command(dispatch, case, base), input=prompt, env=environment(base, case),
                              capture_output=True, timeout=300)
         report = os.path.join(base, "report.jsonl")
         lines = [digest(line) if len(line) > LONG else line for line in joined(got.stdout.split(b"\n"))[:-1]]
@@ -419,7 +415,7 @@ def main():
         argv = [(argv[1], argv[2])] + argv[3:]
     if argv and argv[0] == "--launch":
         launch = True
-        argv = [(argv[1], argv[2], argv[3])] + argv[4:]
+        argv = argv[1:]
     runner = argv[0]
     folder = os.path.join(here, "transcripts", "codex" if codex else "grok" if grok else "")
     extension = ".jsonl"

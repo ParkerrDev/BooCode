@@ -45,7 +45,9 @@ for runner in claude codex; do
   "$KERN" build "$build/${runner}_limit.kn" --io --spawn --files -o "$build/${runner}_limit"
 done
 python3 "$here/compare.py" --limit "$build/claude_limit" "$build/codex_limit"
-python3 "$here/compare.py" --launch "$build/claude" "$build/codex" "$build/grok"
+rm -f "$build/dispatch"
+"$KERN" build "$here/dispatch.kn" --io --spawn -o "$build/dispatch"
+python3 "$here/compare.py" --launch "$build/dispatch"
 # Every run, refused ones included, must have stopped its provider.
 if pgrep -f "^python3 $here/fake/" >/dev/null; then
   echo "a fake provider outlived its run" >&2
