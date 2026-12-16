@@ -1,0 +1,15 @@
+{
+ "args": [
+  "exec",
+  "--skip-git-repo-check",
+  "--sandbox",
+  "workspace-write",
+  "--model",
+  "m",
+  "-c",
+  "model_reasoning_effort=\"high\"",
+  "-c",
+  "service_tier=fast",
+  "-"
+ ]
+}

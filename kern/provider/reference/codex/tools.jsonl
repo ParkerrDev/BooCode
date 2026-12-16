@@ -1,0 +1,96 @@
+{"event":"tool","name":"Read","state":"running","detail":"file.txt","id":"c1"}
+{"event":"tool","name":"Read","state":"completed","detail":"file.txt","elapsed":12,"id":"c1"}
+{"event":"tool","name":"List files","state":"running","detail":"","id":"c2"}
+{"event":"tool","name":"List files","state":"completed","detail":"","id":"c2"}
+{"event":"tool","name":"Search","state":"running","detail":"y.rs","id":"c3"}
+{"event":"tool","name":"Search","state":"failed","detail":"y.rs · Exit 2","elapsed":4294967295,"id":"c3"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c4"}
+{"event":"tool","name":"Shell","state":"completed","detail":"Exit 0","id":"c4"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c5"}
+{"event":"tool","name":"Shell","state":"failed","detail":"Exit 1","id":"c5"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c6"}
+{"event":"tool","name":"Shell","state":"failed","detail":"Exit -1","id":"c6"}
+{"event":"tool","name":"Read","state":"running","detail":"","id":"c7"}
+{"event":"tool","name":"Read","state":"interrupted","detail":"","id":"c7"}
+{"event":"tool","name":"Read","state":"running","detail":"","id":"c8"}
+{"event":"tool","name":"Read","state":"completed","detail":"","id":"c8"}
+{"event":"tool","name":"Read","state":"running","detail":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","id":"c9"}
+{"event":"tool","name":"Read","state":"declined","detail":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","id":"c9"}
+{"event":"tool","name":"Read","state":"running","detail":"","id":"c10"}
+{"event":"tool","name":"Read","state":"completed","detail":"","id":"c10"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c11"}
+{"event":"tool","name":"Shell","state":"completed","detail":"Exit 0","id":"c11"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c12"}
+{"event":"tool","name":"Shell","state":"interrupted","detail":"","id":"c12"}
+{"event":"tool","name":"Shell","state":"running","detail":"p q r","id":"c13"}
+{"event":"tool","name":"Shell","state":"completed","detail":"p q r · Exit 0","id":"c13"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c14"}
+{"event":"tool","name":"Shell","state":"failed","detail":"Exit 0","id":"c14"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c15"}
+{"event":"tool","name":"Shell","state":"completed","detail":"Exit 0","id":"c15"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c16"}
+{"event":"tool","name":"Shell","state":"failed","detail":"Exit 0","id":"c16"}
+{"event":"tool","name":"Read","state":"running","detail":"f.txt","id":"c17"}
+{"event":"tool","name":"Read","state":"failed","detail":"f.txt · Exit 7","id":"c17"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c18"}
+{"event":"tool","name":"Shell","state":"interrupted","detail":"Exit 0","id":"c18"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c19"}
+{"event":"tool","name":"Shell","state":"interrupted","detail":"","id":"c19"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c20"}
+{"event":"tool","name":"Shell","state":"interrupted","detail":"","id":"c20"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c21"}
+{"event":"tool","name":"Shell","state":"failed","detail":"","id":"c21"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c22"}
+{"event":"tool","name":"Shell","state":"interrupted","detail":"Exit 0","id":"c22"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c23"}
+{"event":"tool","name":"Shell","state":"interrupted","detail":"Exit 0","id":"c23"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c24"}
+{"event":"tool","name":"Shell","state":"failed","detail":"","id":"c24"}
+{"event":"tool","name":"Shell","state":"running","detail":"","id":"c25"}
+{"event":"tool","name":"Shell","state":"failed","detail":"","id":"c25"}
+{"event":"tool","name":"Read","state":"running","detail":"zero.txt","id":"c26"}
+{"event":"tool","name":"Read","state":"completed","detail":"zero.txt","id":"c26"}
+{"event":"tool","name":"Create file","state":"running","detail":"new.rs","id":"f1"}
+{"event":"tool","name":"Create file","state":"completed","detail":"new.rs","id":"f1"}
+{"event":"tool","name":"Delete file","state":"running","detail":"old.rs","id":"f2"}
+{"event":"tool","name":"Delete file","state":"completed","detail":"old.rs","id":"f2"}
+{"event":"tool","name":"Edit file","state":"running","detail":"b.rs","id":"f3"}
+{"event":"tool","name":"Edit file","state":"completed","detail":"b.rs","id":"f3"}
+{"event":"tool","name":"File changes","state":"running","detail":"2 files","id":"f4"}
+{"event":"tool","name":"File changes","state":"completed","detail":"2 files","id":"f4"}
+{"event":"tool","name":"File changes","state":"running","detail":"","id":"f5"}
+{"event":"tool","name":"File changes","state":"failed","detail":"","id":"f5"}
+{"event":"tool","name":"File changes","state":"running","detail":"","id":"f6"}
+{"event":"tool","name":"File changes","state":"completed","detail":"","id":"f6"}
+{"event":"tool","name":"Edit file","state":"running","detail":"","id":"f7"}
+{"event":"tool","name":"Edit file","state":"completed","detail":"","id":"f7"}
+{"event":"tool","name":"Create file","state":"running","detail":"","id":"f8"}
+{"event":"tool","name":"Create file","state":"interrupted","detail":"","id":"f8"}
+{"event":"tool","name":"read_file","state":"running","detail":"files","id":"m1"}
+{"event":"tool","name":"read_file","state":"completed","detail":"files","id":"m1"}
+{"event":"tool","name":"MCP tool","state":"running","detail":"MCP","id":"m2"}
+{"event":"tool","name":"MCP tool","state":"failed","detail":"MCP","id":"m2"}
+{"event":"tool","name":"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt","state":"running","detail":"a.b-c_d","id":"m3"}
+{"event":"tool","name":"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt","state":"failed","detail":"a.b-c_d","id":"m3"}
+{"event":"tool","name":"lookup","state":"running","detail":"ns","id":"d1"}
+{"event":"tool","name":"lookup","state":"completed","detail":"ns","id":"d1"}
+{"event":"tool","name":"Tool","state":"running","detail":"","id":"d2"}
+{"event":"tool","name":"Tool","state":"completed","detail":"","id":"d2"}
+{"event":"tool","name":"Subagent","state":"running","detail":"spawn","id":"a1"}
+{"event":"tool","name":"Subagent","state":"completed","detail":"spawn","id":"a1"}
+{"event":"tool","name":"Subagent","state":"running","detail":"","id":"a2"}
+{"event":"tool","name":"Subagent","state":"completed","detail":"","id":"a2"}
+{"event":"tool","name":"Web search","state":"running","detail":"","id":"w1"}
+{"event":"tool","name":"Web search","state":"completed","detail":"","id":"w1"}
+{"event":"tool","name":"View image","state":"running","detail":"shot.png","id":"v1"}
+{"event":"tool","name":"View image","state":"completed","detail":"shot.png","elapsed":3,"id":"v1"}
+{"event":"tool","name":"Generate image","state":"running","detail":"","id":"g1"}
+{"event":"tool","name":"Generate image","state":"completed","detail":"","id":"g1"}
+{"event":"usage","rows":1}
+{"event":"model_usage","model":"gpt-test"}
+{"event":"confirmed","text":"Done."}
+{"event":"reply","text":"Done."}
+{"event":"sent","text":"{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}"}
+{"event":"sent","text":"{\"method\":\"initialized\"}"}
+{"event":"sent","text":"{\"id\":2,\"method\":\"thread/start\",\"params\":{\"approvalPolicy\":\"never\",\"config\":null,\"cwd\":\"@ROOT@\",\"ephemeral\":true,\"model\":null,\"sandbox\":\"workspace-write\"}}"}
+{"event":"sent","text":"{\"id\":3,\"method\":\"turn/start\",\"params\":{\"effort\":null,\"input\":[{\"text\":\"Say hello.\",\"type\":\"text\"}],\"threadId\":\"th1\"}}"}

@@ -1,0 +1,2 @@
+{"event":"error","message":"Codex could not start the requested turn"}
+{"event":"sent","text":"{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}"}

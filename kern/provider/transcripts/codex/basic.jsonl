@@ -1,0 +1,14 @@
+@read
+{"id":1,"result":{"userAgent":"codex/0.0"}}
+@read
+@read
+{"id":2,"result":{"thread":{"id":"th1"},"model":"gpt-test"}}
+@read
+{"id":3,"result":{"turn":{"id":"tu1","status":"inProgress"}}}
+{"method":"thread/tokenUsage/updated","params":{"threadId":"th1","turnId":"tu1","tokenUsage":{"last":{"inputTokens":1200},"total":{"inputTokens":1200,"cachedInputTokens":1000,"outputTokens":30,"reasoningOutputTokens":10}}}}
+{"method":"item/agentMessage/delta","params":{"threadId":"th1","turnId":"tu1","itemId":"m1","delta":"Hel"}}
+{"method":"item/agentMessage/delta","params":{"threadId":"th1","turnId":"tu1","itemId":"m1","delta":"lo"}}
+{"method":"thread/tokenUsage/updated","params":{"threadId":"th1","turnId":"tu1","tokenUsage":{"last":{"inputTokens":1500},"total":{"inputTokens":2700,"cachedInputTokens":2000,"outputTokens":60,"reasoningOutputTokens":20}}}}
+{"method":"item/completed","params":{"threadId":"th1","turnId":"tu1","item":{"type":"agentMessage","id":"m1","text":"Hello."}}}
+{"method":"turn/completed","params":{"threadId":"th1","turn":{"id":"tu1","status":"completed"}}}
+@drain

@@ -5,7 +5,10 @@
 //! `P3_KERN_REFERENCE=write` the lines replace `kern/provider/reference`;
 //! otherwise they must match it. A transcript whose case names `cancel` runs
 //! through the whole `execute` path instead, in a child test process.
-use super::{arguments, communicate, execute, native::Format};
+//! Scripts under `transcripts/codex` drive `codex::communicate` against a
+//! fake app server, and their reference also holds every request line the
+//! client sent.
+use super::{arguments, codex, communicate, execute, native::Format};
 use crate::{Output, Store, Tool, ToolState, run::Request, statistics::ModelUsage, turn::Watch};
 use serde_json::Value;
 use std::{
@@ -24,6 +27,14 @@ const LONG: usize = 4096;
 const CHILD: &str = "provider::kern_reference::cancelled_claude_run";
 /// How long to wait, in 10 ms steps, for the fake to stop and wait.
 const HANG_STEPS: u32 = 3000;
+/// The profile arguments `codex::active` accepts, with no options.
+const CODEX_ARGS: [&str; 5] = [
+    "exec",
+    "--skip-git-repo-check",
+    "--sandbox",
+    "workspace-write",
+    "-",
+];
 
 enum Field<'a> {
     Text(&'a str),
@@ -31,6 +42,8 @@ enum Field<'a> {
 }
 
 struct Case {
+    /// `claude`, or `codex` for scripts under `transcripts/codex`.
+    command: &'static str,
     args: Vec<String>,
     prompt: String,
     expand: Vec<(String, String, usize)>,
@@ -177,8 +190,13 @@ fn case(transcript: &Path) -> anyhow::Result<Case> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Null,
         Err(e) => return Err(e.into()),
     };
+    let codex = transcript
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|dir| dir == "codex");
     let args = match spec.get("args") {
         Some(list) => serde_json::from_value(list.clone())?,
+        None if codex => CODEX_ARGS.iter().map(|a| String::from(*a)).collect(),
         None => vec![String::from("-p")],
     };
     let prompt = spec
@@ -191,6 +209,7 @@ fn case(transcript: &Path) -> anyhow::Result<Case> {
         None => Vec::new(),
     };
     Ok(Case {
+        command: if codex { "codex" } else { "claude" },
         args,
         prompt: prompt.repeat(usize::try_from(times)?),
         expand,
@@ -205,8 +224,12 @@ fn request(store: &Store, thread: i64, root: &Path, case: &Case) -> anyhow::Resu
         link_pulls: false,
         lean: false,
         profile: crate::Profile {
-            name: String::from("Claude"),
-            command: String::from("claude"),
+            name: String::from(if case.command == "codex" {
+                "Codex"
+            } else {
+                "Claude"
+            }),
+            command: String::from(case.command),
             args: case.args.clone(),
             home: None,
             usage_file: None,
@@ -343,17 +366,53 @@ fn transcripts(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+/// A store with one thread for the requests to watch.
+fn store(dir: &Path) -> anyhow::Result<(Store, i64)> {
+    std::fs::write(
+        dir.join("providers.json"),
+        r#"[{"name":"Claude","command":"claude","args":["-p"]}]"#,
+    )?;
+    let store = Store::at(dir)?;
+    let thread = store.thread(1, "Claude", None)?;
+    Ok((store, thread))
+}
+
+/// Write the lines as the reference, or note where they differ from it.
+fn settle(
+    lines: &[String],
+    reference: &Path,
+    write: bool,
+    mismatched: &mut Vec<String>,
+) -> anyhow::Result<()> {
+    let mut text = lines.join("\n");
+    text.push('\n');
+    if write {
+        if let Some(dir) = reference.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(reference, text)?;
+    } else if std::fs::read_to_string(reference).ok().as_deref() != Some(text.as_str()) {
+        mismatched.push(reference.display().to_string());
+    }
+    Ok(())
+}
+
+fn writing() -> bool {
+    std::env::var_os("P3_KERN_REFERENCE").is_some_and(|v| v == "write")
+}
+
+fn named(dir: &Path, transcript: &Path) -> anyhow::Result<PathBuf> {
+    let name = transcript
+        .file_name()
+        .ok_or_else(|| anyhow::anyhow!("no file name"))?;
+    Ok(dir.join(name))
+}
+
 #[tokio::test]
 async fn claude_runs_match_the_kern_reference() -> anyhow::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("kern/provider");
-    let write = std::env::var_os("P3_KERN_REFERENCE").is_some_and(|v| v == "write");
     let dir = tempfile::tempdir()?;
-    std::fs::write(
-        dir.path().join("providers.json"),
-        r#"[{"name":"Claude","command":"claude","args":["-p"]}]"#,
-    )?;
-    let store = Store::at(dir.path())?;
-    let thread = store.thread(1, "Claude", None)?;
+    let (store, thread) = store(dir.path())?;
     let mut mismatched = Vec::new();
     for transcript in transcripts(&root.join("transcripts"))? {
         let lines = if case(&transcript)?.cancel.is_some() {
@@ -361,19 +420,93 @@ async fn claude_runs_match_the_kern_reference() -> anyhow::Result<()> {
         } else {
             replay(&root, &transcript, &store, thread).await?
         };
-        let mut text = lines.join("\n");
-        text.push('\n');
-        let name = transcript.with_extension("jsonl");
-        let name = name
-            .file_name()
-            .ok_or_else(|| anyhow::anyhow!("no file name"))?;
-        let reference = root.join("reference").join(name);
-        if write {
-            std::fs::create_dir_all(root.join("reference"))?;
-            std::fs::write(&reference, text)?;
-        } else if std::fs::read_to_string(&reference).ok().as_deref() != Some(text.as_str()) {
-            mismatched.push(reference.display().to_string());
+        let reference = named(&root.join("reference"), &transcript)?;
+        settle(&lines, &reference, writing(), &mut mismatched)?;
+    }
+    anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
+    Ok(())
+}
+
+/// The request lines the client sent, as the fake logged them, with the
+/// project folder written as `@ROOT@` so the reference does not name it.
+fn sent(log: &Path, root: &Path, lines: &mut Vec<String>) -> anyhow::Result<()> {
+    let text = match std::fs::read(log) {
+        Ok(bytes) => String::from_utf8(bytes)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let folder = serde_json::to_string(&root.display().to_string())?;
+    let folder = folder.trim_matches('"');
+    for line in text.split_terminator('\n') {
+        let line = line.replace(folder, "@ROOT@");
+        lines.push(object(&[
+            ("event", Field::Text("sent")),
+            ("text", Field::Text(&line)),
+        ])?);
+    }
+    Ok(())
+}
+
+/// Run one script the way `configured` starts Codex's app server and
+/// `codex::communicate` talks to it.
+async fn codex_replay(
+    root: &Path,
+    script: &Path,
+    (store, thread): (&Store, i64),
+    log: &Path,
+) -> anyhow::Result<Vec<String>> {
+    let case = case(script)?;
+    let req = request(store, thread, root, &case)?;
+    anyhow::ensure!(codex::active(&req), "{} is not active", script.display());
+    let ids = strings(&std::fs::read(script)?, &case);
+    if log.exists() {
+        std::fs::remove_file(log)?;
+    }
+    let mut child = Command::new(root.join("fake/codex"))
+        .arg("app-server")
+        .current_dir(root)
+        .env("FAKE_TRANSCRIPT", script)
+        .env("FAKE_LOG", log)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .process_group(0)
+        .spawn()?;
+    let (mut lines, mut failure) = (Vec::new(), None);
+    let run = codex::communicate(&req, &mut child, &case.prompt, |event| {
+        if let Err(e) = record(event, &ids, &mut lines) {
+            failure.get_or_insert(e);
         }
+    });
+    let outcome = tokio::time::timeout(Duration::from_secs(120), run)
+        .await
+        .map_err(|_| anyhow::anyhow!("{} did not finish", script.display()))?;
+    if outcome.is_err() {
+        child.start_kill()?;
+    }
+    child.wait().await?;
+    if let Some(e) = failure {
+        return Err(e);
+    }
+    lines.push(last(&outcome)?);
+    sent(log, root, &mut lines)?;
+    Ok(lines)
+}
+
+#[tokio::test]
+async fn codex_runs_match_the_kern_reference() -> anyhow::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("kern/provider")
+        .canonicalize()?;
+    let dir = tempfile::tempdir()?;
+    let (store, thread) = store(dir.path())?;
+    let log = dir.path().join("requests");
+    let mut mismatched = Vec::new();
+    for script in transcripts(&root.join("transcripts/codex"))? {
+        let lines = codex_replay(&root, &script, (&store, thread), &log).await?;
+        let reference = named(&root.join("reference/codex"), &script)?;
+        settle(&lines, &reference, writing(), &mut mismatched)?;
     }
     anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
     Ok(())

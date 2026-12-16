@@ -1,0 +1,13 @@
+{
+ "args": [
+  "exec",
+  "--skip-git-repo-check",
+  "--sandbox",
+  "workspace-write",
+  "-c",
+  "service_tier=a",
+  "-c",
+  "service_tier=b",
+  "-"
+ ]
+}
