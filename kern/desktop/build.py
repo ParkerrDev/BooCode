@@ -1,5 +1,6 @@
 """Compile the desktop task and pack its pinned static faces alongside it."""
 
+import argparse
 from hashlib import sha256
 from struct import pack, unpack
 import os
@@ -226,8 +227,10 @@ def main():
     kern = os.environ.get("KERN")
     if not kern:
         sys.exit("build.py: source ../env.sh first")
-    out = HERE / "build"
-    out.mkdir(exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=HERE / "build")
+    out = parser.parse_args().out.absolute()
+    out.mkdir(parents=True, exist_ok=True)
     names = sorted(p.name.removesuffix(".boxes.kn") for p in (HERE / "reference").glob("*.boxes.kn"))
     if "split-black" not in names or any(not re.fullmatch("[a-z0-9-]+", n) for n in names):
         raise ValueError("Invalid desktop sample names.")

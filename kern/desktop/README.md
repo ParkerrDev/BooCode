@@ -96,6 +96,12 @@ for file in kern/desktop/reference/*.kn; do cmp "$file" "$P3_KERN_REFERENCE/${fi
 bin/guard kern/desktop/check
 ```
 
+Run `bin/guard kern/desktop/check --arm-scenes` to build the desktop tasks
+in a temporary directory and compare the same 17 scenes under
+`qemu-aarch64-static`. The Python host also replays launch, delivery,
+preview, editor transfer and limits checks against the AArch64 programs.
+The check leaves the native desktop build in place and opens no window.
+
 | File | Contents |
 | --- | --- |
 | `SCENE.kn` | The sample state as forms tables: window, palette, projects, threads, providers, panes, messages |

@@ -5,6 +5,29 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 cd "$here"
+compare_desktop_scenes() {
+  local scene status=0
+  for scene in chat-black chat-light compact-black split-black edited-black tail-black previous-black next-black grid-light unequal-light clamped-light history-black tabs-black zoom-black draft-black empty-light welcome-black; do
+    python3 -B compare.py "$1" "reference/$scene.kn" "reference/$scene.boxes.kn" || status=1
+  done
+  return "$status"
+}
+
+if [[ ${1:-} == --arm-scenes ]]; then
+  work=$(mktemp -d "${TMPDIR:-/var/tmp}/p3-scenes.XXXXXXXX")
+  trap 'rm -r "$work"' EXIT
+  export KERN="$here/../arm_check.py"
+  programs="$work/desktop/build"
+  python3 -B build.py --out "$programs"
+  timeout 60s python3 -B presentation_test.py --program "$programs/outbox"
+  timeout 45s python3 -B launch_test.py "$programs/launch"
+  "$KERN" build ../watch/preview.kn --include ../watch --io --opt -o "$programs/preview-wire"
+  timeout 60s python3 -B preview_wire_test.py "$programs/preview-wire"
+  timeout 45s python3 -B transfer_test.py "$programs/transfer"
+  timeout 45s python3 -B limits_page_test.py "$programs/limits-page"
+  compare_desktop_scenes "$programs/desktop"
+  exit 0
+fi
 if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   python3 -B words.py
   python3 -B search_reference.py
@@ -29,9 +52,7 @@ python3 -B ../statistics/build.py build/statistics
 "$KERN" build ../recovery/session.kn --io --files --include "$KERN_TREE" -o build/session
 status=0
 timeout 60s python3 -B presentation_test.py || status=1
-for scene in chat-black chat-light compact-black split-black edited-black tail-black previous-black next-black grid-light unequal-light clamped-light history-black tabs-black zoom-black draft-black empty-light welcome-black; do
-  python3 compare.py build/desktop "reference/$scene.kn" "reference/$scene.boxes.kn" || status=1
-done
+compare_desktop_scenes build/desktop || status=1
 timeout 60s python3 -B font_test.py || status=1
 timeout 60s python3 -B geometry_test.py || status=1
 timeout 60s python3 -B caret_test.py || status=1
