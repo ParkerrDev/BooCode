@@ -14,6 +14,11 @@ rm -f "$build/codex"
 "$KERN" build "$build/codex.kn" --io --spawn -o "$build/codex"
 python3 "$here/compare.py" "$build/claude"
 python3 "$here/compare.py" --codex "$build/codex"
+# Every run, refused ones included, must have stopped its provider.
+if pgrep -f "^python3 $here/fake/" >/dev/null; then
+  echo "a fake provider outlived its run" >&2
+  exit 1
+fi
 
 # Command lines this runner does not handle must be refused, not run.
 refuse() {

@@ -24,7 +24,7 @@ const MAX_STRINGS: usize = 1 << 20;
 /// Longer strings are written as their length and FNV-1a hash.
 const LONG: usize = 4096;
 /// The ignored test that runs one cancelled turn.
-const CHILD: &str = "provider::kern_reference::cancelled_claude_run";
+const CHILD: &str = "provider::kern_reference::cancelled_turn";
 /// How long to wait, in 10 ms steps, for the fake to stop and wait.
 const HANG_STEPS: u32 = 3000;
 /// The profile arguments `codex::active` accepts, with no options.
@@ -309,9 +309,14 @@ async fn cancelled_run(
     if !bin.exists() {
         std::fs::create_dir_all(&bin)?;
         std::os::unix::fs::symlink(root.join("fake/claude"), bin.join("claude"))?;
+        std::os::unix::fs::symlink(root.join("fake/codex"), bin.join("codex"))?;
     }
-    let (hung, out) = (scratch.join("hung"), scratch.join("events"));
-    for stale in [&hung, &out] {
+    let (hung, out, log) = (
+        scratch.join("hung"),
+        scratch.join("events"),
+        scratch.join("cancelled requests"),
+    );
+    for stale in [&hung, &out, &log] {
         if stale.exists() {
             std::fs::remove_file(stale)?;
         }
@@ -324,6 +329,7 @@ async fn cancelled_run(
         .env("FAKE_TRANSCRIPT", transcript)
         .env("FAKE_HUNG", &hung)
         .env("KERN_REFERENCE_OUT", &out)
+        .env("FAKE_LOG", &log)
         .stdout(Stdio::null())
         .status()
         .await?;
@@ -504,7 +510,11 @@ async fn codex_runs_match_the_kern_reference() -> anyhow::Result<()> {
     let log = dir.path().join("requests");
     let mut mismatched = Vec::new();
     for script in transcripts(&root.join("transcripts/codex"))? {
-        let lines = codex_replay(&root, &script, (&store, thread), &log).await?;
+        let lines = if case(&script)?.cancel.is_some() {
+            cancelled_run(&root, &script, dir.path()).await?
+        } else {
+            codex_replay(&root, &script, (&store, thread), &log).await?
+        };
         let reference = named(&root.join("reference/codex"), &script)?;
         settle(&lines, &reference, writing(), &mut mismatched)?;
     }
@@ -512,10 +522,10 @@ async fn codex_runs_match_the_kern_reference() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// One cancelled turn through `execute`, run by `cancelled_run`.
+/// One cancelled Claude or Codex turn through `execute`, run by `cancelled_run`.
 #[test]
-#[ignore = "claude_runs_match_the_kern_reference runs it for cancelled turns"]
-fn cancelled_claude_run() -> anyhow::Result<()> {
+#[ignore = "the kern reference tests run it for cancelled turns"]
+fn cancelled_turn() -> anyhow::Result<()> {
     let var = |key| std::env::var_os(key).map(PathBuf::from);
     let (Some(transcript), Some(hung), Some(out)) = (
         var("FAKE_TRANSCRIPT"),
@@ -554,6 +564,11 @@ fn cancelled_claude_run() -> anyhow::Result<()> {
         return Err(e);
     }
     lines.push(last(&outcome)?);
+    if case.command == "codex"
+        && let Some(log) = var("FAKE_LOG")
+    {
+        sent(&log, &root, &mut lines)?;
+    }
     lines.push(String::new());
     std::fs::write(out, lines.join("\n"))?;
     Ok(())

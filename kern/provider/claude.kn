@@ -103,10 +103,23 @@ task {
   var cost:f64;
   var cost_bits:u64;
 
+  # Kill the provider's whole process group, as execute does after a fault.
+  proc halt() {
+    if pid <= 0 { return 0; }
+    try kill(0 - pid, 9) else { return 0; }
+    return 0;
+  }
+
+  # Every failure after the provider starts kills it first, so no provider
+  # outlives a refusal.
+  proc quit() {
+    return halt();
+  }
+
   # ---- Output events ----
 
   proc flush() {
-    try let e = jsonwrite(out, 0, outrec, 0, otext) else { fail("an event does not fit the output buffer"); }
+    try let e = jsonwrite(out, 0, outrec, 0, otext) else { quit(); fail("an event does not fit the output buffer"); }
     out[e] = 10;
     write(1, out, 0, e + 1);
     return 0;
@@ -465,9 +478,9 @@ task {
   proc models() {
     let ms = ev[0].modelUsage.start;
     let ml = ev[0].modelUsage.length;
-    try let e = jsonwrite(sorted, 0, work, arena1, ms, ml, 2) else { fail("the usage report does not fit the sorting buffers"); }
+    try let e = jsonwrite(sorted, 0, work, arena1, ms, ml, 2) else { quit(); fail("the usage report does not fit the sorting buffers"); }
     cursor3[0] = 0;
-    try let k = jsonmap(spent, arena2, cursor3, sorted, 0, e) else { fail("the sorted usage report did not decode"); }
+    try let k = jsonmap(spent, arena2, cursor3, sorted, 0, e) else { quit(); fail("the sorted usage report did not decode"); }
     var take = k;
     if take > 8 { take = 8; }
     var listed = 0;
@@ -562,7 +575,7 @@ task {
     var has_tokens = 0;
     if ev[0].usage.kind == 5 {
       cursor3[0] = 0;
-      try let k = json(totals, arena2, cursor3, arena1, ev[0].usage.start, ev[0].usage.length) else { fail("the usage totals did not decode"); }
+      try let k = json(totals, arena2, cursor3, arena1, ev[0].usage.start, ev[0].usage.length) else { quit(); fail("the usage totals did not decode"); }
       if k == 1 && bit(totals[0].present, 3u) == 3u { has_tokens = 1; }
     }
     var has_cost = 0;
@@ -703,7 +716,7 @@ task {
   proc content(role) {
     cursor2[0] = 0;
     try let k = json(parts, arena2, cursor2, arena1, ev[0].message.content.start, ev[0].message.content.length) else {
-      fail("message content did not decode");
+      quit(); fail("message content did not decode");
     }
     var take = k;
     if take > 4096 { take = 4096; }
@@ -781,7 +794,7 @@ task {
     cursor1[0] = 0;
     try let k = json(ev, arena1, cursor1, data, at, n) else {
       if errno() == 74 { fault = 1; return 1; }
-      if errno() == 28 { fail("a line does not fit the text arena"); }
+      if errno() == 28 { quit(); fail("a line does not fit the text arena"); }
       fault = 5;
       return 5;
     }
@@ -896,13 +909,13 @@ task {
 
   # Write, read and drain until every stream is closed or a fault.
   proc run() {
-    try let t0 = monotonic() else { fail("no monotonic clock"); }
+    try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
     let deadline = t0 + 3600000000000;
     if plen == 0 { shut(0); }
     while fds[0] >= 0 || fds[1] >= 0 || fds[2] >= 0 {
-      try let now = monotonic() else { fail("no monotonic clock"); }
+      try let now = monotonic() else { quit(); fail("no monotonic clock"); }
       if now >= deadline { fault = 13; return 13; }
-      try let ready = waitfds(fds, 4, 1, (deadline - now) / 1000000 + 1) else { fail("waitfds failed"); }
+      try let ready = waitfds(fds, 4, 1, (deadline - now) / 1000000 + 1) else { quit(); fail("waitfds failed"); }
       if bit(ready, 8) != 0 { fault = 16; return 16; }
       if bit(ready, 1) != 0 {
         let a = feed();
@@ -1048,8 +1061,8 @@ task {
     var model_next = 0;
     var shape = 1;
     while i < argn {
-      try let n = arg(i, abuf) else { fail("an argument exceeds 128 KiB"); }
-      if n == 0 { fail("empty arguments cannot be passed to spawn yet"); }
+      try let n = arg(i, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
+      if n == 0 { quit(); fail("empty arguments cannot be passed to spawn yet"); }
       if i == 2 && !is(abuf, n, "-p") { shape = 0; }
       if i > 2 && i % 2 == 1 && i < 9 {
         if !is(abuf, n, "--model") && !is(abuf, n, "--effort") { shape = 0; }
@@ -1067,7 +1080,7 @@ task {
       i = i + 1;
     }
     if argn < 3 || argn % 2 == 0 { shape = 0; }
-    if shape == 0 { fail("only a Claude stream-json command line is supported: PROGRAM -p [--model M] [--effort E]"); }
+    if shape == 0 { quit(); fail("only a Claude stream-json command line is supported: PROGRAM -p [--model M] [--effort E]"); }
     at = put(spec, at, "--output-format");
     spec[at] = 0;
     at = put(spec, at + 1, "stream-json");
@@ -1080,19 +1093,14 @@ task {
     return 0;
   }
 
-  proc halt() {
-    try kill(0 - pid, 9) else { return 0; }
-    return 0;
-  }
-
   # Stop the provider's whole process group after a fault, as execute does.
   proc stop() {
     halt();
     shut(0);
     shut(1);
     shut(2);
-    try let status = reap(pid, 1) else { fail("could not reap the provider"); }
-    if status < 0 { fail("could not reap the provider"); }
+    try let status = reap(pid, 1) else { quit(); fail("could not reap the provider"); }
+    if status < 0 { quit(); fail("could not reap the provider"); }
     return 0;
   }
 
@@ -1101,26 +1109,26 @@ task {
   proc cancel_fd() {
     let n = put(tmp, 0, "P3_CANCEL_FD");
     try let v = getenv(tmp, n, abuf) else { return -1; }
-    try let fd = parse64(abuf, 0, v) else { fail("P3_CANCEL_FD is not a descriptor number"); }
-    if fd < 0 { fail("P3_CANCEL_FD is not a descriptor number"); }
+    try let fd = parse64(abuf, 0, v) else { quit(); fail("P3_CANCEL_FD is not a descriptor number"); }
+    if fd < 0 { quit(); fail("P3_CANCEL_FD is not a descriptor number"); }
     return fd;
   }
 
   # A turn cancelled before it starts never runs the provider.
   proc cancelled() {
     if fds[3] < 0 { return 0; }
-    try let ready = waitfds(fds, 4, 0, 0) else { fail("waitfds failed"); }
+    try let ready = waitfds(fds, 4, 0, 0) else { quit(); fail("waitfds failed"); }
     if bit(ready, 8) != 0 { return 1; }
     return 0;
   }
 
   proc main() {
-    if argc() < 2 { fail("usage: claude PROGRAM -p [--model M] [--effort E] < PROMPT"); }
+    if argc() < 2 { quit(); fail("usage: claude PROGRAM -p [--model M] [--effort E] < PROMPT"); }
     mlen = -1;
     var got = read(0, prompt, 0, len(prompt));
     while got > 0 {
       plen = plen + got;
-      if plen == len(prompt) { fail("the prompt exceeds 16 MiB"); }
+      if plen == len(prompt) { quit(); fail("the prompt exceeds 16 MiB"); }
       got = read(0, prompt, plen, len(prompt) - plen);
     }
     command();
@@ -1149,7 +1157,7 @@ task {
       emit_error();
       return 0;
     }
-    try let status = reap(pid, 1) else { fail("could not reap the provider"); }
+    try let status = reap(pid, 1) else { quit(); fail("could not reap the provider"); }
     if status != 0 {
       fault = 11;
       emit_error();

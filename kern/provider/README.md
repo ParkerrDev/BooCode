@@ -21,6 +21,7 @@ The check builds [claude.kn](claude.kn) and [codex.kn](codex.kn), runs each on e
 | Format detection and the stream-json flags | `Format::detect`, `Format::flags`, `requested_model` | `command` | the fake checks its arguments; `check` refuses other shapes |
 | Codex's app server: the `initialize`, `thread/start` and `turn/start` requests with the model, effort and service tier, the thread and turn ids, sorted keys and serde_json's string escapes | `communicate`, `start`, `setting`, `requested_model`, `Session::response`, `Session::inputs` in `src/provider/codex.rs` | `send_init`, `send_start`, `send_turn`, `response`, `keep_thread`, `keep_turn` in [codex.kn](codex.kn) | 75 scripts; every request line is compared |
 | Approvals: every request from the server is refused with JSON-RPC error -32601, its id echoed | `communicate` | `refuse` | `approval*` |
+| Cancelling a Codex turn, also while a finished server gets its two seconds | `execute`, `cancelled` | `cancel_fd`, `wait_for`, `settle`, `stop` | `codex/cancel_*` |
 | Codex notices: previews, the answer within 2 MiB, the first request's input and the turn's token total, the completion with its checks | `Session::notice`, `measure`, `completed`; `codex_total` in `src/statistics/parse.rs` | `notice`, `measure`, `keep_answer`, `completed`, `emit_usage` | `basic`, `usage_*`, `answer_*`, `ignored`, `turn_*`, `mismatched_turn` |
 | Codex tool items: commands with their first action and exit status, file changes, MCP, dynamic and subagent calls, web search and images, their states and durations | `from_item`, `state`, `command`, `files`, `symbol`, `filename` in `src/provider/codex/activity.rs` | `emit_tool`, `state`, `tool_parts`, `command_tool`, `files_tool`, `symbol`, `leaf` | `tools` |
 | The Codex stream: lines as tokio reads them, 32 MiB in all, 262,144 lines, closing, and the two seconds a finished server gets to exit | `communicate` | `next_line`, `fill`, `line_at`, `settle` | `closed_*`, `crlf*`, `bad_utf8*`, `event_limit*`, `stream_limit*`, `completed_*` |
@@ -36,7 +37,7 @@ The check builds [claude.kn](claude.kn) and [codex.kn](codex.kn), runs each on e
 P3_KERN_REFERENCE=write bin/guard cargo test --lib kern_reference
 ```
 
-A case with `cancel` runs through the whole `execute` instead, which finds Claude Code on the path. The test runs it in a child test process whose path starts with the fake. With `"before"` the turn is cancelled before it starts. With `"hung"` it is cancelled 300 ms after the fake has written its transcript and waits, so every line it wrote is read first on both sides.
+A case with `cancel`, for either provider, runs through the whole `execute` instead, which finds the command on the path. The test runs it in a child test process whose path starts with the fake. With `"before"` the turn is cancelled before it starts. With `"hung"` it is cancelled 300 ms after the fake has written its transcript and waits, so every line it wrote is read first on both sides.
 
 [fake/codex](fake/codex) stands in for `codex app-server`. Its scripts under [transcripts/codex](transcripts/codex) say when to read a request line, which lines to send and whether to wait, exit or close its output. It appends every request line it reads to the file `FAKE_LOG` names. The scripts read each request before they send anything that depends on it, so the log does not depend on timing. The reference test `codex_runs_match_the_kern_reference` runs each script through the real `codex::communicate`, as `configured` starts the server, and appends the logged requests to the events as `sent` lines, with the project folder written as `@ROOT@`.
 
@@ -62,7 +63,7 @@ For Codex:
 - serde_json writes a request id again from its own reading of it, so an id that is a fraction, an object or a list is refused. Strings, integers, booleans and null are echoed exactly.
 - The prompt holds at most 16 MiB, a thread, turn or model id 1 MiB, and one request 104 MiB of JSON.
 - An object of command actions with more than 256 members is refused.
-- `execute` also checks the project folder, sets `OMARCHYCODE_*` variables, and steers a turn with inbox notices; pull request checks follow commands that create one. None of these is ported yet, and cancellation and the time limit are ported as for Claude but not yet covered by a Codex reference.
+- `execute` also checks the project folder, sets `OMARCHYCODE_*` variables, and steers a turn with inbox notices; pull request checks follow commands that create one. None of these is ported yet. The time limit is ported as for Claude without a reference.
 
 For Claude:
 
@@ -91,10 +92,12 @@ For Claude:
 
 ## Next
 
+A runner that refuses a line or a limit kills the provider's process group before it exits, and `check` fails if any fake outlives its run.
+
 Both runners share their process and line code by copy for now (`bad_length`, `check_utf8`, `label`, `shut`, `cancel_fd`). A shared fragment would need procs that read globals both programs declare.
 
 1. Let a spawn spec carry empty arguments, then accept `--tools ""`.
 2. Port serde_json's error messages for invalid lines (kind, line and column), so Codex stops refusing them.
-3. Cover Codex cancellation through `execute`, as the Claude `cancel_*` cases do, and the time limit with a reference that does not need an hour.
+3. Cover the time limit with a reference that does not need an hour.
 4. Port the plain-text path (`decode`, `stream`, `ended`) for command lines that are not stream-json.
 5. Port the OpenCode format, then Grok and the structured RPC providers.

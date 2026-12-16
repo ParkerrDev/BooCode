@@ -78,7 +78,10 @@ def run_codex(runner, name, seed):
         log = os.path.join(scratch, "requests")
         env = dict(os.environ, FAKE_TRANSCRIPT=script, FAKE_SEED=seed, FAKE_LOG=log)
         cmd = [runner, here, os.path.join(here, "fake", "codex")] + case.get("args", CODEX_ARGS)
-        got = subprocess.run(cmd, input=prompt, env=env, capture_output=True, timeout=300)
+        if "cancel" in case:
+            got = cancelled(cmd, prompt, env, case["cancel"])
+        else:
+            got = subprocess.run(cmd, input=prompt, env=env, capture_output=True, timeout=300)
         requests = sent(log)
     if case.get("kern") == "refuse":
         if got.returncode != 2 or not got.stderr:

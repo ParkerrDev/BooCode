@@ -153,10 +153,23 @@ task {
   proc thread_at() { return 17305600; }
   proc model_at() { return 18354176; }
 
+  # Kill the provider's whole process group, as execute does after a fault.
+  proc halt() {
+    if pid <= 0 { return 0; }
+    try kill(0 - pid, 9) else { return 0; }
+    return 0;
+  }
+
+  # Every failure after the provider starts kills it first, so no provider
+  # outlives a refusal.
+  proc quit() {
+    return halt();
+  }
+
   # ---- Output events ----
 
   proc flush() {
-    try let e = jsonwrite(out, 0, outrec, 0, otext) else { fail("an event does not fit the output buffer"); }
+    try let e = jsonwrite(out, 0, outrec, 0, otext) else { quit(); fail("an event does not fit the output buffer"); }
     out[e] = 10;
     write(1, out, 0, e + 1);
     return 0;
@@ -382,7 +395,7 @@ task {
   # ---- Requests ----
 
   proc wait_for(writing) {
-    try let now = monotonic() else { fail("no monotonic clock"); }
+    try let now = monotonic() else { quit(); fail("no monotonic clock"); }
     if now >= deadline { fault = 13; return 13; }
     pollfds[0] = -1;
     pollfds[1] = -1;
@@ -390,7 +403,7 @@ task {
     pollfds[3] = fds[3];
     if writing == 1 { pollfds[0] = fds[0]; }
     if writing == 0 { pollfds[1] = fds[1]; }
-    try let ready = waitfds(pollfds, 4, writing, (deadline - now) / 1000000 + 1) else { fail("waitfds failed"); }
+    try let ready = waitfds(pollfds, 4, writing, (deadline - now) / 1000000 + 1) else { quit(); fail("waitfds failed"); }
     if bit(ready, 8) != 0 { fault = 12; return 12; }
     return 0;
   }
@@ -419,7 +432,7 @@ task {
   }
 
   proc too_big() {
-    fail("a request does not fit its 104 MiB buffer");
+    quit(); fail("a request does not fit its 104 MiB buffer");
   }
 
   # The start of a constant just copied into strs at `cat`, which moves on.
@@ -525,7 +538,7 @@ task {
   proc refuse() {
     let k = line[0].id.kind;
     if k == 5 || k == 6 || (k == 2 && int_form(k, line[0].id.start, line[0].id.length) == 0) {
-      fail("a request id that is a fraction, an object or a list cannot be echoed as serde_json writes it");
+      quit(); fail("a request id that is a fraction, an object or a list cannot be echoed as serde_json writes it");
     }
     let s = cursor1[0];
     let e = put(arena, s, "Request not authorized");
@@ -547,7 +560,7 @@ task {
     if line[0].result.kind != 5 { return 0; }
     cursor2[0] = 0;
     try let k = json(answer, arena2, cursor2, arena, line[0].result.start, line[0].result.length) else {
-      fail("a result does not fit the text arena");
+      quit(); fail("a result does not fit the text arena");
     }
     return k;
   }
@@ -556,12 +569,12 @@ task {
     if result_object() == 0 { fault = 1; return 1; }
     let n = answer[0].thread.id.length;
     if text(answer[0].thread.id.kind, n) == 0 { fault = 1; return 1; }
-    if n > 1048576 { fail("a thread id exceeds 1 MiB"); }
+    if n > 1048576 { quit(); fail("a thread id exceeds 1 MiB"); }
     copybytes(strs, thread_at(), arena2, answer[0].thread.id.start, n);
     tlen = n;
     let m = answer[0].model.length;
     if answer[0].model.kind == 1 {
-      if m > 1048576 { fail("a model name exceeds 1 MiB"); }
+      if m > 1048576 { quit(); fail("a model name exceeds 1 MiB"); }
       copybytes(strs, model_at(), arena2, answer[0].model.start, m);
       mlen = m;
     } else {
@@ -578,7 +591,7 @@ task {
     if result_object() == 0 { fault = 1; return 1; }
     let n = answer[0].turn.id.length;
     if text(answer[0].turn.id.kind, n) == 0 { fault = 1; return 1; }
-    if n > 1048576 { fail("a turn id exceeds 1 MiB"); }
+    if n > 1048576 { quit(); fail("a turn id exceeds 1 MiB"); }
     copybytes(turnb, 0, arena2, answer[0].turn.id.start, n);
     ulen = n;
     turned = 1;
@@ -764,13 +777,13 @@ task {
   proc first_action() {
     cursor2[0] = 0;
     if line[0].params.item.commandActions.kind == 6 {
-      try let k = json(acts, arena2, cursor2, arena, line[0].params.item.commandActions.start, line[0].params.item.commandActions.length) else { fail("a command action does not fit the text arena"); }
+      try let k = json(acts, arena2, cursor2, arena, line[0].params.item.commandActions.start, line[0].params.item.commandActions.length) else { quit(); fail("a command action does not fit the text arena"); }
       if k >= 1 { return 1; }
       return 0;
     }
     if line[0].params.item.commandActions.kind != 5 { return 0; }
-    try let k2 = jsonmap(members, arena2, cursor2, arena, line[0].params.item.commandActions.start, line[0].params.item.commandActions.length) else { fail("a command action does not fit the text arena"); }
-    if k2 > 256 { fail("command actions with more than 256 members are not supported"); }
+    try let k2 = jsonmap(members, arena2, cursor2, arena, line[0].params.item.commandActions.start, line[0].params.item.commandActions.length) else { quit(); fail("a command action does not fit the text arena"); }
+    if k2 > 256 { quit(); fail("command actions with more than 256 members are not supported"); }
     var found = -1;
     var i = 0;
     while i < k2 {
@@ -827,7 +840,7 @@ task {
     var total = 0;
     if line[0].params.item.changes.kind == 6 {
       cursor2[0] = 0;
-      try let k = json(chs, arena2, cursor2, arena, line[0].params.item.changes.start, line[0].params.item.changes.length) else { fail("a file change does not fit the text arena"); }
+      try let k = json(chs, arena2, cursor2, arena, line[0].params.item.changes.start, line[0].params.item.changes.length) else { quit(); fail("a file change does not fit the text arena"); }
       total = k;
     }
     if total == 1 {
@@ -963,8 +976,8 @@ task {
     cursor1[0] = 0;
     try let k = json(line, arena, cursor1, data, at, n) else {
       if errno() == 74 { return 0; }
-      if errno() == 28 { fail("a line does not fit the text arena"); }
-      fail("a line is not JSON; P3 then reports serde_json's message, which this runner does not reproduce");
+      if errno() == 28 { quit(); fail("a line does not fit the text arena"); }
+      quit(); fail("a line is not JSON; P3 then reports serde_json's message, which this runner does not reproduce");
     }
     var i = at;
     while data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13 { i = i + 1; }
@@ -1084,10 +1097,10 @@ task {
     if fault == 12 { m = put(otext, e, "Stopped"); }
     if fault == 13 { m = put(otext, e, "Agent exceeded 3600 seconds"); }
     if fault == 14 && fault_a == 32 { m = put(otext, e, "Broken pipe (os error 32)"); }
-    if fault == 14 && fault_a != 32 { fail("a request could not be written"); }
+    if fault == 14 && fault_a != 32 { quit(); fail("a request could not be written"); }
     if fault == 15 && fault_a == 2 { m = put(otext, e, "Could not launch Codex in this project: No such file or directory (os error 2)"); }
     if fault == 15 && fault_a == 13 { m = put(otext, e, "Could not launch Codex in this project: Permission denied (os error 13)"); }
-    if fault == 15 && fault_a != 2 && fault_a != 13 { fail("Codex could not be started"); }
+    if fault == 15 && fault_a != 2 && fault_a != 13 { quit(); fail("Codex could not be started"); }
     outrec[0].event.start = 0;
     outrec[0].event.length = e;
     outrec[0].message.start = e;
@@ -1096,27 +1109,22 @@ task {
     return flush();
   }
 
-  proc halt() {
-    try kill(0 - pid, 9) else { return 0; }
-    return 0;
-  }
-
   # Stop the provider's whole process group after a fault, as execute does.
   proc stop() {
     halt();
     shut(0);
     shut(1);
-    try let status = reap(pid, 1) else { fail("could not reap the provider"); }
-    if status < 0 { fail("could not reap the provider"); }
+    try let status = reap(pid, 1) else { quit(); fail("could not reap the provider"); }
+    if status < 0 { quit(); fail("could not reap the provider"); }
     return 0;
   }
 
   proc exited() {
     try let status = reap(pid, 0) else {
       if errno() == 11 { return 0; }
-      fail("could not reap the provider");
+      quit(); fail("could not reap the provider");
     }
-    if status < 0 { fail("could not reap the provider"); }
+    if status < 0 { quit(); fail("could not reap the provider"); }
     return 1;
   }
 
@@ -1125,23 +1133,23 @@ task {
   # stops the turn.
   proc settle() {
     shut(0);
-    try let t0 = monotonic() else { fail("no monotonic clock"); }
+    try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
     let limit = t0 + 2000000000;
     var gone = exited();
     while gone == 0 {
-      try let now = monotonic() else { fail("no monotonic clock"); }
+      try let now = monotonic() else { quit(); fail("no monotonic clock"); }
       if now >= deadline { fault = 13; return 13; }
       if now >= limit {
-        try kill(pid, 9) else { fail("could not stop the provider"); }
-        try let status = reap(pid, 1) else { fail("could not reap the provider"); }
-        if status < 0 { fail("could not reap the provider"); }
+        try kill(pid, 9) else { quit(); fail("could not stop the provider"); }
+        try let status = reap(pid, 1) else { quit(); fail("could not reap the provider"); }
+        if status < 0 { quit(); fail("could not reap the provider"); }
         gone = 1;
       } else {
         pollfds[0] = -1;
         pollfds[1] = -1;
         pollfds[2] = -1;
         pollfds[3] = fds[3];
-        try let ready = waitfds(pollfds, 4, 0, 10) else { fail("waitfds failed"); }
+        try let ready = waitfds(pollfds, 4, 0, 10) else { quit(); fail("waitfds failed"); }
         if bit(ready, 8) != 0 { fault = 12; return 12; }
         gone = exited();
       }
@@ -1159,7 +1167,7 @@ task {
     let argn = argc();
     var i = 3;
     while i < argn {
-      try let n = arg(i, abuf) else { fail("an argument exceeds 128 KiB"); }
+      try let n = arg(i, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
       var p = 0;
       if which == 0 { p = put(tmp, 0, "model_reasoning_effort="); }
       if which == 1 { p = put(tmp, 0, "service_tier="); }
@@ -1218,16 +1226,16 @@ task {
   # ROOT and PROGRAM, the arguments' shape and settings, and the spawn spec:
   # PROGRAM app-server, no environment edits, and ROOT as the directory.
   proc command() {
-    if argc() < 4 { fail("usage: codex ROOT PROGRAM ARGS... < PROMPT"); }
+    if argc() < 4 { quit(); fail("usage: codex ROOT PROGRAM ARGS... < PROMPT"); }
     if shape() == 0 {
-      fail("only a Codex app-server profile is supported: exec --skip-git-repo-check --sandbox workspace-write [--model M] [-c model_reasoning_effort=E] [-c service_tier=T] -");
+      quit(); fail("only a Codex app-server profile is supported: exec --skip-git-repo-check --sandbox workspace-write [--model M] [-c model_reasoning_effort=E] [-c service_tier=T] -");
     }
-    try let r = arg(1, abuf) else { fail("an argument exceeds 128 KiB"); }
-    if r == 0 { fail("the project folder cannot be empty"); }
+    try let r = arg(1, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
+    if r == 0 { quit(); fail("the project folder cannot be empty"); }
     copybytes(strs, root_at(), abuf, 0, r);
     root_n = r;
-    try let p = arg(2, abuf) else { fail("an argument exceeds 128 KiB"); }
-    if p == 0 { fail("the program cannot be empty"); }
+    try let p = arg(2, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
+    if p == 0 { quit(); fail("the program cannot be empty"); }
     copybytes(spec, 0, abuf, 0, p);
     spec[p] = 0;
     var at = put(spec, p + 1, "app-server");
@@ -1247,15 +1255,15 @@ task {
   proc cancel_fd() {
     let n = put(tmp, 0, "P3_CANCEL_FD");
     try let v = getenv(tmp, n, abuf) else { return -1; }
-    try let fd = parse64(abuf, 0, v) else { fail("P3_CANCEL_FD is not a descriptor number"); }
-    if fd < 0 { fail("P3_CANCEL_FD is not a descriptor number"); }
+    try let fd = parse64(abuf, 0, v) else { quit(); fail("P3_CANCEL_FD is not a descriptor number"); }
+    if fd < 0 { quit(); fail("P3_CANCEL_FD is not a descriptor number"); }
     return fd;
   }
 
   # A turn cancelled before it starts never runs the provider.
   proc cancelled() {
     if fds[3] < 0 { return 0; }
-    try let ready = waitfds(fds, 4, 0, 0) else { fail("waitfds failed"); }
+    try let ready = waitfds(fds, 4, 0, 0) else { quit(); fail("waitfds failed"); }
     if bit(ready, 8) != 0 { return 1; }
     return 0;
   }
@@ -1264,7 +1272,7 @@ task {
     var got = read(0, strs, 0, 16777216);
     while got > 0 {
       plen = plen + got;
-      if plen == 16777216 { fail("the prompt exceeds 16 MiB"); }
+      if plen == 16777216 { quit(); fail("the prompt exceeds 16 MiB"); }
       got = read(0, strs, plen, 16777216 - plen);
     }
     command();
@@ -1279,7 +1287,7 @@ task {
       emit_error();
       return 0;
     }
-    try let t0 = monotonic() else { fail("no monotonic clock"); }
+    try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
     deadline = t0 + 3600000000000;
     try let p = spawn(spec, slen, 144, ids) else {
       fault = 15;
