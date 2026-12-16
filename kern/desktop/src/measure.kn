@@ -75,7 +75,8 @@
       let f = int_cell(t, r, fc);
       let w = int_cell(t, r, wc);
       let wrap = int_cell(t, r, bc);
-      if f < 0 || f >= len(text_pixels) || w < 0 || w > 16384 || wrap < 0 || wrap > 1 {
+      # The label protocol exposes styles 0 through 10. Heading faces are private to layout.
+      if f < 0 || f > 10 || w < 0 || w > 16384 || wrap < 0 || wrap > 1 {
         fail("invalid label style");
       }
       let s = text_s(t, r, tc);

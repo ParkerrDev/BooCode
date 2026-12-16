@@ -28,7 +28,7 @@
   # line leading. Rune highlights a newline with a quarter of their raw sum.
   proc field_metrics(f) {
     set_style(f);
-    let scale = from_bits32(u64(text_pixels[f])) / f32(font_metrics[0].units);
+    let scale = face_pixels(f) / f32(font_metrics[0].units);
     let up_ = f32(font_metrics[0].ascent) * scale;
     let down_ = f32(-font_metrics[0].descent) * scale;
     newline_width = (up_ + down_) / f32(4);

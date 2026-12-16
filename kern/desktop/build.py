@@ -2,7 +2,6 @@
 
 import argparse
 from hashlib import sha256
-from struct import pack, unpack
 import os
 import re
 import runpy
@@ -125,16 +124,6 @@ def mixed_sources(rune, libraries):
     return re.sub(r"\bfont_\w+", lambda match: ("m" if match[0] in owned else "")+match[0], source)
 
 
-def styles():
-    # Match the binary32 multiplications in the Rust typography constants.
-    def single(x):
-        return unpack("<f", pack("<f", x))[0]
-
-    sizes = (12, 14, 14, 20*single(.49), 14, 13, 12, 14, 14*single(.9), 27, 26)
-    bits = " ".join(str(unpack("<I", pack("<f", size))[0]) for size in sizes)
-    return f"list text_pixels {{ {bits} }}\n" + "list text_weights { 400 400 500 700 600 400 400 670 400 560 620 }"
-
-
 def word_fragment(rune, name):
     # Rune resolves nested word imports from rune/. The desktop uses its parent.
     return (rune / "word" / name).read_text().replace('include "word/', 'include "rune/word/')
@@ -220,7 +209,7 @@ def source():
     body[0] += (limits / "storage.kn").read_text()
     body.insert(FRAGMENTS.index("limits"), (limits / "pools.kn").read_text())
     body[1:1] = imports
-    return "\n".join((*libraries, styles(), "task {", *body, "}", ""))
+    return "\n".join((*libraries, (HERE / "src/typography.kn").read_text(), "task {", *body, "}", ""))
 
 
 def main():

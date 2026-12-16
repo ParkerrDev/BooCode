@@ -188,7 +188,7 @@
     var width_ = f32(7) / f32(4);
     if f != 15 {
       fallback = fallback + 1;
-      width_ = from_bits32(u64(text_pixels[f]));
+      width_ = face_pixels(f);
       if (c >= 12289 && c <= 12305) || (c >= 65281 && c <= 65376) {
         width_ = east_asian_width(f, c);
       }

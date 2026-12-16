@@ -73,12 +73,19 @@
     return 0;
   }
 
-  proc set_style(f) {
+  proc face_pixels(f): f32 {
     if f < 0 || f >= len(text_pixels) { fail("unknown desktop style"); }
+    let pixels = f32(text_pixels[f]);
+    if f == 3 { return pixels * (f32(49) / f32(100)); }
+    if f == 8 { return pixels * (f32(9) / f32(10)); }
+    return pixels;
+  }
+
+  proc set_style(f) {
     var mono = 0;
     if f == 5 || f == 6 || f == 8 { mono = 1; }
     font_request[0].mono = mono;
-    font_request[0].pixels = text_pixels[f];
+    font_request[0].pixels = i64(to_bits(face_pixels(f)));
     font_request[0].weight = text_weights[f];
     # Select the secondary family first. Rune expects the primary
     # metrics and request to be active when it calculates a mono cell.
@@ -135,7 +142,7 @@
   proc east_asian_width(f, c): f32 {
     set_style(f);
     font_face = unicode_faces[0];
-    let size_ = from_bits32(u64(text_pixels[f]));
+    let size_ = face_pixels(f);
     if font_request[0].mono == 1 { return font_cell(size_) * f32(2); }
     let scale = size_ / f32(font_u16(font_table(0)+18));
     let gid = unicode_map(c);
