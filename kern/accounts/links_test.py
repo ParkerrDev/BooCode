@@ -208,12 +208,14 @@ def races():
         request(db, "hide", NAME, "1")
         other = (NAME, "2") if different else ("Codex", "0")
         old = request(db, "codex-links")
+        initial = request(db, "limits-profiles")
         with ExitStack() as stack:
             lock = stack.enter_context((db / "lock").open("a"))
             fcntl.flock(lock, fcntl.LOCK_EX)
             writers = [stack.enter_context(process(TOOL, db, "link-codex", *target))
                        for target in (("Codex", "0"), other)]
             reader = stack.enter_context(process(TOOL, db, "codex-links"))
+            plan = stack.enter_context(process(TOOL, db, "limits-profiles"))
             for writer, home in zip(writers, (FIRST, FIRST if different else SECOND), strict=True):
                 writer.stdin.write(frame(home))
                 writer.stdin.close()
@@ -222,6 +224,8 @@ def races():
             assert sorted(p.stderr.read() for p in writers) == [b"", (DUPLICATE if different else STALE)+b"\n"]
             out, err = reader.communicate(timeout=15)
             assert reader.returncode == 0 and not err and out in (old, request(db, "codex-links"))
+            out, err = plan.communicate(timeout=15)
+            assert plan.returncode == 0 and not err and out in (initial, request(db, "limits-profiles"))
         assert len(read(image(db)).transactions) == 3
         assert sum(row[-1] is not None for row in links(db)) == 1
         checkpoint(db)
