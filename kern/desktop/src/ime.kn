@@ -1,7 +1,7 @@
   # A ticket captures a specific directed selection in one live renderer.
   # Every ordinary edit, selection or layout command retires it, even
   # when the command would restore the same offsets or pane number.
-  proc im_begin(slot_, a, b, n) {
+  proc im_begin(key, slot_, a, b, n) {
     let r = active_row();
     if im_ticket != 0 || im_serial >= 4294967295 || n != 0 ||
        slot_ != pane_number(r) || a != anchors[r] || b != carets[r] ||
@@ -13,14 +13,25 @@
     if size_ > len(im_display) { return 0; }
     copybytes(gb_text, 0, ar, ca[cell], size_);
     if field_range(size_, lesser(a,b), greater(a,b)) == 0 { return 0; }
+    if key == 103 {
+      if ime_reconvert(size_,lesser(a,b),greater(a,b),18,0,im_n) == 0 { return 0; }
+      let start = load32(ime_feed,0);
+      let x = start+load32(ime_feed,8);
+      let y = start+load32(ime_feed,12);
+      if field_range(size_,x,y) == 0 { return 0; }
+      anchors[r] = x;
+      carets[r] = y;
+      reset_column(r);
+      edit_run[r] = 0;
+    }
     im_serial = im_serial + 1;
     im_ticket = im_serial;
     im_row = r;
     im_thread = pane_thread(r);
-    im_anchor = a;
-    im_focus = b;
-    im_start = lesser(a,b);
-    im_stop = greater(a,b);
+    im_anchor = anchors[r];
+    im_focus = carets[r];
+    im_start = lesser(im_anchor,im_focus);
+    im_stop = greater(im_anchor,im_focus);
     return im_ticket;
   }
 
@@ -261,7 +272,7 @@
   }
 
   proc im_event(key, ticket, x, y, n) {
-    if key == 55 { return im_begin(ticket, x, y, n); }
+    if key == 55 || key == 103 { return im_begin(key, ticket, x, y, n); }
     var size_ = n;
     var count = 0;
     if key == 99 || key == 151 {

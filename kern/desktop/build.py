@@ -195,6 +195,13 @@ def source():
     if (rune / "word/native.kn").is_file():
         imports.append('include "rune/word/native.kn"')
     imports.extend(('include "rune/word/runs.kn"', 'include "rune/word/motion.kn"'))
+    # Load the word routines before the reconversion helpers and the
+    # editor before the surrounding-text operations that record changes.
+    origin, context = (HERE / "src/surrounding.kn").read_text().split("  proc ", 1)
+    helpers, actions = context.split("  proc context_refuse()", 1)
+    libraries.append(origin)
+    imports.append("  proc " + helpers)
+    body.insert(FRAGMENTS.index("ime")+1, "  proc context_refuse()" + actions)
     # Kern rejects the vl_prepare parameter named like our global atoms buffer.
     imports.append(re.sub(r"\batoms\b", "vl_atom_count", (rune/"visual/prepare.kn").read_text()))
     imports.extend(f'include "rune/visual/{part}.kn"' for part in ("geometry", "move", "strict"))

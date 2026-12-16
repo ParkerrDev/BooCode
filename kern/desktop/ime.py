@@ -12,7 +12,7 @@ def _request(window, event, ticket, x=0, y=0, text=""):
         raise ValueError("Incomplete composition response.")
     result, = unpack("<I", data)
     if event != 55 and result:
-        if result > 2 or (result == 2 and event != 57):
+        if event != 103 and (result > 2 or (result == 2 and event != 57)):
             raise ValueError("Invalid composition response.")
         window.receive()
     return result
@@ -25,8 +25,8 @@ class Composition:
     ticket: int
 
     @classmethod
-    def begin(cls, window):
-        ticket = _request(window, 55, window.active, window.anchor, window.focus)
+    def begin(cls, window, *, reconvert=False):
+        ticket = _request(window, 103 if reconvert else 55, window.active, window.anchor, window.focus)
         return cls(window, ticket) if ticket else None
 
     def preedit(self, window, text, cursor=None, end=None, *, clauses=(), pango=False):
@@ -86,3 +86,31 @@ def ranges(window):
         raise ValueError("Incomplete composition ranges.")
     values = unpack("<6I", data)
     return values[:2], values[2:4], values[4:]
+
+
+def surrounding(window):
+    """Return a one-use ticket, origin and directed selection within committed UTF-8."""
+    window.request(97, window.active, window.anchor, window.focus, "")
+    stream = window.task.stdout
+    prefix = stream.read(4)
+    if len(prefix) != 4:
+        raise ValueError("Incomplete surrounding text ticket.")
+    ticket, = unpack("<I", prefix)
+    if not ticket:
+        return None
+    header = stream.read(16)
+    if len(header) != 16:
+        raise ValueError("Incomplete surrounding text header.")
+    start, anchor, focus, size = unpack("<4I", header)
+    if size > 4096 or max(anchor, focus) > size or start + size > 131072:
+        raise ValueError("Invalid surrounding text bounds.")
+    data = stream.read(size)
+    if len(data) != size or any(i < size and data[i] & 192 == 128 for i in (anchor, focus)):
+        raise ValueError("Invalid surrounding text selection.")
+    return ticket, start, anchor, focus, data.decode()
+
+
+def delete_surrounding(window, ticket, offset, count):
+    if not -4096 <= offset <= 4096 or not 0 < count <= 4096:
+        return False
+    return _request(window, 98, ticket, offset & 0xffffffff, count) == 1

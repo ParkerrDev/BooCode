@@ -92,7 +92,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             autosave.changed()
         area.queue_draw()
 
-    ime = InputMethod(area, Gtk.IMMulticontext, GLib.idle_add, composed, notify)
+    ime = InputMethod(area, Gtk.IMMulticontext, GLib.idle_add, composed, notify, available=lambda: not busy)
 
     def input_focus(*_):
         shell = area.get_root()
@@ -1017,7 +1017,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             phase=3 if replay else 0, marked=bool(ime.mark))
         if treatment and ime.context:
             undo = treatment == 5 if treatment in (4, 5) else None
-            if ime.filter(event, enter=treatment == 2, escape=treatment == 3, undo=undo):
+            if ime.filter(event, enter=treatment == 2, escape=treatment == 3, undo=undo,
+                          reconvert=treatment == 6):
                 return True
             if ime.mark and not event.is_modifier():
                 ime.cancel()

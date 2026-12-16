@@ -24,3 +24,11 @@
   # Fall back to platform painting beyond 8192 visible fragments.
   buf im_lines[131076];
   var im_used;
+  var context_serial;
+  var context_ticket;
+  var context_start;
+  var context_end;
+  var context_thread;
+  var context_pane;
+  buf ime_feed[28];
+  var context_kind;

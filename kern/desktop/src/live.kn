@@ -16,6 +16,7 @@
   # The native host reads the same tree as the comparison, with each
   # element followed by drawing attributes and a length-prefixed run.
   proc frame_out() {
+    context_ticket = 0;
     let r = active_row();
     op = putnum(out, op, nodes);
     tab();
@@ -464,7 +465,12 @@
     var result = 0;
     let before_ = base_ap;
     if key == 59 { im_ranges(); } else {
-      result = im_event(key, load32(packet, 4), load32(packet, 8), load32(packet, 12), n);
+      if key == 98 || key == 102 {
+        if key == 98 { result = context_delete(); } else { result = context_select(); }
+      } else {
+        result = im_event(key, load32(packet, 4), load32(packet, 8), load32(packet, 12), n);
+        if key == 55 && result > 0 { context_ticket = 0; }
+      }
       store32(out, 0, result);
       write(1, out, 0, 4);
     }
@@ -555,7 +561,8 @@
       if key == 37 {
         if im_n > 0 { workspace_reply(put(out, 0, "-1")); } else { visual_query(); }
       }
-      if (key >= 55 && key <= 59) || key == 94 || key == 99 || key == 151 { im_dispatch(key); }
+      if key == 97 || key == 101 { context_read(key); }
+      if (key >= 55 && key <= 59) || key == 94 || key == 98 || key == 99 || key == 102 || key == 103 || key == 151 { im_dispatch(key); }
       if key == 100 { im_clauses_out(); }
       if key == 85 { resume_calls(); }
       if key == 83 || key == 84 || key == 86 || key == 106 || key == 107 || (key >= 46 && key <= 48) {
@@ -571,7 +578,7 @@
           frame_out();
         }
       }
-      if (key < 87 || key > 96) && key != 99 && key != 100 && key != 115 && key != 151 &&
+      if (key < 87 || key > 103) && key != 115 && key != 151 &&
          key != 150 && key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
          key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && (key < 106 || key > 111) && key != 112 && key != 113 && key != 116 && key != 104 && key != 105 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {

@@ -565,9 +565,7 @@ key event while the workspace worker is busy. A commit can follow the
 end of preedit during the same event. The host retires the old context
 before reset and ignores late signals. Polls keep running during
 composition and transcript replacements wait for the mark to finish.
-Detached pages use the existing keyboard handling. Surrounding text,
-reconversion and external candidate services
-still need integration checks.
+Detached pages use the existing keyboard handling. External candidate services still need integration checks.
 
 [Composition](ime.py) is a synchronous adapter for the active composer
 in a writable workspace. Use it on the same serialized stream as the
@@ -674,8 +672,68 @@ UTF-8 and Unicode 18 grapheme boundaries. A commit that joins with the
 suffix advances the caret to the end of the joined grapheme, including
 on redo. This is stricter than Rune's scalar offsets. Losing focus
 cancels here even where Rune would finish by committing. The adapter
-does not implement surrounding text, reconversion,
-secure fields or detached pages. The GTK host owns key filtering.
+does not implement secure fields or detached pages. The GTK host owns key filtering.
+
+### Reconversion
+
+In a writable composer, unmodified Henkan can convert committed text.
+The selection changes only when GTK starts a preedit during the key
+press. With a collapsed caret, Rune takes the nonblank Unicode word
+segment at that byte. A caret at the end of the document stays there.
+A platform that already deleted the text supplies its own replacement
+span. The adapter skips automatic selection in that case and on a
+direct commit. A commit replaces the selected bytes. Undo restores the
+original selection.
+
+`Composition.begin(window, reconvert=True)` sends event 103 with the
+same arguments as 55. The renderer selects the target and opens a
+composition in one operation. Success returns a ticket and a frame.
+A refusal leaves the selection and history unchanged.
+
+For platform clients that need the text, query 101 returns the full
+selection plus up to 1,024 bytes on each side, stopping at LF and UTF-8
+boundaries. Unlike the GTK surrounding window, it can span a selection
+larger than 4,096 bytes. A new context or frame retires the previous
+handle. Open composition tickets block reconversion.
+
+Query 101 takes the active pane, anchor and focus. A zero u32 refuses.
+On success it sends ten little-endian u32 words followed by UTF-8.
+The first five words are ticket, document origin, relative anchor,
+relative focus and byte length. The remaining five give the relative
+target start and end in bytes, conversion start and length in UTF-16
+units, and the UTF-16 document feed position. Event 102 takes the
+ticket and two relative byte offsets. Native selection clamps each
+offset to the context and floors it to a scalar boundary. P3 refuses
+partial graphemes. One means success with a frame. Zero refuses
+without a frame. See [the reconversion replay](reconvert_test.py).
+
+### Surrounding text
+
+The focused writable workspace answers GTK's `retrieve-surrounding`
+and `delete-surrounding` signals. The input method can receive up to
+4,096 UTF-8 bytes of committed text around the selection. The renderer
+withholds context for an open preedit or oversized selection. The GTK
+adapter ignores callbacks during a workspace operation or after focus
+loss. The input method can issue a direct deletion during key filtering.
+
+Request `(97, pane, anchor_byte, focus_byte, 0)` against the current
+frame. A zero u32 means unavailable. Otherwise read the returned u32
+ticket, then four u32 values giving absolute start, local anchor, local
+focus and byte length. The UTF-8 bytes follow. The shared Rune window
+keeps its origin while both margins fit. It preserves the selection
+direction for GTK, including when the anchor follows the focus.
+
+Event `(98, ticket, offset, count, 0)` deletes Unicode characters relative
+to the focus. Encode a negative offset as a two's complement u32. A
+new frame or request retires the previous ticket. A zero reply leaves
+the editor unchanged. Success returns 1 and a frame. The deletion must
+fit inside the offered text and both endpoints must be grapheme
+boundaries. The resulting selection collapses at the translated focus.
+Undo restores the original directed selection. The adapter schedules
+the same private save as a committed edit.
+
+[The replay](surrounding_test.py) covers multibyte characters, CRLF,
+joined emoji, stale callbacks, one-use tickets, clipping, undo and redo.
 
 [The capture](ime_reference.py) compiles the locked Rune `30b9bd6`
 TextEdit and its runtime caret function without a window. [The replay](ime_test.py)
@@ -780,8 +838,7 @@ The router defers up to 256 presses and distinguishes queue and send
 warnings from a full buffer. The four reply bytes are operation, argument,
 modifiers and IME treatment. Treatment 0 bypasses filtering, 1 requests
 ordinary filtering and 2 through 5 indicate Enter, Escape, undo and redo.
-Treatment 6 identifies Henkan. This adapter uses ordinary input method
-filtering for it. The desktop leaves the three document flags clear.
+Treatment 6 requests Henkan reconversion on preedit start. The desktop leaves the three document flags clear.
 An input method that consumes the press suppresses the proposed action.
 
 A deferred press reports the queue length before insertion. Replay
