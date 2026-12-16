@@ -115,7 +115,7 @@ Transport.live = injected
     print("terminal activity: independently bound", name)
 
 
-def ordered_reads():
+def ordered_reads(decoder):
     # Split a scalar, the binding, both headers and both labels at every
     # possible byte. A read with no new bytes must not replay the batch.
     sys.path.insert(0, str(HERE.parent / "desktop"))
@@ -127,7 +127,7 @@ def ordered_reads():
             pack("<II", 2, 1) + b"z" + tool(1, 2, b"Read", 0))
     stream = start + body
     for split in range(1, len(stream)):
-        reader = Preview(True)
+        reader = Preview(True, decoder=decoder)
         reader.ordered = True
         writer = reader.open()
         collected = bytearray()
@@ -143,7 +143,7 @@ def ordered_reads():
         finally:
             os.close(writer)
             reader.close()
-    reader = Preview(True)
+    reader = Preview(True, decoder=decoder)
     reader.ordered = True
     writer = reader.open()
     try:
@@ -169,7 +169,7 @@ def ordered_reads():
 
 
 def main(root):
-    ordered_reads()
+    ordered_reads(root / ".build/preview-wire")
     d.BIN = root / ".build"
     d.CLI = root / "activity-cli/terminal"
     d.CLI.mkdir(parents=True)

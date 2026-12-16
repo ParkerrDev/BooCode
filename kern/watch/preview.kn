@@ -1,0 +1,190 @@
+include "extent.kn"
+task {
+  # One decoder per preview. Incomplete input is at most 4095 bytes
+  # before the next 16 KiB poll. Output is published only after validation.
+  buf request[40];
+  buf binding[36];
+  buf pending[20480];
+  buf prefix[2097152];
+  buf batch[20484];
+  buf reply[16];
+  # Only renderer mode retains complete activity records across reads.
+  buf history[524288];
+  buf trailer[12];
+  var retained;
+  var replay;
+  var ended;
+  var mode;
+  var started;
+  var bound;
+  var held;
+  var size;
+  var frames;
+  var tools;
+  var tool_bytes;
+  var position;
+  var span;
+
+  proc receive() {
+    var i = 0;
+    while i < len(request) {
+      let n = read(0,request,i,len(request)-i);
+      if n == 0 {
+        if i != 0 { fail("short preview request"); }
+        return 0;
+      }
+      i = i+n;
+    }
+    let count = load32(request,0);
+    let raw_mode = load32(request,4);
+    let flags = preview_mode(raw_mode,count);
+    if flags < 0 || held > 4095 || (ended == 1 && count > 0) { fail("invalid preview request"); }
+    # The checked modes use bit 4 for replay. Only modes 2 and 3
+    # have quotient one when divided by two (ordered terminal output).
+    replay = raw_mode/16;
+    if started == 0 {
+      mode = flags;
+      let end = put(binding,0,"P3P1");
+      if mode%2 == 1 { binding[end-1] = 50; }
+      if mode == 11 { binding[end-1] = 51; }
+      copybytes(binding,end,request,8,32);
+      started = 1;
+    }
+    if flags != mode || cmpbytes(binding,4,request,8,32) != 0 { fail("preview identity changed"); }
+    i = 0;
+    while i < count {
+      let n = read(0,pending,held+i,count-i);
+      if n == 0 { fail("short preview chunk"); }
+      i = i+n;
+    }
+    held = held+count;
+    return 1;
+  }
+
+  proc append(at,n) {
+    if n > len(batch)-span { fail("preview batch too large"); }
+    copybytes(batch,span,pending,at,n);
+    span = span+n;
+    return 0;
+  }
+
+  proc consume(at,n,kind) {
+    if kind == 2 {
+      tools = tools+1;
+      tool_bytes = tool_bytes+8+n;
+      if tool_bytes <= len(history) {
+        if mode >= 8 {
+          copybytes(history,retained,pending,at,n+8);
+          # The renderer accepts one canonical tool record format.
+          if mode == 11 { store32(history,retained,65536); }
+          retained = retained+n+8;
+        } else { append(at,n+8); }
+      }
+      return 0;
+    }
+    let start = at+8;
+    if utf8(pending,start,n) != start+n || findbyte(pending,start,n,0) != start+n {
+      return -1;
+    }
+    if mode/2 == 1 { append(at,n+8); }
+    else { copybytes(prefix,size,pending,start,n); }
+    size = size+n;
+    frames = frames+1;
+    return 0;
+  }
+
+  proc decode() {
+    var at = 0;
+    if bound == 0 {
+      if held < len(binding) { return 0; }
+      if cmpbytes(binding,0,pending,0,len(binding)) != 0 { return -1; }
+      at = len(binding);
+      bound = 1;
+    }
+    var complete = 1;
+    while held-at >= 8 && complete == 1 {
+      let n = load32(pending,at+4);
+      let offset = load32(pending,at);
+      var kind = 0;
+      if mode == 11 { kind = desktop_extent(offset,n,size,frames,tools); }
+      else { kind = preview_extent(mode%2,offset,n,size,frames,tools); }
+      if kind == 0 { return -1; }
+      if n+8 > held-at { complete = 0; } else {
+        if consume(at,n,kind) < 0 { return -1; }
+        at = at+n+8;
+      }
+    }
+    if at > 0 {
+      held = held-at;
+      var i = 0;
+      while i < held {
+        pending[i] = pending[at+i];
+        i = i+1;
+      }
+    }
+    return 0;
+  }
+
+  # One update per poll, even on a full replay. Put metadata at the
+  # end so the renderer can pass the first records to its tool validator.
+  proc render(old,prior,stop) {
+    var at = prior;
+    var pos = old;
+    if replay == 1 { at = 0; pos = 0; }
+    let count = retained-at;
+    let n = size-pos;
+    var length_ = count+n;
+    if length_ > 0 { length_ = length_+12; }
+    store32(reply,0,stop);
+    store32(reply,4,length_);
+    write(1,reply,0,len(reply));
+    if length_ > 0 {
+      store32(trailer,0,at);
+      store32(trailer,4,pos);
+      store32(trailer,8,count);
+      if count > 0 { write(1,history,at,count); }
+      if n > 0 { write(1,prefix,pos,n); }
+      write(1,trailer,0,len(trailer));
+    }
+    return 0;
+  }
+
+  proc main() {
+    while receive() == 1 {
+      let old = size;
+      let old_frames = frames;
+      let prior = retained;
+      span = 0;
+      if mode/2 == 1 { span = 4; }
+      var text = 0;
+      if decode() < 0 {
+        if mode < 8 { fail("invalid preview data"); }
+        # Keep the last published snapshot available for a replacement
+        # renderer. Discard all additions in the malformed poll.
+        size = old;
+        frames = old_frames;
+        retained = prior;
+        held = 0;
+        ended = 1;
+        text = 1;
+      }
+      store32(reply,8,size);
+      store32(reply,12,frames);
+      if mode >= 8 { render(old,prior,text); }
+      else {
+        if mode >= 2 {
+          store32(batch,0,position);
+          position = position+span-4;
+          if span == 4 { span = 0; }
+        }
+        if mode < 2 && size > old { text = size; }
+        store32(reply,0,text);
+        store32(reply,4,span);
+        write(1,reply,0,len(reply));
+        if text > 0 { write(1,prefix,0,text); }
+        if span > 0 { write(1,batch,0,span); }
+      }
+    }
+    return 0;
+  }
+}

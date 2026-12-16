@@ -1,4 +1,5 @@
 """Compare one terminal preview handoff per poll on identical UTF-8 deltas."""
+from contextlib import closing
 from pathlib import Path
 from statistics import median
 from struct import pack
@@ -13,7 +14,11 @@ PROOF = b"b"*64 + TURN.encode()
 
 
 def replay(ordered, batches):
-    reader = Preview(ordered)
+    with closing(Preview(ordered, decoder=Path(__file__).parent / ".build/preview-wire")) as reader:
+        return consume(reader, ordered, batches)
+
+
+def consume(reader, ordered, batches):
     reader.ordered = ordered
     reader._consume(TURN, reader.magic + TURN.encode())
     sent = 0

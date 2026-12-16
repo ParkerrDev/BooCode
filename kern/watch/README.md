@@ -324,12 +324,48 @@ review messages or final answers are copied into this stream.
 The first unwritable poll or write error ends the prefix. Each record
 fits in one atomic pipe write. The cap is 65536 text bytes or 512 records,
 whichever comes first. The [reader](../desktop/delivery_preview.py) reads
-at most 16 KiB per poll, buffers partial records and drops the channel on
+at most 16 KiB per poll. The decoder buffers partial records. The reader drops the channel on
 wrong binding, malformed data or EOF. No preview acknowledgement, replay
 or retry exists. If pipe creation fails, the worker uses ordinary bound
 delivery. Run `bin/guard kern/provider/check` for trace and limit comparisons
 and `bin/guard kern/desktop/check` for the offline two-pane, split UTF-8,
 closed reader, pipe pressure, stop and failure cases.
+
+### Shared preview decoder
+
+The desktop and terminal build `preview-wire` alongside the watcher.
+The host starts one decoder on the first nonempty read and closes it
+with the preview. The decoder only uses standard input and output.
+A request consists of a little-endian u32 chunk size, u32 mode, 32 ASCII
+turn bytes and the chunk. Modes 0 and 1 serve
+direct delivery callers, 2 and 3 serve the terminal, and 8 and 9 serve
+compact renderer packets. Mode 11 accepts the larger P3P3 packets in decoder tests. Adding 16 to a renderer mode requests a full
+replay and permits a zero-byte chunk. A turn or base mode change
+retires the decoder even if the first watcher header is incomplete.
+
+In modes 0 through 3 each successful poll returns four little-endian u32
+values followed by the text and batch bytes. The values are text length,
+batch length, cumulative assistant byte count and assistant frame count.
+A direct caller gets the cumulative UTF-8 prefix when new text arrives
+and a separate tool batch. The terminal gets a batch of complete ordered frames with
+a four-byte cursor when there is new data. The cursor excludes skipped
+tool frames. Each stream admits at most 8,192 tool frames and forwards
+at most the first 512 KiB of whole tool frames. Text can still advance
+after the tool byte limit.
+
+Renderer modes use the first word as a stop flag. The remaining words
+give batch length, cumulative text bytes and cumulative text frames.
+A nonempty batch holds activity records, text and three little-endian u32 values for the activity offset, text offset and activity length.
+It contains only new data unless replay was requested. A malformed poll
+closes the input reader and preserves the last valid snapshot in the
+decoder. Only empty replay requests remain valid in that state. Closing
+the watch releases the decoder and its snapshot.
+
+[The replay tests](../desktop/preview_wire_test.py) compare cumulative,
+ordered and renderer output. They also check split headers, malformed
+batches, decoder loss, [request modes](mode.spec.kn) and [extent laws](extent.laws.kn).
+A poll can leave at most 4,095 bytes of a partial record. No complete
+record from a malformed poll reaches the host.
 
 ## Live tool activity
 

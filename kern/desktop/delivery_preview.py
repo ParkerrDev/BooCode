@@ -1,6 +1,9 @@
 """One best-effort preview pipe per bound watch. Never a delivery result."""
 import os
-from struct import Struct
+from pathlib import Path
+import socket
+from struct import Struct, pack, unpack
+import subprocess
 
 
 FRAME = Struct("<II")
@@ -8,17 +11,14 @@ MAX_ACTIVITY = 512 * 1024
 
 
 class Preview:
-    def __init__(self, activity=False):
-        self.magic = b"P3P2" if activity else b"P3P1"
+    def __init__(self, activity=False, *, decoder=None, desktop=False):
+        self.decoder = decoder or Path(__file__).parent / "build/preview-wire"
+        self.task = self.pipe = self.stream = None
+        self.magic = b"P3P3" if desktop else b"P3P2" if activity else b"P3P1"
         self.activity = self.events = b""
-        # A terminal consumes ordered deltas. The desktop consumes a
-        # cumulative assistant prefix and a separate activity batch.
+        # The terminal consumes ordered events. The UI asks for renderer packets.
         self.ordered = False
-        self.position = 0
-        self.tool_count = self.tool_bytes = 0
         self.reader = None
-        self.pending = bytearray()
-        self.turn = None
         self.size = self.frames = 0
         self.text = ""
 
@@ -29,83 +29,93 @@ class Preview:
             return None
         return writer
 
-    def close(self):
+    def _detach(self):
         if self.reader is not None:
             try:
                 os.close(self.reader)
             except OSError:
                 pass
             self.reader = None
+
+    def close(self):
+        self._detach()
         self.activity = self.events = b""
-        self.pending.clear()
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+        if self.pipe:
+            self.pipe.close()
+            self.pipe = None
+        if self.task:
+            with self.task:
+                try:
+                    self.task.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    self.task.kill()
+            self.task = None
         self.text = ""
 
-    def read(self, turn):
-        """Consume at most one chunk per accepted poll. Drop a broken channel."""
+    def read(self, turn, replay=None):
+        """Use None for ordinary readers, False for a UI delta and True for a full replay."""
         self.activity = self.events = b""
-        if self.reader is None:
-            return None
+        chunk = b""
         try:
-            chunk = os.read(self.reader, 16384)
-            if chunk:
-                return self._consume(turn, chunk)
-        except BlockingIOError:
-            return None
+            if self.reader is not None:
+                try:
+                    chunk = os.read(self.reader, 16384)
+                    if not chunk:
+                        self._detach()
+                        if replay is None:
+                            self.close()
+                except BlockingIOError:
+                    pass
+            if chunk or (replay and self.task):
+                return self._consume(turn, chunk, replay)
         except (OSError, ValueError):
-            pass
-        self.close()
+            self.close()
         return None
 
-    def _consume(self, turn, chunk):
-        self.pending.extend(chunk)
-        if self.turn is None:
-            if len(self.pending) < 36:
-                return None
-            if self.pending[:36] != self.magic + turn.encode("ascii"):
-                raise ValueError("Wrong preview turn.")
-            self.turn = turn
-            del self.pending[:36]
-        if turn != self.turn:
-            raise ValueError("Preview turn changed.")
-        additions = []
-        frames = bytearray()
-        while len(self.pending) >= FRAME.size:
-            offset, size = FRAME.unpack_from(self.pending)
-            if offset == 65536 and self.magic == b"P3P2":
-                if not 24 <= size <= 2072 or self.tool_count >= 8192:
-                    raise ValueError("Invalid tool preview extent.")
-                end = FRAME.size + size
-                if len(self.pending) < end:
-                    break
-                self.tool_count += 1
-                self.tool_bytes += end
-                if self.tool_bytes <= MAX_ACTIVITY:
-                    frames.extend(self.pending[:end])
-                del self.pending[:end]
-                continue
-            if (offset != self.size or not 1 <= size <= 4088
-                    or offset + size > 65536 or self.frames >= 512):
-                raise ValueError("Invalid preview extent.")
-            end = FRAME.size + size
-            if len(self.pending) < end:
-                break
-            text = self.pending[FRAME.size:end].decode("utf-8")
-            if "\0" in text:
-                raise ValueError("Invalid preview text.")
-            if self.ordered:
-                frames.extend(self.pending[:end])
-            else:
-                additions.append(text)
-            del self.pending[:end]
-            self.size += size
-            self.frames += 1
-        if self.ordered:
-            if frames:
-                self.events = self.position.to_bytes(4, "little") + frames
-                self.position += len(frames)
-            return None
-        self.activity = bytes(frames)
-        if additions:
-            self.text += "".join(additions)
-            return self.text
+    def _consume(self, turn, chunk, replay=None):
+        if not self.task:
+            self.pipe, child = socket.socketpair()
+            with child:
+                self.pipe.settimeout(2)
+                self.stream = self.pipe.makefile("rb")
+                self.task = subprocess.Popen([self.decoder], stdin=child, stdout=child, stderr=subprocess.DEVNULL)
+        flags = (self.magic == b"P3P2") + 2*int(self.ordered)
+        if replay is not None:
+            flags += 8 + 16*int(replay)
+        desktop = self.magic == b"P3P3"
+        if desktop:
+            if replay is None or self.ordered:
+                raise ValueError("Desktop preview requires a renderer.")
+            flags += 3
+        key = turn.encode("ascii")
+        if len(key) != 32 or len(chunk) > 16384 or (not chunk and not replay):
+            raise ValueError("Invalid preview request.")
+        self.pipe.sendall(pack("<II32s", len(chunk), flags, key) + chunk)
+        header = self.stream.read(16)
+        if len(header) != 16:
+            raise ValueError("Preview decoder closed.")
+        text, span, self.size, self.frames = unpack("<4I", header)
+        if replay is not None:
+            if text > 1:
+                raise ValueError("Invalid preview status.")
+            if text:
+                self._detach()
+            text = 0
+        capacity = 2097152 if desktop else 65536
+        limit = MAX_ACTIVITY + capacity + 12 if replay is not None else 20484
+        if text > self.size or self.size > capacity or self.frames > (capacity if desktop else 512) or span > limit:
+            raise ValueError("Invalid preview response.")
+        data = self.stream.read(text + span)
+        if len(data) != text + span:
+            raise ValueError("Short preview response.")
+        if self.ordered or replay is not None:
+            self.events = data
+        else:
+            self.activity = data[text:]
+            if text:
+                self.text = data[:text].decode()
+                return self.text
         return None

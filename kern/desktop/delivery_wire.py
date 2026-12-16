@@ -208,7 +208,7 @@ class Watch:
         self.expires = monotonic() + timeout_ms / 1000 + 65
         self.output = b""
         self.turn = None
-        self.preview = Preview(activity)
+        self.preview = Preview(activity, decoder=BIN / "preview-wire")
         self.reviews = Reviews() if provider == "Grok" and review_ms is not None else None
         channel = "bound" if file_root is None else "bound-files"
         if picked:

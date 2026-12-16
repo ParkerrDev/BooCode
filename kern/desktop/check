@@ -61,6 +61,7 @@ timeout 45s python3 -B delivery_change_test.py || status=1
 timeout 90s python3 -B delivery_test.py || status=1
 timeout 90s python3 -B outbox_test.py || status=1
 timeout 60s python3 -B queue_test.py || status=1
+timeout 60s python3 -B preview_wire_test.py || status=1
 timeout 65s python3 -B preview_test.py || status=1
 work_args=()
 if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then work_args+=(--rust); fi
