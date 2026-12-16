@@ -886,11 +886,18 @@ its draft.
 The [host](handoff.py) uses `picker-assign-private` with the workspace
 ID appended to the usual arguments. While the branch writer waits, the
 [session](../recovery/README.md#interrupted-desktop-handoffs) verifies
-the saved original and records the intended fork. Before showing the
-offer and again on click, `picker-handoff THREAD PROJECT PROFILE ORIGIN
+the replacement pane against the saved original and records the intended
+fork. The session requests live editor bytes only for a current offer.
+It checks the destination identity, vacancy and remaining space, then
+returns the pane and thread order. Before showing the offer and again
+on click, `picker-handoff THREAD PROJECT PROFILE ORIGIN
 CUT CONTEXT CHOICE WORKSPACE_ID PANE THREADS...` checks the actual
 branch, recipient, last copied message, versions and saved pane order.
-It holds the shared read lock through the private checkpoint. An
+It holds the shared read lock through the private checkpoint. On click,
+`copy-offer` returns the latest offer and the destination editor from
+one private snapshot. The host checks the offer against the one on screen
+and forwards the binary editor to event 104. The renderer checks the empty
+destination, text budget and selection before installation. An
 interrupted reply can leave the copy already saved. Reopen the slot
 to check it. There is no automatic retry.
 
@@ -1670,16 +1677,22 @@ The private directory should stay local to this machine.
 
 When opening an existing workspace the desktop reserves the slot and
 [restores all panes together](../recovery/README.md#opening-all-panes-together).
-It validates the returned project, thread, parent, pane order, total size
-and selection boundaries before changing any editor. A diagnosis launch
+The session returns one binary block. The Python host passes that block
+unchanged to the renderer. The renderer validates every project, thread,
+parent, pane number, byte budget and selection before changing any editor.
+A valid batch needs one redraw, even when all four panes have drafts. A diagnosis launch
 restores existing drafts before adding its new unsent prompt. First
 project creation and reconnects keep the original session handshake.
 
-Slop schedules a save after 400 ms of quiet or two seconds of continuous
-edits. A single worker writes all open panes together and leaves other
+The [SlopLang autosave controller](../recovery/README.md#desktop-autosave)
+schedules a save after 400 ms of quiet or two seconds of continuous edits.
+It tracks the generation in flight and decides when navigation can resume.
+The host schedules GLib wakeups and submits the requested snapshots. A single worker writes all open panes together and leaves other
 drafts parked. Pane changes and normal quit wait for the newest edits.
 If a write fails the editor stays open and retries after five seconds.
-A stale revision prevents an automatic overwrite. A forced exit before
+If the timer exits, the host retries its last request once with the same state.
+If both attempts fail, the window reports the error and treats edits as
+unsaved until the window closes. A stale revision prevents an automatic overwrite. A forced exit before
 a write completes can lose the latest edits. Attachments, rich marks and
 legacy Rust session import remain open.
 

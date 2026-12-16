@@ -4,7 +4,6 @@ import struct
 import subprocess
 
 import handoff
-from delivery_editor import editors
 from host import Display, HERE, Workspace, deadline, editor_transfer
 
 TOOL = HERE / "build/picker"
@@ -122,9 +121,7 @@ class Picker(Display):
                 if replacement.window.handover()[40:] != moved[40:]:
                     raise ValueError("The replacement changed the open editors.")
                 if action == 2 and session is not None:
-                    target = editors(replacement.window.editors())[self.slot - 1]
-                    if target.thread != dest or target.project != self.project:
-                        raise ValueError("The destination editor changed.")
-                    handoff.stage(session, target, self.thread, last, revision, version, provider(octets))
+                    handoff.stage(session, replacement.window.editors(), self.project, self.thread,
+                                  dest, self.slot, last, revision, version, provider(octets))
             cleanup.pop_all()
             return replacement

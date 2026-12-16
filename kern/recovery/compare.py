@@ -7,6 +7,7 @@ import resource
 import select
 import signal
 import stat
+from struct import pack
 import subprocess
 import sys
 
@@ -16,6 +17,10 @@ from forms.table import Table
 
 ROOT = Path(sys.argv[1])
 EXE = ROOT / "session"
+TARGET = sys.argv[2:]
+if TARGET not in ([], ["--target", "aarch64"]):
+    raise SystemExit("expected an optional --target aarch64")
+RUNNER = ["qemu-aarch64-static"] if TARGET else []
 REF = Path(__file__).parent / "reference"
 A = "0123456789abcdef" * 2
 B = "0123456789abcdef" + "0" * 16
@@ -23,8 +28,8 @@ LIMIT = 16 << 20
 COLUMNS = tuple("version workspace client window revision project thread parent pane anchor caret draft".split())
 
 
-def args(path, workspace=A, client="desktop", slot=0):
-    return [EXE, path, workspace, client, str(slot)]
+def args(path, workspace=A, client="desktop", slot=0, *, tool=EXE):
+    return [*RUNNER, tool, path, workspace, client, str(slot)]
 
 
 def run(path, data=b"", *scope, **options):
@@ -58,7 +63,7 @@ def read_exact(p, n):
 
 @contextmanager
 def window(path, *scope, tool=EXE, opening=False):
-    command = [tool, *args(path, *scope)[1:]]
+    command = args(path, *scope, tool=tool)
     if opening:
         command.append("panes")
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -117,9 +122,64 @@ def histories():
     assert all(p.read_bytes() == data for p, data in untouched.items())
     assert b"pending child" not in image(path).read_bytes()
     events, delays = frozen("timer")
-    p = subprocess.run([EXE, "timer"], input=events, capture_output=True, timeout=10)
+    p = subprocess.run([*RUNNER, EXE, "timer"], input=events, capture_output=True, timeout=10)
     success(p, delays)
     print("ok   seven Rust session histories, four private scopes and 37 save deadlines")
+
+
+def autosave():
+    # Independent model with absolute deadlines. Each request carries the
+    # preceding answer, so the batch can also run in reverse request order.
+    from random import Random
+
+    rng = Random(483371)
+    rows = []
+    for _ in range(128):
+        now = generation = saved = writing = waiting = pending = first = last = 0
+        due = None
+        for _ in range(128):
+            now += rng.choice((0, 1, 50, 399, 400, 401, 1000, 2000, 4999, 5000))
+            choices = [0, 1, 1, 1, 4]
+            if writing:
+                choices.extend((2, 2, 2, 3))
+            event = rng.choice(choices)
+            request = pack("<9q", event, now, generation, saved, writing, waiting, pending, first, last)
+            command = 0
+            if event == 1:
+                generation += 1
+                if pending != 1:
+                    first = now
+                pending, last = 1, now
+                due = min(first + 2000, now + 400)
+            elif event == 2:
+                saved, writing = writing, 0
+                if saved == generation:
+                    pending, due, command, waiting = 0, None, 2 * waiting, 0
+            elif event == 3:
+                waiting, writing, pending, last, command, due = 0, 0, 2, now, 2, now + 5000
+            elif event == 4:
+                if generation == saved:
+                    command = 2
+                else:
+                    waiting = 1
+            if not writing and (waiting or (event == 0 and due is not None and now >= due)):
+                writing, command = generation, 1
+            delay = 0 if writing or due is None else max(1, due - now)
+            answer = pack("<II7q", command, delay, generation, saved, writing, waiting, pending, first, last)
+            rows.append((request, answer))
+
+    def exchange(data):
+        return subprocess.run([*RUNNER, EXE, "autosave"], input=data, capture_output=True, timeout=15)
+
+    for order in (rows, rows[::-1]):
+        success(exchange(b"".join(q for q, _ in order)), b"".join(a for _, a in order))
+    # A single invalid or partial event must never produce a decision.
+    for values in ((5, 0), (0, -1), (2, 0), (3, 0), (1, 0, 1, 2),
+                   (1, 0, 1, 0, 2, 0, 1), (0, 0, 1, 0, 0, 1, 1),
+                   (1, 0, 2**63-1, 0, 0, 0, 1), (1, 0, 0, 0, 0, 0, 1)):
+        failure(exchange(pack("<9q", *values, *([0]*(9-len(values))))), b"recovery:")
+    failure(exchange(rows[0][0][:-1]), b"incomplete autosave")
+    print("ok   16384 autosave decisions in both orders, 10 invalid requests")
 
 
 def slots():
@@ -161,6 +221,16 @@ def opening():
         original = saved.read_bytes()
         success(run(path, b"match 1 " + panes, *scope), b"ready 1 1 4\n" + rows)
         success(start(b"open " + panes + b"match 1 " + panes), reserved + rows * 2)
+        if client == "desktop":
+            packet = (pack("<3q4I", 1, 2, 0, 3, 0, 3, 3) + b"abc"
+                      + pack("<3q4I", 1, 1, 7, 4, 3, 0, 3) + "猫".encode())
+            binary = f"editors 1 {len(packet)}\n".encode() + packet
+            success(start(b"open-editors " + panes + b"match-editors 1 " + panes
+                          + b"match 1 " + panes), reserved + binary * 2 + rows)
+            success(start(b"open-editors " + panes + b"match-editors 0 " + panes),
+                    reserved + binary + b"conflict 1 4\n")
+        else:
+            failure(start(b"open-editors " + panes), b"open panes first", reserved)
         if client == "terminal":
             success(start(b"open 0\nlist\n"), reserved + b"rows 1 0\nrows 1 4\n" + body)
         else:
@@ -194,6 +264,133 @@ def opening():
             exchange(p, b"clear 1 1 1 7 1\n", b"conflict 2 3\n")
             assert saved.read_bytes() == current
     print("ok   both pane clients, opening locks, exact match, invalid batches and changed checkpoints")
+
+
+def desktop_batches():
+    path = ROOT / "desktop-batches"
+    scope = (A, "desktop", 1)
+    ready = b"ready 1 0 0\n"
+    panes = b"4\n" + b"".join(f"1 {i} 0 {i} 0 0 0\n".encode() for i in range(1, 5))
+    texts = [bytes([i+64])*65536 for i in range(1, 5)]
+    saved = b"".join(f"1 {i} 0 {i} 65536 0 65536\n".encode() + data
+                     for i, data in enumerate(texts, 1))
+    block = b"".join(pack("<3q4I", 1, i, 0, i, 65536, 0, 65536) + data
+                     for i, data in enumerate(texts, 1))
+    assert len(block) == 262304
+    success(run(path, b"match-editors 0 " + panes, *scope), ready + b"editors 0 0\n")
+    success(run(path, b"replace 0 4\n"+saved, *scope), ready + b"ok 1 4\n")
+    ready = b"ready 1 1 4\n"
+    success(run(path, b"match-editors 1 " + panes, *scope), ready + b"editors 1 262304\n" + block)
+    occupied = panes.replace(b"1 1 0 1 0 0 0\n", b"1 1 0 1 0 0 65537\n"+b"x"*65537)
+    original = image(path).read_bytes()
+    failure(run(path, b"match-editors 1 " + occupied, *scope), b"desktop text limit", ready)
+    assert image(path).read_bytes() == original
+    print("ok   four native recovery editors, exact 256 KiB and one excess live byte")
+
+
+def live_staging():
+    path = ROOT / "live-staging"
+    scope = (A, "desktop", 1)
+    body = "🧭a\n".encode()
+    saved = b"99 62 0 2 6 4 6\n" + body
+    ready = b"ready 1 1 1\n"
+    success(run(path, b"put 0 " + saved, *scope), b"ready 1 0 0\nok 1 1\n")
+    original = image(path).read_bytes()
+    receipt = image(path).with_suffix(".handoff.ktb")
+
+    def stage(live, slot, project=99, origin=62):
+        return f"handoff 1 63 42 0 17 3 {project} {origin} {slot} {len(live)}\nAda".encode() + live
+
+    prefix = b"2\n99 61 0 1 0 3 3\nabc"
+    live = prefix + b"99 63 0 2 6 4 6\n" + body
+    for bad in (stage(live, 1), stage(live, 3), stage(live, 2, project=100),
+                stage(live.replace(b"99 63", b"99 64"), 2)):
+        failure(run(path, bad, *scope), b"destination editor changed", ready)
+    for bad in (stage(live, 2, origin=64), stage(live.replace(b"6 4 6", b"4 6 6"), 2),
+                stage(live.replace(b"a\n", b"b\n"), 2)):
+        failure(run(path, bad, *scope), b"Save the original", ready)
+    failure(run(path, stage(live.replace(b"63 0", b"63 3"), 2), *scope), b"Invalid handoff editor", ready)
+    assert not receipt.exists()
+    meta = b"handoff 1 99 62 63 42 0 17 6 3\nAda"
+    for slot in range(1, 5):
+        panes = b"4\n" + b"".join(
+            f"99 63 0 {i} 6 4 6\n".encode() + body if i == slot else
+            f"99 {100+i} 0 {i} 0 3 3\nabc".encode() for i in range(1, 5))
+        success(run(path, stage(panes, slot) + b"pending 1\n", *scope), ready + b"ok 1 1\n" + meta)
+    stamp = receipt.read_bytes()
+    assert body not in stamp
+    success(run(path, b"handoff 1 63 42 0 17 3\nAda" + saved, *scope), ready + b"ok 1 1\n")
+    assert receipt.read_bytes() == stamp and image(path).read_bytes() == original
+    print("ok   four staged destinations match the original receipt, eight stale or mismatched requests refused")
+
+
+def live_offers(path, scope, ready, meta, text):
+    def framed(verb, live):
+        size = str(len(live)).encode() + b"\n"
+        return verb + b" " + size + live, ready + b"panes 1 " + size
+
+    for count in range(1, 5):
+        for slot in range(1, count+1):
+            ids = [63 if i == slot else 2**63-i for i in range(1, count+1)]
+            live = f"{count}\n".encode() + b"".join(
+                f"99 {t} 0 {i} 0 0 0\n".encode() for i, t in enumerate(ids, 1))
+            order = " ".join(map(str, [slot, *ids])).encode()
+            reply = meta.replace(b"\nAda", b" " + order + b"\nAda")
+            for verb in (b"probe 1", b"pending 1", f"copy-offer 1 {slot}".encode()):
+                cmd, prefix = framed(verb, live)
+                extra = b""
+                if verb.startswith(b"copy"):
+                    extra = b"editors 1 262184\n" + pack("<3q4I", 99, 63, 0, slot, len(text), 4, len(text)) + text
+                success(run(path, cmd + b"pending 1\n", *scope), prefix + reply + extra + meta)
+
+    target = b"99 63 0 1 0 0 0\n"
+    for live in (b"1\n98 63 0 1 0 0 0\n", b"1\n99 63 1 1 0 0 0\n", b"1\n99 64 0 1 0 0 0\n",
+                 b"1\n99 63 0 1 1 1 1\nx", b"2\n" + target + b"99 64 0 2 0 1 1\nx"):
+        cmd, prefix = framed(b"copy-offer 1 1", live)
+        success(run(path, cmd + b"pending 1\n", *scope), prefix + b"none 1 0\n" + meta)
+    cmd, prefix = framed(b"copy-offer 1 2", b"1\n" + target)
+    success(run(path, cmd, *scope), prefix + b"none 1 0\n")
+    for live, message in (
+        (b"0\n", b"pane count"), (b"5\n", b"pane count"),
+        (b"2\n" + target + b"99 63 0 2 0 0 0\n", b"duplicate thread"),
+        (b"1\n99 63 0 2 0 0 0\n", b"pane identity"),
+        (b"1\n99 63 0 1 -1 -1 0\n", b"invalid selection"),
+        (b"1\n99 63 0 1 1 0 2\n\xc3\xa9", b"invalid selection"),
+        (b"1\n99 63 0 1 0 0 1\n\x00", b"invalid text"),
+        (b"1\n99 63 0 1 0 0 1\n\xff", b"invalid text"),
+        (b"1\n99 63 0 1 0 0 2\nx", b"draft size"),
+        (b"1\n99 63 0 1 0 0 262145\n" + b"x"*262145, b"draft size"),
+        (b"1\n" + target[:-1], b"pane header"),
+        (b"1\n" + target + b"x", b"trailing live pane data"),
+    ):
+        cmd, prefix = framed(b"pending 1", live)
+        failure(run(path, cmd + b"pending 1\n", *scope), message, prefix)
+    success(run(path, b"pending 0 100\n", *scope), ready + b"conflict 1 1\n")
+    failure(run(path, b"probe 1 262787\n", *scope), b"snapshot size", ready)
+    print("ok   30 live handoffs, 6 unavailable targets, 12 malformed snapshots and frame isolation")
+
+
+def desktop_offer():
+    path = ROOT / "desktop-offer"
+    scope = (A, "desktop", 1)
+    text = "🌱".encode() * 65536
+    row = b"99 62 0 2 262144 4 262144\n" + text
+    stage = b"handoff 1 63 42 0 17 3\nAda" + row
+    success(run(path, b"put 0 " + row + stage, *scope), b"ready 1 0 0\nok 1 1\nok 1 1\n")
+    ready = b"ready 1 1 1\n"
+    meta = b"handoff 1 99 62 63 42 0 17 262144 3\nAda"
+    saved = image(path).read_bytes()
+    live_offers(path, scope, ready, meta, text)
+    for pane in range(1, 5):
+        block = pack("<3q4I", 99, 63, 0, pane, len(text), 4, len(text)) + text
+        cmd = f"copy-offer 1 {pane}\npending 1\n".encode()
+        success(run(path, cmd, *scope), ready + meta + b"editors 1 262184\n" + block + meta)
+    for pane in (0, 5):
+        failure(run(path, f"copy-offer 1 {pane}\n".encode(), *scope), b"Invalid handoff pane", ready)
+    success(run(path, b"copy-offer 0 1\n", *scope), ready + b"conflict 1 1\n")
+    assert image(path).read_bytes() == saved
+    success(run(path, b"put 1 " + row + b"copy-offer 2 1\n", *scope), ready + b"ok 2 1\nnone 2 0\n")
+    print("ok   read-only handoff copies to four panes, directed UTF-8 range, expired and stale offers")
 
 
 def terminal_sources():
@@ -493,7 +690,7 @@ def interruption():
     staged.write_text(source[:start] + "".join(part) + source[stop:])
     tool = ROOT / "pause"
     subprocess.run([os.environ["KERN"], "build", staged, "--io", "--files",
-                    "--include", os.environ["KERN_TREE"], "-o", tool], check=True, timeout=60)
+                    "--include", os.environ["KERN_TREE"], *TARGET, "-o", tool], check=True, timeout=60)
     for index in range(len(pauses)):
         path = ROOT / f"stop-{index}"
         old = seed(path)
@@ -534,7 +731,11 @@ def interruption():
 
 if __name__ == "__main__":
     histories()
+    autosave()
     opening()
+    desktop_batches()
+    desktop_offer()
+    live_staging()
     terminal_sources()
     terminal_clears()
     slots()

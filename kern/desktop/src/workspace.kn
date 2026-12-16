@@ -318,6 +318,58 @@
     return 0;
   }
 
+  # Event 104 carries the complete private session reply in out.
+  # Check every owner, selection and byte budget before the first edit.
+  proc check_recovered(end) {
+    if end == 0 { return put(out,0,"Empty recovery reply."); }
+    var p = 0;
+    var last = 0;
+    var added = 0;
+    while p < end {
+      if end-p < 40 { return put(out,0,"Short private editor header."); }
+      let slot_ = load32(out,p+24);
+      if slot_ <= last || slot_ > tb_rows[st_panes] { return put(out,0,"Invalid private pane order."); }
+      last = slot_;
+      let r = slot_-1;
+      if editor_owner(p,r) == 0 || cb[draft_cell(r)] != 0 {
+        return put(out,0,"Wrong private editor.");
+      }
+      let anchor = load32(out,p+28);
+      let caret = load32(out,p+32);
+      let n = load32(out,p+36);
+      p = p+40;
+      added = added+n;
+      if fits_edit(-1,added) == 0 {
+        return put(out,0,"Saved drafts exceed the desktop text limit.");
+      }
+      if n == 0 || n > end-p || anchor > n || caret > n || findbyte(out,p,n,0) != p+n {
+        return put(out,0,"Invalid saved draft or selection.");
+      }
+      if utf8(out,p,n) != p+n || utf8(out,p,anchor) != p+anchor || utf8(out,p,caret) != p+caret {
+        return put(out,0,"Cannot decode saved draft or selection.");
+      }
+      p = p+n;
+    }
+    return 0;
+  }
+
+  proc restore_batch(end) {
+    let error_n = check_recovered(end);
+    if error_n != 0 {
+      out[error_n] = 10;
+      write(1,out,0,error_n+1);
+      return 0;
+    }
+    var p = 0;
+    while p < end {
+      let r = load32(out,p+24)-1;
+      let n = load32(out,p+36);
+      install_draft(r,p+40,n,load32(out,p+28),load32(out,p+32));
+      p = p+40+n;
+    }
+    return 1;
+  }
+
   proc restore_editor(slot_, anchor, caret) {
     if slot_ < 1 || slot_ > tb_rows[st_panes] { fail("invalid recovery pane"); }
     let r = slot_ - 1;

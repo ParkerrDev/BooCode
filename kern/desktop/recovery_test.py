@@ -1,5 +1,5 @@
 """Exercise local checkpoints through the real desktop, store and session tasks."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from pathlib import Path
 from shutil import copytree
@@ -12,7 +12,7 @@ from threading import Event
 from gi.repository import GLib
 
 from host import Display, HERE, Workspace
-from recovery import Autosave, Recovery, read_drafts
+from recovery import Autosave, Recovery
 
 STORE = HERE / "build/store"
 ORIGINAL = HERE.parent / "store/reference/store"
@@ -171,6 +171,29 @@ def pane_keys(root):
             assert prompts(display.window) == ["pane 4", "pane 3", "pane 2", "pane 1"]
 
 
+def compare_restore(root):
+    from unittest.mock import patch
+
+    scene = Workspace(copytree(ORIGINAL, root / "compare"), editable=True)
+    store(scene, "save-layout", 2, 11, 15, 20)
+    texts = ("draft\none", "cafe\u0301", "🌍 雪", "يمين")
+    directory = root / "compare-private"
+    with closing(Recovery(scene, directory)) as rec, closing(Display(scene)) as old:
+        for i, text in enumerate(texts, 1):
+            n = len(text.encode())
+            old.window.send(31, i, n if i%2 else 0, 0 if i%2 else n, text)
+        rec.save(old.window.editors())
+        with closing(Display(scene)) as new:
+            w = new.window
+            with patch.object(w, "receive", wraps=w.receive) as redraw:
+                rec.restore(w)
+                assert redraw.call_count == 1
+            assert w.editors() == old.window.editors()
+            assert w.handover() == old.window.handover()
+            assert w.tree == old.window.tree and w.layout == old.window.layout
+    print("desktop recovery: four individual restores matched one batch in editors, history and layout")
+
+
 def opening(root):
     scene = Workspace(copytree(ORIGINAL, root / "startup"), editable=True)
     directory = root / "open-private"
@@ -214,27 +237,78 @@ def opening(root):
         assert rec.revision == 2
 
 
-def wrong_rows():
+def wrong_envelopes():
     from io import BytesIO
     from types import SimpleNamespace
+    from unittest.mock import Mock
 
-    snapshot = b"2\n1 2 0 1 0 0 0\n1 11 0 2 0 0 0\n"
-    for payload, message in (
-        (b"2 2 0 1 0 0 1\nx", "Wrong private editor"),
-        (b"1 11 1 2 0 0 1\nx", "Wrong private editor"),
-        (b"1 2 0 0 0 0 1\nx", "pane order"),
-        (b"1 2 0 1 0 0 1\nx1 2 0 1 0 0 1\ny", "pane order"),
-        (b"1 11 0 2 0 0 1\nx1 2 0 1 0 0 1\ny", "pane order"),
-        (b"1 11 0 2 0 2 1\nx", "selection"),
-        (b"1 11 0 2 0 0 2\nx", "Invalid saved draft"),
-        (b"1 11 0 2 0 0 262145\n", "desktop text limit"),
-        (b"1 11 0 2 0 1 3\n" + "猫".encode(), "decode"),
+    @contextmanager
+    def reply(verb, snapshot):
+        assert (verb, snapshot) == ("match-editors", b"snapshot")
+        yield SimpleNamespace(stdout=BytesIO(data))
+
+    window = Mock()
+    window.editors.return_value = b"snapshot"
+    rec = SimpleNamespace(revision=7, request=reply)
+    for data, message in (
+        (b"editors 7 45\nx", "Incomplete"),
+        (b"editors 7 -1\n", "Invalid saved editor"),
+        (b"editors 7 262305\n", "Invalid saved editor"),
+        (b"editors 8 0\n", "Invalid saved editor"),
+        (b"editors 7 3\nxy", "Incomplete"),
+        (b"rows 7 1\n", "Unexpected"),
+        (b"conflict 8 2\n", "session changed"),
     ):
         with refused(message):
-            read_drafts(SimpleNamespace(stdout=BytesIO(payload)), 2, snapshot)
-    occupied = snapshot[:-6] + b"0 0 1\nx"
-    with refused("Wrong private editor"):
-        read_drafts(SimpleNamespace(stdout=BytesIO(b"1 11 0 2 0 0 1\ny")), 1, occupied)
+            Recovery.restore(rec, window)
+        window.restore_editors.assert_not_called()
+        assert rec.revision == 7
+
+
+def wrong_rows(root):
+    from struct import pack
+    from unittest.mock import patch
+
+    def row(project=1, thread=11, parent=0, slot=2, anchor=0, caret=0, size=1, text=b"x"):
+        return pack("<3q4I", project, thread, parent, slot, anchor, caret, size) + text
+
+    scene = Workspace(copytree(ORIGINAL, root / "wrong-rows"), editable=True)
+    first = row(thread=2, slot=1, anchor=1)
+    with closing(Display(scene)) as display:
+        w = display.window
+        before = w.handover()
+        for payload, message in (
+            (row(project=2, thread=2, slot=1), "Wrong private editor"),
+            (row(parent=1), "Wrong private editor"),
+            (row(thread=2, slot=0), "pane order"),
+            (first+first, "pane order"),
+            (row()+first, "pane order"),
+            (row(caret=2), "selection"),
+            (row(size=2), "Invalid saved draft"),
+            (row(size=262145, text=b""), "desktop text limit"),
+            (row(caret=1, size=3, text="猫".encode()), "decode"),
+            (first+row(thread=12), "Wrong private editor"),
+            (first+row(text=b"\0"), "Invalid saved draft"),
+            (first+row(text=b"\xff"), "decode"),
+            (first+row(size=0, text=b""), "Invalid saved draft"),
+            (first+row()[:-2], "header"),
+            (first+row()+b"x", "header"),
+            (b"", "Empty recovery"),
+        ):
+            with refused(message):
+                w.restore_editors(payload)
+            assert w.handover() == before and prompts(w) == ["", ""]
+        with patch.object(w, "receive", wraps=w.receive) as redraw:
+            w.restore_editors(first + row(anchor=3, size=3, text="猫".encode()))
+            assert redraw.call_count == 1
+        assert prompts(w) == ["x", "猫"]
+        saved = w.handover()
+        with refused("Wrong private editor"):
+            w.restore_editors(row())
+        assert w.handover() == saved
+        w.send(29, 2)
+        assert (w.anchor, w.focus) == (3, 0)
+    print("desktop recovery: 16 malformed batches left both editors unchanged, one frame for two drafts")
 
 
 def measure(root):
@@ -269,6 +343,84 @@ def measure(root):
         assert min(x[-1] for x in samples[False]) - max(x[-1] for x in samples[True]) >= file.stat().st_size
 
 
+def retries(root):
+    class Manual:
+        def __init__(self):
+            self.timeout = self.job = None
+
+        def timeout_add(self, delay, poll):
+            assert self.timeout is None
+            self.timeout = delay, poll
+            return 1
+
+        def source_remove(self, token):
+            assert token == 1 and self.timeout
+            self.timeout = None
+
+        def submit(self, save, data):
+            assert self.job is None and self.timeout is None
+            result = Future()
+            self.job = save, data, result
+            return result
+
+        def idle_add(self, complete, result):
+            assert self.job[2] is result
+            self.job = None
+            return complete(result)
+
+    scene = Workspace(copytree(ORIGINAL, root / "retries"), editable=True)
+    with closing(Recovery(scene, root / "retry-slot")) as rec, open_window(scene, rec) as display:
+        w = display.window
+        loop = Manual()
+        errors, outcomes = [], []
+        save = Autosave(rec, loop, loop, w.editors, errors.append)
+        save.flush(outcomes.append)
+        assert outcomes == [None] and not loop.job
+        w.send(14, 0, 0, 0, "first")
+        save.changed()
+        assert loop.timeout[0] == 400
+        save.flush(outcomes.append)
+        assert loop.job[1] == w.editors()
+        rec.timer.kill()
+        rec.timer.wait(timeout=5)
+        failure = OSError("private write refused")
+        loop.job[2].set_exception(failure)
+        assert outcomes == [None, failure] and not errors
+        assert save.saved == 0 and loop.timeout[0] == 5000
+        w.send(14, 0, 0, 0, " second")
+        save.changed()
+        assert loop.timeout[0] == 400
+        save.flush(outcomes.append)
+        write, snapshot, done = loop.job
+        assert snapshot == w.editors()
+        write(snapshot)
+        done.set_result(None)
+        assert outcomes == [None, failure, None] and not errors
+        assert save.saved == save.generation == 2 and rec.revision == 1
+        assert loop.timeout is None and loop.job is None
+        def broken_snapshot():
+            raise ValueError("snapshot refused")
+
+        save.snapshot = broken_snapshot
+        save.changed()
+        save.flush(outcomes.append)
+        assert str(outcomes[-1]) == "snapshot refused" and loop.timeout[0] == 5000
+        assert save.saved < save.generation and not loop.job
+        save.cancel()
+
+        # A failed restart must leave the window dirty and refuse a close.
+        from unittest.mock import patch
+        rec.timer.kill()
+        rec.timer.wait(timeout=5)
+        with patch("recovery.launch", side_effect=OSError("replacement unavailable")):
+            save.changed()
+            assert len(errors) == 1 and "replacement unavailable" in errors[0]
+            assert save.saved != save.generation and not loop.job
+            save.flush(outcomes.append)
+            assert isinstance(outcomes[-1], ValueError) and "replacement unavailable" in str(outcomes[-1])
+    print("desktop recovery: clean flush, timer replacement, failed write, retry and snapshot refusal")
+
+
 def timing(root):
     scene = Workspace(copytree(ORIGINAL, root / "timing"), editable=True)
     directory = root / "delayed"
@@ -294,6 +446,8 @@ def timing(root):
             if not start.is_set():
                 return True
             w.send(14, 0, 0, 0, " second")
+            rec.timer.kill()
+            rec.timer.wait(timeout=5)
             autosave.changed()
             autosave.flush(finished)
             release.set()
@@ -319,10 +473,13 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", "/var/tmp")) as fo
         measure(base)
         sys.exit(0)
     opening(base)
-    wrong_rows()
+    wrong_envelopes()
+    wrong_rows(base)
+    compare_restore(base)
     identities(base)
     restart(base)
     damaged(base)
     pane_keys(base)
+    retries(base)
     timing(base)
 print("desktop recovery: slots, restart, selections, parked editors, stale saves and concurrent typing passed")

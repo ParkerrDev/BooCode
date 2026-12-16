@@ -138,8 +138,8 @@
     }
     let size_ = load32(packet, 16);
     let key = load32(packet, 0);
-    if key == 105 {
-      if size_ > 524328 { fail("private editor packet too large"); }
+    if key == 104 || key == 105 {
+      if (key == 104 && size_ > 262304) || size_ > 524328 { fail("private editor packet too large"); }
       take_state(0,size_);
       return 1;
     }
@@ -471,6 +471,15 @@
       let key = load32(packet, 0);
       if key == 18 { reveal_caret(); }
       if key == 27 { project_action(); }
+      if key == 104 && restore_batch(load32(packet,16)) == 1 {
+        compact_drafts(base);
+        reply_pending = 0;
+        refresh();
+        let ok_n = put(out,0,"ok");
+        out[ok_n] = 10;
+        write(1,out,0,ok_n+1);
+        frame_out();
+      }
       if key == 113 { project_fields(); }
       if key == 28 {
         if load32(packet, 4) == 2 {
@@ -515,7 +524,7 @@
         }
       }
       if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
-         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && key != 113 && key != 105 &&
+         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && key != 113 && key != 104 && key != 105 &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;
         if live_event() == 1 {

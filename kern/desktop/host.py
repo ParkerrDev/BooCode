@@ -236,7 +236,7 @@ class Window:
         return None
 
     def request(self, key, mods, x, y, value):
-        data = value if key == 105 else value.encode()
+        data = value if key in (104, 105) else value.encode()
         if 21 <= key <= 24:
             if not -65536 <= x <= 65536 or not -65536 <= y <= 65536:
                 raise ValueError("divider coordinate outside supported range")
@@ -321,6 +321,13 @@ class Window:
         elif status not in (b"\x00", b"\x01"):
             raise ValueError("Incomplete delivery edit response.")
         return status != b"\x00"
+
+    def restore_editors(self, block):
+        self.request(104, 0, 0, 0, block)
+        reply = self.task.stdout.readline(128)
+        if reply != b"ok\n":
+            raise ValueError(reply.decode(errors="replace").strip() or "Private recovery interrupted.")
+        self.receive()
 
     def record(self, row=0):
         self.request(33, row, 0, 0, "")

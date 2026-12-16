@@ -167,7 +167,9 @@ def interrupted(root):
             with patch.object(handoff, "Display", side_effect=ValueError("paint failed")), refused("paint"):
                 page.recover(w.handover(), w.editors(), rec, args)
             assert rec.revision == before and not editors(w.editors())[1].text
-            with closing(page.recover(w.handover(), w.editors(), rec, args)) as copied:
+            with patch.object(rec, "request", wraps=rec.request) as requests, closing(
+                    page.recover(w.handover(), w.editors(), rec, args)) as copied:
+                assert [call.args[0] for call in requests.call_args_list] == ["copy-offer", "checkpoint"]
                 assert rec.revision == before + 1 and copied.window.active == 2
                 assert editors(copied.window.editors()) == (original[0], replace(original[1], thread=63))
                 with refused("changed"):
@@ -278,6 +280,9 @@ def probes(root):
         scene = probe_scene(root, case, 1024 * 1024)
         with closing(Recovery(scene, directory(scene), 1)) as rec, connect(scene) as w:
             snapshot = w.editors()
+            if case != "current":
+                # A negative probe must skip both the saved and live editor bytes.
+                snapshot = b"1\n1 61 0 1 0 0 262144\n" + b"x"*262144
             before = read_count(rec)
             offer = handoff.available(picker.TOOL, scene, rec, snapshot)
             middle = read_count(rec)
@@ -299,6 +304,25 @@ def probes(root):
                 handoff.pending(rec, snapshot, advisory=case == "current")
             assert rec.task is None
     print("handoff: absent and expired records skip editor bytes, fresh offers and copies revalidate")
+
+
+def live_budget(root):
+    scene, _ = lost(root, "live-budget")
+    with reopened(scene) as (rec, w, page):
+        expected = page.offer
+        snapshot = w.editors()
+        for delta in (0, 1):
+            n = 262144 - expected.size + delta
+            live = f"2\n1 61 0 1 0 {n} {n}\n".encode() + b"a"*n + b"1 63 0 2 0 0 0\n"
+            assert editors(live)[1].space == expected.size - delta
+            for advisory in (True, False):
+                result = handoff.pending(rec, live, advisory=advisory)
+                assert result == (None if delta else expected)
+            result, block = handoff.query_offer(rec, live, "copy-offer", 2)
+            assert result == (None if delta else expected)
+            assert (block is None) == bool(delta)
+        assert rec.revision == expected.revision and w.editors() == snapshot
+    print("handoff: full live budget and first excess byte agree for hint, review and copy")
 
 
 def measure_opens(root):
@@ -380,3 +404,4 @@ if __name__ == "__main__":
         changed(Path(folder))
         protected(Path(folder))
         probes(Path(folder))
+        live_budget(Path(folder))

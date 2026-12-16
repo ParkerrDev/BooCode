@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+from struct import pack, unpack
 import subprocess
 from time import monotonic_ns
 
@@ -66,7 +67,8 @@ class Recovery:
         self.task = self.timer = None
         try:
             self.reserve(opening)
-            self.timer = launch("timer")
+            self.timer = launch("autosave")
+            self.schedule = bytes(56)
         except BaseException:
             self.close()
             raise
@@ -91,19 +93,34 @@ class Recovery:
         finish(self.timer)
         self.task = self.timer = None
 
-    def delay(self, event):
-        self.timer.stdin.write(f"{event} {monotonic_ns() // 1000000}\n".encode())
-        self.timer.stdin.flush()
-        delay, = line(self.timer)
-        return int(delay)
+    def advance(self, event):
+        request = pack("<qq", event, monotonic_ns() // 1000000) + self.schedule
+        for attempt in range(2):
+            try:
+                self.timer.stdin.write(request)
+                self.timer.stdin.flush()
+                reply = self.timer.stdout.read(64)
+                if len(reply) != 64:
+                    raise ValueError("Invalid autosave decision.")
+                result = unpack("<IIqq40x", reply)
+                command, delay, current, saved = result
+                if command > 2 or delay > 5000 or not 0 <= saved <= current:
+                    raise ValueError("Invalid autosave state.")
+                self.schedule = reply[8:]
+                return result
+            except ERRORS:
+                if attempt:
+                    raise
+                finish(self.timer)
+                self.timer = launch("autosave")
 
     @contextmanager
     def request(self, verb, snapshot=None):
         try:
             if self.revision is None:
-                if verb != "open" or self.task is None:
+                if verb != "open-editors" or self.task is None:
                     raise ValueError("Open the private editors before changing drafts.")
-                header = b"open"
+                header = b"open-editors"
             else:
                 if self.task is None:
                     self.reserve()
@@ -127,42 +144,18 @@ class Recovery:
 
     def restore(self, window):
         snapshot = window.editors()
-        with self.request("open" if self.revision is None else "match", snapshot) as task:
-            revision, count = status(task, b"rows")
+        verb = "open-editors" if self.revision is None else "match-editors"
+        with self.request(verb, snapshot) as task:
+            revision, size = status(task, b"editors")
             if (not 0 <= revision < 2**63 or self.revision not in (None, revision)
-                    or not 0 <= count <= 4 or (revision == 0 and count != 0)):
-                raise ValueError("Invalid saved pane count or revision.")
-            drafts = read_drafts(task, count, snapshot) if count else ()
-            for row in drafts:
-                window.send(31, *row)
+                    or not 0 <= size <= 262304 or (revision == 0 and size != 0)):
+                raise ValueError("Invalid saved editor size or revision.")
+            if size:
+                block = task.stdout.read(size)
+                if len(block) != size:
+                    raise ValueError("Incomplete saved editors.")
+                window.restore_editors(block)
             self.revision = revision
-
-
-def read_drafts(task, count, snapshot):
-    """Check the whole reply against the renderer before changing a pane."""
-    from delivery_editor import editors
-    panes = editors(snapshot)
-    total = sum(len(e.text.encode()) for e in panes)
-    drafts = []
-    last = 0
-    for _ in range(count):
-        project, thread, parent, slot, anchor, caret, size = map(int, line(task))
-        if not last < slot <= len(panes):
-            raise ValueError("Invalid private pane order.")
-        pane = panes[slot - 1]
-        if pane.text or (pane.project, pane.thread, pane.parent) != (project, thread, parent):
-            raise ValueError("Wrong private editor.")
-        total += size
-        if size <= 0 or total > 262144:
-            raise ValueError("Saved drafts exceed the desktop text limit.")
-        text = task.stdout.read(size)
-        if len(text) != size or b"\0" in text or not 0 <= min(anchor, caret) <= max(anchor, caret) <= size:
-            raise ValueError("Invalid saved draft or selection.")
-        text[:anchor].decode()
-        text[:caret].decode()
-        drafts.append((slot, anchor, caret, text.decode()))
-        last = slot
-    return drafts
 
 
 class Autosave:
@@ -177,23 +170,13 @@ class Autosave:
         self.save = save or recovery.save
         self.generation = self.saved = self.wakeup = 0
         self.handoff_snapshot = None
-        self.writing = False
+        self.failure = None
         self.continuation = None
 
     def cancel(self):
         if self.wakeup:
             self.glib.source_remove(self.wakeup)
             self.wakeup = 0
-
-    def schedule(self, event):
-        self.cancel()
-        try:
-            delay = self.recovery.delay(event)
-        except ERRORS as error:
-            self.notify(f"Private autosave timer stopped. {error}")
-            return
-        if delay >= 0 and not self.writing:
-            self.wakeup = self.glib.timeout_add(max(1, delay), self.poll)
 
     def changed(self):
         # Focus clicks and caret keys can leave every editor byte and
@@ -202,61 +185,53 @@ class Autosave:
             if self.snapshot() == self.handoff_snapshot:
                 return
             self.handoff_snapshot = None
-        self.generation += 1
-        self.schedule(1)
+        self.advance(1)
 
     def poll(self):
         self.wakeup = 0
-        try:
-            delay = self.recovery.delay(0)
-        except ERRORS as error:
-            self.notify(f"Private autosave timer stopped. {error}")
-            return False
-        if delay == 0:
-            self.start()
-        elif delay > 0:
-            self.wakeup = self.glib.timeout_add(delay, self.poll)
+        self.advance(0)
         return False
 
     def flush(self, continuation):
-        if self.saved == self.generation:
-            continuation(None)
-        else:
-            self.continuation = continuation
-            self.start()
+        self.continuation = continuation
+        self.advance(4)
 
-    def start(self):
+    def advance(self, event, error=None):
         self.cancel()
-        if self.writing:
+        if self.failure:
+            if self.continuation:
+                self.finish(self.failure)
             return
-        generation = self.generation
         try:
-            data = self.snapshot()
-        except ERRORS as error:
-            self.finish(error)
+            command, delay, self.generation, self.saved = self.recovery.advance(event)
+        except ERRORS as stopped:
+            # A missing decision must never let close discard a dirty edit.
+            self.saved = -1
+            self.failure = ValueError(f"Private autosave timer stopped. {stopped}")
+            self.finish(self.failure)
             return
-        self.writing = True
-        future = self.worker.submit(self.save, data)
-        future.add_done_callback(lambda f: self.glib.idle_add(self.complete, generation, f))
+        if delay:
+            self.wakeup = self.glib.timeout_add(delay, self.poll)
+        if command == 1:
+            try:
+                future = self.worker.submit(self.save, self.snapshot())
+            except ERRORS as failed:
+                self.advance(3, failed)
+                return
+            future.add_done_callback(lambda f: self.glib.idle_add(self.complete, f))
+        elif command == 2:
+            self.finish(error)
 
-    def complete(self, generation, future):
-        self.writing = False
+    def complete(self, future):
         try:
             future.result()
         except ERRORS as error:
-            self.finish(error)
-            return False
-        self.saved = generation
-        if self.generation == generation:
-            self.finish(None)
-        elif self.continuation:
-            self.start()
+            self.advance(3, error)
         else:
-            self.schedule(0)
+            self.advance(2)
         return False
 
     def finish(self, error):
-        self.schedule(3 if error else 2)
         callback, self.continuation = self.continuation, None
         if callback:
             callback(error)

@@ -10,5 +10,11 @@ if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   cargo run --locked --offline --example kern_core_reference_recovery -- "$work/reference"
   diff -qr "$here/reference" "$work/reference"
 fi
-"$KERN" --json build "$here/session.kn" --io --files --include "$KERN_TREE" -o "$work/session"
-python3 -B "$here/compare.py" "$work"
+target=()
+if [[ ${1:-} == --arm ]]; then
+  KERN="$KERN_TREE/slop-cross"
+  if [[ ! -x $KERN ]]; then KERN="$KERN_TREE/kern-cross"; fi
+  target=(--target aarch64)
+fi
+"$KERN" --json build "$here/session.kn" --io --files --include "$KERN_TREE" "${target[@]}" -o "$work/session"
+python3 -B "$here/compare.py" "$work" "${target[@]}"

@@ -6,6 +6,17 @@ the shared store, changes project drafts, appends a message or dispatches
 a prompt. The [local workspace](../desktop/README.md#private-recovery)
 uses the pipe API below through its GTK host.
 
+## Cross-target replay
+
+Run `bin/guard kern/recovery/check --arm` on x86-64 Linux with
+`qemu-aarch64-static` and `slop-cross` or `kern-cross` in the compiler
+tree. The compiler needs AArch64 support for file changes. The current
+private verification uses the local file adapters for this target.
+The check builds both the session task and the interruption probe for
+AArch64. The same Rust histories, private file checks and recovery
+cases run on each target. Use `kern/recovery/check --rust` to regenerate
+and compare the Rust reference files on the host.
+
 ## Build and try it
 
 From the repository root on x86-64 Linux, with a private scratch directory
@@ -63,6 +74,7 @@ as exactly N UTF-8 bytes. Tabs, newlines and carriage returns are data.
 | `replace REV COUNT` then COUNT rows | Atomically replace all editors, including parked drafts. Zero rows clears the window |
 | `checkpoint REV COUNT` then COUNT rows | Update the open panes in one save. Empty text clears that key. Other keys stay parked |
 | `match REV COUNT` then COUNT rows | Return saved drafts for empty panes using the current pane numbers |
+| `match-editors REV COUNT` then COUNT rows | Return the [desktop editor block](#desktop-editor-block) for the same matches |
 
 A row has header `P T B S A C N` and N text bytes.
 
@@ -105,13 +117,14 @@ save. A missing acknowledgement alone cannot establish failure.
 
 Append `panes` to the session arguments for a fresh desktop or terminal
 window. The task takes the same exclusive slot lock and returns
-`reserved SLOT`. No editor data has been read at this point. The only
-valid first request is `open COUNT` followed by the same rows as `match`.
+`reserved SLOT`. No editor data has been read at this point. Send
+`open COUNT` followed by the same rows as `match`. A desktop client can
+use `open-editors COUNT` to request the binary response instead.
 Use one through four panes in screen order. The terminal may also send
 `open 0` when its workspace has no threads.
 
 On the first request the task reads the whole private table once and
-validates its scope, checksum and editor data. It returns
+validates its scope, checksum and editor data. The text command returns
 `rows REV COUNT` with only the matches, addressed to their new panes.
 A newer valid snapshot present when the task reads it supplies the
 opening revision. A damaged snapshot stops the open. Wait for the full
@@ -123,6 +136,22 @@ and supply the observed revision for every write. For an interrupted
 save, reconnect in the original mode with the known slot and compare
 the revision. Opening a fresh session cannot acknowledge an earlier
 write.
+
+### Desktop editor block
+
+Desktop clients use `open-editors` on the first reserved read and
+`match-editors` with the observed revision thereafter. The reply starts
+with `editors REV BYTES` and a newline. Zero bytes means no matches.
+Otherwise read exactly BYTES into one block and pass it to renderer event
+104. No text encoding conversion is needed in the host.
+
+Each record starts with a 40-byte little-endian header. The project,
+thread and parent are three 64-bit integers. The pane, anchor, caret
+and UTF-8 text byte count are four 32-bit integers. Exactly that many
+text bytes follow each header. Pane numbers increase strictly. The
+session checks the 256 KiB combined text budget before sending any
+records. Four headers bring the maximum block size to 262,304 bytes.
+A stale revision returns the usual conflict response.
 
 ### Terminal handoff queries
 
@@ -231,14 +260,17 @@ See the [interruption and compaction tests](../terminal/retry_test.py).
 
 ### Interrupted desktop handoffs
 
-The desktop has three additional commands. The regular editor table and
+The desktop has four additional commands. The regular editor table and
 terminal protocol are unchanged.
 
 ```text
 handoff REV DEST CUT CONTEXT CHOICE K
 <K recipient bytes><one editor row, including its exact text>
-probe REV
-pending REV
+handoff REV DEST CUT CONTEXT CHOICE K PROJECT ORIGIN PANE BYTES
+<K recipient bytes><BYTES live editor snapshot>
+probe REV [BYTES]
+pending REV [BYTES]
+copy-offer REV PANE [BYTES]
 ```
 
 Use `handoff` before acknowledging a new branch, while holding the
@@ -249,6 +281,11 @@ the original thread. Its text and both selection offsets must already
 match the private checkpoint. The destination must have no parked editor.
 An empty source with no saved draft needs no record. Success returns
 `ok REV COUNT` without advancing the editor revision.
+
+The desktop uses the second form. The session reads the live editor
+snapshot from the replacement window, checks the destination project,
+thread and pane, and compares that editor with the saved original.
+Both forms produce the same receipt.
 
 The private record is one KTB1 row in
 `WORKSPACE.desktop.SLOT.handoff.ktb`. It uses the same lock, owner-only
@@ -268,13 +305,30 @@ can match. Every later editor checkpoint makes it ineligible.
 absent or belongs to an earlier or later revision, it returns
 `none REV 0` without reading the editors. This answer says nothing about
 the current editor revision or integrity. A possible match requires
-a fresh snapshot and a second record check. Use `pending` on click.
-It always validates the full snapshot and the requested revision.
+a fresh snapshot and a second record check. Both `pending` and
+`copy-offer` always validate the full snapshot and requested revision.
+
+With `BYTES`, wait for `panes REV BYTES` before sending the live snapshot.
+A missing or expired record returns `none REV 0` immediately. Send exactly
+the requested bytes, including the pane count line and one to four editor
+rows in display order. The frame limit is 262,786 bytes. Live selections
+must use explicit UTF-8 byte offsets. The session rejects malformed frames,
+duplicate threads and trailing data. An occupied, missing or mismatched
+destination, or insufficient space in the shared 256 KiB budget, returns
+`none REV 0`. Otherwise the handoff header adds `PANE THREAD...` after K,
+with one thread per pane. The recipient bytes follow the newline.
+Omitting `BYTES` keeps the original response format and skips live checks.
+
+On click, `copy-offer` returns the same offer as `pending`. A matching
+offer includes a second reply, `editors REV SIZE`, and one binary editor
+for the destination thread in pane 1 through 4. It keeps the original
+UTF-8 bytes, anchor and caret. A missing or expired offer has no second
+reply. This read leaves the saved editors and revision unchanged.
 
 A private record alone cannot establish that the shared branch committed.
 The [desktop](../desktop/README.md#recover-a-private-draft-after-a-handoff)
 checks the workspace under a read lock and requires an explicit click
-before copying via `match` and `checkpoint`. A failed or full private
+before copying via `copy-offer` and `checkpoint`. A failed or full private
 snapshot can leave only the original saved. Neither store can detect
 a coordinated rollback of both stores and their evidence.
 
@@ -291,6 +345,37 @@ the first edit, whichever arrives first. Failure schedules a 5-second
 retry. A new edit starts a fresh burst after failure. Only acknowledge
 a save for the editor generation actually written. If a newer edit
 arrived in flight, keep it pending.
+
+### Desktop autosave
+
+The desktop uses `session autosave` over separate pipes. Each request has
+two little-endian signed 64-bit integers for the event and monotonic time
+in milliseconds, then the 56-byte state from the last reply. Start with
+56 zero bytes. The state holds seven signed 64-bit values in order.
+They record the current generation, saved generation, generation being
+written (zero when idle), pending flush flag, timer mode (idle, editing
+or retry), first edit time and most recent edit or failure time.
+
+Each reply has two little-endian unsigned 32-bit integers followed by the
+next state. The first integer requests no action (0), a write of the
+current editors (1) or completion of the waiting callback (2). The second
+gives the wakeup delay in milliseconds. Zero cancels the wakeup.
+
+| Event | Meaning |
+| --- | --- |
+| 0 | Poll the deadline and request one write if due |
+| 1 | Record an edit, including one made during a write |
+| 2 | Acknowledge the generation in flight |
+| 3 | Report a snapshot or write failure and arm the retry |
+| 4 | Wait for the latest generation before leaving the view |
+
+A waiting flush immediately requests another snapshot when an older
+write succeeds. Otherwise a newer edit retains its deadline. A failure
+ends the waiting flush with its error. The desktop keeps the error and
+callback locally. The timer receives no editor contents. Replaying a
+request with the same state returns the same decision, so the host may
+replace a stopped timer before acting on a reply. Only the session worker
+holding the window lock writes drafts.
 
 ## Native format and durability
 

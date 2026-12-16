@@ -35,12 +35,13 @@ def report(name, rows):
 def press(window, recovery, key, text):
     window.send(key, 0, 0, 0, text)
     if recovery:
-        recovery.delay(1)
+        recovery.advance(1)
 
 
 def checkpoint(window, recovery):
+    assert recovery.advance(4)[0] == 1
     recovery.save(window.editors())
-    recovery.delay(2)
+    assert recovery.advance(2)[0] == 2
 
 
 def input_pairs(root):
