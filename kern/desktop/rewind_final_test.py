@@ -17,7 +17,8 @@ from rewind import Rewind, review
 import rewind_material_test as material
 from rewind_test import ARGS, MESSAGES, THREADS, TURNS, refused, rows, sample, snapshot
 from rewind_test import replace as replace_table
-from search import Search, split_state
+from search import Search
+from transfer_test import split_state
 from forms.table import parse
 
 STOP, FAIL = parse((HERE/"reference/rewind_final.kn").read_text()).rows

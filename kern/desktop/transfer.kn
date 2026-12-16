@@ -3,6 +3,12 @@
 task {
   # 72-byte request, two maximum handovers, one excess byte.
   buf wire[8942153];
+  buf head[48];
+  buf plan[1324];
+  buf cell_path[40];
+  var spare;
+  var retained;
+  buf blank[52];
   words draft[9];
   words edits[9];
   words dn[9];
@@ -89,6 +95,146 @@ task {
       i = i+1;
     }
     return 0;
+  }
+
+  # Each row holds the owner, sealed descriptor and both record sizes.
+  # The spare is a fresh anonymous file, never a published editor.
+  proc keep_cell(owner,cell,d,e) {
+    if retained >= 64 { fail("Finish a draft before opening another thread."); }
+    let p = 44+20*retained;
+    store64(plan,p,u64(owner));
+    store32(plan,p+8,cell);
+    store32(plan,p+12,d);
+    store32(plan,p+16,e);
+    if d > 28 { store32(plan,4,1); }
+    retained = retained+1;
+    return 0;
+  }
+
+  proc load_cell(p) {
+    if wire_number(32) != 0 { fail("Rewind changed. Review the latest turn again."); }
+    let d = load32(wire,p+12);
+    let e = load32(wire,p+16);
+    # Reopen only the selected descriptor. This gives the task its own
+    # read position even if the same editor is staged again after rollback.
+    let path_n = putnum(cell_path,put(cell_path,0,"/proc/self/fd/"),load32(wire,p+8));
+    try let source_ = open(cell_path,path_n) else { return changed(); }
+    let stop = used+d+e;
+    if stop >= len(wire) { return changed(); }
+    var pos = used;
+    while pos < stop {
+      let n = read(source_,wire,pos,stop-pos);
+      if n == 0 { return changed(); }
+      pos = pos+n;
+    }
+    if read(source_,wire,stop,1) != 0 { return changed(); }
+    index_pair(8,destination,used,used+d,used+d,stop);
+    if dn[8] != d || en[8] != e { return changed(); }
+    return 0;
+  }
+
+  proc inspect_cell(start,p,expected_) {
+    let owner = wire_number(p);
+    let cell = load32(wire,p+8);
+    let d = load32(wire,p+12);
+    let e = load32(wire,p+16);
+    if owner <= 0 || cell < 3 || cell == spare || cell != expected_ ||
+       d < 28 || d > 262172 || e < 24 || e > 1052184 { return changed(); }
+    var j = start;
+    while j < p {
+      if wire_number(j) == owner || load32(wire,j+8) == cell { return changed(); }
+      j = j+20;
+    }
+    if owner == destination { return load_cell(p); }
+    var i = 0;
+    while i < panes {
+      if pane_id(i) == owner { return 0; }
+      i = i+1;
+    }
+    return keep_cell(owner,cell,d,e);
+  }
+
+  proc incoming(at) {
+    spare = load32(wire,20);
+    let count = load32(wire,12);
+    if spare < 3 || count > 64 || at+count*24 != used { return changed(); }
+    let start = at+count*4;
+    var p = start;
+    while p < used {
+      inspect_cell(start,p,load32(wire,at+4*((p-start)/20)));
+      p = p+20;
+    }
+    if draft[8] == 0 {
+      store64(blank,0,u64(destination));
+      store64(blank,28,u64(destination));
+      dn[8] = 28;
+      en[8] = 24;
+      if wire_number(32) == 0 { store32(plan,8,slot+1); }
+    }
+    return 0;
+  }
+
+  proc stage_directory() {
+    if dn[slot] > 28 || en[slot] > 24 {
+      keep_cell(pane_id(slot),spare,dn[slot],en[slot]);
+      write(spare,wire,draft[slot],dn[slot]);
+      write(spare,wire,edits[slot],en[slot]);
+    }
+    store32(plan,0,retained);
+    var i = 0;
+    while i < panes {
+      store64(plan,12+i*8,u64(pane_id(i)));
+      i = i+1;
+    }
+    store64(plan,12+slot*8,u64(destination));
+    write(1,plan,0,44+20*retained);
+    return 0;
+  }
+
+  proc emit_records(history) {
+    var i = 0;
+    while i < panes {
+      var j = i;
+      if i == slot { j = 8; }
+      if draft[j] == 0 {
+        if history == 0 { write(1,blank,0,28); }
+        else { write(1,blank,28,24); }
+      } else {
+        if history == 0 { write(1,wire,draft[j],dn[j]); }
+        else { write(1,wire,edits[j],en[j]); }
+      }
+      i = i+1;
+    }
+    return 0;
+  }
+
+  proc exchange(at) {
+    if slot < 0 || destination <= 0 { return changed(); }
+    # Search follows focus. Rewind can explicitly select an inactive pane.
+    var origin = wire_number(32);
+    if origin == 0 { origin = wire_number(104); }
+    if pane_id(slot) != origin { return changed(); }
+    incoming(at);
+    var a = 40+dn[8]-dn[slot];
+    var b = 8+en[8]-en[slot];
+    var i = 0;
+    while i < panes {
+      if pane_id(i) == destination { return changed(); }
+      a = a+dn[i];
+      b = b+en[i];
+      i = i+1;
+    }
+    if a > 40+28*panes+262144 { fail("The open drafts would exceed 256 KiB."); }
+    copybytes(head,8,wire,72,40);
+    store32(head,8,a);
+    store64(head,40,u64(destination));
+    stage_directory();
+    write(1,head,8,40);
+    emit_records(0);
+    store32(head,0,b);
+    store32(head,4,panes);
+    write(1,head,0,8);
+    return emit_records(1);
   }
 
   # A provider change keeps the entire editor, including any redo tail.
@@ -243,6 +389,7 @@ task {
       i = i+1;
     }
     index_state(0,72,at);
+    if mode == 1 { return exchange(at); }
     if mode == 2 {
       index_state(4,at,used);
       if wire_number(104) != wire_number(at+32) { return changed(); }

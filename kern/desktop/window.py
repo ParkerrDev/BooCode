@@ -28,6 +28,14 @@ from queue_page import QueueAction, QueuePage, StaleQueue
 from project_form import ProjectForm, ProjectPage, check_format, fields
 
 
+def replace_workspace(scene, search, state, request, recovery, launch, body):
+    if request and request[0] == 6:
+        return search.switch(state, request, recovery)
+    if launch is not None:
+        return Harness(scene).apply(state, launch, recovery)
+    return Display(scene, state, request, recovery, body=body)
+
+
 def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables=None, create=None,
         grok_review=False):
     import gi
@@ -140,7 +148,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             busy = True
             autosave.flush(saved)
             return True
-        if editable and (window.action(12)[0] == "draft" or any(len(d) > 28 for d, _ in search.parked.values())):
+        if editable and (window.action(12)[0] == "draft" or search.parked.dirty):
             confirm(shell, "Discard unsent drafts?", "Closing this window clears unsent text in all panes.",
                     ["Keep editing", "Discard drafts"], shell.destroy)
             return True
@@ -562,12 +570,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 future = worker.submit(diagnose_report, scene, display.window, report)
             else:
                 state = display.window.handover()
-                if request and request[0] == 6 and request[2] in search.parked:
-                    future = worker.submit(search.switch, state, request, recovery)
-                elif launch is not None:
-                    future = worker.submit(Harness(scene).apply, state, launch, recovery)
-                else:
-                    future = worker.submit(Display, scene, state, request, recovery, body=body)
+                future = worker.submit(replace_workspace, scene, search, state, request, recovery, launch, body)
             future.add_done_callback(lambda result: GLib.idle_add(loaded, result))
 
         busy = True

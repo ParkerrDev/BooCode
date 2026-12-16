@@ -1131,9 +1131,62 @@ them can change a label or match, but cannot redirect the request to
 a different rank. Failure to restore a valid preview cancels publication.
 The session keeps up to 64 displaced drafts or undo stacks, including
 redo for an empty field. Native editor and history blocks stay together
-by thread id. Returning through Search restores both. The in-memory
+by thread id. Search and sidebar switches both park the outgoing editor,
+even when the destination has never been opened. Returning restores the
+editor and its full history. The in-memory
 cache lasts only for that Search owner. Ordinary private recovery owns
 durable text and selections, and undo is session-only.
+
+[The transfer task](transfer.kn) handles editor swaps for Search and Rewind.
+For a provider change it updates the focus, draft owner and undo owner in
+one handover. A destination already open in another pane is refused.
+It checks the owner and boundaries of every draft and history record before
+writing any output. A new project also checks the complete handover before
+opening a staged workspace. A replacement renderer must preserve focus
+on the requested thread and return byte-identical
+records for every retained thread. Only a newly recovered target can have
+different contents. The renderer checks the individual edits against its text.
+
+Search and Rewind share a directory of up to 64 sealed Linux memory
+files, one per parked editor. Each 20-byte row holds the thread id, file
+descriptor, draft length and history length. The host passes a fresh
+output descriptor and a list of the inherited input descriptors in row
+order. Metal checks each row against that list and opens the selected file
+through `/proc/self/fd` for an independent read from byte zero. It rejects
+a short or oversized record. Rewind refuses an already parked branch id.
+
+The transfer task stages the displaced editor in the fresh file and
+returns the handover, pane order, recovery exception, unsent-text flag
+and proposed directory. The host seals the new file against writes and
+size changes before using the preview. Retained records share the same
+handles. Only a successful workspace transaction publishes the proposal.
+Discarding a preview releases its new file without changing the previous
+directory or another preview. Each file holds at most 1,314,356 bytes.
+Parked history never enters the workspace tables. A redo-only entry
+survives without triggering the discard-drafts warning.
+
+[Transfer tests](transfer_test.py) compare 128 switches with the previous
+desktop and 256 provider changes with independently assembled records.
+They exercise full draft and history budgets, 147 published switches and
+49 abandoned proposals at capacity, invalid directories and truncated
+records on both CPUs.
+
+For delivery, request 30 with a one-based pane number reads just that
+editor from the renderer. The response contains a 48-byte descriptor and
+the draft. The descriptor holds three signed 64-bit IDs (project, thread,
+parent), then six unsigned 32-bit fields (pane, anchor, caret, byte offset,
+length, replacement capacity). All fields are little-endian. Selections
+are directed UTF-8 byte positions. Each pane can replace its own bytes and
+use the remaining free space in the shared 256 KiB pool.
+
+Request 30 with slot zero still returns the complete private recovery
+snapshot. The worker passes its canonical decimal rows to transfer mode 5.
+The task validates every identity, range, selection and draft before
+returning any descriptors. Each offset points into that immutable snapshot.
+Transfer mode 6 validates one checkpoint and returns the put or clear
+header. The host appends the original bytes and checks the revision
+acknowledgement. A replacement moves both selection ends to the new end.
+The single-pane read uses the existing renderer pipe during live polls.
 
 [The comparison](search_reference.py) rebuilds the Rust store example
 in isolation, checks its 17 frozen Find cases and overview, and checks

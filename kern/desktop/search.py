@@ -1,7 +1,11 @@
 """Transport a detached thread search and switch via the native pane transaction."""
 from contextlib import ExitStack
 from functools import partial
-from struct import pack, pack_into, unpack_from
+from dataclasses import dataclass
+from struct import iter_unpack, unpack_from
+import fcntl
+import os
+import weakref
 import subprocess
 
 from host import Display, HERE, Workspace, editor_transfer, staged_change
@@ -27,55 +31,45 @@ def request(scene, threads, query=None):
     return result.stdout
 
 
-def split_state(state, threads):
-    # Preserve each native block verbatim, including the typing group,
-    # directed selection, visual affinity and the entire redo tail.
-    if not 48 <= len(state) <= 262296 + 4208744:
-        raise ValueError("Invalid editor state.")
-    end, count = unpack_from("<II", state)
-    if count != len(threads) or not 40 <= end <= min(len(state)-8, 262296):
-        raise ValueError(CHANGED)
-    size, histories = unpack_from("<II", state, end)
-    if size + end != len(state) or histories != count:
-        raise ValueError(CHANGED)
-    at, history = 40, end+8
-    parts = {}
-    for thread in threads:
-        if (at+28 > end or history+24 > len(state) or unpack_from("<q", state, at)[0] != thread
-                or unpack_from("<q", state, history)[0] != thread):
-            raise ValueError(CHANGED)
-        following = at+28+unpack_from("<I", state, at+24)[0]
-        stop = history+24+unpack_from("<I", state, history+20)[0]
-        if following > end or stop > len(state):
-            raise ValueError(CHANGED)
-        parts[thread] = state[at:following], state[history:stop]
-        at, history = following, stop
-    if at != end or history != len(state):
-        raise ValueError(CHANGED)
-    return parts
+class Cell:
+    def __init__(self):
+        self.fd = os.memfd_create("p3-editor", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+        weakref.finalize(self, os.close, self.fd)
+
+    def seal(self):
+        seals = fcntl.F_SEAL_WRITE | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SEAL
+        fcntl.fcntl(self.fd, fcntl.F_ADD_SEALS, seals)
 
 
-def switch_state(state, threads, slot, target, parked):
-    parts = split_state(state, threads)
-    origin = threads[slot-1]
-    if unpack_from("<q", state, 32)[0] != origin or target in parts or not 0 < target < 2**63:
-        raise ValueError(CHANGED)
-    remaining = {k: v for k, v in parked.items() if k not in parts}
-    incoming = remaining.pop(target, (pack("<qQIII", target, 0, 0, 0, 0), pack("<qIIII", target, 0, 0, 0, 0)))
-    draft, history = parts[origin]
-    if len(draft) > 28 or len(history) > 24:
-        if len(remaining) >= 64:
-            raise ValueError("Finish a draft before opening another thread.")
-        remaining[origin] = draft, history
-    parts[origin] = incoming
-    prefix = bytearray(state[:40])
-    pack_into("<q", prefix, 32, target)
-    prefix.extend(b"".join(d for d, _ in parts.values()))
-    edits = b"".join(h for _, h in parts.values())
-    if len(prefix) > 40 + len(threads)*28 + 262144:
-        raise ValueError("The open drafts would exceed 256 KiB.")
-    pack_into("<I", prefix, 0, len(prefix))
-    return bytes(prefix) + pack("<II", 8+len(edits), len(threads)) + edits, remaining
+@dataclass(frozen=True, repr=False)
+class Parked:
+    """One immutable directory, published only after the workspace commits."""
+    cells: tuple[Cell, ...] = ()
+    rows: bytes = b""
+    dirty: bool = False
+
+    def __bool__(self):
+        return bool(self.rows)
+
+    def stage(self, state, threads, slot, target, *, origin=0):
+        spare = Cell()
+        available = {cell.fd: cell for cell in (spare, *self.cells)}
+        data = editor_transfer("switch", state, threads, self.rows, slot=slot, target=target,
+                               count=len(self.cells), handles=tuple(available), origin=origin)
+        if len(data) < 44:
+            raise ValueError(CHANGED)
+        count, dirty, skip, *order = unpack_from("<III4q", data)
+        end = 44+20*count
+        if count > 64 or dirty > 1 or skip not in (0, slot) or len(data) < end+48:
+            raise ValueError(CHANGED)
+        rows = data[44:end]
+        spare.seal()
+        try:
+            cells = tuple(available[fd] for fd, in iter_unpack("<8xI8x", rows))
+        except KeyError as error:
+            raise ValueError(CHANGED) from error
+        pending = Parked(cells, rows, bool(dirty))
+        return data[end:], pending, order[:len(threads)], skip
 
 
 class SearchPage(Display):
@@ -95,7 +89,7 @@ class Search:
     """One owner per workspace session. Serialize page and renderer access."""
     def __init__(self, scene):
         self.scene = scene
-        self.parked = {}
+        self.parked = Parked()
         self.current = None
 
     def open(self, source):
@@ -150,20 +144,17 @@ class Search:
         return self.switch(source.handover(), (6, slot, target, 0, slot, *threads), recovery)
 
     def switch(self, state, change, recovery):
-        """A sidebar click returning to a parked thread needs its history too."""
+        """Even an empty draft can have a redo history to park."""
         kind, slot, target, version, active, *threads = change
         if kind != 6 or version or slot != active or not 1 <= slot <= len(threads):
             raise ValueError(CHANGED)
-        state, parked = switch_state(state, threads, slot, target, self.parked)
+        state, parked, order, skip = self.parked.stage(state, threads, slot, target)
         with ExitStack() as cleanup:
             with staged_change(self.scene, change) as preview:
                 result = Display(self.scene, state=state, page=preview, recovery=recovery)
                 cleanup.callback(result.close)
-                order = list(threads)
-                order[slot-1] = target
-                skip = slot if target not in self.parked and recovery is not None else 0
                 try:
-                    editor_transfer("compare", state, order, result.window.handover(), slot=skip)
+                    editor_transfer("compare", state, order, result.window.handover(), slot=skip if recovery is not None else 0)
                 except ValueError as error:
                     raise ValueError("Search could not restore the editor.") from error
             cleanup.pop_all()

@@ -22,25 +22,31 @@ class Workspace:
             raise ValueError("A writable window needs the saved pane order.")
 
 
-def transfer_packet(data):
-    result = subprocess.run([TRANSFER], input=data, capture_output=True, timeout=5)
+def transfer_packet(data, handles=()):
+    result = subprocess.run([TRANSFER], input=data, pass_fds=handles, capture_output=True, timeout=5)
     if result.returncode or result.stderr:
         raise ValueError(result.stderr.decode(errors="replace").strip() or "Invalid editor state.")
     return result.stdout
 
 
-def editor_transfer(mode, state, threads, extra=b"", *, slot=0, target=0, origin=0):
+def editor_transfer(mode, state, threads, extra=b"", *, slot=0, count=0, size=0, target=0, origin=0, handles=()):
     """Pass opaque snapshots to the native editor transfer task."""
     if (type(state) is not bytes or not 1 <= len(threads) <= 4
             or not 0 <= slot <= len(threads)
             or any(type(t) is not int or not 0 <= t < 2**63 for t in (*threads, target, origin))):
         raise ValueError("Invalid editor state.")
-    command = {"compare": 2, "validate": 3, "redirect": 4}[mode]
-    header = struct.pack("<6I2q4q", command, len(threads), slot, 0, len(state), 0,
+    command = {"switch": 1, "compare": 2, "validate": 3, "redirect": 4}[mode]
+    if (mode == "switch") != bool(handles):
+        raise ValueError("Missing or unexpected editor storage.")
+    if handles:
+        if len(handles) != count+1 or count > 64:
+            raise ValueError("Invalid editor directory.")
+        extra = struct.pack(f"<{count}I", *handles[1:]) + extra
+    header = struct.pack("<6I2q4q", command, len(threads), slot, count, len(state), handles[0] if handles else size,
                          target, origin, *threads, *([0] * (4-len(threads))))
-    data = transfer_packet(header + state + extra)
+    data = transfer_packet(header + state + extra, handles)
     expected = len(state) if mode == "redirect" else 0
-    if len(data) != expected:
+    if mode != "switch" and len(data) != expected:
         raise ValueError("Invalid editor state.")
     return data
 

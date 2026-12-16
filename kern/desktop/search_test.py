@@ -1,6 +1,7 @@
 """Exercise the compiled reader, Search page and staged pane replacement offscreen."""
 from contextlib import closing, contextmanager
 from pathlib import Path
+from struct import pack_into
 import subprocess
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -9,7 +10,9 @@ from catalog_test import paint
 from host import Display, HERE, connect, staged_change
 from panes_test import check_order, click, editors, fixture, image, point, store
 from recovery import Recovery
-from search import Search, request, split_state
+from search import Search, request
+from transfer_test import materialize, split_state
+from window import replace_workspace
 from search_reference import REFERENCE, cases
 from forms.storage import decode, encode
 from forms.table import Table, parse
@@ -220,6 +223,36 @@ def switching(scene):
                     assert editors(parked.window) == ["brand new", "other"]
 
 
+def sidebar_redo(scene):
+    search = Search(scene)
+    with connect(scene) as source:
+        source.send(14, value="type here")
+        source.send(11, 2, value="z")
+        assert source.record()[1] == b""
+        action, change = click(source, "thread-59")
+        assert action == "change" and change == (6, 1, 59, 0, 1, 2, 11)
+        state = source.handover()
+        before = image(scene)
+        original = type(source).handover
+
+        def wrong_focus(window):
+            wire = bytearray(original(window))
+            pack_into("<q", wire, 32, 11)
+            return bytes(wire)
+
+        with patch.object(type(source), "handover", wrong_focus):
+            refuse(replace_workspace, scene, search, state, change, None, None, None)
+        assert image(scene) == before and source.handover() == state and not search.parked
+        with closing(replace_workspace(scene, search, state, change, None, None, None)) as active:
+            assert search.parked and not search.parked.dirty
+            back = (6, 1, 2, 0, 1, 59, 11)
+            with closing(replace_workspace(scene, search, active.window.handover(), back, None, None, None)) as old:
+                assert old.window.handover() == state and not search.parked
+                old.window.send(11, 3, value="z")
+                assert old.window.record()[1] == b"type here"
+        check_order(scene, 2, 11)
+
+
 def desktop_switch(scene):
     search = Search(scene)
     with connect(scene) as source:
@@ -244,6 +277,24 @@ def desktop_switch(scene):
                 changed = switch()
         with closing(changed) as active:
             back = (6, 1, 2, 0, 1, 60, 11)
+            # A hidden renderer returns a different selection byte. The
+            # staged pane order and displaced editor must both roll back.
+            live = active.window.handover()
+            saved = materialize(search.parked)
+            original = type(active.window).handover
+            observed = []
+
+            def wrong_selection(window):
+                assert window is not active.window
+                wire = bytearray(original(window))
+                wire[56] ^= 1
+                observed.append(True)
+                return bytes(wire)
+
+            with patch.object(type(active.window), "handover", wrong_selection):
+                refuse(search.switch, live, back, None)
+            assert observed and materialize(search.parked) == saved and active.window.handover() == live
+            check_order(scene, 60, 11)
             with closing(search.switch(active.window.handover(), back, None)) as previous:
                 assert previous.window.handover() == state and previous.window.selection() == "e"
                 assert not search.parked
@@ -342,6 +393,7 @@ if __name__ == "__main__":
         reference(scene)
         navigation(scene)
         switching(scene)
+        sidebar_redo(fixture(root, "sidebar"))
         desktop_switch(fixture(root, "desktop"))
         recovery_switch(root)
         races(fixture(root, "competing"))

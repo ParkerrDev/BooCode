@@ -14,7 +14,8 @@ from panes_test import check_order, editors, fixture, image, store
 from recovery import Recovery
 from rewind import Rewind, command, review, staged
 import rewind_material_test as material
-from search import Search, split_state
+from search import Search
+from transfer_test import materialize, split_state
 from forms.storage import decode, encode
 from forms.table import Table, parse
 
@@ -323,7 +324,7 @@ def four(scene):
                 before = split_state(state, order)
                 after = split_state(result.window.handover(), new)
                 assert result.window.active == 3
-                assert owner.search.parked[101] == before[101]
+                assert materialize(owner.search.parked)[101] == before[101]
                 assert all(after[t] == before[t] for t in (103, 102, other))
 
 

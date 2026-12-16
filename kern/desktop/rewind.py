@@ -1,10 +1,9 @@
 """Review a completed turn in a detached renderer, then publish one checked frame."""
 from contextlib import ExitStack, contextmanager
-from struct import pack, pack_into
+from struct import pack
 import subprocess
 
 from host import Display, HERE, Workspace, deadline, editor_transfer
-from search import switch_state
 
 CHANGED = "Rewind changed. Review the latest turn again."
 INTERRUPTED = "Rewind interrupted. Reload to check the workspace."
@@ -113,14 +112,8 @@ class Rewind:
         self.current = None
         slot, threads = page.args[0], page.args[5:]
         origin, branch, _, _ = target
-        if branch in self.search.parked:
-            raise ValueError(CHANGED)
-        # A click can target an inactive pane. Activate it only in the copy.
-        state = bytearray(source.handover())
-        pack_into("<q", state, 32, origin)
-        moved, parked = switch_state(bytes(state), threads, slot, branch, self.search.parked)
-        order = list(threads)
-        order[slot-1] = branch
+        moved, parked, order, _ = self.search.parked.stage(
+            source.handover(), threads, slot, branch, origin=origin)
         measured = source.measured_rows()
         with ExitStack() as cleanup:
             with staged(self.scene, page.args, page.proof) as preview:
