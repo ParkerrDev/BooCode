@@ -1,0 +1,7 @@
+@read
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}
+@read
+{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}
+@read
+{"jsonrpc":"2.0","id":3}
+@drain

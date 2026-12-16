@@ -1,0 +1,10 @@
+@read
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}
+@read
+{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}
+@read
+{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s1","options":[{"kind":"other","optionId":"0"},{"kind":"other","optionId":"1"},{"kind":"other","optionId":"2"},{"kind":"other","optionId":"3"},{"kind":"other","optionId":"4"},{"kind":"other","optionId":"5"},{"kind":"other","optionId":"6"},{"kind":"other","optionId":"7"},{"kind":"other","optionId":"8"},{"kind":"other","optionId":"9"},{"kind":"other","optionId":"10"},{"kind":"other","optionId":"11"},{"kind":"other","optionId":"12"},{"kind":"other","optionId":"13"},{"kind":"other","optionId":"14"},{"kind":"other","optionId":"15"},{"kind":"other","optionId":"16"},{"kind":"other","optionId":"17"},{"kind":"other","optionId":"18"},{"kind":"other","optionId":"19"},{"kind":"other","optionId":"20"},{"kind":"other","optionId":"21"},{"kind":"other","optionId":"22"},{"kind":"other","optionId":"23"},{"kind":"other","optionId":"24"},{"kind":"other","optionId":"25"},{"kind":"other","optionId":"26"},{"kind":"other","optionId":"27"},{"kind":"other","optionId":"28"},{"kind":"other","optionId":"29"},{"kind":"other","optionId":"30"},{"kind":"other","optionId":"31"},{"kind":"reject_once","optionId":"no"}],"toolCall":{"title":"Edit file","rawInput":{"path":"a.rs"}}}}
+@read
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}
+{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}
+@drain

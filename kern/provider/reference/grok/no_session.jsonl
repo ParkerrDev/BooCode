@@ -1,0 +1,3 @@
+{"event":"error","message":"Missing field in Grok agent response"}
+{"event":"sent","text":"{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"clientCapabilities\":{},\"clientInfo\":{\"name\":\"p3code\",\"version\":\"0.1.0\"},\"protocolVersion\":1}}"}
+{"event":"sent","text":"{\"id\":2,\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"@ROOT@\",\"mcpServers\":[]}}"}

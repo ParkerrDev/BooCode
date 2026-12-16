@@ -1,0 +1,7 @@
+{"event":"preview","text":"ok"}
+{"event":"confirmed","text":"ok"}
+{"event":"reply","text":"ok"}
+{"event":"sent","text":"{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"clientCapabilities\":{},\"clientInfo\":{\"name\":\"p3code\",\"version\":\"0.1.0\"},\"protocolVersion\":1}}"}
+{"event":"sent","text":"{\"id\":2,\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"@ROOT@\",\"mcpServers\":[]}}"}
+{"event":"sent","text":"{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Say hello.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"}
+{"event":"sent","text":"{\"id\":7,\"jsonrpc\":\"2.0\",\"result\":{\"outcome\":{\"optionId\":\"x\",\"outcome\":\"selected\"}}}"}

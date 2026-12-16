@@ -7,13 +7,14 @@
 //! through the whole `execute` path instead, in a child test process.
 //! Scripts under `transcripts/codex` drive `codex::communicate` against a
 //! fake app server, and their reference also holds every request line the
-//! client sent. The raw outputs under `transcripts/plain` run through the
+//! client sent. Scripts under `transcripts/grok` drive `grok::communicate`
+//! the same way. The raw outputs under `transcripts/plain` run through the
 //! plain-text path of `communicate`, with text events joined.
 //! `reference/serde.jsonl` holds what P3 reports for each text
 //! in `serde/inputs.jsonl` when a Codex event line holds it. The turns under
 //! `transcripts/limit` run until `execute`'s hour limit ends them, so their
 //! test runs only when asked.
-use super::{arguments, codex, communicate, execute, native::Format};
+use super::{arguments, codex, communicate, execute, grok, native::Format};
 use crate::{Output, Store, Tool, ToolState, run::Request, statistics::ModelUsage, turn::Watch};
 use serde_json::Value;
 use std::{
@@ -22,7 +23,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 const MAX_CASES: usize = 1024;
 const MAX_STRINGS: usize = 1 << 20;
@@ -49,8 +50,8 @@ enum Field<'a> {
 }
 
 struct Case {
-    /// The profile's command: `claude`, `codex` for scripts under
-    /// `transcripts/codex`, or the case's `command`.
+    /// The profile's command: `claude`, `codex` or `grok` for scripts under
+    /// `transcripts/codex` or `transcripts/grok`, or the case's `command`.
     command: String,
     args: Vec<String>,
     prompt: String,
@@ -229,6 +230,7 @@ fn case(transcript: &Path) -> anyhow::Result<Case> {
     };
     let folder = transcript.parent().and_then(Path::file_name);
     let codex = folder.is_some_and(|dir| dir == "codex");
+    let grok = folder.is_some_and(|dir| dir == "grok");
     let plain = folder.is_some_and(|dir| dir == "plain");
     let args = match spec.get("args") {
         Some(list) => serde_json::from_value(list.clone())?,
@@ -239,7 +241,13 @@ fn case(transcript: &Path) -> anyhow::Result<Case> {
     let command = spec
         .get("command")
         .and_then(Value::as_str)
-        .unwrap_or(if codex { "codex" } else { "claude" });
+        .unwrap_or(if codex {
+            "codex"
+        } else if grok {
+            "grok"
+        } else {
+            "claude"
+        });
     let prompt = spec
         .get("prompt")
         .and_then(Value::as_str)
@@ -521,23 +529,19 @@ fn sent(log: &Path, root: &Path, lines: &mut Vec<String>) -> anyhow::Result<()> 
     Ok(())
 }
 
-/// Run one script the way `configured` starts Codex's app server and
-/// `codex::communicate` talks to it.
-async fn codex_replay(
-    root: &Path,
-    script: &Path,
-    (store, thread): (&Store, i64),
-    log: &Path,
-) -> anyhow::Result<Vec<String>> {
-    let case = case(script)?;
-    let req = request(store, thread, root, &case)?;
-    anyhow::ensure!(codex::active(&req), "{} is not active", script.display());
-    let ids = strings(&std::fs::read(script)?, &case);
-    if log.exists() {
-        std::fs::remove_file(log)?;
+/// Start the fake as `configured` starts Codex's app server or Grok's stdio
+/// agent.
+fn rpc_child(root: &Path, script: &Path, req: &Request, log: &Path) -> anyhow::Result<Child> {
+    let mut cmd = Command::new(root.join("fake/codex"));
+    if let Some(options) = grok::options(req) {
+        cmd.args(["agent", "--no-leader"])
+            .args(options)
+            .arg("stdio");
+    } else {
+        anyhow::ensure!(codex::active(req), "{} is not active", script.display());
+        cmd.arg("app-server");
     }
-    let mut child = Command::new(root.join("fake/codex"))
-        .arg("app-server")
+    Ok(cmd
         .current_dir(root)
         .env("FAKE_TRANSCRIPT", script)
         .env("FAKE_LOG", log)
@@ -546,13 +550,37 @@ async fn codex_replay(
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .process_group(0)
-        .spawn()?;
+        .spawn()?)
+}
+
+/// Run one script the way `codex::communicate` or `grok::communicate`
+/// talks to the server.
+async fn rpc_replay(
+    root: &Path,
+    script: &Path,
+    (store, thread): (&Store, i64),
+    log: &Path,
+) -> anyhow::Result<Vec<String>> {
+    let case = case(script)?;
+    let req = request(store, thread, root, &case)?;
+    let ids = strings(&std::fs::read(script)?, &case);
+    if log.exists() {
+        std::fs::remove_file(log)?;
+    }
+    let mut child = rpc_child(root, script, &req, log)?;
     let (mut lines, mut failure) = (Vec::new(), None);
-    let run = codex::communicate(&req, &mut child, &case.prompt, |event| {
-        if let Err(e) = record(event, &ids, &mut lines) {
-            failure.get_or_insert(e);
+    let run = async {
+        let mut emit = |event: Output<'_>| {
+            if let Err(e) = record(event, &ids, &mut lines) {
+                failure.get_or_insert(e);
+            }
+        };
+        if case.command == "grok" {
+            grok::communicate(&req, &mut child, &case.prompt, &mut emit).await
+        } else {
+            codex::communicate(&req, &mut child, &case.prompt, &mut emit).await
         }
-    });
+    };
     let outcome = tokio::time::timeout(Duration::from_secs(120), run)
         .await
         .map_err(|_| anyhow::anyhow!("{} did not finish", script.display()))?;
@@ -568,8 +596,8 @@ async fn codex_replay(
     Ok(lines)
 }
 
-#[tokio::test]
-async fn codex_runs_match_the_kern_reference() -> anyhow::Result<()> {
+/// Every script under `transcripts/KIND` against `reference/KIND`.
+async fn rpc_runs(kind: &str) -> anyhow::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("kern/provider")
         .canonicalize()?;
@@ -577,17 +605,27 @@ async fn codex_runs_match_the_kern_reference() -> anyhow::Result<()> {
     let (store, thread) = store(dir.path())?;
     let log = dir.path().join("requests");
     let mut mismatched = Vec::new();
-    for script in transcripts(&root.join("transcripts/codex"), "jsonl")? {
+    for script in transcripts(&root.join("transcripts").join(kind), "jsonl")? {
         let lines = if case(&script)?.cancel.is_some() {
             cancelled_run(&root, &script, dir.path()).await?
         } else {
-            codex_replay(&root, &script, (&store, thread), &log).await?
+            rpc_replay(&root, &script, (&store, thread), &log).await?
         };
-        let reference = named(&root.join("reference/codex"), &script)?;
+        let reference = named(&root.join("reference").join(kind), &script)?;
         settle(&lines, &reference, writing(), &mut mismatched)?;
     }
     anyhow::ensure!(mismatched.is_empty(), "reference differs: {mismatched:?}");
     Ok(())
+}
+
+#[tokio::test]
+async fn codex_runs_match_the_kern_reference() -> anyhow::Result<()> {
+    rpc_runs("codex").await
+}
+
+#[tokio::test]
+async fn grok_runs_match_the_kern_reference() -> anyhow::Result<()> {
+    rpc_runs("grok").await
 }
 
 /// What P3 reports for each text in `serde/inputs.jsonl` when an event line
