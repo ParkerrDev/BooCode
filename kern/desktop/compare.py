@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from fractions import Fraction
 
-ROLES = ("group", "button", "text", "icon", "separator", "textbox", "slider", "code")
+ROLES = ("group", "button", "text", "icon", "separator", "textbox", "slider", "code", "image")
 ROW = re.compile(r'^  (\d+) ("(?:[^"\\]|\\.)*") (?:"(?:[^"\\]|\\.)*"|~) "(\w+)" (-?\d+) (-?\d+) (-?\d+) (-?\d+) \d+ (?:"(?:[^"\\]|\\.)*"|~)$')
 TEXT = re.compile(r'^  (\d+) (?:"(?:[^"\\]|\\.)*"|~)(?: -?\d+){4} (-?\d+) -?\d+ \d (\d)$', re.M)
 
