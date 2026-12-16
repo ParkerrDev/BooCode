@@ -306,6 +306,20 @@ def interrupted(root):
         assert not s.editor().text
         s.step("reconcile", "blocked")
         assert len(rows(scene, "send_tickets")) == 1
+    scene = workspace(root, "lost-start")
+    with session(scene) as s:
+        launch(s)
+        watcher = s.d._watch[61]
+        assert watcher.task.wait(timeout=10) == 0
+        s.type(NEXT)
+        s.step("submit", "queued")
+        with patch.object(watcher, "poll", side_effect=ValueError("lost start")), \
+                patch.object(s.d._pipe, "event", wraps=s.d._pipe.event) as events:
+            result = s.step("poll", "interrupted")
+        assert [call.args[1] for call in events.call_args_list] == ["settle-lost"]
+        assert result.turn == rows(scene, "reply_turns")[0][1]
+        assert result.pane.phase == Phase.IDLE and not result.pane.running
+        assert result.pane.queue[0].text == NEXT and not result.pane.retry
     scene = workspace(root, "terminal")
     with session(scene) as s:
         launch(s)

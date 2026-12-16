@@ -353,6 +353,35 @@ def damage(work):
     print("handoff: lost, truncated, corrupt and rolled-back evidence remains uncertain")
 
 
+def lost_watcher(work):
+    for mode in ("desktop", "terminal"):
+        store, address = fixture(work, "lost-" + mode)
+        with window(store, address, mode) as w:
+            launch, query = release(w)
+            token = w.state.token
+            w.queue(NEXT)
+            w.call("edit", "edited", NEW)
+            success(watch(store, launch))
+            proof = resolve(store, query)
+            after = target(store, turn=proof[64:96].decode())[2]
+            w.call("settle-lost", "stale", proof, key=token+1)
+            w.call("settle-lost", "uncertain", proof[:-1] + b"!")
+            assert packet(w, "probe") == query and not packet(w, "dispatch")
+            # Drop the reader before settlement. The first checkpoint must
+            # include the paused queue even when the reply never arrives.
+            w.child.stdout.close()
+            w.child.stdin.write(frame("settle-lost+", w.now, 1, 61, token, route=0, data=proof))
+            w.child.stdin.close()
+            assert w.child.wait(timeout=10) != 0
+        with window(store, address, mode) as w:
+            assert w.bodies() == [NEW, b"", NEXT]
+            assert not w.state.phase and not w.state.running and not w.state.retry
+            assert w.digest(w.rows[2][1]) == after
+            w.call("settle-lost", "stale", proof, key=token)
+            assert not packet(w, "dispatch") and len(rows(store, "send_tickets")) == 1
+    print("handoff: lost watcher and broken settlement reply kept the draft and paused siblings")
+
+
 def competing(work):
     store, address = fixture(work, "competing")
     with window(store, address) as w:
@@ -526,6 +555,7 @@ if __name__ == "__main__":
         sealed(Path(root))
         stale(Path(root))
         damage(Path(root))
+        lost_watcher(Path(root))
         competing(Path(root))
         destinations(Path(root))
         collisions(Path(root))

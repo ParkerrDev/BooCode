@@ -303,7 +303,7 @@ class Delivery:
             return self._publish(pane, Outcome.RECOVERED, "draft-conflict")
         if result == "recovered":
             return self._save(editor, pane, Outcome.RECOVERED, reason or "absent")
-        if result not in ("active", "reconciled"):
+        if result not in ("active", "reconciled", "interrupted"):
             if watcher:
                 self._watch.pop(pane.thread).close()
             reason = {"incomplete": "Incomplete send decision.",
@@ -312,8 +312,6 @@ class Delivery:
         turn = proof[64:96].decode("ascii")
         if watcher:
             return self._publish(pane, Outcome.ACCEPTED, result, turn)
-        if result == "active":
-            _, pane = self._pipe.event(pane, "interrupted", key=pane.token)
         return self._publish(pane, Outcome.INTERRUPTED, reason or result, turn)
 
     def _poll(self, editor, pane, replay):

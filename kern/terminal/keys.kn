@@ -157,7 +157,7 @@
     if sending==1 {
       if code==19 && rw_ack!=0 { return 0; }
       if code==19 { return submit(active,0); }
-      if code==25 && delivery[active]==5 { return resolve_job(active,0); }
+      if code==25 && delivery[active]==5 { return resolve_job(active); }
     }
     if code==9 { active=(active+1)%pane_count; }
     if code==26 { zoom=1-zoom; }

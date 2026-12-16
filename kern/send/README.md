@@ -547,7 +547,10 @@ and the same store directory for all participants in a workspace.
    turn, mode flag syntax and receipt together. Only expose the turn from
    the store receipt after the controller replies `active`. A mismatch
    or sealed absence returns `disagree` and leaves the release pending.
-   Without a live watcher, send the unchanged reply to `settle`.
+   Without a live watcher, send the unchanged reply to `settle-lost`.
+   A fresh acceptance returns `interrupted`. The controller records the
+   accepted predecessor and pauses the queue before replying. Keep
+   `settle` for manual clients that track completion themselves.
    A live acceptance returns `active`. After `settle-watch`, forward the
    watcher's 45-byte `P3D1` record on exit zero to `finish-watch` with
    the same PANE, THREAD and TOKEN. The controller matches the accepted

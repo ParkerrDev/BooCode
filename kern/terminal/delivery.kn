@@ -235,18 +235,15 @@
   }
 
   # Settle a probe only. A receipt is the sole authority for acceptance.
-  proc resolve_job(p,live) {
+  proc resolve_job(p) {
     action(p,put(wire,0,"resolve"));
     if is(wire,result_n,"recovered") {
       if shadow_n==0 && queue_n[p]>0 { delivery[p]=17; return 0; }
       return restore_job(p);
     }
     if is(wire,result_n,"active") {
-      if live==1 {
-        if delivery[p]!=4 { delivery[p]=3; }
-        return 0;
-      }
-      action(p,put(wire,0,"interrupted"));
+      if delivery[p]!=4 { delivery[p]=3; }
+      return 0;
     }
     if is(wire,result_n,"interrupted") || is(wire,result_n,"reconciled") {
       refresh_needed=1;
@@ -295,7 +292,7 @@
     if job_phase[p]!=4 { fail("terminal: missing release ticket"); }
     if queued==0 { clear_edits(p); }
     request_job(p,put(wire,0,"dispatch"),0,0,p+1);
-    if is(wire,result_n,"lost") { return resolve_job(p,0); }
+    if is(wire,result_n,"lost") { return resolve_job(p); }
     if !is(wire,result_n,"watching") { fail("terminal: interrupted dispatch"); }
     delivery[p]=2;
     return 0;
@@ -316,11 +313,11 @@
   proc poll_job(p) {
     action(p,put(wire,0,"poll"));
     if is(wire,result_n,"waiting") { return 0; }
-    if is(wire,result_n,"started") { return resolve_job(p,1); }
+    if is(wire,result_n,"started") { return resolve_job(p); }
     if notice==14 || notice==15 { notice=0; }
     refresh_needed=1;
     if is(wire,result_n,"lost") {
-      if job_phase[p]==4 { return resolve_job(p,0); }
+      if job_phase[p]==4 { return resolve_job(p); }
       action(p,put(wire,0,"interrupted"));
       return retire(p,6);
     }

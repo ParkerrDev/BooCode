@@ -183,17 +183,17 @@ class Transport:
         except wire.ERRORS:
             return "uncertain"
         result, self.panes[self.thread] = self.controller.settle(pane, proof, watch)
-        if result not in ("active", "reconciled", "recovered"):
+        if result not in ("active", "interrupted", "reconciled", "recovered"):
             return "uncertain"
         if pane.job.files:
             self.pick_images.pop(self.thread, None)
-            if result in ("active", "reconciled"):
+            if result in ("active", "interrupted", "reconciled"):
                 try:
                     path, image = self.queued_image(pane.job, accepted=True)
                     self.picks.publish(path, image, b"")
                 except wire.ERRORS:
                     pass  # Preserve a changed or unverified private copy.
-        elif result == "active" and self.thread in self.pick_images:
+        elif result in ("active", "interrupted") and self.thread in self.pick_images:
             # Never delete later typing or a replacement selection on recovery.
             before = self.pick_images.pop(self.thread)
             try:

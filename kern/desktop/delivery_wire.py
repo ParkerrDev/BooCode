@@ -198,7 +198,7 @@ class Controller:
         if len(proof) != 160:
             return "incomplete", pane
         if watcher is None:
-            return self.event(pane, "settle", key=pane.token, data=proof)
+            return self.event(pane, "settle-lost", key=pane.token, data=proof)
         result, pane = self.event(pane, "settle-watch", key=pane.token, data=proof + watcher.announcement)
         if result == "active":
             watcher.turn = proof[64:96].decode("ascii")

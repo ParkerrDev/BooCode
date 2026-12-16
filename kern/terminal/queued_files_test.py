@@ -191,7 +191,12 @@ def late(root):
 
 
 def lost(root):
-    store, private, folder, client = fixture(root, "ack")
+    lost_start(root, True)
+    lost_start(root, False)
+
+
+def lost_start(root, restart):
+    store, private, folder, client = fixture(root, "ack" if restart else "lost-start")
     module = d.CLI / "transport.py"
     original = module.read_text()
     module.write_text(original + """
@@ -200,9 +205,11 @@ class Hidden(wire.Watch):
         super().__init__(*args, **kwargs)
         self.hide = kwargs.get("picked")
     def poll(self):
+        if self.hide and drop_start and self.task.poll() is not None:
+            raise ValueError("lost start")
         return "waiting" if self.hide else super().poll()
 wire.Watch = Hidden
-""")
+""" + f"drop_start = {not restart}\n")
     try:
         with client() as w:
             q.launch(w)
@@ -213,21 +220,30 @@ wire.Watch = Hidden
             d.wait(w, b"Sending soon")
             d.wait(w, b"Starting")
             q.finish(store, 2)
-            for _ in range(35):
-                if len(d.rows(store, "reply_turns")) == 2 and not d.rows(store, "live_turns"):
-                    break
-                d.wait(w, b"Starting")
+            if not restart:
+                d.wait(w, b"Accepted, check history")
+                assert not path.exists() and q.prompts(private) == ["plain"]
+                assert len(d.rows(store, "send_tickets")) == 2
+                w.finish(0, QUIT)
             else:
-                raise AssertionError("second child did not complete")
-            assert path.exists()
-            w.finish(128 + signal.SIGTERM, sig=signal.SIGTERM)
+                for _ in range(35):
+                    if len(d.rows(store, "reply_turns")) == 2 and not d.rows(store, "live_turns"):
+                        break
+                    d.wait(w, b"Starting")
+                else:
+                    raise AssertionError("second child did not complete")
+                assert path.exists()
+                w.finish(128 + signal.SIGTERM, sig=signal.SIGTERM)
     finally:
         module.write_text(original)
     d.command(store, "compact")
     with client() as w:
-        w.screen(marker=b"Unconfirmed")
-        w.screen(q.TOGGLE + d.SEND, marker=b"Unconfirmed")
-        w.screen(d.CHECK, marker=b"Accepted, check history")
+        if restart:
+            w.screen(marker=b"Unconfirmed")
+            w.screen(q.TOGGLE + d.SEND, marker=b"Unconfirmed")
+            w.screen(d.CHECK, marker=b"Accepted, check history")
+        else:
+            w.screen(marker=b"Paused 1/1")
         assert not path.exists() and q.prompts(private) == ["plain"]
         q.finish(store, 3)
         w.screen(q.TOGGLE, marker=b"Sending soon")
@@ -236,7 +252,7 @@ wire.Watch = Hidden
     assert saved(private, store)[62][-1] == "new"
     assert [r[11] for r in d.rows(store, "send_tickets")] == ["first", "second", "plain"]
     assert [len(json.loads(x)[1]) for x in (folder / "seen").read_text().splitlines()] == [0, 2, 0]
-    print("queued files: lost confirmation, compaction, restart, explicit reconciliation and plain successor")
+    print("queued files: lost start, paused successor and explicit resume", "after restart" if restart else "after pipe loss")
 
 
 def absent(root):

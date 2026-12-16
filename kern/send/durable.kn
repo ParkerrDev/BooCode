@@ -71,6 +71,13 @@
     return 0;
   }
 
+  # Retire the accepted prompt and pause siblings in the same checkpoint.
+  proc interrupt_job() {
+    idle();
+    pause();
+    return put(response,0,"interrupted");
+  }
+
   proc apply_receipt(missing) {
     if missing==1 {
       recover(1);
@@ -85,6 +92,9 @@
       idle();
       pause();
       return put(response,0,"reconciled");
+    }
+    if bound_mode==1 && is(header,verb,"settle-lost") && phase[p]==5 {
+      return interrupt_job();
     }
     return n;
   }
@@ -149,16 +159,15 @@
       # A committed launch with no verified terminal row must neither
       # advance the queue nor put an accepted prompt back in the editor.
       if phase[p]!=5 || key!=token[p] { return put(response,0,"stale"); }
-      idle();
-      pause();
-      return put(response,0,"interrupted");
+      return interrupt_job();
     }
     if bound_mode==1 && is(header,verb,"finish-watch") { return finish_watch(); }
     if phase[p]==5 && issued[p]==2 && (is(header,verb,"done") || is(header,verb,"error")) {
       return put(response,0,"receipt");
     }
     if bound_mode==1 && is(header,verb,"shelve") { return shelve(); }
-    if bound_mode==1 && (is(header,verb,"settle") || is(header,verb,"settle-watch")) {
+    if bound_mode==1 && (is(header,verb,"settle") || is(header,verb,"settle-watch") ||
+                         is(header,verb,"settle-lost")) {
       return settle();
     }
     if is(header,verb,"confirm") || is(header,verb,"absent") {
