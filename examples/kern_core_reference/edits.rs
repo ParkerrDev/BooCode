@@ -31,6 +31,26 @@ pub(crate) fn take(rest: &str) -> Option<(&str, &str)> {
     Some((after.get(..len)?, after.get(len..)?))
 }
 
+/// The store's database in `dir`, with the SQL function its triggers
+/// use, which the store's own connections define.
+pub(crate) fn open_db(dir: &std::path::Path) -> Option<Connection> {
+    let db = Connection::open(dir.join("state.db")).ok()?;
+    db.create_scalar_function(
+        "reusable",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8
+            | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            Ok(ctx
+                .get_raw(0)
+                .as_str()
+                .is_ok_and(|s| omarchycode::validate_body(s).is_ok()))
+        },
+    )
+    .ok()?;
+    Some(db)
+}
+
 struct Fixture {
     store: Store,
     db: Connection,
@@ -44,21 +64,7 @@ impl Fixture {
         let dir = state.join(format!("edits-{n}"));
         let store = Store::at(&dir).ok()?;
         let thread = store.thread_with_model(1, "Codex", None, None).ok()?;
-        let db = Connection::open(dir.join("state.db")).ok()?;
-        // The store's connections define this for its triggers.
-        db.create_scalar_function(
-            "reusable",
-            1,
-            rusqlite::functions::FunctionFlags::SQLITE_UTF8
-                | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
-            |ctx| {
-                Ok(ctx
-                    .get_raw(0)
-                    .as_str()
-                    .is_ok_and(|s| omarchycode::validate_body(s).is_ok()))
-            },
-        )
-        .ok()?;
+        let db = open_db(&dir)?;
         for (role, body) in ["user", "assistant", "user"].iter().zip(bodies) {
             db.execute(
                 "INSERT INTO messages(thread,role,body) VALUES(?,?,?)",

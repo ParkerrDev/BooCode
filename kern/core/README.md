@@ -35,6 +35,7 @@ thousands of cases.
 | `legacy_interface` | `src/interface.rs` `Store::interface` with nothing saved: the old window file `desktop-1.json` (`Legacy`, `WindowModels`, `LegacyDisplay`) through `src/session.rs` `read` | 474 |
 | `message_edit` | `src/branches.rs` `revise`, `point`; `src/store.rs` `Store::edit`, `undo`, `redo`, `revise_if_unchanged` and the title an edit of the first message sets | 519 |
 | `draft_manage` | `src/drafts/edit.rs` `Store::manage_drafts` (`list`, `save`, `revise`, `remove`, `insert`, `undo`, `forget`): editing a project's drafts with one undo per project | 651 |
+| `branch_start` | `src/branches.rs` `Store::branch` (`point`, `retry`, `create`, `copy_prefix`, the edit of the copied message) and `Store::branches`, with `Store::edit` before it: forks, resends and regenerates | 639 |
 
 `kern/core/check` builds Kern's `text/case.kn` (the Unicode case tables)
 and the seven `text/props/*.kn` property functions, found through
@@ -234,6 +235,21 @@ range, a missing surrogate check) each fail the check.
   absent family test written with `&&`.
 - `read_int` counts digits down from zero, as Rust does, so it reads
   the most negative i64 (a draft cursor the cases use).
+- `branch_start` forks a conversation: a branch copies the messages up
+  to the chosen one (a running thread may be copied, not edited), a
+  resend runs a user message (or its replacement) again, and a
+  regenerate runs the user message before a reply or an error message,
+  copying the messages before that prompt. The prompt must pass
+  `validate` and `local_prompt` (shared as `is_local`). A branch with a
+  different replacement edits the copy with the role's limit, so the
+  copied first user message renames the new thread, and a failed edit
+  rolls the whole branch back. Message and thread ids are global and
+  rowids, so the Kern rows are indexed by them. The listing is
+  `branches(1, 0)`: thread 1 and the branches whose root it is, so the
+  root a branch of a branch inherits shows. Copies of attachments,
+  citations and provider transfers are the store slice's: the fixture
+  has none. One mutant survives and is equivalent: a thread's first user
+  message is already a user message.
 - The three built-in palettes are a native Kern `table` converted from the
   constants in `src/appearance.rs`, so a palette is a row number.
 - Theme files are read line by line with `findbyte`; Unicode `trim` on keys

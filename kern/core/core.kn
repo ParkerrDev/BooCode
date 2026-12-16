@@ -145,6 +145,35 @@ task {
   var ndrafts;
   var kndrafts;
 
+  # Conversations (branch_start): threads 1 to 16 with their title (a
+  # length of -1 for "New thread"), running flag and branch row (action
+  # 0 for the original, 1 branch, 2 resend, 3 regenerate); messages 1 to
+  # 1023 with thread, role (1 user, 2 assistant, 3 error), body, version
+  # and the message a copy came from; revisions in the order made.
+  words htis[17];
+  words htil[17];
+  words hrun[17];
+  words hroot[17];
+  words horig[17];
+  words hmsg[17];
+  words hver[17];
+  words hact[17];
+  var nthreads;
+  words gthr[1024];
+  words grole[1024];
+  words gbs[1024];
+  words gbl[1024];
+  words gver[1024];
+  words gsrc[1024];
+  var nmsgs;
+  words vmsg[1024];
+  words vbs[1024];
+  words vbl[1024];
+  var nrevs;
+  var pr_s;
+  var pr_l;
+  var pr_k;
+
   # Found thread links: range, workspace hex offset, thread and label.
   words lstart[64];
   words lend[64];
@@ -889,14 +918,20 @@ task {
     return 1;
   }
 
-  # local_prompt: the first white-space separated word is /brain or /github.
-  proc local_prompt(s,n) {
+  # The first white-space separated word of inp[s,s+n) is /brain or
+  # /github: 1, or 0.
+  proc is_local(s,n) {
     let e=s+n;
     let a=lstrip(s,e);
     var b=a;
     while b<e && space(cp(b))==0 { b=b+clen(b); }
-    if same(a,b,put(lit,0,"/brain"))==1 || same(a,b,put(lit,0,"/github"))==1 { return yes(1); }
-    return yes(0);
+    if same(a,b,put(lit,0,"/brain"))==1 || same(a,b,put(lit,0,"/github"))==1 { return 1; }
+    return 0;
+  }
+
+  # local_prompt: the first white-space separated word is /brain or /github.
+  proc local_prompt(s,n) {
+    return yes(is_local(s,n));
   }
 
   # body_valid: some text that is not white space, at most 131072 bytes,
@@ -3560,6 +3595,334 @@ task {
     return 1;
   }
 
+  # Conversation branches (branch_start): a message is found by its id,
+  # global across threads as SQLite's rowids are.
+
+  # The first user message of thread th, or 0.
+  proc first_user(th) {
+    var k=1;
+    while k<=nmsgs {
+      if gthr[k]==th && grole[k]==1 { return k; }
+      k=k+1;
+    }
+    return 0;
+  }
+
+  # point: message k exists, its thread is not running (unless this is
+  # a snapshot) and its version is v when has_v is 1. 1, or 0 with the
+  # error written.
+  proc point_at(k,snapshot,has_v,v) {
+    if k<1 || k>nmsgs {
+      o=put(out,o,"Query returned no rows");
+      return 0;
+    }
+    if snapshot==0 && hrun[gthr[k]]==1 {
+      o=put(out,o,"Stop the agent before editing this conversation");
+      return 0;
+    }
+    if has_v==1 && gver[k]!=v {
+      o=put(out,o,"Message changed on another client. Reopen it before saving");
+      return 0;
+    }
+    return 1;
+  }
+
+  # revise with Edit::Set: message k gets body inp[t,t+n) after its
+  # role's checks; the old body becomes a revision, and the thread's
+  # first user message names the thread.
+  proc set_message(k,has_v,v,t,n) {
+    if point_at(k,0,has_v,v)==0 { return 0; }
+    let e=t+n;
+    let ok=lstrip(t,e)<e && findbyte(inp,t,n,0)==e;
+    if grole[k]==2 && (!ok || n>2097152) {
+      o=put(out,o,"Enter a reply up to 2 MiB without NUL characters");
+      return 0;
+    }
+    if grole[k]!=2 && body_bad(t,n)==1 { return 0; }
+    if teq(gbs[k],gbl[k],t,n)==1 {
+      o=put(out,o,"Message is unchanged");
+      return 0;
+    }
+    if nrevs==len(vmsg) { fail("branch_start: too many revisions"); }
+    vmsg[nrevs]=k;
+    vbs[nrevs]=gbs[k];
+    vbl[nrevs]=gbl[k];
+    nrevs=nrevs+1;
+    gbs[k]=t;
+    gbl[k]=n;
+    gver[k]=gver[k]+1;
+    if grole[k]==1 && first_user(gthr[k])==k {
+      title_of(t,n);
+      htis[gthr[k]]=tis;
+      htil[gthr[k]]=til;
+    }
+    return 1;
+  }
+
+  # retry: the prompt a resend (a user message, or its replacement) or a
+  # regenerate (the user message before a reply) runs, into pr_s and
+  # pr_l, and that prompt's message into pr_k. 1, or 0 with the error.
+  proc retry_at(k,rs,rl) {
+    if grole[k]==1 {
+      pr_k=k;
+      pr_s=gbs[k];
+      pr_l=gbl[k];
+      if rl>=0 {
+        pr_s=rs;
+        pr_l=rl;
+      }
+    } else {
+      if rl>=0 && teq(rs,rl,gbs[k],gbl[k])==0 {
+        o=put(out,o,"Save the edited reply as a branch first");
+        return 0;
+      }
+      pr_k=0;
+      var j=k-1;
+      while j>=1 && pr_k==0 {
+        if gthr[j]==gthr[k] && grole[j]==1 { pr_k=j; }
+        j=j-1;
+      }
+      if pr_k==0 {
+        o=put(out,o,"This reply has no preceding prompt");
+        return 0;
+      }
+      pr_s=gbs[pr_k];
+      pr_l=gbl[pr_k];
+    }
+    if body_bad(pr_s,pr_l)==1 { return 0; }
+    if is_local(pr_s,pr_l)==1 {
+      o=put(out,o,"Review local commands in the composer before running them again");
+      return 0;
+    }
+    return 1;
+  }
+
+  # create and copy_prefix: thread th becomes a branch of message k's
+  # thread with action act, holding copies of its messages up to cutoff.
+  proc fork_thread(th,k,act,cutoff) {
+    let from=gthr[k];
+    htis[th]=htis[from];
+    htil[th]=htil[from];
+    hrun[th]=0;
+    hroot[th]=from;
+    if hact[from]!=0 { hroot[th]=hroot[from]; }
+    horig[th]=from;
+    hmsg[th]=k;
+    hver[th]=gver[k];
+    hact[th]=act;
+    let end=nmsgs;
+    var j=1;
+    while j<=end {
+      if gthr[j]==from && j<=cutoff {
+        if nmsgs+1==len(gthr) { fail("branch_start: too many messages"); }
+        nmsgs=nmsgs+1;
+        gthr[nmsgs]=th;
+        grole[nmsgs]=grole[j];
+        gbs[nmsgs]=gbs[j];
+        gbl[nmsgs]=gbl[j];
+        gver[nmsgs]=0;
+        gsrc[nmsgs]=j;
+      }
+      j=j+1;
+    }
+    return 0;
+  }
+
+  # branch: forks message k's thread through k, or prepares a resend
+  # (rsnd 1) through the message before its prompt; a replacement
+  # inp[rs,rs+rl) (rl -1 for none) that differs edits the copy of k.
+  # Writes ok, the new thread and the prompt; 1, or 0 with the error.
+  proc branch_at(k,has_v,v,rs,rl,rsnd) {
+    var snapshot=0;
+    if rl<0 && rsnd==0 { snapshot=1; }
+    if point_at(k,snapshot,has_v,v)==0 { return 0; }
+    var cutoff=k;
+    var act=1;
+    pr_l=-1;
+    if rsnd==1 {
+      if retry_at(k,rs,rl)==0 { return 0; }
+      cutoff=pr_k-1;
+      act=2;
+      if grole[k]!=1 { act=3; }
+    }
+    if nthreads==len(htis)-1 { fail("branch_start: too many threads"); }
+    let kept=nmsgs;
+    let kept_revs=nrevs;
+    nthreads=nthreads+1;
+    fork_thread(nthreads,k,act,cutoff);
+    if rsnd==0 && rl>=0 && teq(rs,rl,gbs[k],gbl[k])==0 {
+      if set_message(nmsgs,1,0,rs,rl)==0 {
+        nthreads=nthreads-1;
+        nmsgs=kept;
+        nrevs=kept_revs;
+        return 0;
+      }
+    }
+    o=put(out,o,"ok ");
+    o=putnum(out,o,nthreads);
+    chr(32);
+    if pr_l<0 { chr(45); } else { piece(pr_s,pr_l); }
+    return 1;
+  }
+
+  # `B K V REPLACEMENT RESEND` from K at i. Where the line ends, or -1.
+  proc fork_op(i,e) {
+    let ke=tok_end(i,e);
+    if read_int(i,ke)==0 || ke>=e || inp[ke]!=32 { return -1; }
+    let m=iv;
+    let ve=tok_end(ke+1,e);
+    if ve>=e || inp[ve]!=32 { return -1; }
+    var has_v=0;
+    var v=0;
+    if same(ke+1,ve,put(lit,0,"-"))==0 {
+      if read_int(ke+1,ve)==0 { return -1; }
+      has_v=1;
+      v=iv;
+    }
+    let j=read_piece(ve+1,e);
+    if j<0 || j>=e || inp[j]!=32 { return -1; }
+    let rs=pc_s;
+    let rl=pc_l;
+    let re=tok_end(j+1,e);
+    if re!=j+2 || re>=e || inp[re]!=10 || (inp[j+1]!=48 && inp[j+1]!=49) { return -1; }
+    let done=branch_at(m,has_v,v,rs,rl,inp[j+1]-48);
+    if done>=0 { chr(10); }
+    return re+1;
+  }
+
+  # `A ROLE BODY` from ROLE at i: a message of thread 1, as a provider
+  # turn adds one. Where the line ends, or -1.
+  proc add_message(i,e) {
+    let k=tok_end(i,e);
+    var role=0;
+    if k==i+1 {
+      if inp[i]==117 { role=1; }
+      if inp[i]==97 { role=2; }
+      if inp[i]==101 { role=3; }
+    }
+    if role==0 || k>=e || inp[k]!=32 { return -1; }
+    let j=read_piece(k+1,e);
+    if j<0 || pc_l<0 || j>=e || inp[j]!=10 { return -1; }
+    if nmsgs+1==len(gthr) { fail("branch_start: too many messages"); }
+    nmsgs=nmsgs+1;
+    gthr[nmsgs]=1;
+    grole[nmsgs]=role;
+    gbs[nmsgs]=pc_s;
+    gbl[nmsgs]=pc_l;
+    gver[nmsgs]=0;
+    gsrc[nmsgs]=0;
+    return j+1;
+  }
+
+  # One line of a branch_start script at i. Where it ends, or -1.
+  proc fork_line(i,e) {
+    let op=inp[i];
+    if op==88 || op==89 {
+      if i+1>=e || inp[i+1]!=10 { return -1; }
+      hrun[1]=0;
+      if op==88 { hrun[1]=1; }
+      return i+2;
+    }
+    if i+1>=e || inp[i+1]!=32 { return -1; }
+    if op==65 { return add_message(i+2,e); }
+    if op==66 { return fork_op(i+2,e); }
+    if op==84 {
+      let j=read_piece(i+2,e);
+      if j<0 || pc_l<0 || j>=e || inp[j]!=10 { return -1; }
+      htis[1]=pc_s;
+      htil[1]=pc_l;
+      return j+1;
+    }
+    if op!=69 { return -1; }
+    let k=tok_end(i+2,e);
+    if read_int(i+2,k)==0 || k>=e || inp[k]!=32 { return -1; }
+    let m=iv;
+    let j=read_piece(k+1,e);
+    if j<0 || pc_l<0 || j>=e || inp[j]!=10 { return -1; }
+    if set_message(m,0,0,pc_s,pc_l)==1 { o=put(out,o,"ok"); }
+    chr(10);
+    return j+1;
+  }
+
+  # The family of thread 1 (it and the branches whose root it is), then
+  # every message with its revisions.
+  proc branch_state() {
+    var th=1;
+    while th<=nthreads {
+      if th==1 || hroot[th]==1 {
+        o=putnum(out,o,th);
+        chr(32);
+        if htil[th]<0 { o=put(out,o,"10:New thread"); } else { piece(htis[th],htil[th]); }
+        if hact[th]==0 { o=put(out,o," - - - original"); } else {
+          chr(32);
+          o=putnum(out,o,horig[th]);
+          chr(32);
+          o=putnum(out,o,hmsg[th]);
+          chr(32);
+          o=putnum(out,o,hver[th]);
+          if hact[th]==1 { o=put(out,o," branch"); }
+          if hact[th]==2 { o=put(out,o," resend"); }
+          if hact[th]==3 { o=put(out,o," regenerate"); }
+        }
+        chr(10);
+      }
+      th=th+1;
+    }
+    var k=1;
+    while k<=nmsgs {
+      o=putnum(out,o,k);
+      chr(32);
+      o=putnum(out,o,gthr[k]);
+      if grole[k]==1 { o=put(out,o," user "); }
+      if grole[k]==2 { o=put(out,o," assistant "); }
+      if grole[k]==3 { o=put(out,o," error "); }
+      piece(gbs[k],gbl[k]);
+      chr(32);
+      o=putnum(out,o,gver[k]);
+      if gsrc[k]==0 { o=put(out,o," -"); } else {
+        o=put(out,o," fork:");
+        o=putnum(out,o,gthr[k]);
+        chr(58);
+        o=putnum(out,o,gsrc[k]);
+      }
+      o=put(out,o," [");
+      var r=0;
+      var any=0;
+      while r<nrevs {
+        if vmsg[r]==k {
+          if any==1 { chr(32); }
+          piece(vbs[r],vbl[r]);
+          any=1;
+        }
+        r=r+1;
+      }
+      chr(93);
+      chr(10);
+      k=k+1;
+    }
+    return 0;
+  }
+
+  # branch_start: messages, edits and branches of a conversation, each
+  # result, then the family and every message.
+  proc branch_start(s,n) {
+    let e=s+n;
+    nthreads=1;
+    nmsgs=0;
+    nrevs=0;
+    htis[1]=0;
+    htil[1]=-1;
+    hrun[1]=0;
+    hact[1]=0;
+    var i=s;
+    while i<e {
+      i=fork_line(i,e);
+      if i<0 { return 0; }
+    }
+    branch_state();
+    return 1;
+  }
+
   proc rule(id) {
     if id==1 { return pull_label(fs[0],fl[0]); }
     if id==2 { return link_parse(fs[0],fl[0]); }
@@ -3585,7 +3948,8 @@ task {
     if id==22 { return draft_wait(fs[0],fl[0]); }
     if id==23 { return draft_sync(fs[1],fl[1]); }
     if id==24 { return message_edit(fs[0],fl[0]); }
-    return draft_manage(fs[0],fl[0]);
+    if id==25 { return draft_manage(fs[0],fl[0]); }
+    return branch_start(fs[0],fl[0]);
   }
 
   proc main() {
@@ -3619,6 +3983,7 @@ task {
     if is(name,m,"draft_sync") { id=23; fields=2; }
     if is(name,m,"message_edit") { id=24; }
     if is(name,m,"draft_manage") { id=25; }
+    if is(name,m,"branch_start") { id=26; }
     if id==0 { fail("unknown rule"); }
     if put(pre,0,"p3code://thread/")!=16 { fail("link prefix"); }
     nvars=put(vars,0," pro flash mini max lite nano ultra plus fast turbo preview latest ");
