@@ -1,0 +1,2 @@
+{"event":"error","message":"Invalid JSON: EOF while parsing a string at line 1 column 33554432"}
+{"event":"sent","text":"{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"clientCapabilities\":{},\"clientInfo\":{\"name\":\"p3code\",\"version\":\"0.1.0\"},\"protocolVersion\":1}}"}

@@ -170,3 +170,10 @@ write("disconnect_first", [R])
 # After the answer the agent gets two seconds to exit once its input ends.
 write("settle_hang", handshake() + [chunk("ok"), stop(), "@hang 30"])
 write("exit_failure", handshake() + [chunk("ok"), stop(), DRAIN, "@exit 3"])
+# Lines as tokio's next_line reads them, and the limits.
+write("bad_utf8", [R, b'{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1},"x":"\xff"}', DRAIN])
+write("last_line_open", handshake() + [chunk("ok"), "@nonl", stop()])
+write("stream_limit", [R, '{"jsonrpc":"2.0","method":"x","params":"@A@"}', DRAIN], expand=[["@A@", "a", 33554432]])
+write("event_limit", handshake() + [rpc(method="other"), stop(), DRAIN], repeat=[[5, 262144]])
+write("event_edge", handshake() + [rpc(method="other"), chunk("ok"), stop(), DRAIN], repeat=[[5, 262142]])
+write("many_tools", turn(*[tool(f"t{i}", "completed", f"Step {i % 7}") for i in range(1500)], chunk("done")))
