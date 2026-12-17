@@ -32,11 +32,12 @@
 # names and options, `opencode api model.list`. It writes one line for
 # each model, then `done`, or the error. A quota reading asks Codex's app
 # server for `account/rateLimits/read` within 20 seconds and writes one
-# line for each window, its percentage as the bits of its binary64 value,
-# then the plan and the reset credits, or the error. The store finds the
+# line for each window, its percentage written as serde_json writes the
+# binary64 fraction, then the plan and the reset credits, or the error. The store finds the
 # linked profile and keeps the reading. Put text/props/white_space.kn
 # from the Kern tree and pow10.kn before this file, and build with
-# `--include` naming this folder, which supplies serde.kn.
+# `--include` naming a folder that holds serde.kn and the Kern tree's
+# text/float_storage.kn and text/float.kn.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
@@ -251,7 +252,9 @@ task {
   var nend;
   var fval:f64;
   var ival;
+  include "text/float_storage.kn"
   include "serde.kn"
+  include "text/float.kn"
 
   # ---- Output ----
 
@@ -3302,7 +3305,8 @@ task {
     return flush();
   }
 
-  # A quota window: its label, the bits of its fraction, its reset time
+  # A quota window: its label, its fraction as the shortest decimal that
+  # reads back to it, in serde_json's notation, its reset time
   # and its length in minutes, null when it has none.
   proc emit_window(k) {
     let e = put(otext, 0, "window");
@@ -3310,7 +3314,9 @@ task {
     copybytes(otext, e, w_text, k * 64, w_label_n[k]);
     text_field(3, e, w_label_n[k]);
     let pa = e + w_label_n[k];
-    let pe = putnum(otext, pa, to_bits(w_pct[k]));
+    let pn = sf_text(to_bits(w_pct[k]));
+    copybytes(otext, pa, sf_out, 0, pn);
+    let pe = pa + pn;
     outrec[0].percent.start = pa;
     outrec[0].percent.length = pe - pa;
     outrec[0].percent.kind = 2;

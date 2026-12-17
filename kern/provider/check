@@ -7,9 +7,18 @@ build=$here/.build
 mkdir -p "$build"
 python3 "$here/pow10.py" --check
 # Each runner names launch_layouts.kn, launch_vars.kn, launch.kn, serde.kn
-# and shell.kn with `include`, which --include resolves in this folder.
+# and shell.kn with `include`, and discovery.kn also the Kern tree's
+# text/float_storage.kn and text/float.kn. --include takes one folder, so
+# they are copied into one.
 # White space properties from the Kern tree and pow10.kn go before it.
-inc=(--include "$here")
+shared=$build/include
+rm -rf "$shared"
+mkdir -p "$shared/text"
+for part in launch_layouts launch_vars launch serde shell; do
+  cp "$here/$part.kn" "$shared/"
+done
+cp "$KERN_TREE/text/float_storage.kn" "$KERN_TREE/text/float.kn" "$shared/text/"
+inc=(--include "$shared")
 cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/claude.kn" > "$build/claude.kn"
 rm -f "$build/claude"
 "$KERN" build "$build/claude.kn" "${inc[@]}" --io --spawn --files -o "$build/claude"

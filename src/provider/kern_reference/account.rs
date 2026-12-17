@@ -213,19 +213,21 @@ fn saved(text: &str) -> anyhow::Result<Vec<String>> {
     let data: Value = serde_json::from_str(text)?;
     let mut percents = text.split("\"percent\":").skip(1).map(|rest| {
         let end = rest.find([',', '}']).unwrap_or(rest.len());
-        rest.get(..end).unwrap_or_default().parse::<f64>()
+        rest.get(..end).unwrap_or_default()
     });
     let mut lines = Vec::new();
     let windows = data.get("limits").and_then(Value::as_array);
     for w in windows.into_iter().flatten() {
         let percent = percents
             .next()
-            .ok_or_else(|| anyhow::anyhow!("a window without its percentage"))??;
+            .ok_or_else(|| anyhow::anyhow!("a window without its percentage"))?;
+        // The number as serde_json wrote it, which the port must spell alike.
+        percent.parse::<f64>()?;
         let minutes = w.get("minutes").and_then(Value::as_u64);
         lines.push(object(&[
             ("event", Field::Text("window")),
             ("label", text_or_null(w, "label")),
-            ("percent", Field::Number(percent.to_bits())),
+            ("percent", Field::Raw(percent)),
             ("resetsAt", text_or_null(w, "resetsAt")),
             ("minutes", minutes.map_or(Field::Raw("null"), Field::Number)),
         ])?);

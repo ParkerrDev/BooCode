@@ -1,5 +1,5 @@
-{"event":"window","label":"5h","percent":4601237667291888353,"resetsAt":"2027-01-15T08:00:00Z","minutes":300}
-{"event":"window","label":"Weekly","percent":4590068740216009523,"resetsAt":"2027-01-21T02:53:20Z","minutes":10080}
+{"event":"window","label":"5h","percent":0.42,"resetsAt":"2027-01-15T08:00:00Z","minutes":300}
+{"event":"window","label":"Weekly","percent":0.075,"resetsAt":"2027-01-21T02:53:20Z","minutes":10080}
 {"event":"usage","tier":"pro","available":2,"expires":"2027-01-15T08:00:00Z"}
 {"args": ["app-server"], "cwd": "/", "env": {"CLAUDE_CONFIG_DIR": "stale", "CODEX_HOME": "@BASE@/home", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "PATH": "@BASE@/bin", "USER": "tester"}, "program": "codex", "stdin": ""}
 {"read": "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}\n"}
