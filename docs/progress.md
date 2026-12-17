@@ -17,6 +17,28 @@ checking the recorded inputs, `bin/goal` counts four verified, 37 partial
 and one stale. The tables group many workflows together. They do not
 measure a percentage of effort.
 
+## C1. Account response limits, December 16
+
+Rust revision `473b5ad` checks each account command pipe as soon as it
+reaches byte 65,537. Either stream can now trigger the response limit
+and the existing process group cleanup. The previous code waited for
+both reads before checking the sizes. A writer that kept the other
+pipe open caused the status request to time out after 15 seconds.
+
+Run `bin/build-quiet provider-test`. On strixy the new fixture reproduced
+the timeout with the cached library from `bb7d338`. The fixed version
+accepted a valid status padded to 65,536 bytes alongside 65,536 bytes
+of diagnostics. Sending one extra byte on either stream returned the
+response limit error while the other pipe was still open. Normal sign-in
+and sign-out then passed. The test uses a temporary home, a cleared
+environment and a search path containing only the fixtures and Python.
+
+All five provider session tests passed. The cached quiet run took 0.63 s
+for Cargo and 3.06 s for the tests. Clippy with warnings denied, workspace
+formatting, ShellCheck and the file inventory passed. Live provider and
+Mac checks remain open. The separate port's `claude_status_flood` case
+records the earlier timeout and needs a new comparison before integration.
+
 ## G13-statistics. Model charts and period totals, December 16
 
 On strixy, Rust revision `863f4c3` adds an hourly or daily chart inside
