@@ -149,10 +149,19 @@ write("permission_ids", turn(
     '{"jsonrpc":"2.0","id":"\\u00e9\\n\\/","method":"x"}', R,
     chunk("ok"),
 ))
-# serde_json writes an id again from its own reading of it, which the Kern
-# runner does not reproduce for fractions, objects and lists.
+# serde_json writes an id again from its own reading of it: a binary64 as
+# its shortest round-trip decimal, which the Kern runner reproduces, and
+# an object or a list with sorted keys, which it does not.
 write("permission_id_object", turn('{"jsonrpc":"2.0","id":{"b":[1,true],"a":"x"},"method":"x"}', R, chunk("ok")), kern="refuse")
-write("permission_id_float", turn('{"jsonrpc":"2.0","id":1.50,"method":"x"}', R, chunk("ok")), kern="refuse")
+write("permission_id_float", turn('{"jsonrpc":"2.0","id":1.50,"method":"x"}', R, chunk("ok")))
+FLOAT_IDS = ["1.5", "-0", "-0.0", "0.0", "1e2", "1E+2", "0.1e1", "100.0", "18446744073709551616",
+          "-9223372036854775809", "1e16", "1e15", "123456789012345678901234567890", "0.00001", "0.000001",
+          "5e-324", "1.7976931348623157e308", "2.5e-7", "1.00000000000000011102230246251565404236316680908203125",
+          "9007199254740993.0", "0.30000000000000004", "3.0000000000000004e-1", "1e-400", "-1e-400",
+          "123.456e-2", "1" + "0" * 30 + ".5", "0." + "0" * 20 + "1", "-2.5E-0",
+          "0.3", "0.7", "0.009", "1.7", "12e-1"]
+write("permission_id_floats", turn(*[x for f in FLOAT_IDS for x in ('{"jsonrpc":"2.0","id":' + f + ',"method":"x"}', R)],
+                                   chunk("ok")))
 write("unsupported", turn(rpc(id=5, method="fs/read_text_file", params=dict(sessionId="s1", path="a")), R, rpc(id=6, method="terminal/create"), R, chunk("ok")))
 write("notice", turn(rpc(method="session/request_permission", params=dict(sessionId="s1")), rpc(method="other"), chunk("ok")))
 write("early_request", [R, rpc(id=9, method="session/request_permission", params=dict(sessionId="s1", options=[])), R, init_ok, R, session_ok, R, chunk("ok"), stop(), DRAIN])

@@ -7,6 +7,5 @@
   "agent",
   "--no-leader",
   "stdio"
- ],
- "kern": "refuse"
+ ]
 }

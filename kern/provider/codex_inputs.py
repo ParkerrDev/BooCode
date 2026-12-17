@@ -250,9 +250,18 @@ write("invalid_control", handshake() + ['{"method":"a\tb"}', "@hang"])
 write("invalid_column", handshake() + ['{"method":"\u00e9\u65e5", x}', "@hang"])
 write("invalid_after_answer", handshake() + [agent("Hi"), "[1,]", "@hang"])
 write("deep_ok", handshake() + ["[" * 127 + "]" * 127, '{"x":' + "[" * 126 + "]" * 126 + "}", agent("Hi"), done(), DRAIN])
+# serde_json writes a binary64 id again as its shortest round-trip decimal.
+write("approval_id_float", handshake() + ['{"id":1.5,"method":"x"}', R, agent("Hi"), done(), DRAIN])
+FLOAT_IDS = ["1.5", "-0", "-0.0", "0.0", "1e2", "1E+2", "0.1e1", "100.0", "18446744073709551616",
+          "-9223372036854775809", "1e16", "1e15", "123456789012345678901234567890", "0.00001", "0.000001",
+          "5e-324", "1.7976931348623157e308", "2.5e-7", "1.00000000000000011102230246251565404236316680908203125",
+          "9007199254740993.0", "0.30000000000000004", "3.0000000000000004e-1", "1e-400", "-1e-400",
+          "123.456e-2", "1" + "0" * 30 + ".5", "0." + "0" * 20 + "1", "-2.5E-0",
+          "0.3", "0.7", "0.009", "1.7", "12e-1"]
+write("approval_id_floats", handshake() + [x for f in FLOAT_IDS for x in ('{"id":' + f + ',"method":"x"}', R)]
+      + [agent("Hi"), done(), DRAIN])
 # The Kern runner refuses ids it cannot quote back exactly.
 refuse = dict(kern="refuse")
-write("approval_id_float", handshake() + ['{"id":1.5,"method":"x"}', R, agent("Hi"), done(), DRAIN], case=refuse)
 write("approval_id_object", handshake() + ['{"id":{"b":1,"a":[2]},"method":"x"}', R, agent("Hi"), done(), DRAIN], case=refuse)
 
 # Cancellation through execute: before the start, or once the fake waits.

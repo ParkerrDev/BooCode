@@ -156,8 +156,15 @@ task {
   # Where the program's arguments start, after the launch options and
   # the program.
   var argb;
+  # Where serde_f64.kn reads a number, and its value.
+  var sjf_at;
+  var sjf_end;
+  var sjf_val:f64;
   include "launch_vars.kn"
+  include "text/float_storage.kn"
   include "serde.kn"
+  include "serde_f64.kn"
+  include "text/float.kn"
   include "launch.kn"
 
   # ---- Places in strs ----
@@ -618,11 +625,29 @@ task {
   # Refuse a request from the server, echoing its id. serde_json writes an
   # id again from its own reading, so only ids written the same way are
   # echoed: strings, integers, booleans and null.
+  # A request id that serde_json reads as a binary64 (a fraction, an
+  # exponent, -0 or an integer beyond 64 bits), written again as serde_json
+  # writes that value: arena then holds its shortest round-trip decimal
+  # after the line, and line[0].id points at it.
+  proc float_id() {
+    let s = line[0].id.start;
+    let n = line[0].id.length;
+    if sjf_value(s, n) != 1 { quit(); fail("a request id is beyond binary64"); }
+    let tn = sf_text(to_bits(sjf_val));
+    let at = cursor1[0];
+    copybytes(arena, at, sf_out, 0, tn);
+    cursor1[0] = at + tn;
+    line[0].id.start = at;
+    line[0].id.length = tn;
+    return 0;
+  }
+
   proc refuse() {
     let k = line[0].id.kind;
-    if k == 5 || k == 6 || (k == 2 && int_form(k, line[0].id.start, line[0].id.length) == 0) {
-      quit(); fail("a request id that is a fraction, an object or a list cannot be echoed as serde_json writes it");
+    if k == 5 || k == 6 {
+      quit(); fail("a request id that is an object or a list cannot be echoed as serde_json writes it");
     }
+    if k == 2 && int_form(k, line[0].id.start, line[0].id.length) == 0 { float_id(); }
     let s = cursor1[0];
     let e = put(arena, s, "Request not authorized");
     deny[0].error.code = -32601;

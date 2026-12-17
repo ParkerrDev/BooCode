@@ -1,0 +1,39 @@
+{"event":"preview","text":"ok"}
+{"event":"confirmed","text":"ok"}
+{"event":"reply","text":"ok"}
+{"event":"sent","text":"{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"clientCapabilities\":{},\"clientInfo\":{\"name\":\"p3code\",\"version\":\"0.1.0\"},\"protocolVersion\":1}}"}
+{"event":"sent","text":"{\"id\":2,\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"@ROOT@\",\"mcpServers\":[]}}"}
+{"event":"sent","text":"{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Say hello.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1.5,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":-0.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":-0.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":0.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":100.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":100.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":100.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1.8446744073709552e+19,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":-9.223372036854776e+18,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1e+16,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1000000000000000.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1.2345678901234568e+29,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":0.00001,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1e-6,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":5e-324,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1.7976931348623157e+308,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":2.5e-7,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1.0000000000000002,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":9007199254740994.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":0.30000000000000004,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":0.30000000000000004,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":0.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":-0.0,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1.23456,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1e+30,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1e-21,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":-2.5,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":0.3,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":0.7,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":0.009,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1.7,\"jsonrpc\":\"2.0\"}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"},\"id\":1.2,\"jsonrpc\":\"2.0\"}"}
