@@ -20,12 +20,13 @@
 # ending with the reply or the error that P3 would show. A permission
 # request that P3 would put to the user is refused, because that needs an
 # approval channel. Put text/props/white_space.kn from the Kern tree and
-# pow10.kn before this file, and splice launch_layouts.kn,
-# launch_vars.kn, serde.kn and launch.kn in place of their markers.
+# pow10.kn before this file, and build with `--include` naming this
+# folder, which supplies launch_layouts.kn, launch_vars.kn, serde.kn and
+# launch.kn.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
-# launch_layouts.kn
+include "launch_layouts.kn"
 
 # What the agent sends.
 layout Params { sessionId: Value, update: Value, toolCall: Value, options: Value, present: u64 }
@@ -139,9 +140,9 @@ task {
   # Where the program's arguments start, after the launch options and
   # the program.
   var argb;
-  # launch_vars.kn
-  # serde.kn
-  # launch.kn
+  include "launch_vars.kn"
+  include "serde.kn"
+  include "launch.kn"
 
   # ---- Places in strs ----
 

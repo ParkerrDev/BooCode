@@ -1,6 +1,6 @@
   # ---- How P3 starts a provider ----
   #
-  # Spliced into a task after its globals and those of launch_vars.kn, and
+  # Included in a task after its globals and those of launch_vars.kn, and
   # after serde.kn when the task uses it. It ports `prepare_command`,
   # `restrict_environment` and `configure_home` in src/provider.rs, the
   # `--add-dir` arguments and folder list in `command`, `folder::verify` in

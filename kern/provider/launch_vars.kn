@@ -1,6 +1,6 @@
   # ---- How P3 starts a provider: the globals of launch.kn ----
   #
-  # Spliced among a task's globals, before serde.kn when a task uses both.
+  # Included among a task's globals, before serde.kn when a task uses both.
 
   # The values of the launch options, each root's start and length in them,
   # and one argument as it is read.

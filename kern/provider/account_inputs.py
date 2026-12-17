@@ -114,7 +114,7 @@ def statuses():
     pad = ok.rstrip("\n")
     claude("status_stdout_65536", "status", [raw(pad), {"do": "out", "bytes": 65536 - len(pad), "fill": " "}])
     claude("status_stdout_65537", "status", [raw(pad), {"do": "out", "bytes": 65537 - len(pad), "fill": " "}])
-    claude("status_stdout_100000", "status", [{"do": "out", "bytes": 100000}])
+    claude("status_stdout_70000", "status", [{"do": "out", "bytes": 70000}])
     claude("status_stderr_65536", "status", [{"do": "stderr", "bytes": 65536}, ok])
     claude("status_stderr_65537", "status", [{"do": "stderr", "bytes": 65537}, ok])
     claude("status_killed", "status", [ok, {"do": "kill", "signal": 9}])

@@ -6,32 +6,26 @@ here=$(cd "$(dirname "$0")" && pwd)
 build=$here/.build
 mkdir -p "$build"
 python3 "$here/pow10.py" --check
-# launch_layouts.kn goes among a runner's layouts, and launch_vars.kn,
-# launch.kn, serde.kn and shell.kn inside its task, each in place of its
-# marker line. discovery.kn takes serde.kn the same way.
-splice() {
-  sed -e '/^# launch_layouts.kn$/{r '"$here/launch_layouts.kn" -e 'd}' \
-    -e '/^  # launch_vars.kn$/{r '"$here/launch_vars.kn" -e 'd}' \
-    -e '/^  # launch.kn$/{r '"$here/launch.kn" -e 'd}' \
-    -e '/^  # serde.kn$/{r '"$here/serde.kn" -e 'd}' \
-    -e '/^  # shell.kn$/{r '"$here/shell.kn" -e 'd}' "$1"
-}
-{ cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/claude.kn"; } > "$build/claude.kn"
+# Each runner names launch_layouts.kn, launch_vars.kn, launch.kn, serde.kn
+# and shell.kn with `include`, which --include resolves in this folder.
+# White space properties from the Kern tree and pow10.kn go before it.
+inc=(--include "$here")
+cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/claude.kn" > "$build/claude.kn"
 rm -f "$build/claude"
-"$KERN" build "$build/claude.kn" --io --spawn --files -o "$build/claude"
-{ cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/codex.kn"; } > "$build/codex.kn"
+"$KERN" build "$build/claude.kn" "${inc[@]}" --io --spawn --files -o "$build/claude"
+cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/codex.kn" > "$build/codex.kn"
 rm -f "$build/codex"
-"$KERN" build "$build/codex.kn" --io --spawn --files -o "$build/codex"
-{ cat "$here/pow10.kn"; splice "$here/serde_main.kn"; } > "$build/serde.kn"
+"$KERN" build "$build/codex.kn" "${inc[@]}" --io --spawn --files -o "$build/codex"
+cat "$here/pow10.kn" "$here/serde_main.kn" > "$build/serde.kn"
 rm -f "$build/serde"
-"$KERN" build "$build/serde.kn" --io -o "$build/serde"
+"$KERN" build "$build/serde.kn" "${inc[@]}" --io -o "$build/serde"
 python3 "$here/compare.py" --serde "$build/serde"
 python3 "$here/compare.py" "$build/claude"
 python3 "$here/compare.py" --plain "$build/claude"
 python3 "$here/compare.py" --codex "$build/codex"
-{ cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/grok.kn"; } > "$build/grok.kn"
+cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/grok.kn" > "$build/grok.kn"
 rm -f "$build/grok"
-"$KERN" build "$build/grok.kn" --io --spawn --files -o "$build/grok"
+"$KERN" build "$build/grok.kn" "${inc[@]}" --io --spawn --files -o "$build/grok"
 python3 "$here/compare.py" --grok "$build/grok"
 # Test builds whose hour limit is three seconds run the turns that only the
 # limit ends. The reference recorded those after a real hour.
@@ -42,15 +36,15 @@ for runner in claude codex; do
   fi
   sed 's/3600000000000/3000000000/' "$build/$runner.kn" > "$build/${runner}_limit.kn"
   rm -f "$build/${runner}_limit"
-  "$KERN" build "$build/${runner}_limit.kn" --io --spawn --files -o "$build/${runner}_limit"
+  "$KERN" build "$build/${runner}_limit.kn" "${inc[@]}" --io --spawn --files -o "$build/${runner}_limit"
 done
 python3 "$here/compare.py" --limit "$build/claude_limit" "$build/codex_limit"
 rm -f "$build/dispatch"
 "$KERN" build "$here/dispatch.kn" --io --spawn -o "$build/dispatch"
 python3 "$here/compare.py" --launch "$build/dispatch"
-{ cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn"; splice "$here/discovery.kn"; } > "$build/discovery.kn"
+cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/discovery.kn" > "$build/discovery.kn"
 rm -f "$build/discovery"
-"$KERN" build "$build/discovery.kn" --io --spawn -o "$build/discovery"
+"$KERN" build "$build/discovery.kn" "${inc[@]}" --io --spawn -o "$build/discovery"
 python3 "$here/compare.py" --account "$build/discovery"
 python3 "$here/compare.py" --models "$build/discovery"
 python3 "$here/compare.py" --usage "$build/discovery"

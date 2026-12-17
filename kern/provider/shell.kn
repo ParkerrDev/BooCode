@@ -1,6 +1,6 @@
   # ---- The structured brainshell ----
   #
-  # Spliced into claude.kn before `line`, after serde.kn; its globals are
+  # Included in claude.kn before `line`, after serde.kn; its globals are
   # declared with claude.kn's. It ports `rpc::protocol` and `rpc::event` in
   # src/rpc.rs and `request`, `stream`, `Stream` and `communicate` in
   # src/provider/structured.rs: the answer of `bs protocol`, the request

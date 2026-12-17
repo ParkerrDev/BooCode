@@ -29,12 +29,12 @@
 # Every event is written to standard output as one JSON object per line,
 # ending with the reply or the error that P3 would show. Put
 # text/props/white_space.kn from the Kern tree and pow10.kn before this
-# file, and splice launch_layouts.kn, launch_vars.kn, serde.kn, launch.kn
-# and shell.kn in place of their markers.
+# file, and build with `--include` naming this folder, which supplies
+# launch_layouts.kn, launch_vars.kn, serde.kn, launch.kn and shell.kn.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
-# launch_layouts.kn
+include "launch_layouts.kn"
 layout Usage { input_tokens: u64, cache_creation_input_tokens: u64, cache_read_input_tokens: u64, present: u64 }
 layout Message { usage: Usage, content: Value }
 layout Delta { type: Text, text: Text }
@@ -229,11 +229,11 @@ task {
   var res_t;
   var res_tn;
 
-  # launch_vars.kn
+  include "launch_vars.kn"
 
-  # serde.kn
+  include "serde.kn"
 
-  # launch.kn
+  include "launch.kn"
 
   # Kill the provider's whole process group, as execute does after a fault.
   proc halt() {
@@ -1250,7 +1250,7 @@ task {
     return 0;
   }
 
-  # shell.kn
+  include "shell.kn"
 
   # One line of standard output, with its line feed when nl is 1.
   proc line(at, n, nl) {

@@ -2,14 +2,14 @@
 #
 # Standard input holds the texts, each as its length in decimal, a newline
 # and its bytes. For each text the program prints "ok" or serde_json's
-# message for its first error, one line each. Splice serde.kn in place of
-# the marker below and put pow10.kn before this file.
+# message for its first error, one line each. Put pow10.kn before this
+# file and build with `--include` naming this folder.
 
 task {
   buf data[33554433];
   buf out[256];
   var used;
-  # serde.kn
+  include "serde.kn"
 
   proc main() {
     var got = read(0, data, 0, 33554433);

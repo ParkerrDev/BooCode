@@ -35,8 +35,8 @@
 # line for each window, its percentage as the bits of its binary64 value,
 # then the plan and the reset credits, or the error. The store finds the
 # linked profile and keeps the reading. Put text/props/white_space.kn
-# from the Kern tree and pow10.kn before this file, and splice serde.kn in
-# place of its marker.
+# from the Kern tree and pow10.kn before this file, and build with
+# `--include` naming this folder, which supplies serde.kn.
 
 layout Text { start: i64, length: i64 }
 layout Value { start: i64, length: i64, kind: u8 }
@@ -251,7 +251,7 @@ task {
   var nend;
   var fval:f64;
   var ival;
-  # serde.kn
+  include "serde.kn"
 
   # ---- Output ----
 

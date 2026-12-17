@@ -1,6 +1,6 @@
   # ---- serde_json's syntax errors ----
   #
-  # Spliced into a task after its globals. It checks JSON text in `data` as
+  # Included in a task after its globals. It checks JSON text in `data` as
   # serde_json 1.0.157 reads a Value from a str, without the float_roundtrip
   # feature, and on the first error names its kind and position the way
   # serde_json's message does. The host declares `data`, and pow10.kn comes
