@@ -853,8 +853,9 @@ disables incremental compilation and strips debug symbols.
 
 The command uses one Cargo job, idle CPU and disk scheduling and a systemd
 user scope limited to half a logical CPU, a 5 GiB memory pressure threshold,
-a 6 GiB ceiling and no swap. Run `bin/build-quiet usage-test` to run only
-the desktop statistics tests under these limits. A cold build takes longer.
+a 6 GiB ceiling and no swap. Use `bin/build-quiet usage-test` for desktop
+statistics or `bin/build-quiet provider-test` for provider sessions with
+local test accounts. Both reuse the same cache. A cold build takes longer.
 For a quick local check
 after changing the interface, run the two commands below.
 

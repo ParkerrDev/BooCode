@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-if (( $# > 1 )) || [[ $# == 1 && $1 != mac && $1 != usage-test ]]; then
-  echo 'usage: bin/build-quiet [mac|usage-test]' >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != mac && $1 != usage-test && $1 != provider-test ]]; then
+  echo 'usage: bin/build-quiet [mac|usage-test|provider-test]' >&2
   exit 64
 fi
 if [[ ${1:-} == mac ]]; then
@@ -16,9 +16,15 @@ if [[ ${1:-} == mac ]]; then
 else
   export CARGO_TARGET_DIR="$PWD/target/quiet"
   export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=symbols
-  if [[ ${1:-} == usage-test ]]; then
+  if [[ ${1:-} == usage-test || ${1:-} == provider-test ]]; then
     export CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_STRIP=symbols RUST_TEST_THREADS=1
-    build=(cargo test --locked --jobs 1 -p omarchycode-desktop --bin omarchycode-desktop statistics::)
+    build=(cargo test --locked --jobs 1 -p omarchycode-desktop)
+    if [[ $1 == provider-test ]]; then
+      # Keep the desktop dependency features so the two checks reuse one cache.
+      build+=(-p omarchycode --test provider_sessions)
+    else
+      build+=(--bin omarchycode-desktop statistics::)
+    fi
   else
     build=(cargo build --locked --jobs 1 -p omarchycode -p omarchycode-remote -p omarchycode-desktop
       --bin omarchycode --bin omarchycode-remote --bin omarchycode-desktop)

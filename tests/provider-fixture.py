@@ -113,7 +113,20 @@ if name == "claude":
         state.unlink()
     else:
         assert sys.argv[1:] == ["auth", "status", "--json"]
-        print(json.dumps(dict(loggedIn=state.exists(), email="test@example.org")))
+        reply = json.dumps(dict(loggedIn=state.exists(), email="test@example.org"))
+        case = root / "account-output"
+        if not case.exists():
+            print(reply)
+        elif case.read_text() == "exact":
+            sys.stdout.buffer.write(reply.encode().ljust(65_536))
+            sys.stderr.buffer.write(b"x" * 65_536)
+        else:
+            import time
+            stream = {"stdout": sys.stdout, "stderr": sys.stderr}[case.read_text()]
+            stream.buffer.write(b"x" * 65_537)
+            stream.flush()
+            # Keep the other pipe open beyond the account deadline.
+            time.sleep(20)
     sys.exit()
 
 separate = os.environ.get("EXPECTED_HOME")
