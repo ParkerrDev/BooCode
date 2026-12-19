@@ -47,7 +47,6 @@ SHARED = [
         ((405, 150), (305, 138)),  # forehead band, near end
         ((318, 150), (188, 148)),  # forehead band, middle
         ((405, 262), (350, 270)),  # near cheek
-        ((305, 45), (272, 45)),  # crown
     ],
     [  # three quarter to half
         ((338, 177), (293, 177)),
@@ -75,6 +74,10 @@ HIDDEN = [
 # texture. The front view sees the beak end on, so that pair keeps the
 # landmark field alone.
 REFINE = [False, True, True]
+# The head's outline against the black background maps to the outline, row
+# by row: the left side down to the forehead, the right side to the nape.
+LEFT_ROWS = (60, 80, 100, 120, 140)
+RIGHT_ROWS = (60, 80, 100, 120, 140, 170, 200, 230)
 # Points that stay put: the shoulders, chest and corners of the frame.
 STILL = [(0, 0), (626, 0), (0, 626), (626, 626), (60, 600), (566, 600),
          (313, 610), (150, 520), (476, 520)]
@@ -135,8 +138,18 @@ def plate(r):
     return np.where(r > 0, r * r * np.log(np.maximum(r, 1e-9)), 0.0)
 
 
-def landmarks(pair, forward):
-    pairs = SHARED[pair] + (HIDDEN[pair] if forward else [])
+def outline(image):
+    seen = gray(image) > 22
+    top = int(np.nonzero(seen[:, 250:420].any(axis=1))[0].min())
+    points = [(float(np.nonzero(seen[top, 250:420])[0].mean() + 250), float(top))]
+    points += [(float(np.nonzero(seen[y])[0].min()), float(y)) for y in LEFT_ROWS]
+    points += [(float(np.nonzero(seen[y])[0].max()), float(y)) for y in RIGHT_ROWS]
+    return points
+
+
+def landmarks(images, pair, forward):
+    edge = list(zip(outline(images[pair]), outline(images[pair + 1])))
+    pairs = SHARED[pair] + edge + (HIDDEN[pair] if forward else [])
     pairs = [(a, b) if forward else (b, a) for a, b in pairs]
     return pairs + [(p, p) for p in STILL]
 
@@ -175,7 +188,7 @@ def pin(field, pairs):
 
 def fields(images, pair):
     a, b = images[pair], images[pair + 1]
-    there, back = landmarks(pair, True), landmarks(pair, False)
+    there, back = landmarks(images, pair, True), landmarks(images, pair, False)
     start_ab = spline([p for p, _ in there], np.subtract([q for _, q in there], [p for p, _ in there]), plate)
     start_ba = spline([p for p, _ in back], np.subtract([q for _, q in back], [p for p, _ in back]), plate)
     if not REFINE[pair]:
