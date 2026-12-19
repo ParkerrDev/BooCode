@@ -1,0 +1,266 @@
+  # A private overlay keeps the shared panes table free of synthetic IDs.
+  # Mode 1 reads a base, 2 reads a private layout, 3 registers a project.
+  var blank_mode;
+  var blank_window;
+  var blank_count;
+  var blank_focus;
+  var blank_revision;
+  var blank_name;
+  var blank_length;
+  words blank_slots[4];
+  words blank_projects[4];
+  words blank_threads[4];
+  words blank_parents[4];
+  words blank_names[4];
+  words blank_lengths[4];
+  words blank_visible[72];
+  var blank_shown;
+
+  proc blank_name_check(at,n) {
+    if n>48 || utf8(arena,at,n)!=at+n { fail("Invalid blank provider."); }
+    var i=at;
+    var nonspace=0;
+    while i<at+n {
+      if arena[i]<32 || arena[i]==127 { fail("Invalid blank provider."); }
+      if arena[i]!=32 { nonspace=1; }
+      i=i+1;
+    }
+    if n>0 && nonspace==0 { fail("Invalid blank provider."); }
+    return 0;
+  }
+
+  proc blank_provider() {
+    let size=arena_used;
+    if read_up_to(0,4)!=4 { fail("Missing blank provider."); }
+    blank_length=load32(arena,size);
+    blank_name=arena_used;
+    if blank_length>48 || read_up_to(0,blank_length)!=blank_length { fail("Invalid blank provider."); }
+    return blank_name_check(blank_name,blank_length);
+  }
+
+  # Session v3 payload. The header is 40 bytes, each row is 80 bytes.
+  proc blank_packet() {
+    let at=arena_used;
+    if read_up_to(0,40)!=40 { fail("Missing blank layout."); }
+    let focus=bitcast_i64(load64(arena,at));
+    let primary=load32(arena,at+28);
+    blank_count=load32(arena,at+24);
+    blank_revision=bitcast_i64(load64(arena,at+32));
+    if blank_window<1 || blank_window>16 || (blank_window==1 && primary!=1) || (blank_window!=1 && primary!=0) ||
+       focus<1 || focus>4 || blank_count<1 || blank_count>4 || blank_revision<1 ||
+       load32(arena,at+8)<1041865114 || load32(arena,at+8)>1062836634 ||
+       load32(arena,at+12)<1041865114 || load32(arena,at+12)>1062836634 ||
+       load32(arena,at+16)<210000 || load32(arena,at+16)>384000 || load32(arena,at+20)>1 {
+      fail("Invalid private layout.");
+    }
+    let start=arena_used;
+    if read_up_to(0,blank_count*80)!=blank_count*80 { fail("Incomplete private layout."); }
+    blank_focus= -1;
+    var i=0;
+    while i<blank_count {
+      let row=start+80*i;
+      blank_projects[i]=bitcast_i64(load64(arena,row));
+      blank_threads[i]=bitcast_i64(load64(arena,row+8));
+      blank_parents[i]=bitcast_i64(load64(arena,row+16));
+      let n=load32(arena,row+24);
+      let slot_=load32(arena,row+28);
+      if slot_<1 || slot_>4 || slot_!=parked_slots%8 || (i>0 && blank_slots[i-1]>=slot_) ||
+         blank_projects[i]<1 || blank_threads[i]<0 || (blank_threads[i]>0 && n!=0) || blank_parents[i]<0 { fail("Invalid private pane."); }
+      blank_name_check(row+32,n);
+      var j=n;
+      while j<48 {
+        if arena[row+32+j]!=0 { fail("Invalid provider padding."); }
+        j=j+1;
+      }
+      blank_names[i]=row+32;
+      blank_lengths[i]=n;
+      blank_slots[i]=slot_;
+      if focus==slot_ { blank_focus=i; }
+      parked_slots=parked_slots/8;
+      i=i+1;
+    }
+    if blank_focus<0 || parked_slots!=0 { fail("Invalid private focus or slot order."); }
+    return 0;
+  }
+
+  proc blank_latest(p) {
+    if tab_rows[p]==0 { fail("No project to display."); }
+    let id=integer_at(p,0,tab_rows[p]-1);
+    if id<1 { fail("Missing project identity."); }
+    return id;
+  }
+
+  proc blank_parent(t,r) {
+    if cl[cell(t,2,r)]<0 { return 0; }
+    return integer_at(t,2,r);
+  }
+
+  proc blank_base() {
+    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
+    blank_revision=blank_latest(p);
+    let t=write_threads();
+    let saved=panes_table();
+    check_panes(saved,t);
+    blank_count=tab_rows[saved];
+    if blank_count>4 { fail("Invalid shared pane count."); }
+    if blank_count==0 {
+      blank_count=1;
+      blank_slots[0]=1;
+      blank_projects[0]=blank_revision;
+      return 0;
+    }
+    var i=0;
+    while i<blank_count {
+      let id=integer_at(saved,1,i);
+      let r=lookup(t,id);
+      if id<1 || r<0 { fail("Invalid shared thread."); }
+      blank_slots[i]=integer_at(saved,0,i)+1;
+      blank_projects[i]=integer_at(t,1,r);
+      blank_threads[i]=id;
+      blank_parents[i]=blank_parent(t,r);
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Compare the complete primary layout, including gaps, under the write lock.
+  # A secondary session owns its private order and never updates shared slots.
+  proc blank_check(p) {
+    let latest=blank_latest(p);
+    if blank_revision>latest || (blank_mode==3 && blank_revision!=latest) { fail("Stale project list."); }
+    blank_revision=latest;
+    let t=write_threads();
+    let saved=panes_table();
+    check_panes(saved,t);
+    let strict=blank_mode==3 && blank_window==1;
+    var real=0;
+    var i=0;
+    while i<blank_count {
+      let project=blank_projects[i];
+      if lookup(p,project)<0 { fail("Unknown private project."); }
+      let parent=blank_parents[i];
+      if parent>0 {
+        let r=lookup(t,parent);
+        if r<0 || integer_at(t,1,r)!=project { fail("Wrong private parent."); }
+      }
+      let id=blank_threads[i];
+      if id>0 {
+        let r=lookup(t,id);
+        if r<0 || integer_at(t,1,r)!=project || blank_parent(t,r)!=parent { fail("Wrong private thread."); }
+        var j=0;
+        while j<i {
+          if blank_threads[j]==id { fail("Duplicate private thread."); }
+          j=j+1;
+        }
+        if strict && (real>=tab_rows[saved] || integer_at(saved,0,real)!=blank_slots[i]-1 ||
+           integer_at(saved,1,real)!=id) { fail("Stale shared pane layout."); }
+        real=real+1;
+      }
+      i=i+1;
+    }
+    if strict && real!=tab_rows[saved] { fail("Stale shared pane layout."); }
+    return 0;
+  }
+
+  proc blank_plan(p,id) {
+    blank_check(p);
+    if blank_length>0 {
+      copybytes(source_key,0,arena,blank_name,blank_length);
+      if enabled_provider(blank_length)==0 &&
+         (!is(source_key,blank_length,"Grok") || profile_available(blank_length)==0) {
+        fail("Choose an enabled provider.");
+      }
+    }
+    tx_begin();
+    if blank_window==1 && blank_threads[blank_focus]>0 {
+      tx_row(put(want,0,"panes"),0,blank_slots[blank_focus]-1);
+    }
+    blank_projects[blank_focus]=id;
+    blank_threads[blank_focus]=0;
+    blank_parents[blank_focus]=0;
+    blank_names[blank_focus]=blank_name;
+    blank_lengths[blank_focus]=blank_length;
+    blank_revision=id;
+    return 0;
+  }
+
+  proc blank_project_row(r) {
+    var i=0;
+    while i<blank_shown {
+      if blank_visible[i]==r { return 1; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Keep real thread picks dense for history and saved-work readers.
+  proc blank_select(t,p) {
+    var count=0;
+    var i=0;
+    while i<blank_count {
+      let pr=lookup(p,blank_projects[i]);
+      if pr<0 { fail("Missing blank project."); }
+      blank_visible[i]=pr;
+      if blank_threads[i]>0 {
+        let r=lookup(t,blank_threads[i]);
+        if r<0 { fail("Missing private thread."); }
+        picks[count]=r;
+        flags[count]=pr;
+        count=count+1;
+      }
+      i=i+1;
+    }
+    blank_shown=blank_count;
+    i=0;
+    while i<parked_count {
+      let pr=lookup(p,bitcast_i64(load64(parked_keys,i*32)));
+      if pr>=0 && blank_project_row(pr)==0 {
+        blank_visible[blank_shown]=pr;
+        blank_shown=blank_shown+1;
+      }
+      i=i+1;
+    }
+    return count;
+  }
+
+  proc blank_panes(t) {
+    room(96);
+    out_n=put(out,out_n,"table blank_view {"); emit(10);
+    out_n=put(out,out_n,"version focus project revision"); emit(10);
+    emit_int(1); emit(32); emit_int(blank_slots[blank_focus]); emit(32);
+    emit_int(blank_projects[blank_focus]); emit(32); emit_int(blank_revision); emit(10);
+    emit(125); emit(10);
+    room(96);
+    out_n=put(out,out_n,"table panes {"); emit(10);
+    out_n=put(out,out_n,"number project thread provider draft scroll parent"); emit(10);
+    var i=0;
+    while i<blank_count {
+      emit_int(blank_slots[i]); emit(32);
+      emit_int(blank_projects[i]); emit(32);
+      if blank_threads[i]==0 {
+        emit(126); emit(32); emit_text(blank_names[i],blank_lengths[i]);
+      } else {
+        emit_int(blank_threads[i]); emit(32); let a=cell(t,4,lookup(t,blank_threads[i])); emit_text(cv[a],cl[a]);
+      }
+      emit(32); emit(34); emit(34); emit(32); emit(126); emit(32);
+      if blank_parents[i]==0 { emit(126); } else { emit_int(blank_parents[i]); }
+      emit(10);
+      i=i+1;
+    }
+    emit(125); emit(10);
+    return 0;
+  }
+
+  proc blank_read() {
+    lock_store(0,1);
+    pane_identity();
+    parked_read();
+    blank_packet();
+    log_load();
+    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
+    blank_check(p);
+    scene_render(1,blank_threads[blank_focus]);
+    store32(head,0,out_n);
+    write(1,head,0,4);
+    return flush();
+  }

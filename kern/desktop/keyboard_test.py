@@ -1,7 +1,9 @@
 """Replay key presses without loading GTK or opening a window."""
+from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 
-from host import HERE, KEY_EVENT, connect, deferred_text, keyboard_router, keyboard_signal
+from host import DOCUMENT_ACTIONS, HERE, IME_EVENT, KEY_EVENT, connect, deferred_text, keyboard_router, keyboard_signal
 
 ENTER, ESCAPE, LEFT, UP, PAGE_DOWN = 65293, 65307, 65361, 65362, 65366
 
@@ -85,6 +87,60 @@ def editing(route):
         assert window.record()[1] == "雪q".encode()
 
 
+def search_fixture(folder):
+    path = Path(folder) / "search.kn"
+    source = (HERE / "reference/draft-black.kn").read_text().split("table messages {")[0]
+    path.write_text(source + """table messages {
+  thread id role body
+}
+table search {
+  limit query
+  30 ""
+}
+table results {
+  id pane project name title provider status
+}
+""")
+    return path
+
+
+def clipboard():
+    with connect("split-black") as w:
+        w.send(11, 2, value="a")
+        old = w.tree
+        assert w.paste(old, "a\tb\r\nc\u2028d\r🙂") == "inserted"
+        assert w.record()[1] == "a\tb\nc\u2028d\r🙂".encode()
+        assert w.paste(old, "stale") == "changed"
+        w.send(11, 2, value="z")
+        assert w.selection() == "Keep this draft."
+        frame = w.tree
+        for text, status in (("", "empty"), ("x\0y", "limit"), ("x"*131073, "limit")):
+            assert w.paste(frame, text) == status
+            assert w.tree is frame and w.selection() == "Keep this draft."
+        assert w.paste(frame, "a🙂béc") == "inserted"
+        w.send(0)
+        w.send(0, 1)
+        assert w.anchor > w.focus and w.selection(cut=True) == w.selection() == "é"
+        assert w.record()[1] == "a🙂béc".encode()
+        w.send(6)
+        assert w.record()[1] == "a🙂bc".encode()
+        w.send(11, 2, value="z")
+        assert w.selection() == "é"
+        w.send(11, 2, value="a")
+        assert w.paste(w.tree, "\r\n"*65536) == "inserted"
+        assert w.record()[1] == b"\n"*65536
+
+    with TemporaryDirectory() as folder, connect(search_fixture(folder)) as w:
+        assert w.paste(w.tree, "a\tb\r\nc\u2028d\u2029") == "inserted"
+        assert w.record()[1] == b"a\tbcd"
+        w.send(11, 2, value="a")
+        assert w.paste(w.tree, "\r\n\u2028\u2029") == "empty"
+        assert w.selection() == "a\tbcd"
+        assert w.paste(w.tree, "é"*256+"\r\n") == "inserted"
+        assert w.paste(w.tree, "z") == "limit"
+        assert w.record()[1] == ("é"*256).encode()
+
+
 def document_keys(route):
     def press(key, *, targets=True, focused=True, help_visible=False, marked=False, **state):
         result = route(*fields(key, **state), targets=targets, focused=focused,
@@ -119,6 +175,40 @@ def document_keys(route):
     assert keyboard_signal(route, 32)[3] == 1
     assert keyboard_signal(route, 32, captured=True)[3] == 0
     assert keyboard_signal(route, 32, busy=True)[3] == 0
+
+    with TemporaryDirectory() as folder:
+        path = Path(folder)/"document.kn"
+        base = (HERE/"reference/split-black.kn").read_text().split("table messages {")[0]
+        path.write_text(base + """table messages {
+  thread id role body
+  7 202 "assistant" "[one](/a)\\n\\n- [ ] go"
+}
+""")
+        with connect(path) as w:
+            events = []
+            before = w.handover()
+
+            def emit(*event):
+                events.append(event)
+
+            def send(key):
+                op, arg, consume, treatment = press(key, focused=bool(w.link_focus or w.task_focus))
+                assert op == 20
+                if w.task_event(DOCUMENT_ACTIONS[arg], emit, on_link=emit) or consume:
+                    return True
+                assert treatment == 1
+                return False
+
+            assert send(65289) and w.link_focus
+            assert send(ENTER) and events == [("/a", 0)]
+            assert send(65289) and w.task_focus
+            assert send(" ") and events[-1] == ("response-202", "b1", 13, True)
+            assert press(" ", busy=True)[0] == 1
+            keyboard_signal(route, 32)
+            assert not send(65289) and not w.task_focus
+            assert send(65056) and w.task_focus
+            assert send(ESCAPE) and not w.task_focus
+            assert len(events) == 2 and w.handover() == before
 
 
 def deferred(route):
@@ -171,6 +261,27 @@ def deferred(route):
     assert not pending
 
 
+def composition(route):
+    from gtk_ime import Signal as S, Decision as D
+    send = route.composition
+    # Interleave keyboard deferral with a complete synchronous IME pass.
+    assert route(*fields("a", busy=True))[0] == 16
+    assert send(S.FILTER, value=6) == (D.IGNORE, 0)
+    assert send(S.FILTER, value=2) == (D.HANDLE, 0)
+    assert send(S.RETRIEVE) == (D.READ, 0)
+    assert send(S.TICKET, value=0xffffffff) == (D.HANDLE, 0)
+    assert send(S.DELETE) == (D.USE, 0xffffffff)
+    assert send(S.DELETED) == (D.HANDLE, 0)
+    assert send(S.START) == (D.BEGIN, 0)
+    assert send(S.END, True) == (D.HANDLE, 0)
+    assert send(S.COMMIT, True) == (D.HANDLE, 0)
+    assert send(S.COMMITTED) == (D.HANDLE, 0)
+    assert send(S.RESULT) == (D.HANDLE, 0)
+    assert send(S.DELETE) == (D.IGNORE, 0)
+    assert send(S.COMMIT) == (D.IGNORE, 0)
+    assert deferred_text(route, [(None, 97)], int) == "a"
+
+
 def malformed():
     def packet(*, extra=(0, 0, 0, 0, 0), **state):
         return KEY_EVENT.pack(*fields("a", **state), *extra)
@@ -182,6 +293,11 @@ def malformed():
         bad.append(packet(extra=extra))
     bad.extend((packet(extra=(3, 0, 0, 0, 0)), packet(extra=(4, 0, 0, 0, 0), pending=1),
                 packet(busy=True, pending=1)))
+    for tag, signal, marked, consumed, value in (
+        (b"oops", 1, 0, 0, 1), (b"IME1", 2, 0, 0, 0), (b"IME1", 0, 0, 0, 0),
+        (b"IME1", 1, 2, 0, 1), (b"IME1", 1, 0, 0, 7), (b"IME1", 1, 0, 1, 1),
+        (b"IME1", 8, 1, 0, 0), (b"IME1", 10, 0, 0, 0), (b"IME1", 14, 1, 0, 0)):
+        bad.append(IME_EVENT.pack(tag, signal, marked, 1, consumed, 0, value, 5))
     for data in bad:
         result = subprocess.run([HERE/"build/keyboard"], input=data, capture_output=True, timeout=3)
         assert result.returncode and not result.stdout, result
@@ -192,5 +308,7 @@ with keyboard_router() as route_key:
     editing(route_key)
     document_keys(route_key)
     deferred(route_key)
+    composition(route_key)
+clipboard()
 malformed()
 print("native keyboard routing, document focus, Space repeat, deferred input, page actions, Unicode editing and refusals passed")

@@ -16,15 +16,20 @@ FRAGMENTS = (
     "statistics_state",
     "state",
     "faces",
+    "rounding",
     "text",
+    "chip_view",
     "mixed",
     "tree",
     "emit",
+    "symbol_data",
+    "symbols",
     "flex",
     "controls",
     "identity",
     "sidebar",
     "toolbar",
+    "citation_map",
     "markdown",
     "harness",
     "activity",
@@ -57,8 +62,10 @@ FRAGMENTS = (
     "viewport",
     "caret",
     "navigation",
+    "thread_pill",
     "input",
     "ime",
+    "surrounding",
     "reply",
     "harness_actions",
     "shelf_actions",
@@ -74,9 +81,41 @@ FRAGMENTS = (
     "editor_transfer",
     "history_transfer",
     "measure",
+    "signed",
+    "bank",
+    "vector_shape",
+    "citation_paint",
+    "pixels",
+    "paint",
     "pointer",
+    "link_geometry",
     "clipboard",
     "live",
+    "blank_window",
+    "private_window",
+    "discard_window",
+    "project_window",
+    "native_frame",
+    "queue_window",
+    "window_pipe",
+    "attachment_window",
+    "path_window",
+    "project_bind",
+    "blank_profile",
+    "pane_window",
+    "blank_bind",
+    "dispatch_window",
+    "text_input",
+    "project_page",
+    "first_workspace",
+    "project_controls",
+    "reference_window",
+    "thread_paste",
+    "live_window",
+    "citation_window",
+    "quota_window",
+    "native_window",
+    "main",
 )
 
 
@@ -132,16 +171,20 @@ def word_fragment(rune, name):
 def source():
     rune = Path(os.environ["KERN_TREE"]) / "rune"
     scan = runpy.run_path(str(HERE.parent / "grapheme_source.py"))["scanner"](rune)
+
     libraries = [f'include "rune/{part}.kn"' for part in (
-        "clipboard/copy", "clipboard/paste", "ime/step", "ime/cursor", "stick/stick", "field/key", "field/move", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
+        "highlights/auto_data", "text/hit_rules", "paint/srgb", "markdown/close", "markdown/heading", "markdown/margins", "markdown/task_style", "font/hebrew", "font/naskh", "markdown/table_bar", "markdown/table_window", "markdown/table_mount", "markdown/table_precision", "markdown/table_insets", "markdown/table_presets", "markdown/direction_rules", "markdown/missing_layout", "markdown/inline_layout", "markdown/cell_width", "markdown/punctuation", "markdown/emphasis_layout", "markdown/math_layout", "markdown/autolink_layout", "markdown/list_layout", "clipboard/copy", "clipboard/pill", "clipboard/paste", "ime/step", "ime/cursor", "ime/origin", "stick/stick", "field/key", "field/move", "field/pill", "line/layout", "line/rules", "greedy/greedy", "virtual/window",
         "visual/rules", "visual/layout",
         "field/word", "word/data", "word/rules", "word/layout",
         "linebreak/data", "linebreak/rules", "linebreak/layout",
         "font/rules", "font/unicode_rules", "font/compositions", "font/layout",
         "grapheme/properties", "grapheme/rules", "field/cluster", "grapheme/layout",
     )]
+    # Keep the palette threshold in fixed point, distinct from paint's binary32 table.
+    libraries.append((HERE / "src/path_escape.kn").read_text())
+    libraries.append((rune/"color/srgb8.kn").read_text().replace("srgb_linear", "palette_linear"))
+    libraries.append((rune/"markdown/task_midpoints.kn").read_text())
     # FontSource and FontGlyph are declared by the Unicode driver itself.
-    libraries.append((rune / "text/hit_rules.kn").read_text().split("fn hit_upper(")[0].rstrip())
     libraries.extend(line for line in (rune / "font/unicode.kn").read_text().splitlines()
                      if line.startswith("layout Font"))
     libraries.extend(f'include "text/{part}.kn"' for part in
@@ -165,10 +208,22 @@ def source():
     libraries.append((HERE / "src/send_deadline.kn").read_text())
     libraries.append((HERE / "src/markdown_room.kn").read_text())
     body = [(HERE / "src" / f"{name}.kn").read_text() for name in FRAGMENTS]
-    imports = [(HERE / "src/rewind_storage.kn").read_text(),
+    imports = ['include "rune/highlights/storage.kn"', 'include "rune/highlights/auto_storage.kn"',
+               'include "rune/markdown/storage.kn"', 'include "rune/markdown/inline_storage.kn"',
+               'include "rune/markdown/emphasis_storage.kn"', 'include "rune/markdown/autolink_storage.kn"',
+               'include "rune/markdown/code_url_storage.kn"', 'include "rune/markdown/fence_storage.kn"',
+               'include "rune/markdown/quote_storage.kn"', 'include "rune/markdown/stream_storage.kn"',
+               'include "rune/markdown/walk_storage.kn"', 'include "rune/markdown/html_text_storage.kn"',
+               'include "rune/markdown/sample_storage.kn"', 'include "rune/markdown/isolate_storage.kn"',
+               'include "rune/markdown/table_storage.kn"', 'include "rune/markdown/width_storage.kn"', 'include "rune/markdown/list_storage.kn"', (HERE / "src/list_storage.kn").read_text(),
+               (HERE / "src/table_storage.kn").read_text(),
+               (HERE / "src/symbol_storage.kn").read_text(),
+               'include "rune/svg/storage.kn"', 'include "rune/svg/draw_storage.kn"',
+               (HERE / "src/rewind_storage.kn").read_text(),
                (HERE / "src/search_storage.kn").read_text(),
                (HERE / "src/ime_storage.kn").read_text(),
                (HERE / "src/preview_storage.kn").read_text(),
+               (HERE / "src/citation_storage.kn").read_text(),
                (HERE / "src/editor_storage.kn").read_text(), (HERE / "src/caret_storage.kn").read_text(),
                storage, 'include "rune/font/storage.kn"', 'include "rune/font/unicode_storage.kn"',
                'include "rune/linebreak/storage.kn"', line_atoms,
@@ -177,6 +232,7 @@ def source():
                "  buf atom_face[2097153];", "  buf cached_face[131072];",
                'include "rune/visual/storage.kn"',
                word_fragment(rune, "storage.kn"), scan,
+               'include "rune/ime/window.kn"', 'include "rune/ime/clauses.kn"',
                'include "rune/line/solve.kn"']
     imports.extend(f'include "rune/font/{part}.kn"' for part in (
         "sfnt", "cmap", "features", "substitute", "position", "measure", "normalize", "marks", "runs",
@@ -188,29 +244,80 @@ def source():
     if (rune / "word/native.kn").is_file():
         imports.append('include "rune/word/native.kn"')
     imports.extend(('include "rune/word/runs.kn"', word_fragment(rune, "motion.kn")))
-    # Load the word routines before the reconversion helpers and the
-    # editor before the surrounding-text operations that record changes.
-    origin, context = (HERE / "src/surrounding.kn").read_text().split("  proc ", 1)
-    helpers, actions = context.split("  proc context_refuse()", 1)
-    libraries.append(origin)
-    imports.append("  proc " + helpers)
-    body.insert(FRAGMENTS.index("ime")+1, "  proc context_refuse()" + actions)
+    imports.append('include "rune/ime/reconvert.kn"')
     # Kern rejects the vl_prepare parameter named like our global atoms buffer.
     imports.append(re.sub(r"\batoms\b", "vl_atom_count", (rune/"visual/prepare.kn").read_text()))
     imports.extend(f'include "rune/visual/{part}.kn"' for part in ("geometry", "move", "strict"))
-    # The prompt uses scalar hits. Link spans belong to the Markdown renderer.
-    imports.append((rune / "text/hit.kn").read_text().split("  proc text_span(")[0])
     mixed = mixed_sources(rune, libraries)
     cut = mixed.index("  proc ")
-    body[0] += (HERE / "src/binding_storage.kn").read_text()
+    body[0] += (HERE / "src/pixel_storage.kn").read_text()
+    # The window runs the same save transitions locally while the session
+    # process owns the exclusive lock, validation and atomic publication.
+    session = (HERE.parent / "recovery/session.kn").read_text()
+    timer = session[session.index("  proc delay("):session.index("  proc autosave()")]
+    imports.append(re.sub(r"\b(header|response|delay|wait_time)\b", r"psave_\1", timer))
     body[0] += mixed[:cut]
+    kb = (rune / "wayland/keyboard.kn").read_text()
+    split = kb.index("  proc ")
+    body[0] += kb[:split]
+    body[0] += (rune / "wayland/text_storage.kn").read_text()
+
+    imports.extend((kb[split:], 'include "rune/wayland/client.kn"', 'include "rune/wayland/receive.kn"', 'include "rune/wayland/publish.kn"', 'include "rune/wayland/shm.kn"'))
+    imports.append('include "rune/wayland/text_input.kn"')
     imports.append(mixed[cut:])
+    imports.append('include "rune/text/hit.kn"')
+    imports.extend(f'include "rune/color/{part}.kn"' for part in ("contrast", "legible", "multi"))
+    body[0] += (rune/"color/multi_storage.kn").read_text()
+    body[0] += (rune/"color/legible_storage.kn").read_text()
+    imports.extend(f'include "rune/markdown/{part}.kn"' for part in ("run", "display", "blocks", "html_tag", "html", "html_text", "lists", "tables", "sample", "quotes", "rows", "document", "stream", "inline", "entities", "entity", "folds", "references", "fence", "diff", "inline_html", "links", "reference_document", "table_open", "table_estimate", "widths", "prose", "table_fade", "table_rules", "table_hover", "emphasis", "math", "autolink", "code_url", "direction", "isolate"))
+    imports.extend(f'include "rune/svg/{part}.kn"' for part in ("number", "path", "angles", "arc", "draw"))
+    imports.extend(f'include "rune/highlights/{part}.kn"' for part in (
+        "lexer", "ranges", "auto_lookup", "auto_words", "auto_scan", "auto_quotes", "auto"))
     limits = HERE.parent / "limits"
     libraries.append((limits / "records.kn").read_text())
+    body[0] += (HERE / "src/binding_storage.kn").read_text()
     body[0] += (limits / "storage.kn").read_text()
     body.insert(FRAGMENTS.index("limits"), (limits / "pools.kn").read_text())
+    # Share the bounded thread URL parser with the terminal and core tests.
+    core = (HERE.parent / "core/core.kn").read_text()
+    def fragment(begin, end):
+        start = core.index(begin)
+        return core[start:core.index(end, start)]
+    names = "inp pre lstart lend lhex lid llab llabend nlinks athex atid labs labe digit joins link_at labelled remember consider link_find"
+    def isolate(text):
+        return re.sub(r"\b(" + "|".join(names.split()) + r")\b", r"chip_\1", text)
+    body[0] += isolate(fragment("  words lstart[64];", "  # Text helpers."))
+    parser = fragment("  proc digit(", "  # pull_label:") + fragment("  proc joins(", "  proc emit_link(")
+    parser += fragment("  proc labelled(", "    var j=0;") + "    return 0;\n  }\n"
+    imports.append(isolate(parser))
+    # The desktop needs the transaction writer and the marked label reader.
+    # Omit the optional inspection and platform-specific cleanup procedures.
+    live = (rune / "a11y/announcement.kn").read_text()
+    labels = (rune / "a11y/labels.kn").read_text()
+    for name in ("al_mark", "al_clean", "al_strip", "al_request", "al_last"):
+        start = labels.index(f"  proc {name}(")
+        labels = labels[:start] + labels[labels.index("\n  }", start)+4:]
+    imports[0:0] = ['include "rune/a11y/announcement_storage.kn"',
+                    'include "rune/a11y/label_storage.kn"']
+    imports.extend((live, labels))
+    # The same block operation and tree as the release digest. A live
+    # preview can contain 2 MiB and saved history can be larger.
+    digest=(HERE.parent / "send/digest.kn").read_text().split("  proc send_digest(",1)[0]
+    digest=digest.replace("  buf b3_digits[16];","").replace("b3_tree[4128]","b3_tree[1048576]")
+    digest=re.sub(r"\bnodes\b","b3_nodes",digest.replace("b3_state,arena,","b3_state,ar,"))
+    for part in (digest,(HERE/"src/citation_locate.kn").read_text()):
+        fields,procs=part.split("  proc ",1)
+        body[0]+=fields
+        imports.append("  proc "+procs)
     body[1:1] = imports
     return "\n".join((*libraries, (HERE / "src/typography.kn").read_text(), "task {", *body, "}", ""))
+
+
+def artwork_source():
+    source = (HERE / "artwork.kn").read_text()
+    for name in ("symbol_data", "bank", "signed", "vector_shape", "rounding", "card_plan", "text_plan", "vector_plan", "device_plan", "rounded"):
+        source = source.replace(f'include "src/{name}.kn"', (HERE / "src" / f"{name}.kn").read_text())
+    return source
 
 
 def main():
@@ -224,22 +331,71 @@ def main():
     names = sorted(p.name.removesuffix(".boxes.kn") for p in (HERE / "reference").glob("*.boxes.kn"))
     if "split-black" not in names or any(not re.fullmatch("[a-z0-9-]+", n) for n in names):
         raise ValueError("Invalid desktop sample names.")
+    subprocess.run([kern, "build", HERE.parent / "recovery/session.kn", "--io", "--files",
+                    "--include", os.environ["KERN_TREE"], "-o", out / "session"], check=True, timeout=30)
+    subprocess.run([sys.executable, "-B", HERE.parent / "projects/build.py", out / "projects"], check=True, timeout=60)
+    subprocess.run([HERE.parent/"watch/build.sh", out], env={**os.environ, "SLOP": kern},
+                   check=True, timeout=120)
+    for script, name in ((HERE.parent/"send/build.py", "durable"), (HERE/"send_build.py", "send")):
+        subprocess.run([sys.executable, "-B", script, out/name], check=True, timeout=60)
+    subprocess.run([kern, "build", HERE.parent/"terminal/loopback.kn", "--io", "-o", out/"local-echo"],
+                   check=True, timeout=30)
+    subprocess.run([kern, "build", Path(os.environ["KERN_TREE"]) / "rune/file_dialog/open.kn",
+                    "--io", "--spawn", "--include", os.environ["KERN_TREE"], "-o", out / "open-files"],
+                   check=True, timeout=30)
     launch = out / "launch.kn"
     launch.write_text((HERE / "launch.kn").read_text().replace("SCENE_NAMES", " ".join(names)))
     subprocess.run([kern, "build", launch, "--io", "--opt", "--include", HERE, "-o", out / "launch"],
                    check=True, timeout=30)
+    subprocess.run([kern, "build", HERE / "diagnose.kn", "--io", "--spawn", "-o", out / "diagnose"],
+                   check=True, timeout=30)
+    subprocess.run([kern, "build", HERE / "wayland.kn", "--io", "--spawn", "--opt",
+                    "--include", os.environ["KERN_TREE"], "-o", out / "wayland"], check=True, timeout=30)
+    symbols = Path(os.environ["KERN_TREE"]) / "rune/wayland/keysyms.py"
+    (out / "wayland.keys").write_bytes(runpy.run_path(str(symbols))["bank"]())
+    subprocess.run([sys.executable, "-B", HERE.parent / "accounts/build.py", out / "accounts"],
+                   check=True, timeout=100)
+    limits = HERE.parent / "limits"
+    subprocess.run([kern, "build", limits / "live.kn", "--io", "--spawn", "--include", limits,
+                    "-o", out / "limits-live"], check=True, timeout=60)
+    subprocess.run([sys.executable, "-B", HERE / "limits_host_build.py", out / "limits-host"],
+                   check=True, timeout=90)
+    path = out / "desktop.kn"
     subprocess.run([kern, "build", HERE / "keyboard.kn", "--io", "-o", out / "keyboard"],
                    check=True, timeout=30)
-    path = out / "desktop.kn"
-    path.with_suffix(".faces").write_bytes(pack_faces())
-    path.write_text(source())
     subprocess.run([kern, "build", HERE / "outbox.kn", "--io", "--opt", "--include", HERE,
                     "-o", out / "outbox"], check=True, timeout=30)
+    subprocess.run([kern, "build", HERE / "limits_batch.kn", "--io", "--spawn",
+                    "-o", out / "limits-batch"], check=True, timeout=30)
     subprocess.run([kern, "build", HERE / "limits_page.kn", "--io", "--opt",
                     "-o", out / "limits-page"], check=True, timeout=30)
     subprocess.run([kern, "build", HERE / "transfer.kn", "--io", "-o", out / "transfer"],
                    check=True, timeout=30)
-    done = subprocess.run([kern, "build", str(path), "--io", "--include", os.environ["KERN_TREE"],
+    compiler = out / "artwork"
+    compiler.with_suffix(".kn").write_text(artwork_source())
+    subprocess.run([kern, "build", compiler.with_suffix(".kn"), "--io", "--include", os.environ["KERN_TREE"],
+                    "-o", compiler], check=True, timeout=30)
+    bank = subprocess.check_output([compiler], cwd=HERE.parents[1], timeout=30)
+    path.with_suffix(".art").write_bytes(bank)
+    masks = subprocess.check_output([compiler, "controls"], timeout=30)
+    path.with_suffix(".strokes").write_bytes(masks)
+    license_file = Path(os.environ["KERN_TREE"]) / "rune/svg/LICENSE.tiny-skia"
+    (out / license_file.name).write_bytes(license_file.read_bytes())
+    (out / "LICENSE.rune").write_bytes((Path(os.environ["KERN_TREE"]) / "rune/LICENSE").read_bytes())
+    faces = pack_faces()
+    path.with_suffix(".faces").write_bytes(faces)
+    atlas = Path(os.environ["KERN_TREE"]) / "rune/atlas/glyph_bank.py"
+    bank = runpy.run_path(str(atlas))["glyph_bank"](faces)
+    extend = runpy.run_path(str(HERE / "emoji_bank.py"))["extend"]
+    path.with_suffix(".glyphs").write_bytes(extend(bank, out))
+    path.with_suffix(".keys").write_bytes((out / "wayland.keys").read_bytes())
+    highlights = Path(os.environ["KERN_TREE"]) / "rune/highlights"
+    path.with_suffix(".lex").write_bytes((highlights / "lexer.bin").read_bytes())
+    (out / "LICENSE.highlights").write_bytes((highlights / "LICENSE.md").read_bytes())
+    path.with_suffix(".workspace").write_bytes((HERE / "workspace.kn").read_bytes())
+    path.with_suffix(".scene").write_bytes((HERE / "reference/split-black.kn").read_bytes())
+    path.write_text(source())
+    done = subprocess.run([kern, "build", str(path), "--io", "--spawn", "--opt", "--include", os.environ["KERN_TREE"],
                            "-o", str(out / "desktop")], timeout=300)
     sys.exit(done.returncode)
 

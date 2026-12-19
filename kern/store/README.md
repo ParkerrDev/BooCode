@@ -870,7 +870,7 @@ cleans up like a stop but leaves the prompt and unanswered work row
 without adding a message or resending anything. There is no automatic
 sweep or cleanup of a running thread missing its live ID.
 
-Standalone `begin` takes a saved top-level thread with default settings
+Standalone `begin` takes a saved thread with default settings
 and one registered canonical directory. Imported projects must have one
 root without JSON escapes. For [native projects](../projects/README.md)
 the composed [watcher](../watch/README.md) supports 1 to 32 ordered roots.
@@ -878,9 +878,15 @@ Both paths check every directory component without following symlinks
 and verify the saved device and inode. They refuse missing identities,
 thread folder or model settings, effort, fast service,
 enabled project CI, thread watches and project file recovery. Custom
-profiles, delegated runs, queued delivery, attachments, quotes,
+profiles, queued delivery, attachments, quotes,
 session updates, automatic Action learning and the separate post-failure incident
 transaction remain outside this text-only interface.
+
+A delegated thread requires a handoff from its immediate parent in the
+same project. Parent messages beyond the cutoff or with a changed version
+are excluded. A missing version represents zero. The combined context is
+bounded to 32 non-error messages and 96 KiB. Finishing or recovering the
+turn preserves the parent link.
 
 [The Rust example](../../examples/store_reference/turns.rs) uses only
 a disposable echo and a failing executable. It captures six committed

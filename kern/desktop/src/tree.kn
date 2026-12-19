@@ -40,6 +40,12 @@
     nnext[n] = -1;
     nrole[n] = role;
     paint_kind[n] = 0;
+    margin_kind[n] = 0;
+    mixed_label_node[n] = 0;
+    plain_reply[n] = 0;
+    cq_owner[n]=0;
+    reading_dir[n] = 0;
+    link_bytes[n] = 0;
     art_n[n] = 0;
     nhit[n] = 0;
     focus_pane[n] = 0;

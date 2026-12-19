@@ -1,0 +1,65 @@
+  proc main() {
+    load_faces();
+    if argc()==2 && is(path,arg(1,path),"--pane-preview") { return nav_preview(); }
+    var project_=0;
+    if argc()>1 && is(path,arg(1,path),"--store") {
+      project_=1;
+    }
+    if argc()>1 && is(path,arg(1,path),"--workspace") { project_=2; }
+    if argc()>1 && is(path,arg(1,path),"--new-workspace") {
+      project_=2;
+      if project_options()==0 || arg(2,path)<2 || path[0]!=47 {
+        fail("Expected --new-workspace /NEW/DIR --recovery /PRIVATE/DIR.");
+      }
+      boot_new=1;
+      boot_scene();
+    } else { if project_!=0 {
+      if project_snapshot(project_)==0 { return 2; }
+    } else {
+      if argc()==1 || (argc()==3 && is(path,arg(1,path),"--private")) { read_file(0); } else { read_file(1); }
+    }
+    }
+    if project_==0 && argc() == 3 && is(path, arg(2, path), "--measure") {
+      return measure_labels();
+    }
+    if project_==2 { px_native=7; }
+    state_tables();
+    saved_init();
+    read_panes();
+    markdown_dialect();
+    rewind_init();
+    search_init();
+    if project_==0 && argc() == 7 && is(path, arg(2, path), "--reply-check") { return reply_check(); }
+    init_splits();
+    base_ap = ap;
+    if project_!=0 { index_history(); return px_run(5+project_); }
+    if argc()==1 { index_history(); return px_run(3); }
+    if argc()==3 && is(path,arg(1,path),"--private") { index_history(); return px_run(4); }
+    if argc()==6 && is(path,arg(2,path),"--private") { index_history(); return px_run(5); }
+    if argc()==5 && is(path,arg(2,path),"--pixels") { index_history(); return px_run(1); }
+    if argc()==4 && is(path,arg(2,path),"--wayland") { index_history(); return px_run(2); }
+    if argc() > 2 {
+      let n = arg(2, path);
+      if is(path, n, "--live") || is(path, n, "--resume") || is(path, n, "--resume-edits") ||
+         is(path, n, "--resume-measured") {
+        var resume_ = 0;
+        if is(path, n, "--resume") { resume_ = 1; }
+        if is(path, n, "--resume-edits") { resume_ = 2; }
+        if is(path, n, "--resume-measured") { resume_ = 3; }
+        index_history();
+        return live(resume_);
+      }
+      fail("unknown desktop option");
+    }
+    refresh();
+    let events = find_table(put(name, 0, "events"));
+    if events >= 0 {
+      replay(events);
+    }
+    let queries = find_table(put(name, 0, "probes"));
+    if queries >= 0 {
+      return probes(queries);
+    }
+    emit();
+    return 0;
+  }

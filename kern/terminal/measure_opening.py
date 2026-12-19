@@ -10,10 +10,14 @@ from compare import QUIT, synthetic
 
 
 def frontend(directory):
+    # The fixture speaks the framed protocol directly for setup and reload.
     path = directory / "terminal.py"
+    if not path.is_file():
+        path = Path(__file__).parent / "test_host/terminal.py"
     spec = spec_from_file_location("bench", path)
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.TASK = directory / ".build/terminal"
     return module
 
 

@@ -1,0 +1,657 @@
+  # The executable is a trusted sibling. No PATH lookup or inherited
+  # compositor connection is needed in the file worker.
+  proc psave_next(at_) {
+    psave_spec[at_]=0;
+    return at_+1;
+  }
+
+  proc psave_start(guard_) {
+    try let size_=arg(0,path) else { return 0; }
+    var dir_=size_;
+    while dir_>0 && path[dir_-1]!=47 { dir_=dir_-1; }
+    if dir_==0 { return 0; }
+    copybytes(psave_spec,0,path,0,dir_);
+    var p_=psave_next(put(psave_spec,dir_,"session"));
+    var index_=2;
+    if px_native==5 { index_=3; }
+    if px_native==7 { index_=project_recovery; }
+    try let n_=arg(index_,path) else { return 0; }
+    if n_<2 || path[0]!=47 || n_>4095 { return 0; }
+    copybytes(psave_spec,p_,path,0,n_);
+    p_=psave_next(p_+n_);
+    if guard_==0 { psave_slot=1; }
+    if px_native==7 {
+      copybytes(psave_spec,p_,project_identity,0,32);
+      p_=psave_next(p_+32);
+      if guard_==0 { psave_slot=project_slot; }
+    } else { if px_native==4 {
+      # Private namespace for the bundled split-pane sample only.
+      p_=psave_next(put(psave_spec,p_,"d9399ccca25e7c6887a87f41e38d48b1"));
+    } else {
+      try let id_=arg(4,path) else { return 0; }
+      if id_!=32 { return 0; }
+      copybytes(psave_spec,p_,path,0,id_);
+      p_=psave_next(p_+id_);
+      try let width_=arg(5,path) else { return 0; }
+      try let slot_=parse64(path,0,width_) else { return 0; }
+      if slot_<1 || slot_>16 { return 0; }
+      psave_slot=slot_;
+    } }
+    p_=psave_next(put(psave_spec,p_,"desktop"));
+    p_=psave_next(putnum(psave_spec,p_,psave_slot));
+    p_=psave_next(put(psave_spec,p_,"panes"));
+    try let pid_=spawn(psave_spec,p_,96,psave_child) else { return 0; }
+    psave_pid=pid_;
+    psave_tx=psave_child[1]; psave_rx=psave_child[2];
+    return 1;
+  }
+
+  proc psave_drop(fd_) {
+    try close(fd_) else { return 0; }
+    return 0;
+  }
+
+  proc psave_status(pid_) {
+    try let code_=reap(pid_,0) else {
+      if errno()==11 { return -1; }
+      return -2;
+    }
+    return code_;
+  }
+
+  proc psave_pause() {
+    try let pause_=waitfds(psave_poll,1,0,5) else { return 0; }
+    if pause_!=0 { return 0; }
+    return 1;
+  }
+
+  proc window_exit(pid_,expected_) {
+    psave_poll[0]=-1;
+    var i_=0;
+    while i_<100 {
+      let status_=psave_status(pid_);
+      if status_==expected_ { return 1; }
+      if status_!=-1 { return 0; }
+      if psave_pause()==0 { i_=100; }
+      i_=i_+1;
+    }
+    try kill(pid_,9) else { return 0; }
+    try let result_=reap(pid_,1) else { return 0; }
+    if result_!=0 { return 0; }
+    return 0;
+  }
+
+  proc window_reap(pid_) {
+    return window_exit(pid_,0);
+  }
+
+  proc psave_stop() {
+    if psave_pid==0 { return 1; }
+    let pid_=psave_pid;
+    psave_pid=0;
+    psave_drop(psave_tx);
+    psave_drop(psave_rx);
+    return window_reap(pid_);
+  }
+
+  proc psave_number(start_,stop_) {
+    if stop_<=start_ { return -1; }
+    try let v_=parse64(psave_line,start_,stop_-start_) else { return -1; }
+    return v_;
+  }
+
+  proc psave_wait(fd_,send_) {
+    try let now_=monotonic() else { return 0; }
+    if now_>=psave_deadline { return 0; }
+    psave_poll[0]=fd_;
+    try let ready_=waitfds(psave_poll,1,send_,(psave_deadline-now_+999999)/1000000) else { return 0; }
+    return ready_;
+  }
+
+  proc psave_read_line() {
+    psave_used=0;
+    while psave_used<len(psave_line) {
+      if psave_wait(psave_rx,0)!=1 { return 0; }
+      try let n_=read(psave_rx,psave_line,psave_used,1) else { return 0; }
+      if n_==0 { return 0; }
+      if psave_line[psave_used]==10 { return 1; }
+      psave_used=psave_used+1;
+    }
+    return 0;
+  }
+
+  proc psave_exchange(opening_) {
+    var p_=0;
+    while p_<op {
+      if psave_wait(psave_tx,1)!=1 { return -1; }
+      let part_=lesser(4096,op-p_);
+      try write(psave_tx,out,p_,part_) else { return -1; }
+      p_=p_+part_;
+    }
+    op=0;
+    if psave_read_line()==0 || psave_used<11 || !is(psave_line,8,"editors ") { return -1; }
+    let split_=findbyte(psave_line,8,psave_used-8,32);
+    let rev_=psave_number(8,split_);
+    if opening_==0 && rev_!=psave_rev { return -1; }
+    psave_rev=rev_;
+    let bytes_=psave_number(split_+1,psave_used);
+    if psave_rev<0 || bytes_<0 || bytes_>262304 { return -1; }
+    p_=0;
+    while p_<bytes_ {
+      if psave_wait(psave_rx,0)!=1 { return -1; }
+      try let got_=read(psave_rx,out,p_,bytes_-p_) else { return -1; }
+      if got_==0 { return -1; }
+      p_=p_+got_;
+    }
+    return bytes_;
+  }
+
+  proc cq_transfer(r_,i_,pos_,reading_,start_) {
+    let index_=r_*128+i_*8;
+    let pick_=r_*48+i_*3;
+    var j_=0;
+    while j_<3 {
+      if reading_==1 { cq_links[index_+j_]=bitcast_i64(load64(out,pos_+8*j_)); }
+      else { store64(out,pos_+8*j_,u64(cq_links[index_+j_])); }
+      j_=j_+1;
+    }
+    j_=0;
+    while j_<4 {
+      var k_=index_+j_+3;
+      if j_>=2 { k_=k_+1; }
+      if reading_==1 { cq_links[k_]=load32(out,pos_+24+4*j_); }
+      else { store32(out,pos_+24+4*j_,cq_links[k_]); }
+      j_=j_+1;
+    }
+    j_=0;
+    while j_<3 {
+      if reading_==1 { cq_pick[pick_+j_]=load32(out,pos_+40+4*j_); }
+      else { store32(out,pos_+40+4*j_,cq_pick[pick_+j_]); }
+      j_=j_+1;
+    }
+    if reading_==1 { cq_links[index_+5]=start_; }
+    return cq_links[index_+6];
+  }
+
+  # Read the raw excerpt length, skipping quote markers on continuation lines.
+  # A nonempty comment follows the excerpt newline and ends before the final
+  # two newlines. Its whitespace belongs to the editor, even when trimmed on send.
+  proc cc_start(r_,key_) {
+    let base_=r_*131072;
+    var p_=cq_links[key_+5]+2;
+    var i_=0;
+    while i_<cq_links[key_+7] {
+      let newline_=cq_prefix[base_+p_]==10;
+      p_=p_+1;
+      if newline_ { p_=p_+2; }
+      i_=i_+1;
+    }
+    return p_+1;
+  }
+
+  proc cc_shift(pos_,size_) {
+    if pos_<=cc_first { return pos_; }
+    if pos_<cc_first+cc_prior { return cc_first; }
+    return pos_+size_-cc_prior;
+  }
+
+  proc cc_limit(c_) {
+    var units_=0;
+    var p_=0;
+    let allowed_=131072-(cc_size-cc_prior)-1;
+    while p_<cb[c_] {
+      let byte_=ar[ca[c_]+p_];
+      var step_=1;
+      if byte_>=192 { step_=2; }
+      if byte_>=224 { step_=3; }
+      if byte_>=240 { step_=4; units_=units_+1; }
+      units_=units_+1;
+      if units_>8000 { cc_notice=1; return p_; }
+      if p_+step_>allowed_ { cc_notice=3; return p_; }
+      p_=p_+step_;
+    }
+    return p_;
+  }
+
+  proc cc_snapshot() {
+    let r_=dq_modal-1;
+    let c_=draft_cell(r_);
+    let n_=cc_limit(c_);
+    var span_=n_;
+    if n_>0 { span_=span_+1; }
+    if n_!=cb[c_] || fits_edit(r_,cc_size-cc_prior+span_)==0 {
+
+      var use_=n_;
+      if fits_edit(r_,cc_size-cc_prior+span_)==0 {
+        cc_notice=2;
+        use_=greater(0,dq_bytes-cc_size+cc_prior-1);
+        copybytes(out,0,dq_original,cc_first,use_);
+      } else { copybytes(out,0,ar,ca[c_],n_); }
+      install_draft(r_,0,use_,lesser(anchors[r_],use_),lesser(carets[r_],use_));
+      compact_drafts(live_base); refresh();
+      if cc_notice==2 { return 0; }
+    }
+    if dq_bytes==cc_size-cc_prior+span_ && cmpbytes(dq_original,cc_first,ar,ca[c_],n_)==0 { return 0; }
+    copybytes(dq_original,cc_first,ar,ca[c_],n_);
+    if n_>0 { dq_original[cc_first+n_]=10; }
+    let tail_=cc_first+cc_prior;
+    copybytes(dq_original,cc_first+span_,cc_backup,tail_,cc_size-tail_);
+    dq_bytes=cc_size-cc_prior+span_;
+    dq_anchor=cc_shift(cc_anchor,span_); dq_caret=cc_shift(cc_caret,span_);
+    cq_length[r_]=cc_first+span_+1;
+    cq_links[cc_index+6]=cq_length[r_]-cq_links[cc_index+5];
+    copybytes(cq_prefix,r_*131072,dq_original,0,cq_length[r_]);
+    return 0;
+  }
+
+  proc cq_pack() {
+    let before_=op;
+    psave_has_quotes=0;
+    var r_=0;
+    while r_<tb_rows[st_panes] {
+      let base_=op;
+      var cross_=0;
+      var step_=52;
+      var check_=0;
+      while check_<cq_items[r_] {
+        if cq_links[r_*128+check_*8+1]==0 { step_=116; }
+        check_=check_+1;
+      }
+      if op+1860>len(out) { fail("too many citations"); }
+      op=op+4;
+      var count_=0;
+      let c_=draft_cell(r_);
+      let original_=dq_modal==r_+1 && dq_owner==pane_thread(r_);
+      var pos_=0;
+      var match_=1;
+      while match_==1 && count_<cq_items[r_] && cq_thread_key[r_]==editor_thread(r_) {
+        let len_=cq_links[r_*128+count_*8+6];
+        if original_ {
+          if pos_+len_>dq_bytes || cmpbytes(cq_prefix,r_*131072+pos_,dq_original,pos_,len_)!=0 { match_=0; }
+        } else {
+          if pos_+len_>cb[c_] || cmpbytes(cq_prefix,r_*131072+pos_,ar,ca[c_]+pos_,len_)!=0 { match_=0; }
+        }
+        if match_==1 {
+          if cq_links[r_*128+count_*8]!=editor_thread(r_) { cross_=131072; }
+          pos_=pos_+cq_transfer(r_,count_,op,0,0);
+          if step_==116 { copybytes(out,op+52,cs_receipt,r_*1024+count_*64,64); }
+          op=op+step_; count_=count_+1;
+        }
+      }
+      if step_==116 && count_>0 { store32(out,base_,count_+65536+cross_); }
+      else { store32(out,base_,count_+cross_); }
+      if count_>0 { psave_has_quotes=1; }
+      r_=r_+1;
+    }
+    if psave_has_quotes==0 { op=before_; }
+    return 0;
+  }
+
+  proc cq_read(r_) {
+    let c_=draft_cell(r_);
+    if cb[c_]<5 || ar[ca[c_]]!=62 || ar[ca[c_]+1]!=32 { return 1; }
+    op=putnum(out,put(out,0,"read-quotes "),psave_rev);
+    op=putnum(out,put(out,op," "),editor_project(r_));
+    op=putnum(out,put(out,op," "),editor_thread(r_));
+    op=putnum(out,put(out,op," "),editor_parent(r_));
+    op=putnum(out,put(out,op," "),pane_number(r_));
+    out[op]=10; op=op+1;
+    let size_=psave_exchange(0);
+    if size_==0 { return 1; }
+    if size_<4 { return 0; }
+    let tag_=load32(out,0);
+    if tag_>=262144 { return 0; }
+    let count_=tag_%65536;
+    let step_=52+64*((tag_/65536)%2);
+    let prefix_=4+step_*count_;
+    if count_==0 || count_>16 || prefix_>=size_ { return 0; }
+    var i_=0; var pos_=0;
+    while i_<count_ {
+      pos_=pos_+cq_transfer(r_,i_,4+step_*i_,1,pos_);
+      if step_==116 { copybytes(cs_receipt,r_*1024+64*i_,out,4+step_*i_+52,64); }
+      else {
+        var j_=0;
+        while j_<64 { cs_receipt[r_*1024+64*i_+j_]=0; j_=j_+1; }
+      }
+      i_=i_+1;
+    }
+    if pos_>131072 || pos_+prefix_!=size_ { return 0; }
+    if pos_>cb[c_] || cmpbytes(out,prefix_,ar,ca[c_],pos_)!=0 { return 1; }
+    copybytes(cq_prefix,r_*131072,out,prefix_,pos_);
+    cq_thread_key[r_]=editor_thread(r_); cq_items[r_]=count_; cq_length[r_]=pos_;
+    return 1;
+  }
+
+  proc cq_recover() {
+    cq_stage=0;
+    let saved_=psave_deadline;
+    try let time_=monotonic() else { return 0; }
+    psave_deadline=time_+10000000000;
+    var i_=0;
+    var ok_=1;
+    while i_<4 {
+      cq_items[i_]=0; cq_length[i_]=0; cq_thread_key[i_]=0;
+      if ok_==1 && i_<tb_rows[st_panes] && psave_rev>0 { ok_=cq_read(i_); }
+      i_=i_+1;
+    }
+    psave_deadline=saved_; op=0;
+    return ok_;
+  }
+
+  proc psave_rows() {
+    var at_=0;
+    if px_native==7 {
+      if bp_version==3 { at_=putnum(out,0,pane_number(active_row())); }
+      else { at_=putnum(out,0,pane_thread(active_row())); }
+      at_=putnum(out,put(out,at_," "),i64(to_bits(shares[1])));
+      at_=putnum(out,put(out,at_," "),i64(to_bits(shares[2])));
+      at_=putnum(out,put(out,at_," "),win(put(name,0,"rail")));
+      at_=putnum(out,put(out,at_," "),win(put(name,0,"expanded")));
+      at_=put(out,at_," ");
+    }
+    if bp_version==3 { bp_checkpoint(at_); } else { editor_rows(at_,2); }
+    if px_native==7 { return cq_pack(); }
+    return 0;
+  }
+
+  proc psave_view() {
+    op=putnum(out,put(out,0,"read-view "),psave_rev);
+    out[op]=10; op=op+1;
+    let size_=psave_exchange(0);
+    if size_==0 { return 1; }
+    var row_= -1;
+    if size_==24 { row_=pane_by_id(bitcast_i64(load64(out,0))); }
+    else {
+      if bp_version!=3 || size_!=bp_length || cmpbytes(out,0,bp_view,0,size_)!=0 { return 0; }
+      row_=row_for_slot(bitcast_i64(load64(out,0)));
+      if row_<0 { return 0; }
+    }
+    if row_>=0 { ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=pane_number(row_); }
+    shares[1]=from_bits32(u64(load32(out,8)));
+    shares[2]=from_bits32(u64(load32(out,12)));
+    ca[cell_at(st_window,0,column(st_window,put(name,0,"rail")))]=load32(out,16);
+    ca[cell_at(st_window,0,column(st_window,put(name,0,"expanded")))]=load32(out,20);
+    return 1;
+  }
+
+  # A decoder error releases the original lock. The replacement worker
+  # must reserve that exact slot again, even for automatic selection.
+  proc psave_guard() {
+    let pid_=psave_pid;
+    psave_pid=0;
+    psave_drop(psave_tx);
+    psave_drop(psave_rx);
+    if window_exit(pid_,2)==0 || psave_start(1)==0 { return 0; }
+    if psave_read_line()==0 || psave_used<10 || !is(psave_line,9,"reserved ") ||
+       psave_number(9,psave_used)!=psave_slot { return 0; }
+    let n_=put(out,0,"protect");
+    out[n_]=10;
+    try write(psave_tx,out,0,n_+1) else { return 0; }
+    if psave_read_line()==0 || !is(psave_line,psave_used,"protected") { return 0; }
+    psave_deadline=0;
+    psave_failed=2;
+    return 1;
+  }
+
+  proc psave_inspect() {
+    let n_=put(out,0,"inspect-view");
+    out[n_]=10;
+    try write(psave_tx,out,0,n_+1) else { return 0; }
+    if psave_read_line()==0 { return 0; }
+    if is(psave_line,psave_used,"reading") {
+      if psave_read_line()==0 {
+        if psave_used!=0 { return 0; }
+        return psave_guard();
+      }
+    }
+    if !is(psave_line,psave_used,"checked") { return 0; }
+    return 1;
+  }
+
+  proc psave_reserve() {
+    if psave_start(0)==0 { return 0; }
+    try let now_=monotonic() else { return 0; }
+    psave_deadline=now_+10000000000;
+    if psave_read_line()==0 || psave_used<10 || !is(psave_line,9,"reserved ") { return 0; }
+    let actual_=psave_number(9,psave_used);
+    if actual_<1 || actual_>16 || (psave_slot!=0 && actual_!=psave_slot) { return 0; }
+    psave_slot=actual_;
+    if px_native==7 {
+      if psave_inspect()==0 { return 0; }
+      if psave_failed==2 { return 1; }
+      op=put(out,0,"preview-view");
+      out[op]=10; op=op+1;
+      let n_=psave_exchange(1);
+      if n_<0 { return 0; }
+      if n_!=0 && n_!=24 {
+        if n_<120 || n_>360 || n_!=40+80*load32(out,24) { return 0; }
+        bp_version=3; bp_length=n_;
+        copybytes(bp_view,0,out,0,n_);
+      }
+    }
+    return 1;
+  }
+
+  proc psave_open() {
+    var blank_=0;
+    if px_native==4 { blank_=1; }
+    var prefix_=put(out,0,"open-editors ");
+    if px_native==7 { prefix_=put(out,0,"open-view "); }
+    editor_rows(prefix_,blank_);
+    let bytes_=psave_exchange(1);
+    if bytes_<0 { return 0; }
+    # The sample seeds only a new slot. A cleared pane stays empty.
+    if blank_==1 && psave_rev>0 {
+      var r_=0;
+      while r_<tb_rows[st_panes] {
+        cb[draft_cell(r_)]=0;
+        anchors[r_]=0; carets[r_]=0;
+        clear_edits(r_);
+        r_=r_+1;
+      }
+    }
+    if bytes_>0 && (check_recovered(bytes_)!=0 || restore_batch(bytes_)!=1) { return 0; }
+    if px_native==7 && psave_rev>0 && psave_view()==0 { return 0; }
+    if px_native==7 && cq_recover()==0 { return 0; }
+    if px_native==7 && bp_blanks()==1 { bp_version=3; }
+    psave_rows();
+    if op>len(psave_latest) { return 0; }
+    psave_bytes=op;
+    copybytes(psave_latest,0,out,0,op);
+    op=0;
+    psave_deadline=0;
+    return 1;
+  }
+
+  # Timer replies use relative milliseconds. Retain an immutable packet
+  # until its exact revision is acknowledged, even if more edits arrive.
+  proc psave_step(action_,now_) {
+    store64(psave_header,0,u64(action_));
+    store64(psave_header,8,u64(now_/1000000));
+    copybytes(psave_header,16,psave_response,8,56);
+    autosave_step();
+    let command_=load32(psave_response,0);
+    let delay_=load32(psave_response,4);
+    psave_due=0;
+    if delay_>0 { psave_due=now_+delay_*1000000; }
+    if command_==1 {
+      var prefix_=put(psave_request,0,"checkpoint ");
+      if px_native==7 { prefix_=put(psave_request,0,"checkpoint-view "); }
+      if bp_version==3 { prefix_=put(psave_request,0,"checkpoint-view3 "); }
+      if psave_has_quotes==1 {
+        prefix_=put(psave_request,0,"checkpoint-quotes ");
+        if bp_version==3 { prefix_=put(psave_request,0,"checkpoint-quotes3 "); }
+      }
+      if cq_side_save>0 {
+        prefix_=putnum(psave_request,put(psave_request,0,"checkpoint-side3 "),cq_side_save);
+        prefix_=put(psave_request,prefix_," ");
+      }
+      var p_=putnum(psave_request,prefix_,psave_rev);
+      p_=put(psave_request,p_," ");
+      copybytes(psave_request,p_,psave_latest,0,psave_bytes);
+      psave_pos=0; psave_end=p_+psave_bytes; psave_used=0;
+      psave_deadline=now_+10000000000;
+    }
+    return command_;
+  }
+
+  proc psave_changed() {
+    if cc_edit==1 { cc_snapshot(); }
+    if pf_active==1 { return 0; }
+    if psave_pid==0 || psave_failed!=0 { return 0; }
+    psave_rows();
+    if op>len(psave_latest) { fail("private editor limit"); }
+    if op!=psave_bytes || cmpbytes(out,0,psave_latest,0,op)!=0 {
+      psave_bytes=op;
+      copybytes(psave_latest,0,out,0,op);
+      try let now_=monotonic() else { fail("private editor clock"); }
+      if psave_step(1,now_)!=0 { fail("unexpected save transition"); }
+    }
+    op=0;
+    return 0;
+  }
+
+  proc psave_progress(now_) {
+    if now_>=psave_deadline { return 0; }
+    if psave_pos<psave_end {
+      let n_=lesser(4096,psave_end-psave_pos);
+      try write(psave_tx,psave_request,psave_pos,n_) else { return 0; }
+      psave_pos=psave_pos+n_;
+      return 1;
+    }
+    try let got_=read(psave_rx,psave_line,psave_used,len(psave_line)-psave_used) else { return 0; }
+    if got_==0 { return 0; }
+    psave_used=psave_used+got_;
+    let end_=findbyte(psave_line,0,psave_used,10);
+    if end_==psave_used && end_<len(psave_line) { return 1; }
+    if end_+1!=psave_used || end_<6 || !is(psave_line,3,"ok ") { return 0; }
+    let split_=findbyte(psave_line,3,end_-3,32);
+    let next_=psave_number(3,split_);
+    let rows_=psave_number(split_+1,end_);
+    if next_<=psave_rev || next_-psave_rev!=1 || rows_<0 || rows_>68 { return 0; }
+    psave_rev=next_;
+    psave_deadline=0;
+    if psave_step(2,now_)==2 { return 2; }
+    return 1;
+  }
+
+  proc psave_flush() {
+    if psave_pid==0 { return 1; }
+    if psave_failed!=0 { return 0; }
+    try let start_=monotonic() else { return 0; }
+    if psave_step(4,start_)==2 { return 1; }
+    while psave_deadline!=0 {
+      if psave_pos<psave_end {
+        if psave_wait(psave_tx,1)!=1 { return 0; }
+      } else { if psave_wait(psave_rx,0)!=1 { return 0; } }
+      try let now_=monotonic() else { return 0; }
+      let status_=psave_progress(now_);
+      if status_==0 { return 0; }
+      if status_==2 { return 1; }
+    }
+    return 0;
+  }
+
+  proc psave_warn() {
+    if psave_failed==0 {
+      psave_failed=1;
+      px_dirty=1;
+      var end_=put(asset,0,"Private draft save unconfirmed. Close twice to discard.");
+      if px_native==7 { end_=put(asset,0,"Private draft save unconfirmed. Keep the window open to recover text."); }
+      asset[end_]=10;
+      try write(2,asset,0,end_+1) else { return 0; }
+    }
+    return 0;
+  }
+
+  proc window_notice(size_) {
+    var color_=2282881535;
+    if ds_phase[ds_row]>0 && ds_phase[ds_row]<=4 && psave_failed==0 && nav_notice==0 { color_=589638399; }
+    px_box(0,0,px_width*256,26*256,0,0,color_);
+    var i_=0;
+    var x_=10;
+    while i_<size_ {
+      let g_=px_glyph(20,asset[i_]);
+      px_letter(g_,x_,18,4294967295);
+      x_=x_+px_round(load32(px_glyphs,g_+8));
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  # Wait on the compositor and at most one direction of the save pipe.
+  proc psave_banner() {
+    var size_=put(asset,0,"Save failed. Close twice to discard.");
+    if px_native==7 { size_=put(asset,0,"Save failed. Edits are in memory only."); }
+    if psave_failed==2 { size_=put(asset,0,"Session unreadable. Edits will not save."); }
+    if psave_failed==3 { size_=put(asset,0,"Send canceled. Save failed. Edits are in memory only."); }
+    if psave_warned==1 { size_=put(asset,0,"Close again to discard unsaved edits."); }
+    return window_notice(size_);
+  }
+
+  # Reads and writes are bounded to keep input and pings responsive.
+  proc psave_wait_window(start_,timeout_) {
+    var ms_=timeout_;
+    var mask_=0;
+    psave_pollfds[0]=wl_socket[0];
+    psave_pollfds[1]= -1;
+    if psave_pid!=0 && psave_failed==0 {
+      if psave_due!=0 && start_>=psave_due {
+        if psave_step(0,start_)==2 { return -1; }
+      }
+      if psave_deadline!=0 && start_>=psave_deadline {
+        psave_warn();
+        return 0;
+      }
+      var until_=psave_due;
+      psave_pollfds[1]=psave_rx;
+      if psave_deadline!=0 {
+        until_=psave_deadline;
+        if psave_pos<psave_end { psave_pollfds[1]=psave_tx; mask_=2; }
+      }
+      if until_!=0 {
+        let wait_=(until_-start_+999999)/1000000;
+        if ms_<0 || wait_<ms_ { ms_=wait_; }
+      }
+    }
+    psave_pollfds[2]= -1;
+    if ds_pid>0 { psave_pollfds[2]=ds_child[2]; }
+    psave_pollfds[3]= -1;
+    if wl_clip_due!=0 {
+      psave_pollfds[3]=wl_pipe[0];
+      let clip_ms_=greater(0,(wl_clip_due-start_+999999)/1000000);
+      if ms_<0 || clip_ms_<ms_ { ms_=clip_ms_; }
+    }
+    var t_=0;
+    while t_<4 {
+      psave_pollfds[4+t_]= -1;
+      if wl_tx_due[t_]!=0 {
+        psave_pollfds[4+t_]=wl_tx_fd[t_];
+        let due_=greater(0,(wl_tx_due[t_]-start_+999999)/1000000);
+        if ms_<0 || due_<ms_ { ms_=due_; }
+      }
+      t_=t_+1;
+    }
+    psave_pollfds[8]= -1;
+    if af_pid!=0 { psave_pollfds[8]=af_child[2]; }
+    psave_pollfds[9]= -1;
+    if (quota_mode==1 || quota_mode==5) && quota_pid!=0 {
+      psave_pollfds[9]=quota_child[2];
+      let left_=greater(0,(quota_due-start_+999999)/1000000);
+      if ms_<0 || left_<ms_ { ms_=left_; }
+    }
+    try let ready_=waitfds(psave_pollfds,10,mask_+240,ms_) else { return -1; }
+    try let sent_at_=monotonic() else { return -1; }
+    t_=0;
+    var flag_=16;
+    while t_<4 {
+      wl_tx_step(t_,bit(ready_,flag_),sent_at_);
+      flag_=flag_*2;
+      t_=t_+1;
+    }
+    if bit(ready_,2)!=0 {
+      try let now_=monotonic() else { return -1; }
+      if psave_deadline==0 || psave_progress(now_)==0 { psave_warn(); }
+    }
+    return bit(ready_,781);
+  }

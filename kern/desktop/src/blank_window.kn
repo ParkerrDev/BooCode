@@ -1,0 +1,89 @@
+  # The worker filters enabled presets in local profile order and
+  # the desktop intersects those choices with the explicit launch paths.
+  proc bp_preferred() {
+    if bp_count==0 { return 0; }
+    return bp_label(bp_list[0]);
+  }
+
+  # Only private view v3 contains blank pane identities. Shared panes
+  # continue to hold real threads. A real thread never stores a provider
+  # override in this packet.
+  proc bp_observe() {
+    let t_=find_table(put(name,0,"blank_view"));
+    if t_>=0 {
+      let last_=int_cell(t_,0,column(t_,put(name,0,"revision")));
+      if last_<=0 { fail("Invalid project revision."); }
+      bp_revision=last_;
+    }
+    return 0;
+  }
+
+  proc bp_blanks() {
+    var r_=0;
+    while r_<tb_rows[st_panes] {
+      if pane_thread(r_)<1 { return 1; }
+      r_=r_+1;
+    }
+    return 0;
+  }
+
+  proc bp_pack() {
+    let count_=tb_rows[st_panes];
+    if count_<1 || count_>4 || bp_revision<=0 { return 0; }
+    var i_=0;
+    while i_<len(bp_view) { bp_view[i_]=0; i_=i_+1; }
+    store64(bp_view,0,u64(pane_number(active_row())));
+    store32(bp_view,8,i64(to_bits(shares[1])));
+    store32(bp_view,12,i64(to_bits(shares[2])));
+    store32(bp_view,16,win(put(name,0,"rail")));
+    store32(bp_view,20,win(put(name,0,"expanded")));
+    store32(bp_view,24,count_);
+    if psave_slot==1 { store32(bp_view,28,1); }
+    store64(bp_view,32,u64(bp_revision));
+    let pc_=column(st_panes,put(name,0,"project"));
+    let bc_=column(st_panes,put(name,0,"parent"));
+    i_=0;
+    while i_<count_ {
+      let at_=40+80*i_;
+      store64(bp_view,at_,u64(int_cell(st_panes,i_,pc_)));
+      store64(bp_view,at_+8,u64(editor_thread(i_)));
+      if is_null(st_panes,i_,bc_)==0 { store64(bp_view,at_+16,u64(int_cell(st_panes,i_,bc_))); }
+      store32(bp_view,at_+28,pane_number(i_));
+      if editor_thread(i_)==0 {
+        pane_text(i_,put(name,0,"provider"));
+        if cell_n>48 { return 0; }
+        store32(bp_view,at_+24,cell_n);
+        copybytes(bp_view,at_+32,ar,cell_s,cell_n);
+      }
+      i_=i_+1;
+    }
+    bp_length=40+80*count_;
+    return 1;
+  }
+
+  proc bp_checkpoint(prefix_) {
+    if bp_pack()==0 { fail("Invalid local workspace."); }
+    let count_=load32(bp_view,24);
+    var pos_=putnum(out,prefix_,count_);
+    pos_=putnum(out,put(out,pos_," "),bp_revision);
+    var r_=0;
+    while r_<count_ {
+      var width_=load32(bp_view,64+80*r_);
+      if editor_thread(r_)==0 {
+        if ds_enabled==0 || af_unknown[r_]!=0 || af_thread[r_]!=pane_thread(r_) ||
+           af_projects[r_]!=editor_project(r_) || af_parents[r_]!=editor_parent(r_) ||
+           af_slots[r_]!=pane_number(r_) { width_=width_+512; }
+        else { if af_count[r_]>0 { width_=width_+256; } }
+      }
+      pos_=putnum(out,put(out,pos_," "),width_);
+      r_=r_+1;
+    }
+    out[pos_]=10; pos_=pos_+1;
+    r_=0;
+    while r_<count_ {
+      let n_=load32(bp_view,64+80*r_);
+      copybytes(out,pos_,bp_view,72+80*r_,n_);
+      pos_=pos_+n_; r_=r_+1;
+    }
+    return editor_rows(pos_,3);
+  }

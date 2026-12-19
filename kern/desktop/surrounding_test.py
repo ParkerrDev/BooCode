@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
 from gtk_ime import InputMethod
-from host import connect
+from host import keyboard_router, connect
 from ime import Composition, delete_surrounding, surrounding
 from panes_test import fixture, image
 
@@ -73,14 +73,14 @@ def origin(scene):
         assert surrounding(w) is None
 
 
-def callbacks(scene):
+def callbacks(scene, router):
     ctx = Mock()
     signals = {}
     ctx.connect.side_effect = signals.__setitem__
     ctx.filter_keypress.side_effect = lambda handler: handler()
     changes = []
     busy = False
-    im = InputMethod(object(), lambda: ctx, Mock(), changes.append, Mock(), available=lambda: not busy)
+    im = InputMethod(object(), lambda: ctx, Mock(), changes.append, Mock(), router=router, available=lambda: not busy)
     with connect(scene) as w:
         w.send(31, 1, 5, 1, "a😀b")
         im.focus(w)
@@ -111,6 +111,7 @@ with TemporaryDirectory() as root:
     deletion(workspace)
     refusal(workspace)
     origin(workspace)
-    callbacks(workspace)
+    with keyboard_router() as router:
+        callbacks(workspace, router)
     assert image(workspace) == original
 print("IME context, scalar deletion, undo, clipping, focus and stale callbacks passed")

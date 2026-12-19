@@ -250,3 +250,24 @@
     }
     return up();
   }
+
+  proc quota_view() {
+    if quota_mode==2 { return limits_view(); }
+    col();
+    keyed(cur,put(ar,ap,"limits"));
+    full_w(cur); full_h(cur);
+    pad(cur,16,12,16,8);
+    usage_line(44);
+    usage_text(8,put(ar,ap,"Usage limits"));
+    limit_space();
+    small(put(ar,ap,"close"));
+    up();
+    if quota_mode==5 { usage_text(1,put(ar,ap,"Updating model picker…")); }
+    if quota_mode==6 { usage_text(1,put(ar,ap,"Check the profile before trying again. Press Ctrl+R to reload.")); }
+    if quota_mode==7 { usage_text(1,put(ar,ap,"Leave at least one provider enabled. Press Ctrl+R to reload.")); }
+    if quota_mode==1 { usage_text(1,put(ar,ap,"Checking profiles…")); }
+    if quota_mode==3 && quota_locked==1 { usage_text(1,put(ar,ap,"Usage unavailable. Reopen the workspace.")); }
+    if quota_mode==3 && quota_locked==0 { usage_text(1,put(ar,ap,"Usage unavailable. Press Ctrl+R to retry.")); }
+    if quota_mode==4 { usage_text(1,put(ar,ap,"Reopen the workspace to check profiles again.")); }
+    return up();
+  }

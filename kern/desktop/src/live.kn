@@ -13,9 +13,160 @@
     return 0;
   }
 
+  proc marked_pair(s,a,b) {
+    md_mark_range(s,a,b);
+    if op+8 > len(out) { flush(); }
+    store32(out,op,md_mark_start);
+    store32(out,op+4,md_mark_end);
+    op = op+8;
+    return 0;
+  }
+
+  # A shortcut record follows the fixed-size range array in face order.
+  proc shortcut_runs(s,n,face_) {
+    let size_=shortcut_size(face_);
+    if op+6>len(out) { flush(); }
+    out[op]=md_cap_side(size_);
+    out[op+1]=md_cap_gap(size_);
+    out[op+2]=size_;
+    out[op+3]=md_cap_radius(size_);
+    out[op+4]=md_cap_font(size_);
+    out[op+5]=md_cap_tracking(size_);
+    op=op+6;
+    var p=s;
+    while p<s+n {
+      if rf[p]%16==9 {
+        let a=p;
+        while p<s+n && rf[p]%64==rf[a]%64 { p=p+1; }
+        let count_=md_shortcut(a+6,p-6);
+        if count_==0 { fail("invalid shortcut range"); }
+        if op+320>len(out) { flush(); }
+        store32(out,op,md_chord_width(count_,size_));
+        out[op+4]=count_;
+        op=op+5;
+        var j=0;
+        while j<count_ {
+          var k=sc_first[j];
+          out[op]=sc_first[j+1]-k;
+          op=op+1;
+          while k<sc_first[j+1] {
+            let bytes_=sc_at[k+1]-sc_at[k];
+            out[op]=bytes_;
+            out[op+1]=md_cap_width(k,size_);
+            store32(out,op+2,sc_x[k]);
+            copybytes(out,op+6,sc_labels,sc_at[k],bytes_);
+            op=op+6+bytes_;
+            k=k+1;
+          }
+          j=j+1;
+        }
+      } else { p=p+1; }
+    }
+    return 0;
+  }
+
+  # Emit sparse byte ranges from the same face map used by text shaping.
+  # The first pass supplies a record count before the UTF-8 payload.
+  proc rich_ranges(s, length_, send_, modulus_, font_) {
+    var count = 0;
+    var caps_=0;
+    var padded_=0;
+    var colored_=0;
+    var strong_=0;
+    var code_font_=0;
+    var p = 0;
+    while p < length_ {
+      let face_ = rf[s + p]%modulus_;
+      let first = p;
+      p = p + 1;
+      while p < length_ && rf[s + p]%modulus_ == face_ { p = p + 1; }
+      if modulus_==64 && (face_%16==8 || face_%16==10) { code_font_=1; }
+      if modulus_==64 && face_%16==7 { strong_=1; }
+      if modulus_==64 && face_%16==15 { padded_=1; }
+      if modulus_==64 && face_%16==9 { caps_=1; }
+      if modulus_==64 && (face_%16==8 || face_%16==9) { colored_=1; }
+      if face_ == 7 || face_ == 8 || face_ == 9 || face_ == 10 || face_ >= 15 {
+        count = count + 1;
+        if send_ == 2 { marked_pair(s,first,p); }
+        if send_ == 1 {
+          if op + 9 > len(out) { flush(); }
+          store32(out, op, first);
+          store32(out, op + 4, p);
+          out[op + 8] = face_;
+          op = op + 9;
+        }
+      }
+    }
+    if send_==1 && padded_==1 {
+      if op+4>len(out) { flush(); }
+      store32(out,op,i64(to_bits(inline_pad)));
+      op=op+4;
+    }
+    if send_==1 && code_font_==1 {
+      if op+12>len(out) { flush(); }
+      store32(out,op,i64(to_bits(inline_scale)));
+      store32(out,op+4,i64(to_bits(inline_weight)));
+      store32(out,op+8,i64(to_bits(inline_height(font_,padded_))));
+      op=op+12;
+    }
+    # Outer links (face 10) keep their own color. A presence byte
+    # distinguishes inherited colors from fully transparent overrides.
+    if send_==1 && colored_==1 {
+      if op+9>len(out) { flush(); }
+      let at_=op;
+      # A forced-color cap uses the current palette's text slot.
+      out[at_]=4*caps_*shortcut_border;
+      op=op+1;
+      var i=5;
+      while i<7 {
+        if code_inks[i]>0 {
+          out[at_]=out[at_]+i-4;
+          store32(out,op,code_inks[i]-1);
+          op=op+4;
+        }
+        i=i+1;
+      }
+    }
+    if send_==1 && strong_==1 {
+      if op+9>len(out) { flush(); }
+      store32(out,op,i64(to_bits(strong_weight)));
+      out[op+4]=0;
+      op=op+5;
+      if strong_color>0 {
+        out[op-1]=1;
+        store32(out,op,strong_color-1);
+        op=op+4;
+      }
+    }
+    if send_==1 && caps_==1 { shortcut_runs(s,length_,font_); }
+    return count;
+  }
+
+  proc marked_run(n,s,size_,amount,spans_) {
+    if op+amount>len(out) { flush(); }
+    if amount>len(out) { write(1,md_marked,0,amount); }
+    else {
+      copybytes(out,op,md_marked,0,amount);
+      op = op+amount;
+    }
+    if spans_>0 && rich_ranges(s,size_,2,64,nface[n])!=spans_ { fail("invalid marked styles"); }
+    var p = link_at[n];
+    let end = p+link_bytes[n];
+    while p<end {
+      marked_pair(s,load32(link_data,p),load32(link_data,p+4));
+      p = p+20+load32(link_data,p+8);
+    }
+    return 0;
+  }
+
   # The native host reads the same tree as the comparison, with each
   # element followed by drawing attributes and a length-prefixed run.
   proc frame_out() {
+    hit_node = -1;
+    if growth_rebuilt==1 { glide_frame=0; growth_rebuilt=0; }
+    if glide_frame==0 { task_rebind(); }
+    if glide_dirty==1 { glide_update(0); }
+    link_hover_node = 0;
     context_ticket = 0;
     let r = active_row();
     op = putnum(out, op, nodes);
@@ -54,7 +205,37 @@
         start = ntext_s[n];
         length_ = ntext_n[n];
       }
+      let image_label_=paint_kind[n]==38 && length_==0;
+      if image_label_ { length_=13; }
       op = putnum(out, op, length_);
+      # A negative prefix cannot be confused with the optional span count.
+      if paint_kind[n]>=27 && paint_kind[n]<=29 && table_tracking!=f32(0) {
+        tab(); op=putnum(out,op,-1);
+        tab(); op=putnum(out,op,i64(to_bits(table_tracking)));
+      }
+      if paint_kind[n]==38 {
+        tab(); op=putnum(out,op,picture_slot[n]);
+        tab(); op=putnum(out,op,picture_title_size[n]);
+        var flags_=0;
+        if image_label_ { flags_=1; }
+        if picture_focus==n { flags_=flags_+2; }
+        tab(); op=putnum(out,op,flags_);
+      }
+      if n==task_focus && n>0 { tab(); op=putnum(out,op,1); }
+      var path_bytes = 0;
+      if nrole[n] == 3 { path_bytes = symbol_header(n); }
+      var spans_ = 0;
+      var modulus_ = 64;
+      var marked_ = 0;
+      if nrole[n] == 2 && (nface[n] == -1 || paint_kind[n] == 36 || (paint_kind[n] >= 11 && paint_kind[n] <= 16)) {
+        if paint_kind[n]==36 { modulus_ = 256; }
+        else { marked_ = md_project(start,length_); }
+        spans_ = rich_ranges(start, length_, 0, modulus_,nface[n]);
+        if spans_ > 0 || link_bytes[n] > 0 || marked_ > 0 { tab(); op = putnum(out, op, spans_); }
+        if link_bytes[n] > 0 || marked_ > 0 { tab(); op = putnum(out, op, link_bytes[n]); }
+        if marked_ > 0 || n==link_focus_node { tab(); op = putnum(out,op,marked_); }
+        if n==link_focus_node { tab(); op=putnum(out,op,link_focus_index); }
+      }
       out[op] = 10;
       op = op + 1;
       if op + length_ > len(out) {
@@ -63,12 +244,34 @@
       if length_ > len(out) {
         write(1,ar,start,length_);
       } else {
-        copybytes(out, op, ar, start, length_);
-        op = op + length_;
+        if image_label_ { op=put(out,op,"Image preview"); }
+        else {
+          copybytes(out, op, ar, start, length_);
+          op = op + length_;
+        }
       }
+      if paint_kind[n]==38 && picture_title_size[n]>0 {
+        flush();
+        write(1,picture_titles,picture_title_at[n],picture_title_size[n]);
+      }
+      if path_bytes > 0 { symbol_payload(path_bytes); }
+      paint_spans[n] = spans_;
+      if spans_ > 0 && rich_ranges(start, length_, 1, modulus_,measure_face(n)) != spans_ { fail("invalid rich text"); }
+      if link_bytes[n] > 0 {
+        if op+link_bytes[n] > len(out) { flush(); }
+        copybytes(out,op,link_data,link_at[n],link_bytes[n]);
+        op = op+link_bytes[n];
+      }
+      if marked_ > 0 { marked_run(n,start,length_,marked_,spans_); }
       n = n + 1;
     }
-    return flush();
+    flush();
+    if glide_frame==0 {
+      hover_rebind();
+      bar_motion(0,1);
+    }
+    glide_frame=0;
+    return paint_frame(pane_number(r));
   }
 
   # Reclaim temporary edits. Keep only current drafts and changed bodies
@@ -111,6 +314,11 @@
   }
 
   proc wheel(x, y, up_) {
+    if rail_list>=0 && contains(rail_list,f32(x),f32(y))==1 {
+      let next_=rail_offset+(1-2*up_)*48*64;
+      rail_offset=lesser(rail_limit,greater(0,next_));
+      return 0;
+    }
     var r = 0;
     while r < tb_rows[st_panes] {
       if tl_node[r] >= 0 && contains(tl_node[r], f32(x), f32(y)) == 1 {
@@ -143,8 +351,19 @@
     }
     let size_ = load32(packet, 16);
     let key = load32(packet, 0);
-    if key == 87 || key == 93 { return pointer_read(size_); }
-    if key==150 { clipboard_event(); return 1; }
+    if key==152 {
+      if size_!=20 || load32(packet,4)!=0 || load32(packet,8)!=0 || load32(packet,12)!=0 {
+        fail("invalid display envelope");
+      }
+      take_state(0,20);
+      let repaint_=display_input();
+      if load32(packet,0)!=119 {
+        store32(out,0,repaint_);
+        write(1,out,0,4);
+        if load32(packet,0)==152 && repaint_==1 { frame_out(); }
+      }
+      return 1;
+    }
     if key == 108 || key == 109 || key == 111 {
       if size_ > len(follow_input) || (key == 108 && size_ > 5100) { fail("queue projection too large"); }
       got = 0;
@@ -155,11 +374,114 @@
       }
       return 1;
     }
+    if key==91 && size_!=0 {
+      if size_!=48 { fail("invalid viewport payload"); }
+      take_state(0,48);
+      return 1;
+    }
+    if key==150 { clipboard_event(); return 1; }
+    if key==149 {
+      if size_>len(out) { fail("oversized link geometry"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key==136 {
+      if size_>len(md_reveal_data) { fail("oversized paragraph reveal"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key==135 {
+      if size_<4 || size_>len(md_wrap_records) { fail("invalid code wrap packet"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key==134 {
+      if size_>589824 { fail("oversized block map update"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key==131 || key==132 {
+      if size_>len(out) || (key==131 && size_>4352) || (key==132 && size_%4!=0) {
+        fail("invalid picture packet");
+      }
+      take_state(0,size_);
+      return 1;
+    }
+    if key == 127 {
+      if size_!=24 { fail("invalid diff style size"); }
+      take_state(0,24);
+      return 1;
+    }
+    if key == 126 {
+      if size_!=20 && size_!=28 { fail("invalid code ink size"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key==146 {
+      if size_!=32 { fail("invalid table style size"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key==145 && size_!=0 {
+      if size_>216 || size_%24!=0 { fail("invalid table card size"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key==144 {
+      if size_<8 || size_>200 || (size_-8)%24!=0 { fail("invalid table body size"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key==143 {
+      if size_!=12 { fail("invalid table frame size"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key==142 {
+      if size_!=12 && size_!=16 { fail("invalid table font size"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key==139 {
+      if size_!=16 { fail("invalid table color size"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key == 125 {
+      if size_!=8 { fail("invalid code color size"); }
+      take_state(0,8);
+      return 1;
+    }
+    if key == 124 {
+      if size_!=12 { fail("invalid code frame size"); }
+      take_state(0,12);
+      return 1;
+    }
+    if key == 123 {
+      if size_!=88 { fail("invalid margin size"); }
+      take_state(0,88);
+      return 1;
+    }
+    if key == 122 {
+      if size_!=16 { fail("invalid quote style size"); }
+      take_state(0,16);
+      return 1;
+    }
+    if key == 121 {
+      if size_!=64 { fail("invalid task style size"); }
+      take_state(0,64);
+      return 1;
+    }
+    if key == 114 && (size_ == 16 || size_ == 20 || size_ == 24 || size_ == 28 || size_ == 32 || size_ == 36 || size_ == 44) {
+      take_state(0,size_);
+      return 1;
+    }
     if key == 104 || key == 105 {
       if (key == 104 && size_ > 262304) || size_ > 524328 { fail("private editor packet too large"); }
       take_state(0,size_);
       return 1;
     }
+    if key == 87 || key == 93 { return pointer_read(size_); }
     if key == 83 {
       if size_ > len(calls_input) { fail("tool history packet too large"); }
       got = 0;
@@ -239,9 +561,14 @@
     visual_side[r] = side;
     edit_run[r] = 0;
     if extend == 0 {
-      anchors[r] = pos;
+      anchors[r] = chip_position(r,pos,1,0);
     }
-    carets[r] = pos;
+    var mode_=0;
+    if extend!=0 {
+      mode_=1;
+      if pos>chip_position(r,anchors[r],0,0) { mode_=2; }
+    }
+    carets[r] = chip_position(r,pos,1,mode_);
     return 1;
   }
 
@@ -296,7 +623,7 @@
   # Refusal and an empty no-op leave focus, composition and history intact.
   proc delivery_change(end) {
     if end < 40 || find_table(put(name,0,"activation")) < 0 { return 0; }
-    let r = load32(out,24)-1;
+    let r = row_for_slot(load32(out,24));
     if editor_owner(0,r) == 0 { return 0; }
     let cell = draft_cell(r);
     let n = load32(out,36);
@@ -486,6 +813,123 @@
     return 0;
   }
 
+  proc wide_commit(n,size_,pos_) {
+    let slot_=wide_remember(size_);
+    wide_offsets[slot_]=pos_;
+    glide_time[slot_]=0;
+    if glide_slot[n]==slot_+1 && glide_pending==1 { glide_cut[slot_]=1; }
+    if bar_enabled(n)==1 { bar_hold[slot_]=800000; }
+    # Reposition only the mounted subtree, using its measured widths.
+    var child_=n;
+    while child_<nodes && (child_==n || np[child_]>=n) {
+      if nfirst[child_]>=0 { place(child_); }
+      child_=child_+1;
+    }
+    return 1;
+  }
+
+  proc bar_drag(n,size_,x_) {
+    let travel_=bar_travel(n);
+    if travel_<=f32(0) { return 2; }
+    # Capture is relative to the start edge. The available track can
+    # change when a new row arrives between the press and this move.
+    let rtl_=reading_dir[nfirst[n]]-1;
+    let offset_=bar_origin+f32(md_scroll_drag_delta(x_,bar_press_x,rtl_))/f32(64);
+    let fraction_=fmin(f32(1),fmax(f32(0),offset_/travel_));
+    let logical_=i64(floor64(f64(fraction_)*f64(wide_max[n])+f64(1)/f64(2)));
+    if logical_==md_scroll_left(wide_max[n],wide_left[n],rtl_) { return 2; }
+    return wide_commit(n,size_,logical_);
+  }
+
+  proc bar_pointer() {
+    let mode_=load32(packet,4);
+    if mode_<1 || mode_>4 || load32(packet,16)!=0 || bar_thumb==0 { return 0; }
+    if (mode_==1 && bar_grip!=0) || (mode_!=1 && bar_grip==0) { return 0; }
+    let x_=pointer_signed(load32(packet,8));
+    let y_=pointer_signed(load32(packet,12));
+    var n=nodes-1;
+    while n>=0 {
+      if bar_enabled(n)==1 {
+        let size_=wide_identity(n);
+        let s_=wide_slot(size_);
+        if s_>=0 && mode_==1 && md_bar_ready(bar_age[s_],bar_hold[s_])==1 &&
+           bar_hit(n,f32(x_)/f32(64),f32(y_)/f32(64))==2 {
+          bar_grip=s_+1;
+          let logical_=md_scroll_left(wide_max[n],wide_left[n],reading_dir[nfirst[n]]-1);
+          bar_origin=bar_travel(n)*(f32(logical_)/f32(wide_max[n]));
+          bar_press_x=x_;
+        }
+        if s_>=0 && bar_grip==s_+1 {
+          hover_present=0;
+          if mode_!=4 && x_>=0 && y_>=0 {
+            hover_x=x_;
+            hover_y=y_;
+            hover_present=1;
+          }
+          if mode_==2 { return bar_drag(n,size_,x_); }
+          if mode_>=3 { bar_grip=0; }
+          return 1;
+        }
+      }
+      n=n-1;
+    }
+    return 0;
+  }
+
+  # Return zero at a horizontal boundary so an enclosing scroller can
+  # take an unconsumed event. Deltas are signed 64ths of a point.
+  proc wide_wheel() {
+    var dx_ = load32(packet,4);
+    if dx_ >= 2147483648 { dx_ = dx_-4294967296; }
+    let px_ = f32(load32(packet,8))/f32(64);
+    let py_ = f32(load32(packet,12))/f32(64);
+    var n = nodes-1;
+    while n >= 0 {
+      if paint_kind[n] == 37 && nclip[n]==1 && wide_max[n] > 0 &&
+         contains(n,px_,py_) == 1 && unclipped(n,px_,py_) == 1 {
+        let size_ = wide_identity(n);
+        if size_ == 0 { return 0; }
+        let rtl_ = reading_dir[nfirst[n]]-1;
+        let prior_ = md_scroll_left(wide_max[n],wide_left[n],rtl_);
+        let pos_ = md_scroll_move(wide_max[n],prior_,rtl_,dx_);
+        if prior_ == pos_ { return 0; }
+        return wide_commit(n,size_,pos_);
+      }
+      n = n-1;
+    }
+    return 0;
+  }
+
+  proc picture_update() {
+    let id_=load32(packet,4)%256;
+    let key_size_=load32(packet,4)/256;
+    let w_=load32(packet,8);
+    let h_=load32(packet,12);
+    let size_=load32(packet,16)-key_size_;
+    if key_size_>256 || size_<0 || size_>4096 || (size_==0 && key_size_>0) ||
+       id_<1 || id_>64 || w_>16384 || h_>16384 || w_*h_>4194304 ||
+       (size_==0 && (w_!=0 || h_!=0)) || (size_>0 && (w_==0 || h_==0)) ||
+       utf8(out,0,size_)!=size_ { fail("invalid picture dimensions or source"); }
+    if utf8(out,size_,key_size_)!=size_+key_size_ || (key_size_==1 && out[size_]==126) {
+      fail("invalid picture key");
+    }
+    var i_=0;
+    while i_<key_size_ {
+      if out[size_+i_]<32 || out[size_+i_]==127 { fail("invalid picture key byte"); }
+      i_=i_+1;
+    }
+    picture_key_size[id_]=key_size_;
+    copybytes(ar,len(ar)-16384+(id_-1)*256,out,size_,key_size_);
+    picture_size[id_]=size_;
+    picture_width[id_]=w_;
+    picture_height[id_]=h_;
+    copybytes(picture_sources,(id_-1)*4096,out,0,size_);
+    if id_>picture_limit { picture_limit=id_; }
+    while picture_limit>0 && picture_size[picture_limit]==0 { picture_limit=picture_limit-1; }
+    invalidate_prose();
+    return 0;
+  }
+
   proc live(resume_) {
     init_carets();
     let base = base_ap;
@@ -497,21 +941,9 @@
     frame_out();
     while receive() == 1 {
       let key = load32(packet, 0);
+      task_snapshot(key);
       if key == 18 { reveal_caret(); }
       if key == 27 { project_action(); }
-      if key == 104 && restore_batch(load32(packet,16)) == 1 {
-        viewport_reset(0);
-        compact_drafts(base);
-        reply_pending = 0;
-        refresh();
-        let ok_n = put(out,0,"ok");
-        out[ok_n] = 10;
-        write(1,out,0,ok_n+1);
-        frame_out();
-      }
-      if key == 112 { shelf_change(); }
-      if key == 113 { project_fields(); }
-      if key == 116 { revision_request(); }
       if key == 28 {
         if load32(packet, 4) == 2 {
           export_heights();
@@ -520,6 +952,7 @@
           if load32(packet, 4) == 1 { export_changes(); }
         }
       }
+      if key == 30 { export_editors(); }
       if key == 110 { follow_visible(); }
       if key == 111 { delivery_timers(); }
       if key == 108 || key == 109 {
@@ -549,14 +982,211 @@
           frame_out();
         }
       }
-      if key == 30 { export_editors(); }
+      if key == 104 && restore_batch(load32(packet,16)) == 1 {
+        viewport_reset(0);
+        compact_drafts(base);
+        reply_pending = 0;
+        refresh();
+        let ok_n = put(out,0,"ok");
+        out[ok_n] = 10;
+        write(1,out,0,ok_n+1);
+        frame_out();
+      }
+      if key == 112 { shelf_change(); }
+      if key == 113 { project_fields(); }
+      if key == 115 || key == 117 { pointer_text(key); }
+      if key == 116 { revision_request(); }
+      if key == 118 { hover_event(0); }
+      if key == 128 { hover_event(1); }
+      if glide_frame==1 { frame_out(); }
+      if key == 129 { pointer_link(); }
+      if key==149 { link_geometry(); }
+      if key == 120 { task_event(0); }
+      if key == 130 { task_event(1); }
+      if key == 133 { task_event(2); }
+      if key==136 {
+        md_reveal_load(load32(packet,16));
+        invalidate_prose();
+        reply_pending=0;
+        refresh();
+        frame_out();
+      }
+      if key==135 {
+        md_wrap_load(load32(packet,16));
+        invalidate_prose();
+        reply_pending=0;
+        refresh();
+        frame_out();
+      }
+      if key==134 {
+        let total_=load32(packet,16);
+        let bytes_=load32(packet,12);
+        let pane_=load32(packet,4);
+        if bytes_>65536 || bytes_>total_ || (pane_==0 && bytes_!=0) { fail("invalid keyed edit"); }
+        block_maps_input(total_-bytes_);
+        if pane_>0 {
+          if utf8(out,total_-bytes_,bytes_)!=total_ { fail("invalid keyed text"); }
+          copybytes(drafts,0,out,total_-bytes_,bytes_);
+          update_message(pane_,load32(packet,8),0,bytes_);
+          compact_drafts(base);
+          viewport_reset(0);
+        }
+        invalidate_prose();
+        reply_pending=0;
+        refresh();
+        frame_out();
+      }
+      if key==131 {
+        picture_update();
+        reply_pending=0;
+        refresh();
+        frame_out();
+      }
+      if key==132 {
+        let size_=load32(packet,16);
+        md_picture_pixels(size_);
+        write(1,out,0,size_);
+      }
+      if (key >= 121 && key <= 127) || (key>=137 && key<=147) {
+        let options_=load32(packet,4);
+        var status_=0;
+        if key==147 && load32(packet,16)==0 {
+          status_=apply_bar(options_,load32(packet,8),load32(packet,12));
+        }
+        if key==146 && options_==0 && load32(packet,8)==0 && load32(packet,12)==0 {
+          status_=apply_table_like();
+        }
+        if key==145 && load32(packet,12)==0 {
+          let layers_=load32(packet,8);
+          let card_bytes_=load32(packet,16);
+          if options_<=1 && layers_==0 && card_bytes_==0 { status_=apply_table_card(options_); }
+          if options_==2 && layers_<=8 && card_bytes_==24+24*layers_ { status_=apply_custom_card(layers_); }
+        }
+        if key==144 && options_<=1 && load32(packet,12)==0 {
+          let shadows_=load32(packet,8);
+          if shadows_<=8 && load32(packet,16)==8+24*shadows_ && (options_==1 || shadows_==0) {
+            status_=apply_table_body(options_,shadows_);
+          }
+        }
+        if key==143 && options_==0 && load32(packet,8)==0 && load32(packet,12)==0 {
+          status_=apply_table_frame(load32(out,0),load32(out,4),from_bits32(u64(load32(out,8))));
+        }
+        if key==142 && options_==0 && load32(packet,8)==0 && load32(packet,12)==0 {
+          var tracking_=f32(0);
+          if load32(packet,16)==16 { tracking_=from_bits32(u64(load32(out,12))); }
+          status_=apply_table_font(from_bits32(u64(load32(out,0))),
+                                   from_bits32(u64(load32(out,4))),
+                                   from_bits32(u64(load32(out,8))),tracking_);
+        }
+        if key==141 && options_==0 && load32(packet,12)==0 && load32(packet,16)==0 {
+          status_=apply_table_minimum(from_bits32(u64(load32(packet,8))));
+        }
+        if key==140 && load32(packet,12)==0 && load32(packet,16)==0 {
+          status_=apply_outline(options_,load32(packet,8));
+        }
+        if key==139 && load32(packet,8)==0 && load32(packet,12)==0 {
+          status_=table_colors_packet(options_);
+        }
+        if key==138 && options_==0 && load32(packet,12)==0 {
+          status_=apply_header(from_bits32(u64(load32(packet,8))));
+        }
+        if key==137 && options_<=1 && load32(packet,16)==0 {
+          let color_=load32(packet,12);
+          if options_==1 || color_==0 {
+            status_=apply_strong(from_bits32(u64(load32(packet,8))),color_+options_);
+          }
+        }
+        if key==121 { status_=task_style_input(options_); }
+        if key==127 { status_=diff_packet(options_); }
+        if key==126 { status_=code_inks_packet(options_,load32(packet,16)); }
+        if key==125 && options_<4 {
+          let fill_=load32(out,0);
+          let border_=load32(out,4);
+          if (options_%2==1 || fill_==0) && (options_>=2 || border_==0) {
+            status_=card_colors_input(fill_+options_%2,border_+options_/2);
+          }
+        }
+        if key==124 && options_==0 {
+          status_=code_frame_input(load32(out,0),load32(out,4),load32(out,8));
+        }
+        if key==123 { status_=set_margins(options_); }
+        if key==122 {
+          if options_<4 && (options_%2==1 || load32(out,8)==0) && (options_>=2 || load32(out,12)==0) {
+            status_=quote_style_input(load32(out,0),load32(out,4),load32(out,8)+options_%2,load32(out,12)+options_/2);
+          }
+        }
+        store32(out,0,status_);
+        write(1,out,0,4);
+        if status_==1 {
+          reply_pending=0;
+          refresh();
+          frame_out();
+        }
+      }
+      if key==148 {
+        let handled_=bar_pointer();
+        store32(out,0,handled_);
+        write(1,out,0,4);
+        if handled_==1 {
+          reply_pending=0;
+          frame_out();
+        }
+      }
+      if key == 119 {
+        let moved_ = wide_wheel();
+        store32(out,0,moved_);
+        write(1,out,0,4);
+        if moved_ == 1 {
+          reply_pending = 0;
+          frame_out();
+        }
+      }
+      if key == 114 {
+        var status = 0;
+        default_padding();
+        var hover_ = 0;
+        var text_ = 0;
+        if load32(packet,16)==20 { hover_ = load32(out,16)+1; }
+        var measure_ = 0;
+        var wide_=f32(12);
+        var pad_=f32(7)/f32(2);
+        var scale_=f32(9)/f32(10);
+        var weight_=f32(400);
+        if load32(packet,16)==44 {
+          scale_=from_bits32(u64(load32(out,36)));
+          weight_=from_bits32(u64(load32(out,40)));
+        }
+        if load32(packet,16)>=36 { pad_=from_bits32(u64(load32(out,32))); }
+        if load32(packet,16)>=32 { wide_=from_bits32(u64(load32(out,28))); }
+        if load32(packet,16)>=28 { measure_ = load32(out,24); }
+        if load32(packet,16)>=24 {
+          let style_ = load32(out,20);
+          text_ = style_/2;
+          if style_%2==1 { hover_ = load32(out,16)+1; }
+          else { if load32(out,16)!=0 { text_ = -1; } }
+        }
+        if load32(packet,16)>=16 {
+          var idx_ = 0;
+          while idx_<4 {
+            table_pad_next[idx_] = load32(out,4*idx_);
+            idx_ = idx_+1;
+          }
+        }
+        status=set_dialect(load32(packet,4),load32(packet,8),hover_,load32(packet,12),text_,measure_,wide_,pad_,scale_,weight_);
+        store32(out,0,status);
+        write(1,out,0,4);
+        if status==1 {
+          reply_pending=0;
+          refresh();
+          frame_out();
+        }
+      }
       if key == 33 { shelf_record(load32(packet, 4)); }
       if key == 34 { pointer_query(); }
       if key == 87 || key == 93 { pointer_route(); }
       if key == 36 || key == 88 || key == 95 { caret_query(key); }
       if key == 91 { viewport_fallback(); }
       if key == 92 { viewport_status(); }
-      if key == 115 { pointer_text(key); }
       if key == 81 || key == 82 || key == 89 || key == 90 || key == 96 { mixed_query_frame(key); }
       if key == 37 {
         if im_n > 0 { workspace_reply(put(out, 0, "-1")); } else { visual_query(); }
@@ -578,9 +1208,8 @@
           frame_out();
         }
       }
-      if (key < 87 || key > 103) && key != 115 && key != 151 &&
-         key != 150 && key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
-         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && (key < 106 || key > 111) && key != 112 && key != 113 && key != 116 && key != 104 && key != 105 &&
+      if key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
+         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && (key < 87 || key > 152) &&
          (key < 46 || key > 48) && (key < 55 || key > 59) {
         let before_ = base_ap;
         if key != 16 && key != 17 && key != 44 && key != 65 { viewport_reset(0); }
@@ -594,45 +1223,5 @@
         frame_out();
       }
     }
-    return 0;
-  }
-
-  proc main() {
-    load_faces();
-    read_file(1);
-    if argc() == 3 && is(path, arg(2, path), "--measure") {
-      return measure_labels();
-    }
-    state_tables();
-    saved_init();
-    read_panes();
-    rewind_init();
-    search_init();
-    if argc() == 7 && is(path, arg(2, path), "--reply-check") { return reply_check(); }
-    init_splits();
-    base_ap = ap;
-    if argc() > 2 {
-      let n = arg(2, path);
-      if is(path, n, "--live") || is(path, n, "--resume") || is(path, n, "--resume-edits") ||
-         is(path, n, "--resume-measured") {
-        var resume_ = 0;
-        if is(path, n, "--resume") { resume_ = 1; }
-        if is(path, n, "--resume-edits") { resume_ = 2; }
-        if is(path, n, "--resume-measured") { resume_ = 3; }
-        index_history();
-        return live(resume_);
-      }
-      fail("unknown desktop option");
-    }
-    refresh();
-    let events = find_table(put(name, 0, "events"));
-    if events >= 0 {
-      replay(events);
-    }
-    let queries = find_table(put(name, 0, "probes"));
-    if queries >= 0 {
-      return probes(queries);
-    }
-    emit();
     return 0;
   }

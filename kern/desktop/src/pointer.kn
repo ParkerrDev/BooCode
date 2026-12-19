@@ -1,41 +1,3 @@
-  proc pointer_axis(x: f64, y: f64) {
-    var i = nodes;
-    while i > 0 {
-      i = i - 1;
-      if divider_axis[i] != 0 {
-        let left = snap(nfx[i]);
-        let top = snap(nfy[i]);
-        if x >= f64(left) && x < f64(left+snap(nfw[i])) &&
-           y >= f64(top) && y < f64(top+snap(nfh[i])) {
-          if divider_axis[i] == 2 { return 2; }
-          return 1;
-        }
-      }
-    }
-    return 0;
-  }
-
-  proc prompt_arabic(n, limit) {
-    var p = ntext_s[n];
-    let end = p+ntext_n[n];
-    var count = 0;
-    var found = 0;
-    while p < end {
-      let byte_ = ar[p];
-      if byte_ < 128 || byte_ >= 192 {
-        count = count + 1;
-        if limit != 0 && count > limit { return 0; }
-        # UTF-8 lead bytes for U+0600 through U+06FF.
-        if byte_ >= 216 && byte_ <= 219 {
-          if limit == 0 { return 1; }
-          found = 1;
-        }
-      }
-      p = p + 1;
-    }
-    return found;
-  }
-
   # Query 87 uses the visible frame without refreshing it. Each of the
   # four possible fields carries its actual Cairo clip and text metrics.
   proc pointer_read(size_) {
@@ -140,17 +102,59 @@
       let axis = pointer_axis(x*f64(64),y*f64(64));
       if axis != 0 { return pointer_result(21,mode,0,axis); }
       if mode == 0 {
+        # An editable checkbox owns its full row, including the label.
+        if flags>=2 && flags<=3 && picture_at(f32(x),f32(y))>0 { return pointer_result(21,0,0,4); }
+        if (flags==1 || flags==3) && task_row_at(f32(x),f32(y))>0 { return pointer_result(21,0,0,3); }
         return pointer_result(21,0,0,0);
       }
     }
     return pointer_fields(x,y,mode,flags%2,size_);
   }
+  # Event 115 reads the currently displayed text. Index only the last
+  # queried node, leaving untouched frames free of indexing work.
+  proc pointer_spans(n,marked_) {
+    let slot_ = n+marked_*len(np);
+    if hit_node==slot_ { return hit_count; }
+    if marked_==1 {
+      hit_node = -1;
+      hit_marked_size = md_project(ntext_s[n],ntext_n[n]);
+      if hit_marked_size==0 { return 0; }
+    }
+    var p=link_at[n];
+    let end=p+link_bytes[n];
+    var count=0;
+    while p<end {
+      if end-p<20 || count>=len(hit_ranges)/8 { fail("invalid link index"); }
+      store32(hit_records,count*4,p);
+      if marked_==1 {
+        md_mark_range(ntext_s[n],load32(link_data,p),load32(link_data,p+4));
+        store32(hit_ranges,count*8,md_mark_start);
+        store32(hit_ranges,count*8+4,md_mark_end);
+      } else { copybytes(hit_ranges,count*8,link_data,p,8); }
+      p=p+20+load32(link_data,p+8);
+      count=count+1;
+    }
+    if p!=end { fail("invalid link record"); }
+    hit_node=slot_;
+    hit_count=count;
+    return count;
+  }
+
   proc pointer_hit(key,n,at,trailing) {
     var result=0;
     if n<nodes {
       let s=ntext_s[n];
       let size_=ntext_n[n];
       if key==115 && nrole[n]==5 { result=text_caret(s,size_,at,trailing); }
+      if nrole[n]==2 && trailing==0 && link_bytes[n]>0 {
+        if key==115 && text_edge(s,size_,at)==1 { result=text_span(pointer_spans(n,0),at); }
+        if key==117 && paint_kind[n]!=36 {
+          let count = pointer_spans(n,1);
+          if count>0 && at<hit_marked_size && (md_marked[at]<128 || md_marked[at]>=192) {
+            result=text_span(count,at);
+          }
+        }
+      }
     }
     return result;
   }
@@ -159,5 +163,685 @@
     let result=pointer_hit(key,load32(packet,4),load32(packet,8),load32(packet,12));
     store32(out,0,result);
     write(1,out,0,4);
+    return 0;
+  }
+
+include "rune/markdown/link_hover.kn"
+
+  # Encode a path leaf first. Keys survive sibling insertions. Anonymous
+  # children use the sibling ordinal with a disjoint tag.
+  proc link_path(n) {
+    var child_=n;
+    var used_=0;
+    while child_>0 {
+      let size_=nkey_n[child_];
+      let parent_=np[child_];
+      if used_+4>len(link_path_bytes) { return -1; }
+      if size_>=0 {
+        if used_+4+size_>len(link_path_bytes) { return -1; }
+        store32(out,used_,size_);
+        copybytes(out,used_+4,ar,nkey_s[child_],size_);
+        used_=used_+4+size_;
+      } else {
+        var ordinal_=0;
+        var sibling_=nfirst[parent_];
+        while sibling_!=child_ { ordinal_=ordinal_+1; sibling_=nnext[sibling_]; }
+        store32(out,used_,2147483648+ordinal_);
+        used_=used_+4;
+      }
+      child_=parent_;
+    }
+    return used_;
+  }
+
+  proc link_transition(n,hit_) {
+    if hit_==0 {
+      let gone_=md_link_events(link_hover_index,0,0,0);
+      link_hover_index=0;
+      return gone_;
+    }
+    if n+1==link_hover_node && hit_==link_hover_index { return 0; }
+    let size_=link_path(n);
+    if size_<0 { fail("link path too long"); }
+    let p_=load32(hit_records,(hit_-1)*4);
+    let bytes_=load32(link_data,p_+8);
+    if bytes_>len(link_hover_url) { fail("link destination too long"); }
+    var path_=0;
+    var url_=0;
+    if size_==link_path_size && cmpbytes(out,0,link_path_bytes,0,size_)==0 { path_=1; }
+    if bytes_==link_url_size && cmpbytes(link_data,p_+20,link_hover_url,0,bytes_)==0 { url_=1; }
+    let events_=md_link_events(link_hover_index,hit_,path_,url_);
+    copybytes(link_path_bytes,0,out,0,size_);
+    copybytes(link_hover_url,0,link_data,p_+20,bytes_);
+    link_path_size=size_;
+    link_url_size=bytes_;
+    link_hover_index=hit_;
+    link_hover_node=n+1;
+    return events_;
+  }
+
+  # Event 129 shares the byte-range hit test with clicks. The result
+  # contains a one-based link index and ordered leave and enter bits.
+  proc pointer_link() {
+    let n=load32(packet,4);
+    let marked_=load32(packet,12);
+    var hit_=0;
+    if n<nodes && nrole[n]==2 && marked_<=1 {
+      hit_=pointer_hit(115+2*marked_,n,load32(packet,8),0);
+    }
+    let events_=link_transition(n,hit_);
+    store32(out,0,events_*65536+hit_);
+    write(1,out,0,4);
+    return 0;
+  }
+
+include "rune/markdown/link_key.kn"
+
+  proc link_stops(n) {
+    if n<=0 || n>=nodes || nrole[n]!=2 || link_bytes[n]==0 { return 0; }
+    if task_visible(n)==0 { return 0; }
+    return pointer_spans(n,0);
+  }
+
+  proc task_step(direction_,links_,tasks_,images_) {
+    var n = task_focus;
+    if picture_focus>0 { n=picture_focus; picture_focus=0; }
+    if links_==1 && link_focus_node>0 {
+      n=link_focus_node;
+      link_focus_index=md_link_step(link_stops(n),link_focus_index,direction_);
+      if link_focus_index>0 { return 0; }
+      link_focus_node=0;
+    }
+    if n==0 && direction_<0 { n=nodes; }
+    n = n+direction_;
+    while n>0 && n<nodes {
+      if links_==1 && nrole[n]==2 && link_bytes[n]>0 {
+        let first_=md_link_step(link_stops(n),0,direction_);
+        if first_>0 {
+          link_focus_node=n;
+          link_focus_index=first_;
+          return 0;
+        }
+      }
+      if images_==1 && paint_kind[n]==38 {
+        picture_focus=n;
+        return 0;
+      }
+      if tasks_==1 && paint_kind[n]==18 && task_block[n]>0 {
+        let box_ = nfirst[nfirst[n]];
+        let x = nfx[box_]+nfw[box_]/f32(2);
+        let y = nfy[box_]+nfh[box_]/f32(2);
+        if contains(0,x,y)==1 && unclipped(n,x,y)==1 { return n; }
+      }
+      n = n+direction_;
+    }
+    return 0;
+  }
+
+  # Event 120 asks for one callback against the displayed frame.
+  # 0 cancel, 1 down, 2 up, 3 next, 4 previous, 5 Space, 6 Enter.
+  # Event 130 adds links to the same traversal. The x field selects
+  # whether task rows also participate in the keyboard order.
+  # Event 133 enables image frames. Bits 3 and 4 opt tasks and links in.
+  proc task_event(route_) {
+    var links_=route_;
+    var images_=0;
+    if route_==2 { images_=1; }
+    var mode_ = load32(packet,4);
+    var tasks_=1;
+    if images_==1 {
+      if mode_>=32 { fail("invalid image action"); }
+      tasks_=mode_/8%2;
+      links_=mode_/16;
+      mode_=mode_%8;
+    } else { picture_focus=0; picture_pressed=0; }
+    if mode_>6 { fail("invalid task action"); }
+    if route_==1 {
+      tasks_=load32(packet,8);
+      if tasks_>1 || mode_==1 || mode_==2 { fail("invalid keyboard action"); }
+    }
+    if links_==0 || mode_<=2 { link_focus_node=0; link_focus_index=0; }
+    let old_ring_ = task_ring+picture_ring;
+    var target_ = 0;
+    var handled_ = 0;
+    var picture_hit_=0;
+    if mode_==1 || mode_==2 {
+      let x_=f32(load32(packet,8))/f32(64);
+      let y_=f32(load32(packet,12))/f32(64);
+      var hit_=0;
+      if images_==1 { picture_hit_=picture_at(x_,y_); }
+      if mode_==1 { picture_pressed=picture_hit_; picture_focus=picture_hit_; }
+      if tasks_==1 && picture_hit_==0 { hit_=task_target(x_,y_); }
+      if mode_==1 {
+        task_pressed = hit_;
+        task_focus = hit_;
+        task_ring = 0;
+        if hit_>0 { handled_=1; }
+      } else {
+        if task_pressed>0 { handled_=1; }
+        if hit_==task_pressed { target_=hit_; }
+        task_pressed=0;
+      }
+    } else {
+      task_pressed=0;
+      if mode_==0 { task_focus=0; picture_focus=0; }
+      if mode_==3 { task_focus=task_step(1,links_,tasks_,images_); }
+      if mode_==4 { task_focus=task_step(-1,links_,tasks_,images_); }
+      if mode_==0 || mode_==3 || mode_==4 { task_ring=task_focus; }
+      if mode_==5 { target_=task_focus; }
+      if task_focus>0 { handled_=1; }
+    }
+    var block_ = 0;
+    var offset_ = 0;
+    if target_>0 {
+      block_=task_block[target_];
+      offset_=task_offset[target_];
+      handled_=3;
+      if paint_kind[nfirst[target_]]==21 { handled_=2; }
+    }
+    if link_focus_node>0 {
+      block_=link_focus_node;
+      offset_=link_focus_index;
+      handled_=9;
+      if mode_==5 || mode_==6 { handled_=10; }
+    }
+    if picture_focus>0 {
+      block_=picture_focus;
+      handled_=17+md_picture_activate(mode_,picture_focus,picture_pressed,picture_hit_);
+    }
+    if mode_!=1 { picture_pressed=0; }
+    if mode_<=2 || picture_focus==0 { picture_ring=0; }
+    if mode_==3 || mode_==4 { picture_ring=picture_focus; }
+    if old_ring_!=task_ring+picture_ring { handled_=handled_+4; }
+    pointer_result(handled_,block_,offset_,task_focus);
+    if old_ring_!=task_ring+picture_ring { paint_frame(pane_number(active_row())); }
+    return 0;
+  }
+
+  # Remember the old tree before layout replaces it. A pending press
+  # never transfers to a new frame, even if the same path survives.
+  proc task_snapshot(key) {
+    task_saved=0;
+    task_transition=0;
+    if key==25 || key==26 || (key==134 && load32(packet,4)>0) ||
+       (stream_motion==1 && (key==47 || key==86 || key==106 || key==107)) {
+      task_transition=1;
+    }
+    if task_transition==0 && picture_focus==0 && link_focus_node==0 && (task_focus==0 || task_pressed!=0) { return 0; }
+    if key!=16 && key!=17 && key!=25 && key!=26 && key!=44 && key!=65 &&
+       (key<46 || key>48) && key!=83 && key!=84 && key!=86 && key!=106 &&
+       key!=107 && key!=135 && key!=134 && key!=131 && key!=114 && key!=119 && (key<121 || key>127) { return 0; }
+    task_home=0;
+    task_limit=0;
+    if task_focus>0 && task_pressed==0 {
+      task_home=np[np[task_block[task_focus]]];
+      task_limit=task_home;
+      while nlast[task_limit]>=0 { task_limit=nlast[task_limit]; }
+    }
+    var n=0;
+    while n<nodes {
+      old_item[n]=0;
+      if n>0 {
+        if nfirst[np[n]]==n { old_position[n]=0; }
+        if nnext[n]>0 { old_position[nnext[n]]=old_position[n]+1; }
+      }
+      block_copy(8192+n*2,n*2);
+      if paint_kind[n]==18 {
+        old_item[n]=1;
+        if task_block[n]>0 {
+          old_item[n]=2;
+          old_task_hover[n]=hover_time[n];
+          old_task_kind[n]=paint_kind[nfirst[n]];
+          old_color_time[n]=color_time[n];
+        }
+        old_enter_time[n]=enter_time[n];
+        old_enter_row[n]=enter_row[n];
+      } else {
+        task_cache_at[n]=0;
+        # A plain reply occupies the document slot. Keep the first
+        # block's age there too when switching representations.
+        var source_=n;
+        if margin_kind[n]==15 && nfirst[n]>0 { source_=nfirst[n]; }
+        if plain_reply[n]==1 || source_!=n || (n>0 && margin_kind[np[n]]==15) {
+          old_item[n]=block_kind(source_);
+          old_enter_time[n]=enter_time[source_];
+          block_copy(8192+n*2,source_*2);
+        }
+      }
+      old_block_end[n]=0;
+      old_first_block[n]=0;
+      if n>0 && task_transition==1 && old_item[n]>0 {
+        let top_=margin_kind[np[n]]==15;
+        if top_ && nfirst[np[n]]==n { old_first_block[n]=1; }
+        if (top_ && (nrole[n]==2 || old_item[n]>=4)) || plain_reply[n]==1 || paint_kind[n]==18 {
+          if task_visible(n)==1 {
+            var last_=n;
+            while nlast[last_]>=0 { last_=nlast[last_]; }
+            old_block_end[n]=last_;
+          }
+        }
+      }
+      task_parent[n]=-1;
+      task_scope[n]=0;
+      n=n+1;
+    }
+    n=task_focus;
+    while n>0 { task_scope[n]=n; n=np[n]; }
+    var used_=0;
+    n=1;
+    # An ordinary item can become a checkbox at the same path.
+    while n<nodes {
+      if n==picture_focus || n==link_focus_node || (paint_kind[n]==18 && n>=task_home && n<=task_limit) ||
+         (task_transition==1 && (old_item[n]>0 || exit_head[n]>0)) {
+        if task_block[n]==0 { task_cache_at[n]=0; }
+        var i=n;
+        while i>0 && task_parent[i]<0 {
+          task_parent[i]=np[i];
+          let size_=nkey_n[i];
+          task_key_size[i]=size_;
+          if size_>=0 {
+            if used_+size_>len(task_keys) { return 0; }
+            task_key_at[i]=used_;
+            copybytes(task_keys,used_,ar,nkey_s[i],size_);
+            used_=used_+size_;
+          } else {
+            var child_=nfirst[np[i]];
+            var pos_=0;
+            while child_!=i { child_=nnext[child_]; pos_=pos_+1; }
+            task_key_at[i]=pos_;
+          }
+          i=np[i];
+        }
+      }
+      n=n+1;
+    }
+    task_saved=nodes;
+    return 0;
+  }
+
+  proc task_child_at(i) {
+    let p=task_match[task_parent[i]];
+    if p<0 { return -1; }
+    let size_=task_key_size[i];
+    let at_=task_key_at[i];
+    # Reflow usually keeps the same slots. Validate the entire path
+    # before reusing a slot, then search siblings only on a miss.
+    if size_>=0 && i<nodes && np[i]==p && nkey_n[i]==size_ &&
+       cmpbytes(task_keys,at_,ar,nkey_s[i],size_)==0 { return i; }
+    var n=nfirst[p];
+    var pos_=0;
+    while n>=0 {
+      if size_==nkey_n[n] {
+        if size_<0 {
+          if pos_==at_ { return n; }
+        } else {
+          if cmpbytes(task_keys,at_,ar,nkey_s[n],size_)==0 { return n; }
+        }
+      }
+      n=nnext[n];
+      pos_=pos_+1;
+    }
+    return -1;
+  }
+
+  # Attach the old drawing to the deepest surviving path, inside
+  # its original clip. It never enters the new tree or the tab order.
+  proc task_depart(i) {
+    var j=i;
+    while j>0 && task_match[j]<0 { j=task_parent[j]; }
+    if j<=0 || exit_count>=1024 { return 0; }
+    let anchor_=task_match[j];
+    copybytes(exit_paint,140*exit_count,task_cache,task_cache_at[i]-1,140);
+    return exit_link(anchor_,0);
+  }
+
+  # Resolve the old block before its ordinal can be reused. A whole
+  # removed container owns its children. Discard detached reply paths.
+  proc block_depart(i) {
+    let anchor_=task_match[task_parent[i]];
+    if anchor_<=0 || exit_count>=1024 { return 0; }
+    let match_=task_match[i];
+    var kind_=0;
+    if match_>0 {
+      kind_=block_kind(match_);
+      if nrole[match_]==2 && ntext_n[match_]==0 { kind_=0; }
+    } else {
+      if old_first_block[i]==1 && plain_reply[anchor_]==1 { kind_=3; }
+    }
+    if md_block_removed(old_item[i],kind_)==0 { return 0; }
+    let span_=old_block_end[i]-i+1;
+    if exit_nodes+span_>4096 { return 0; }
+    var source_=i;
+    if old_item[i]==4 && old_block_end[i]>i && old_block_end[i+1]==old_block_end[i] && old_enter_time[i]==0 {
+      source_=i+1;
+    }
+    let at_=24576+(exit_count+1)*2;
+    md_block_state[at_]=f32(1);
+    md_block_state[at_+1]=f32(0);
+    if old_enter_time[source_]>0 && (old_item[source_]!=2 || old_enter_row[source_]==1) {
+      md_block_sample(8192+source_*2,old_enter_time[source_]-1,1);
+      md_block_state[at_]=md_block_value[0];
+      md_block_state[at_+1]=md_block_value[1];
+      if md_block_opacity(at_,0,0)==0 { return 0; }
+    }
+    exit_link(anchor_,0);
+    exit_nodes=exit_nodes+span_;
+    exit_kind[exit_count]=old_item[i];
+    exit_position[exit_count]=old_position[i];
+    exit_serial=exit_serial%2147483647+1;
+    exit_id[exit_count]=exit_serial;
+    exit_first[exit_count]=i;
+    exit_last[exit_count]=old_block_end[i];
+    return 1;
+  }
+
+include "rune/markdown/block_entry.kn"
+
+  # A new row fades as one layer. A new control on an existing item
+  # leaves its label alone. Children share a new parent's group.
+  proc task_entries() {
+    enter_count=0;
+    color_count=0;
+    color_bank=65536-color_bank;
+    # A smaller frame can leave old slots outside this tree. Clear
+    # those timers before a later layout reuses the node numbers.
+    while enter_limit>nodes {
+      enter_limit=enter_limit-1;
+      enter_time[enter_limit]=0;
+      color_time[enter_limit]=0;
+    }
+    enter_limit=nodes;
+    var n=1;
+    var end_=0;
+    while n<nodes {
+      let old_=old_at[n];
+      enter_time[n]=0;
+      md_block_state[n*2]=f32(0);
+      md_block_state[n*2+1]=f32(0);
+      enter_row[n]=0;
+      color_time[n]=0;
+      if task_saved>0 && task_transition==1 && n>end_ {
+        let top_=margin_kind[np[n]]==15;
+        var prior_=old_;
+        if top_ && nfirst[np[n]]==n { prior_=old_at[np[n]]; }
+        let prose_=plain_reply[n]==1 || (top_ && nrole[n]==2 && margin_kind[n]>=1 && margin_kind[n]<=5);
+        let container_=top_ && block_kind(n)>=4;
+        let item_=paint_kind[n]==18 && task_block[n]==0;
+        if prose_ || container_ || item_ {
+          let kind_=block_kind(n);
+          var before_=0;
+          var age_=0;
+          if prior_>0 {
+            before_=old_item[prior_];
+            age_=old_enter_time[prior_];
+            if before_==2 && old_enter_row[prior_]==0 { age_=0; }
+          }
+          enter_time[n]=md_block_entry(kind_,nkids[n],before_,age_);
+          if age_>0 { block_copy(n*2,8192+prior_*2); }
+          if block_returning[n]==1 {
+            enter_time[n]=1;
+            block_copy(n*2,16384+n*2);
+            if block_alpha(n)<0 { enter_time[n]=0; }
+          }
+          if enter_time[n]>0 {
+            enter_row[n]=1;
+            enter_count=enter_count+1;
+            end_=n;
+            while nlast[end_]>=0 { end_=nlast[end_]; }
+          }
+        }
+      }
+      if task_saved>0 && task_transition==1 && n>end_ && paint_kind[n]==18 &&
+         task_block[n]>0 && task_visible(nfirst[nfirst[n]])==1 {
+        if old_>0 && old_item[old_]==2 {
+          enter_time[n]=old_enter_time[old_];
+          enter_row[n]=old_enter_row[old_];
+          color_from[n]=0;
+          let mark_at_=color_bank/16*9+n*9;
+          let mark_old_=(65536-color_bank)/16*9+old_*9;
+          if old_color_time[old_]>0 {
+            var lane_=0;
+            while lane_<16 {
+              color_initial[color_bank+n*16+lane_]=color_initial[65536-color_bank+old_*16+lane_];
+              lane_=lane_+1;
+            }
+            color_time[n]=old_color_time[old_];
+            lane_=0;
+            while lane_<9 {
+              md_mark_lanes[mark_at_+lane_]=md_mark_lanes[mark_old_+lane_];
+              lane_=lane_+1;
+            }
+          }
+          if old_task_kind[old_]!=paint_kind[nfirst[n]] {
+            md_mark_change(mark_at_,mark_old_,old_color_time[old_],old_task_kind[old_],paint_kind[nfirst[n]]);
+            color_from[n]=old_task_kind[old_];
+            color_prior[n]=old_color_time[old_];
+            color_time[n]=1;
+          }
+          if color_time[n]>0 { color_count=color_count+1; }
+        } else {
+          enter_time[n]=1;
+          if old_==0 { enter_row[n]=1; }
+        }
+        if enter_time[n]>0 {
+          enter_count=enter_count+1;
+          if enter_row[n]==1 {
+            end_=n;
+            while nlast[end_]>=0 { end_=nlast[end_]; }
+          }
+        }
+      }
+      n=n+1;
+    }
+    return 0;
+  }
+
+  # Rune rescues focus inside the nearest surviving container. In
+  # old tree order prefer the next stop, then the previous, then the
+  # container itself. New paths cannot take over a vanished task.
+  proc task_rebind() {
+    var best_=0;
+    var scope_=-1;
+    var rank_=0;
+    task_match[0]=0;
+    var i=1;
+    if task_transition==1 {
+      while i<nodes {
+        old_at[i]=0;
+        block_returning[i]=0;
+        if nfirst[np[i]]==i { block_position[i]=0; }
+        if nnext[i]>0 { block_position[nnext[i]]=block_position[i]+1; }
+        i=i+1;
+      }
+      i=1;
+    }
+    while i<task_saved {
+      if task_parent[i]>=0 {
+        let n=task_child_at(i);
+        task_match[i]=n;
+        if n>0 && old_item[i]>0 { old_at[n]=i; }
+        if task_scope[i]==0 { task_scope[i]=task_scope[task_parent[i]]; }
+        var alive_=0;
+        if n>0 && paint_kind[n]==18 && task_block[n]>0 { alive_=1; }
+        if alive_==1 { task_cache_at[i]=0; }
+        if alive_==1 && i>=task_home && i<=task_limit && rank_<3 {
+          if i==task_focus { best_=n; rank_=3; }
+          else {
+            let home_=task_scope[i];
+            var order_=1;
+            if i>task_focus { order_=2; }
+            if home_==i { order_=0; }
+            if home_>scope_ || (home_==scope_ && (order_>rank_ || (order_==1 && rank_==1))) {
+              scope_=home_;
+              rank_=order_;
+              best_=n;
+            }
+          }
+        }
+      }
+      i=i+1;
+    }
+    picture_pressed=0;
+    if picture_focus>0 {
+      var match_=0;
+      if picture_focus<task_saved && task_parent[picture_focus]>=0 {
+        match_=task_match[picture_focus];
+      }
+      picture_focus=0;
+      if match_>0 && paint_kind[match_]==38 { picture_focus=match_; }
+      if picture_ring>0 { picture_ring=picture_focus; }
+    }
+    if link_focus_node>0 {
+      var replacement_=0;
+      if link_focus_node<task_saved && task_parent[link_focus_node]>=0 {
+        let matched_=task_match[link_focus_node];
+        let remaining_=link_stops(matched_);
+        if remaining_>0 {
+          replacement_=matched_;
+          if link_focus_index>remaining_ { link_focus_index=1; }
+        }
+      }
+      link_focus_node=replacement_;
+      if replacement_==0 { link_focus_index=0; }
+    }
+    if exit_count>0 { exit_advance(1,0); }
+    if task_transition==1 {
+      i=1;
+      while i<task_saved {
+        if task_cache_at[i]>0 && task_parent[i]>=0 { task_depart(i); }
+        i=i+1;
+      }
+      i=1;
+      var covered_=0;
+      while i<task_saved {
+        if i>covered_ && old_block_end[i]>0 && task_parent[i]>=0 {
+          if block_depart(i)==1 { covered_=old_block_end[i]; }
+        }
+        i=i+1;
+      }
+    }
+    if enter_count>0 || color_count>0 || task_transition==1 { task_entries(); }
+    task_saved=0;
+    task_pressed=0;
+    task_focus=best_;
+    if task_ring!=0 { task_ring=best_; }
+    return 0;
+  }
+
+  # Event 152 forwards a Wayland record unchanged. Convert 24.8 coordinates
+  # at the same boundary as the managed hit test, preserving subpixels.
+  proc display_action(key_,mods_,x_,y_) {
+    store32(packet,0,key_); store32(packet,4,mods_);
+    store32(packet,8,x_); store32(packet,12,y_);
+    return 1;
+  }
+
+  proc display_move(sym_) {
+    if sym_==65361 { return 0; }
+    if sym_==65363 { return 1; }
+    if sym_==65362 { return 2; }
+    if sym_==65364 { return 3; }
+    if sym_==65360 { return 4; }
+    if sym_==65367 { return 5; }
+    if sym_==65288 { return 6; }
+    if sym_==65535 { return 7; }
+    return -1;
+  }
+
+  proc display_text(ch_,key_,mods_) {
+    if ch_<32 || (ch_>=127 && ch_<160) || ch_>1114111 ||
+       (ch_>=55296 && ch_<=57343) { return 0; }
+    var size_=1;
+    var prefix_=0;
+    if ch_>=128 { size_=2; prefix_=192; }
+    if ch_>=2048 { size_=3; prefix_=224; }
+    if ch_>=65536 { size_=4; prefix_=240; }
+    if size_>len(rf)-base_ap { return 0; }
+    var v_=ch_;
+    var i_=size_-1;
+    while i_>0 {
+      drafts[i_]=128+bit(v_,63);
+      v_=v_/64;
+      i_=i_-1;
+    }
+    drafts[0]=prefix_+v_;
+    store32(packet,16,size_);
+    return display_action(key_,mods_,0,0);
+  }
+
+  proc display_key(sym_,ch_,mask_) {
+    if bit(mask_,72)!=0 { return 0; }
+    let shift_=bit(mask_,1);
+    let move_=display_move(sym_);
+    if bit(mask_,4)!=0 {
+      if move_>=0 && move_!=2 && move_!=3 { return display_action(move_,10+shift_,0,0); }
+      if sym_==97 { return display_text(97,11,2); }
+      if sym_==122 || sym_==90 { return display_text(122,11,2+shift_); }
+      return 0;
+    }
+    if move_>=0 { return display_action(move_,shift_,0,0); }
+    if sym_==65293 && shift_!=0 { return display_action(15,1,0,0); }
+    return display_text(ch_,12,0);
+  }
+
+  proc display_input() {
+    let kind_=load32(out,16);
+    let a_=load32(out,0);
+    let b_=load32(out,4);
+    let val_=load32(out,12);
+    store32(packet,16,0);
+    if kind_==13 { return display_key(a_,b_,load32(out,8)); }
+    if kind_==14 || kind_==15 { return 0; }
+    if kind_<1 || kind_>11 { fail("invalid display event"); }
+    if kind_==1 {
+      if a_<320 || b_<240 || a_>16384 || b_>16384 { return 0; }
+      return display_action(16,0,a_,b_);
+    }
+    let x_=pointer_signed(a_);
+    let y_=pointer_signed(b_);
+    let px_=x_/256;
+    let py_=y_/256;
+    if drag_axis!=0 {
+      if kind_==7 { return display_action(24,0,0,0); }
+      if kind_==6 || (kind_==9 && val_==272) {
+        if px_< -65536 || py_< -65536 || px_>65536 || py_>65536 {
+          return display_action(24,0,0,0);
+        }
+        var move_=22;
+        if kind_==9 { move_=23; }
+        return display_action(move_,0,bit(px_,4294967295),bit(py_,4294967295));
+      }
+      return 0;
+    }
+    if x_<0 || y_<0 || px_>=16384 || py_>=16384 { return 0; }
+    if kind_==8 && val_==272 {
+      if pointer_axis(f64(x_)/f64(4),f64(y_)/f64(4))!=0 { return display_action(21,1,px_,py_); }
+      let hit_=pick(f32(x_)/f32(256),f32(y_)/f32(256));
+      if hit_>=0 && nrole[hit_]==5 && focus_pane[hit_]>0 {
+        let offset_=prompt_scroll[viewport_slot(hit_)];
+        return display_action(38,offset_,pointer_units(f64(x_)/f64(4)),pointer_units(f64(y_)/f64(4)));
+      }
+      return display_action(13,0,px_,py_);
+    }
+    if val_!=0 && kind_==11 {
+      let delta_= -pointer_signed(val_)*12;
+      if delta_< -2147483648 || delta_>2147483647 { return 0; }
+      return display_action(119,bit(delta_,4294967295),pointer_units(f64(x_)/f64(4)),pointer_units(f64(y_)/f64(4)));
+    }
+    if val_!=0 && kind_==10 {
+      let hit_=pick(f32(x_)/f32(256),f32(y_)/f32(256));
+      var up_=0;
+      if pointer_signed(val_)<0 { up_=1; }
+      if hit_>=0 && nrole[hit_]==5 && focus_pane[hit_]>0 && np[hit_]>=0 {
+        let pane_=viewport_slot(hit_);
+        let limit_=snap(nch[hit_])-lesser(snap(nfh[hit_]),snap(nfh[np[hit_]]));
+        if limit_>0 {
+          prompt_scroll[pane_]=lesser(limit_,greater(0,prompt_scroll[pane_]+(1-2*up_)*3072));
+          prompt_manual[pane_]=1;
+          return 1;
+        }
+      }
+      return display_action(17,up_,px_,py_);
+    }
     return 0;
   }

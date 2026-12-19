@@ -1,0 +1,242 @@
+  # The durable private claim precedes thread creation. If either reply
+  # is lost, startup resolves the same token without dispatching a prompt.
+  proc bp_line(n_) {
+    out[n_]=10;
+    if nav_send(psave_tx,n_+1)==0 { return 0; }
+    return psave_read_line();
+  }
+
+  proc bp_claim(opening_) {
+    bp_slot=bitcast_i64(load64(bp_view,0));
+    var n_=put(out,0,"pending-view3");
+    var expected_=psave_rev;
+    if opening_==0 {
+      if psave_rev>=9223372036854775806 { return 0; }
+      expected_=psave_rev+1;
+      n_=putnum(out,put(out,0,"claim-view3 "),psave_rev);
+      n_=putnum(out,put(out,n_," "),bp_slot);
+      n_=putnum(out,put(out,n_," "),bp_owner);
+      n_=putnum(out,put(out,n_," "),bp_parent);
+      if bp_files==1 { out[n_]=32; copybytes(out,n_+1,bp_digest,0,64); n_=n_+65; }
+    }
+    if bp_line(n_)==0 { return 0; }
+    if opening_==1 {
+      if psave_used>8 && is(psave_line,8,"project ") { return pj_pending(); }
+      let end_=put(out,putnum(out,put(out,0,"none "),psave_rev)," 0");
+      if psave_used==end_ && cmpbytes(psave_line,0,out,0,end_)==0 { return 2; }
+    }
+    var state_=1;
+    var at_=put(out,putnum(out,put(out,0,"claimed "),expected_)," ");
+    if opening_==1 && psave_rev>=2 && psave_used>8 && is(psave_line,8,"cleanup ") {
+      at_=put(out,putnum(out,put(out,0,"cleanup "),psave_rev-1)," ");
+      state_=3;
+    }
+    if psave_used<at_ || cmpbytes(psave_line,0,out,0,at_)!=0 { return 0; }
+    var files_=0;
+    if psave_used==at_+97 && psave_line[at_+32]==32 { files_=1; }
+    else { if psave_used!=at_+32 || state_==3 { return 0; } }
+    if opening_==0 && (files_!=bp_files || (files_==1 && cmpbytes(psave_line,at_+33,bp_digest,0,64)!=0)) { return 0; }
+    var i_=0;
+    while i_<32+64*files_ {
+      var off_=i_;
+      if i_>=32 { off_=i_+1; }
+      let c_=psave_line[at_+off_];
+      if (c_<48 || c_>57) && (c_<97 || c_>102) { return 0; }
+      if i_<32 { bp_token[i_]=c_; } else { bp_digest[i_-32]=c_; }
+      i_=i_+1;
+    }
+    bp_files=files_;
+    psave_rev=expected_;
+    return state_;
+  }
+
+  proc bp_receipt(fd_) {
+    var used_=0;
+    while used_<=20 {
+      if psave_wait(fd_,0)!=1 { return 0; }
+      try let n_=read(fd_,out,used_,21-used_) else { return 0; }
+      if n_==0 {
+        if used_<2 || out[used_-1]!=10 { return 0; }
+        try let id_=parse64(out,0,used_-1) else { return 0; }
+        if id_<0 { return 0; }
+        bp_target=id_;
+        return 1;
+      }
+      used_=used_+n_;
+    }
+    return 0;
+  }
+
+  proc bp_store(opening_) {
+    var mode_=5;
+    if opening_==1 { mode_=6; }
+    let n_=nav_spec(mode_);
+    if n_==0 { return 0; }
+    nav_key_size=0;
+    try let pid_=spawn(psave_spec,n_,96,nav_store) else { return 0; }
+    # The writer owns the store lock before receiving a claim. An orphan
+    # waiting behind recovery can only see EOF on its request pipe.
+    var ok_=1;
+    if opening_==0 && (nav_take(nav_store[2],0,1)==0 || out[0]!=82) { ok_=0; }
+    if ok_==1 { ok_=nav_packet(nav_store[1],1); }
+    copybytes(out,0,bp_token,0,32);
+    if ok_==1 { ok_=nav_send(nav_store[1],32); }
+    psave_drop(nav_store[1]);
+    if ok_==1 { ok_=bp_receipt(nav_store[2]); }
+    psave_drop(nav_store[2]);
+    let ended_=window_reap(pid_);
+    if ended_==0 || ok_==0 || (bp_target==0 && opening_==0) { return 0; }
+    return 1;
+  }
+
+  proc pj_resolve() {
+    let n_=nav_spec(9);
+    if n_==0 { return 0; }
+    nav_key_size=0;
+    try let pid_=spawn(psave_spec,n_,96,nav_store) else { return 0; }
+    var ok_=nav_packet(nav_store[1],1);
+    store64(out,0,u64(pj_id));
+    store32(out,8,pj_width);
+    copybytes(out,12,pj_provider,0,pj_width);
+    copybytes(out,12+pj_width,bp_token,0,32);
+    if ok_==1 { ok_=nav_send(nav_store[1],44+pj_width); }
+    psave_drop(nav_store[1]);
+    if ok_==1 { ok_=bp_receipt(nav_store[2]); }
+    psave_drop(nav_store[2]);
+    let ended_=window_reap(pid_);
+    if ended_==0 || ok_==0 || (bp_target!=0 && bp_target!=pj_id) { return 0; }
+    var commit_=0;
+    if bp_target>0 { commit_=1; }
+    if pj_finish(commit_)==0 { return 0; }
+    op=put(out,0,"preview-view"); out[op]=10; op=op+1;
+    if psave_exchange(0)!=bp_length || load64(out,0)!=load64(bp_view,0) { return 0; }
+    var pos_=40;
+    while pos_<bp_length && load32(out,pos_+28)!=bp_slot { pos_=pos_+80; }
+    if pos_>=bp_length { return 0; }
+    if commit_==1 {
+      if bitcast_i64(load64(out,pos_))!=pj_id || load64(out,pos_+8)!=u64(0) ||
+         load64(out,pos_+16)!=u64(0) || load32(out,pos_+24)!=pj_width ||
+         cmpbytes(out,pos_+32,pj_provider,0,pj_width)!=0 { return 0; }
+    } else { if cmpbytes(out,0,bp_view,0,bp_length)!=0 { return 0; } }
+    copybytes(bp_view,0,out,0,bp_length);
+    return 1;
+  }
+
+  proc bp_transfer(mode_) {
+    copybytes(out,0,bp_digest,0,64);
+    copybytes(out,64,bp_token,0,32);
+    var claim_=psave_rev;
+    if mode_==7 { claim_=claim_-1; }
+    store64(out,96,u64(claim_));
+    let n_=af_call(0,mode_,0,0,104);
+    if mode_==7 { if n_==1 { return 1; } return 0; }
+    if n_<76 || (bp_files==0 && load32(out,0)!=0) || (bp_files==1 && load32(out,0)<1) || load32(out,0)>100 || load32(out,8)!=0 { return 0; }
+    return 1;
+  }
+
+  proc bp_finish(p_) {
+    out[p_]=32;
+    copybytes(out,p_+1,bp_token,0,32);
+    var n_=p_+33;
+    if bp_target>0 && bp_files==1 { out[n_]=32; copybytes(out,n_+1,bp_digest,0,64); n_=n_+65; }
+    if bp_line(n_)==0 { return 0; }
+    let prefix_=put(out,putnum(out,put(out,0,"ok "),psave_rev+1)," ");
+    if psave_used<=prefix_ || cmpbytes(out,0,psave_line,0,prefix_)!=0 { return 0; }
+    let count_=psave_number(prefix_,psave_used);
+    if count_<0 || count_>68 { return 0; }
+    psave_rev=psave_rev+1;
+    return 1;
+  }
+
+  proc bp_retire() {
+    if bp_transfer(7)==0 { return 0; }
+    let n_=putnum(out,put(out,0,"retire-view3 "),psave_rev);
+    return bp_finish(n_);
+  }
+
+  proc bp_bind() {
+    if bp_files==0 { var i_=0; while i_<64 { bp_digest[i_]=0; i_=i_+1; } }
+    if bp_target>0 && bp_transfer(6)==0 { return 0; }
+    var p_=putnum(out,put(out,0,"abort-view3 "),psave_rev);
+    if bp_target>0 {
+      p_=putnum(out,put(out,0,"bind-view3 "),psave_rev);
+      p_=putnum(out,put(out,p_," "),bp_slot);
+      p_=putnum(out,put(out,p_," "),bp_owner);
+      p_=putnum(out,put(out,p_," "),bp_parent);
+      p_=putnum(out,put(out,p_," "),bp_target);
+    }
+    if bp_finish(p_)==0 { return 0; }
+    if bp_target>0 && bp_files==1 { return bp_retire(); }
+    return 1;
+  }
+
+  proc bp_resolve() {
+    if bp_version!=3 { return 1; }
+    let state_=bp_claim(1);
+    if state_==2 { return 1; }
+    if state_==4 { return pj_resolve(); }
+    if state_!=1 && state_!=3 { return 0; }
+    var pos_=40;
+    while pos_<bp_length && load32(bp_view,pos_+28)!=bp_slot { pos_=pos_+80; }
+    if pos_>=bp_length { return 0; }
+    bp_order=1+(pos_-40)/80;
+    bp_target=bitcast_i64(load64(bp_view,pos_+8));
+    bp_owner=bitcast_i64(load64(bp_view,pos_));
+    bp_parent=bitcast_i64(load64(bp_view,pos_+16));
+    if state_==3 {
+      if bp_target<1 { return 0; }
+      return bp_retire();
+    }
+    if bp_target!=0 || bp_store(1)==0 { return 0; }
+    let observed_=bp_target;
+    if observed_>0 && (bp_store(0)==0 || bp_target!=observed_) { return 0; }
+    if bp_bind()==0 { return 0; }
+    op=put(out,0,"preview-view"); out[op]=10; op=op+1;
+    if psave_exchange(0)!=bp_length || bitcast_i64(load64(out,pos_+8))!=bp_target { return 0; }
+    copybytes(bp_view,0,out,0,bp_length);
+    return 1;
+  }
+
+  proc bp_content(r_) {
+    let c_=draft_cell(r_);
+    let size_=cb[c_];
+    if size_==0 || size_>131072 { return 0; }
+    copybytes(gb_text,0,ar,ca[c_],size_);
+    var pos_=0;
+    while pos_<size_ {
+      let ch_=gb_scalar(pos_);
+      if !((ch_>=9 && ch_<=13) || ch_==32 || ch_==133 || ch_==160 || ch_==5760 ||
+           (ch_>=8192 && ch_<=8202) || ch_==8232 || ch_==8233 || ch_==8239 ||
+           ch_==8287 || ch_==12288) { return 1; }
+      pos_=pos_+gb_size(ch_);
+    }
+    return 0;
+  }
+
+  proc bp_promote(r_) {
+    if bp_version!=3 || nav_uncertain!=0 || psave_failed!=0 || im_ticket!=0 ||
+       ds_pid!=0 || pane_thread(r_)>0 || dq_modal!=0 { return 0; }
+    pane_text(r_,put(name,0,"provider"));
+    if cell_n<1 || cell_n>16 { return 0; }
+    copybytes(path,0,ar,cell_s,cell_n);
+    if ds_program[ds_profile(cell_n)]==0 { return 0; }
+    if active_row()!=r_ {
+      ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=pane_number(r_);
+      refresh(); psave_changed();
+    }
+    if psave_flush()==0 { psave_warn(); return 0; }
+    if bp_pack()==0 { return 0; }
+    bp_owner=editor_project(r_); bp_parent=editor_parent(r_);
+    try let now_=monotonic() else { return 0; }
+    psave_deadline=now_+15000000000;
+    bp_order=r_+1; bp_files=0;
+    if af_count[r_]>0 { bp_files=1; copybytes(bp_digest,0,af_digest,64*r_,64); }
+    if bp_claim(0)!=1 || bp_store(0)==0 || bp_bind()==0 {
+      psave_warn(); nav_uncertain=1; return 0;
+    }
+    psave_deadline=0;
+    let c_=cell_at(st_panes,r_,column(st_panes,put(name,0,"thread")));
+    ck[c_]=0; ca[c_]=bp_target; cb[c_]=0;
+    if nav_replace(4)==0 || pane_thread(r_)!=bp_target { nav_uncertain=1; return 0; }
+    return 1;
+  }

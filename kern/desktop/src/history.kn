@@ -34,11 +34,42 @@
     return 0;
   }
 
+  # Detached history needs a row height but no individual cell rectangles.
+  # Use Rune's estimate only where the line count is exact. Other rows
+  # retain their shaped heights for scroll anchoring.
+  proc history_table_row(row_) {
+    if mixed_table_font()==1 { return 0; }
+    var cell = nfirst[row_];
+    var lines = f32(1);
+    while cell >= 0 {
+      let text_ = nfirst[cell];
+      let s = ntext_s[text_];
+      let n = ntext_n[text_];
+      if table_measure[row_] == 0 || nmaxc[text_] > nfw[text_] {
+        if table_word(s,n) == 0 { return 0; }
+      }
+      let pad_ = npl[cell]+npr[cell];
+      let count = md_cell_lines(s,n,nfw[cell],nw[cell],pad_,table_size,0);
+      # Unicode separators and bare CR need the full line breaker.
+      if count != f32(hard_lines(s,n)) { return 0; }
+      lines = fmax(lines,count);
+      cell = nnext[cell];
+    }
+    # The estimate counts exact hard lines here. Snap after multiplying.
+    let first_ = nfirst[row_];
+    let total_ = table_text_height(i64(lines));
+    nch[row_] = md_row_estimate(f32(1),total_,npt[first_],0,1,f32(0))-ngap[np[row_]];
+    return 1;
+  }
+
   # Use the same bubble and float sizing passes on one detached row.
   # Rewind its nodes and labels before measuring the next one.
   proc measure_message(i, ps, pn, width_: f32) {
     let start = nodes;
     let saved = ap;
+    let saved_links = link_used;
+    let saved_titles = picture_title_used;
+    let saved_cells = vt_used;
     prose_nodes = len(np) - nodes - 128;
     prose_bytes = len(rf) - ap - 65536;
     cur = -1;
@@ -58,12 +89,19 @@
     }
     n = nodes - 1;
     while n >= start {
-      content_h(n);
+      if paint_kind[n] >= 27 && paint_kind[n] <= 29 {
+        let row_ = np[np[n]];
+        if n == nlast[nlast[row_]] && history_table_row(row_) == 1 { n = row_; }
+        else { content_h(n); }
+      } else { content_h(n); }
       n = n - 1;
     }
     history_height[i] = snap(nch[start]);
     nodes = start;
     ap = saved;
+    link_used = saved_links;
+    picture_title_used = saved_titles;
+    vt_used = saved_cells;
     return 0;
   }
 

@@ -1,0 +1,138 @@
+  words table_extra:f32[4096];
+  # Zero disables rules. Otherwise store packed RGBA plus one.
+  var table_rule;
+  # Row divider, header divider, header fill and header text.
+  # Zero inherits. Packed RGBA plus one preserves transparent overrides.
+  words table_colors[4];
+  # Negative removes the border, zero inherits, positive is RGBA plus one.
+  var table_outline;
+  # An active frame stores both colors as packed RGBA plus one.
+  # Only the effective inset changes measured row heights.
+  var table_frame_fill;
+  var table_frame_ring;
+  var table_frame_pad:f32;
+  # Body fill is packed RGBA plus one. Zero disables the card.
+  var table_body_fill;
+  var table_body_radius:f32;
+  var table_shadow_count;
+  # Up to eight records of x, y, blur, spread, RGBA and inset.
+  words table_shadows[48];
+  var table_min_column:f32;
+  var table_size:f32;
+  var table_weight:f32;
+  var table_leading:f32;
+  var table_tracking:f32;
+  words pending_table_colors[4];
+  buf vt_top[4096];
+  var table_fade64;
+  var code_fade:f32;
+  var table_text_milli;
+  var prose_style;
+  var prose_width:f32;
+  var prose_center;
+  var document_root;
+  words table_document[4096];
+  words table_indent:f32[4096];
+  # Only moved tables need remembered offsets. Match the exact keyed path.
+  buf wide_paths[131072];
+  buf wide_path[512];
+  words wide_sizes[256];
+  words wide_offsets[256];
+  var wide_next;
+  words wide_left[4096];
+  words wide_max[4096];
+  var table_hover;
+  var hover_x;
+  var hover_y;
+  var hover_present;
+  words hover_time[4096];
+  buf vt_bottom[4096];
+  # Body x,y followed by header x,y. Keep the binary32 words for handover.
+  words table_pad_bits[4];
+  words table_pad_next[4];
+  words table_pad:f32[4];
+  var stream_tables;
+  var stream_motion;
+  var preview_tables;
+  # Selection belongs to the row, since several tables can share a pass.
+  buf table_measure[4096];
+
+  # Compact body cells live for the frame. Row data uses the first cell.
+  var vt_used;
+  var vt_reserved;
+  words vt_base[4096];
+  words vt_count[4096];
+  words vt_first[4096];
+  words vt_start[65536];
+  words vt_len[65536];
+  words vt_link[65536];
+  words vt_bytes[65536];
+  buf vt_selected[65536];
+  words vt_end:f32[65536];
+
+  buf md_marks[128];
+  buf reading_dir[4096];
+  buf vt_dir[65536];
+  var table_strong;
+  var inline_dir;
+
+  # Scrollbar clocks follow the same keyed slots as horizontal offsets.
+  var bar_thumb;
+  var bar_hot;
+  var bar_grip;
+  var bar_press_x;
+  var bar_origin:f32;
+  words bar_hold[256];
+  words bar_age[256];
+  words bar_elapsed[256];
+  buf bar_target[256];
+  words bar_start:f32[256];
+  words bar_opacity:f32[256];
+  words bar_tint:f32[256];
+  words bar_speed:f32[256];
+  buf bar_seen[256];
+
+  # Four fixed lanes per table for viewport, frame and thumb geometry.
+  # Alternate two banks on rebuild so node renumbering cannot overwrite
+  # the previous layout. Each row uses two lanes and each cell one.
+  # Every row has at least one cell with its own text child.
+  words glide_first[256];
+  words glide_origin[256];
+  words glide_end[256];
+  words glide_row[4096];
+  var glide_next;
+  var glide_bank;
+  buf live_table[4096];
+  buf glide_known[256];
+  words glide_view[256];
+  words glide_slot[4096];
+  words glide_limit[256];
+  words glide_time[256];
+  buf glide_cut[256];
+  words glide_span[256];
+  words glide_columns[256];
+  words glide_value:f32[9216];
+  words glide_goal:f32[9216];
+  words glide_speed:f32[9216];
+  words glide_error:f32[9216];
+  var glide_dirty;
+  var glide_pending;
+  var glide_frame;
+  buf glide_outside[9216];
+  var table_growth;
+  var windowed_cards;
+  var windowed_rows;
+  # A live table keeps its measured interval across appends and pool reuse.
+  words known_from[256];
+  words known_to[256];
+  words known_count[256];
+  buf vt_estimated[65536];
+  buf row_burst[256];
+  var row_fill_pending;
+  words grow_h:f64[256];
+  words grow_target:f32[256];
+  words grow_v:f32[256];
+  words grow_mask:f32[256];
+  words grow_age:f32[256];
+  buf growth_dirty[4];
+  var growth_rebuilt;

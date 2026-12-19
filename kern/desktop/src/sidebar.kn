@@ -141,6 +141,7 @@
     shrink(cur);
     min_w0(cur);
     text_at(1, text_s(st_threads, r, tc), text_n(st_threads, r, tc));
+    mixed_label_node[made] = 1;
     min_w0(made);
     shrink(made);
     truncate(made);
@@ -186,6 +187,7 @@
     gap(cur, 6);
     order_buttons();
     scroll(put(ar, ap, "project-list"));
+    rail_list=cur;
     gap(cur, 2);
     let idc = column(st_projects, put(name, 0, "id"));
     let pc = column(st_threads, put(name, 0, "project"));

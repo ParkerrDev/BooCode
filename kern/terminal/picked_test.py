@@ -123,6 +123,48 @@ def roots(root):
     print("picked: first registered folder, thread override, moved project and foreign scope")
 
 
+def offline(root):
+    # No Python adapter or provider tools in the installed directory.
+    tools = root / "offline"
+    app = tools / ".build"
+    app.mkdir(parents=True)
+    for name in ("viewer", "terminal", "store", "session", "projects", "rewind", "statistics", "picker"):
+        (app / name).symlink_to(d.BIN / name)
+    folder = tools / "project"
+    folder.mkdir()
+    source = folder / "note.txt"
+    source.write_bytes(b"file bytes")
+    store = tools / "workspace"
+    private = tools / "drafts"
+    edit = ("--edit", "drafts", "--slot", "16")
+    with window(tools, *edit, "--new-workspace", store, native=True) as w:
+        w.screen(marker=b"Enter review")
+        w.screen(os.fsencode(folder)+ENTER, marker=b"Enter create")
+        assert not private.exists() and not store.exists()
+        w.screen(ENTER, marker=b"Slot 16")
+        w.screen("private 猫".encode()+OPEN, marker=b"Attach file")
+        attach(w, source.name)
+        w.finish(0, QUIT)
+    selected = copies(store, private, slot=16, thread=1)
+    assert saved(private, store, 16)[1][-1] == "private 猫"
+    assert decode(selected.read_bytes()).rows[0][6] == b"file bytes"
+    source.unlink()
+    with window(tools, *edit, "workspace", native=True) as w:
+        w.screen(marker="private 猫".encode())
+        w.screen(OPEN, marker=b"note.txt")
+        w.screen(REMOVE, marker=b"Enter remove")
+        w.screen(ENTER, marker=b"Attachment removed")
+        w.finish(0, QUIT)
+    assert not selected.exists()
+    alias = tools / "alias"
+    alias.symlink_to(store)
+    for bad in ("workspace/inside", "alias/inside", "alias", "project/../workspace"):
+        with window(tools, "--edit", bad, store, native=True) as w:
+            assert w.child.wait(timeout=5) == 2 and b"Cannot edit" in w.child.stderr.read()
+    assert not (store / "inside").exists()
+    print("native offline editor: workspace creation, draft, attachment, reopen, removal and private path checks")
+
+
 def editing(root):
     store, private = d.fixture(root, "editing")
     folder = root / "editing-project"
@@ -375,6 +417,7 @@ def main(work):
     setup_cli(root)
     if sys.argv[2:] == ["--measure"]:
         return measure(root)
+    offline(root)
     roots(root)
     transactions(root)
     limits(root)

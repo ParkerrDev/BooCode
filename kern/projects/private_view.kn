@@ -1,0 +1,103 @@
+  # Resolve the existing directory or its parent before requesting an ID.
+  # A missing leaf is created later by the private session worker.
+  proc recovery_location(n,initializing) {
+    try meta(local_path,n,0,info) else {
+      if errno()!=2 { fail("Cannot inspect the private directory."); }
+      var at=n;
+      while at>0 && local_path[at-1]!=47 { at=at-1; }
+      if n-at>255 { fail("Invalid private directory name."); }
+      if at==1 { return 0; }
+      let parent=local_resolve(at);
+      if initializing==1 {
+        if parent+1+n-at>=4096 { fail("Invalid private directory name."); }
+        local_real[parent]=47;
+        copybytes(local_real,parent+1,local_path,at,n-at);
+        return parent+1+n-at;
+      }
+      return parent;
+    }
+    try let uid=realuid() else { fail("Cannot determine session owner."); }
+    if info[0]!=16832 || info[2]!=uid { fail("Use a private directory you own with mode 0700."); }
+    return local_resolve(n);
+  }
+
+  proc private_destination(initializing) {
+    try let n=arg(3,local_path) else { fail("Invalid private directory."); }
+    if n<2 || n>4000 || local_path[0]!=47 || local_path[n-1]==47 {
+      fail("Choose an absolute private recovery directory.");
+    }
+    return recovery_location(n,initializing);
+  }
+
+  proc init_private() {
+    if argc()!=4 || local_editor!=1 || blank_mode!=1 { return 0; }
+    let n=private_destination(1);
+    if n==0 { fail("Choose a private directory below an existing parent."); }
+    if n>=local_store_n && cmpbytes(arena,local_store,local_real,0,local_store_n)==0 &&
+       (n==local_store_n || local_real[local_store_n]==47) {
+      fail("Choose a private recovery directory outside the store.");
+    }
+    let dev=info[7]*256+info[8]%256+(info[8]/256)*1048576;
+    let k=putnum(query,put(query,putnum(query,0,dev),":"),info[6]);
+    var i=0;
+    while i<local_count {
+      if (n>=local_length[i] && cmpbytes(arena,local_root[i],local_real,0,local_length[i])==0 &&
+          (n==local_length[i] || local_real[local_length[i]]==47)) ||
+         (k==local_bytes[i] && cmpbytes(arena,local_id[i],query,0,k)==0) {
+        fail("Choose a private recovery directory outside the project folders.");
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # No fallback to another store if DIR changed after initialization.
+  proc created_identity() {
+    if lock_present()==0 { fail("Missing new workspace lock."); }
+    lock_store(0,1);
+    let n=put(path,dir_n,"/sync-id");
+    if regular(n)!=1 { fail("Missing new workspace identity."); }
+    if arg(4,local_path)!=32 { fail("Invalid expected workspace identity."); }
+    let fd=open(path,n);
+    let start=arena_used;
+    if read_up_to(fd,17)!=16 { fail("Invalid workspace identity."); }
+    close(fd);
+    var i=0;
+    while i<16 {
+      let b=arena[start+i];
+      if local_path[i*2]!=hex(b/16) || local_path[i*2+1]!=hex(b%16) { fail("Workspace identity changed."); }
+      i=i+1;
+    }
+    arena_used=start;
+    log_load();
+    check_log_tail();
+    write(1,local_path,0,32);
+    emit(10);
+    return flush();
+  }
+
+  proc private_view() {
+    if dir_n<1 || dir_n>=len(local_path) { fail("Invalid workspace directory."); }
+    copybytes(local_path,0,path,0,dir_n);
+    let store_n=local_resolve(dir_n);
+    copybytes(arena,0,local_real,0,store_n);
+    let private_n=private_destination(0);
+    if private_n>=store_n && cmpbytes(arena,0,local_real,0,store_n)==0 &&
+       (private_n==store_n || local_real[store_n]==47) {
+      fail("Choose a private recovery directory outside the store.");
+    }
+    # workspace_id_cmd takes the exclusive lock, replays the log and
+    # emits 32 hex digits and LF. Hold the lock through the last pane.
+    var pinned=-1;
+    if argc()==5 {
+      try let folder=dir(path,dir_n,0) else { fail("Cannot reopen new workspace."); }
+      pinned=folder;
+      dir_n=putnum(path,put(path,0,"/proc/self/fd/"),pinned);
+      created_identity();
+    } else { workspace_id_cmd(); }
+    preserve_slots=1;
+    if blank_mode==1 { blank_base(); }
+    scene_render(1,0);
+    if pinned>=0 { close(pinned); }
+    return flush();
+  }

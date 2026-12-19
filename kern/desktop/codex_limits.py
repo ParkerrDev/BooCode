@@ -2,7 +2,8 @@
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import IntEnum
-import json
+from select import select
+from struct import pack, unpack_from
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -39,23 +40,33 @@ class Link:
 
 
 def split_profiles(data):
-    private, _, public = data.partition(b"\n")
-    if not public.startswith(b"id version name command enabled supported lean\n"):
+    size = int.from_bytes(data[:4], "little")
+    if not 8 <= size <= 1048576 or not data.startswith(
+            b"id version name command enabled supported lean\n", size):
         raise ValueError("Invalid profile list.")
-    return private, public
+    return data[:size], data[size:]
 
 
 def profiles(private):
-    records = json.loads(private)
-    if not isinstance(records, list) or len(records) > 64:
+    count = int.from_bytes(private[4:8], "little")
+    if len(private) < 8 or count > 64 or int.from_bytes(private[:4], "little") != len(private):
         raise ValueError("Invalid Codex profile list.")
-    rows = []
-    for number, version, name, enabled, home, state in records:
-        if (not isinstance(name, str) or not name or enabled not in (0, 1)
-                or state not in (0, 1, 8) or (state == 0) != (home is None)
-                or home is not None and not isinstance(home, str)):
+    rows, pos = [], 8
+    for _ in range(count):
+        if pos + 28 > len(private):
+            raise ValueError("Incomplete Codex profile.")
+        number, version, enabled, state, n, m = unpack_from("<IqIIII", private, pos)
+        pos += 28
+        if (not 1 <= number <= 64 or version < 0 or rows and number <= rows[-1].number
+                or enabled > 1 or state not in (0, 1, 8) or (state == 0) != (m == 0)
+                or not 1 <= n <= 48 or pos + n + m > len(private)):
             raise ValueError("Invalid Codex profile.")
+        name = private[pos:pos+n].decode()
+        home = private[pos+n:pos+n+m].decode() if m else None
         rows.append(Link(number, version, name, enabled, home, state))
+        pos += n + m
+    if pos != len(private):
+        raise ValueError("Unexpected Codex profile data.")
     return tuple(rows)
 
 
@@ -109,27 +120,36 @@ class Live:
         self.pool.shutdown(wait=True, cancel_futures=True)
 
 
-def request(live, row, cancel):
-    # No inherited provider settings. The native reader sends display fields
-    # only. Its watchdog owns the app-server group even if the host disappears.
-    cmd = [HERE/"build/limits-live", row.name, str(row.enabled), live.program, str(live.timeout)]
-    with subprocess.Popen(cmd, env={"CODEX_HOME": row.home}, cwd="/", stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
-        while child.poll() is None:
-            if cancel.wait(0.025):
-                child.stdin.close()
-                child.wait(timeout=22)
-                raise CancelledError()
-        data = child.stdout.read(4097)
-    if child.returncode == 0 and 0 < len(data) <= 4096:
-        return State.READY, data
-    return {10: State.SIGNED_OUT, 11: State.OTHER, 13: State.FAILED,
-            15: State.TIMEOUT}.get(child.returncode, State.UNAVAILABLE), b""
+def approved(live, rows, results):
+    device, inode, size, stamp = live.file
+    seconds, nanos = divmod(stamp, 1000000000)
+    packet = bytearray(pack("<QQQQqQ", os.major(device), os.minor(device), inode, size, seconds, nanos))
+    for row, (state, _) in zip(rows, results, strict=True):
+        if state == State.READING:
+            device, inode = live.homes[row.name][1]
+            packet.extend(pack("<QQQQ", 1, os.major(device), os.minor(device), inode))
+        else:
+            packet.extend(bytes(32))
+    return packet
+
+
+def receive(child, stop, size):
+    data = bytearray()
+    while len(data) < size:
+        if stop.is_set():
+            raise CancelledError()
+        if select([child.stdout], [], [], 0.025)[0]:
+            part = os.read(child.stdout.fileno(), size - len(data))
+            if not part:
+                raise ValueError(CHANGED)
+            data.extend(part)
+    return bytes(data)
 
 
 class Batch:
     """One cancellable read per linked home, outside the UI and delivery workers."""
-    def __init__(self, live, lookup):
+    def __init__(self, live, lookup, directory):
+        self.directory = Path(directory).absolute()
         self.live, self.lookup = live, lookup
         self.plan, _ = split_profiles(lookup())
         self.rows = profiles(self.plan)
@@ -142,7 +162,8 @@ class Batch:
 
     def start(self):
         if any(s == State.READING for s, _ in self.results):
-            self.future = self.live.pool.submit(self._read)
+            pins = approved(self.live, self.rows, self.results)
+            self.future = self.live.pool.submit(self._read, pins)
 
     def ready(self):
         if self.stop.is_set():
@@ -157,21 +178,30 @@ class Batch:
             raise ValueError(CHANGED)
         return public
 
-    def _read(self):
+    def _read(self, pins):
+        if self.stop.is_set():
+            raise CancelledError()
+        tools = HERE / "build"
+        cmd = [tools/"limits-batch", tools/"accounts", self.directory, tools/"limits-live",
+               self.live.program, str(self.live.timeout)]
         values = list(self.results)
-        for i, row in enumerate(self.rows):
-            if self.stop.is_set():
-                raise CancelledError()
-            if values[i][0] != State.READING:
-                continue
-            self.validate()
-            if self.live.state(row) != State.READING:
-                raise ValueError(CHANGED)
+        with subprocess.Popen(cmd, env={}, cwd="/", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as child:
             try:
-                values[i] = request(self.live, row, self.stop)
-            except (OSError, subprocess.SubprocessError):
-                values[i] = (State.UNAVAILABLE, b"")
-            self.updates.put((i, values[i]))
+                child.stdin.write(self.plan + pins)
+                child.stdin.flush()
+                for index, (state, _) in enumerate(values):
+                    if state != State.READING:
+                        continue
+                    i, code, n = unpack_from("<III", receive(child, self.stop, 12))
+                    if i != index or not 2 <= code <= 7 or n > 4096 or (code == 2) != bool(n):
+                        raise ValueError(CHANGED)
+                    values[i] = (State(code), receive(child, self.stop, n))
+                    self.updates.put((i, values[i]))
+                if child.wait(timeout=5) or child.stdout.read(1):
+                    raise ValueError(CHANGED)
+            finally:
+                child.stdin.close()
         return values
 
     def finish(self):

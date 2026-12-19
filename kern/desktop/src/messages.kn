@@ -127,6 +127,7 @@
     nmaxw[cur] = f32(640);
     pad(cur, 16, 11, 16, 11);
     text_at(3, s, n);
+    mixed_label_node[made] = 1;
     nwrap[made] = 1;
     nhit[made] = 1;
     up();
@@ -171,6 +172,81 @@
     return up();
   }
 
+  # The store sends a sorted count index. Fetch names only on expansion.
+  proc aa_files(row_,id_) {
+    var lo_=row_*2048;
+    var hi_=lo_+aa_total[row_];
+    while lo_<hi_ {
+      let mid_=(lo_+hi_)/2;
+      if aa_keys[mid_]==id_ { return aa_lengths[mid_]; }
+      if aa_keys[mid_]<id_ { lo_=mid_+1; } else { hi_=mid_; }
+    }
+    return 0;
+  }
+
+  proc aa_caption(size_) {
+    if size_==1 { return put(ar,ap,"1 byte"); }
+    if size_<1024 { return put(ar,putnum(ar,ap,size_)," bytes"); }
+    var kb_=size_/1024;
+    if size_%1024>0 { kb_=kb_+1; }
+    return put(ar,putnum(ar,ap,kb_)," KB");
+  }
+
+  proc aa_button(end_) {
+    button(end_); height(cur,28); padx(cur,6); paint_kind[cur]=2;
+    return 0;
+  }
+
+  proc aa_details(row_,id_) {
+    let index_=aa_cursor[row_];
+    let slot_=row_*100+index_;
+    row(); center_y(cur); gap(cur,6); full_w(cur);
+    let width_=aa_size[slot_];
+    copybytes(ar,ap,aa_name,slot_*256,width_);
+    text(1,ap+width_); truncate(made); min_w0(made); shrink(made); grow(made);
+    text(0,aa_caption(aa_bytes[slot_]));
+    if aa_count[row_]>1 {
+      aa_button(putnum(ar,put(ar,ap,"archive-next-"),id_));
+      harness_label(0,putnum(ar,put(ar,putnum(ar,ap,index_+1)," of "),aa_count[row_]));
+      up();
+    }
+    up();
+    row(); center_y(cur); full_w(cur); njust[cur]=2; gap(cur,4);
+    if aa_ready[slot_]==1 {
+      if aa_bytes[slot_]<16777216 {
+        aa_button(putnum(ar,put(ar,ap,"archive-reuse-"),aa_id[slot_]));
+        harness_label(0,put(ar,ap,"Attach again")); up();
+      } else {
+        text(0,put(ar,ap,"Too large to attach"));
+        truncate(made); shrink(made); min_w0(made);
+      }
+      aa_button(putnum(ar,put(ar,ap,"archive-save-"),aa_id[slot_]));
+      harness_label(0,put(ar,ap,"Save a copy")); up();
+    } else { text(0,put(ar,ap,"Unavailable")); }
+    return up();
+  }
+
+  proc aa_history(message_,id_) {
+    if px_native!=7 || ds_enabled==0 { return 0; }
+    let thread_=int_cell(st_messages,message_,msg_col(put(name,0,"thread")));
+    let row_=row_of(st_panes,column(st_panes,put(name,0,"thread")),thread_);
+    if row_<0 { return 0; }
+    let count_=aa_files(row_,id_);
+    if count_==0 { return 0; }
+    let open_=aa_thread[row_]==thread_ && aa_message[row_]==id_ &&
+              aa_count[row_]==count_ && aa_cursor[row_]<count_;
+    row(); center_y(cur); full_w(cur); njust[cur]=2;
+    aa_button(putnum(ar,put(ar,ap,"archive-show-"),id_));
+    if open_ { harness_label(0,put(ar,ap,"Hide files")); }
+    else {
+      if count_==1 { harness_label(0,put(ar,ap,"1 file")); }
+      else { harness_label(0,put(ar,putnum(ar,ap,count_)," files")); }
+    }
+    up(); up();
+    if open_ { return aa_details(row_,id_); }
+    return 0;
+  }
+
   # view.rs bubble for message row r of a pane whose provider is ar[ps, ps+pn).
   proc bubble(r, ps, pn) {
     let id = int_cell(st_messages, r, msg_col(put(name, 0, "id")));
@@ -184,11 +260,17 @@
     gap(cur, 6);
     if role_is(r, 0) == 1 {
       user_bubble(s, n);
+      aa_history(r,id);
       prompt_head(r, id);
     } else {
       reply_head(ps, pn);
       saved_header(r, id);
+      if px_native==7 && role_is(r,1)==1 && s<live_base {
+        cq_message=id; cq_body=s; cq_size=n;
+      }
       prose(s, n, id);
+      cq_message=0;
+      aa_history(r,id);
       let first = first_for(r, id);
       first_caption(first, id);
       message_actions(r, id, first);

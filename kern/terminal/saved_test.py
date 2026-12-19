@@ -2,7 +2,7 @@
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import sys
-from shutil import copyfile
+import test_host
 from statistics import median
 from time import perf_counter_ns
 
@@ -89,7 +89,7 @@ def sessions(root):
         assert prior == saved(private, store)
     app = root / "saved-cli"
     app.mkdir()
-    copyfile(HERE / "terminal.py", app / "terminal.py")
+    test_host.fixture(app, delivery=False)
     (app / ".build").symlink_to(d.BIN)
     with window(app, store, "1") as w:
         w.screen()

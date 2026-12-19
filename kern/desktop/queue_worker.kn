@@ -1,0 +1,212 @@
+  # The new copy belongs to the queue only after the controller has
+  # published the row. If the reply is lost, restart decides ownership.
+  proc append_files(size) {
+    let at=slot*65;
+    var i=slot*10;
+    while i<slot*10+10 {
+      if item_count[i]>0 && cmpbytes(item_id,i*64,queue_claim,at,64)==0 { return notify(88); }
+      i=i+1;
+    }
+    copybytes(io,1,queue_claim,at,64);
+    let target_=file_target(2,queue_claim[at+64],0);
+    if target_!=128 {
+      if target_==64 {
+        copybytes(io,0,queue_claim,at,64);
+        if file_operation(put(fields,0,"draft"),64)!=0 { return 0; }
+      }
+      return notify(88);
+    }
+    copybytes(io,size+65,io,0,128);
+    copybytes(io,0,queue_claim,at,65);
+    copybytes(io,65,queue_body,slot*131072,size);
+    route=64; previous=64;
+    let sent=request(put(fields,0,"queue-files+"),pane,thread,key,0,size+193);
+    route=0; previous=0;
+    if sent==0 { return 0; }
+    let ok=is(fields,name_n,"queued");
+    let duplicate=is(fields,name_n,"duplicate");
+    if snapshot(1)==0 { return 0; }
+    if duplicate { return notify(88); }
+    copybytes(io,0,queue_claim,at,64);
+    var n=put(fields,0,"draft");
+    if ok { n=put(fields,0,"queue"); }
+    if file_operation(n,64)!=0 { recover_files(); }
+    if !ok { return notify(88); }
+    return project_queue(1);
+  }
+
+  proc queue_commit(action,token_,size_) {
+    if action==71 { return append_files(size_); }
+    if action>=100 {
+      if phase[slot]!=3 && phase[slot]!=5 { return notify(88); }
+      copybytes(io,0,queue_body,slot*131072,size_);
+      if event(put(fields,0,"amend"),token_,action-100,size_)==0 { return 0; }
+      if !is(fields,name_n,"paused") { return notify(88); }
+      return queue_view(8);
+    }
+    let target_=text_destination();
+    if target_!=128 && !(managed[slot]==1 && announced==0 && target_==64) { return notify(88); }
+    copybytes(io,size_,io,0,target_);
+    copybytes(io,0,queue_body,slot*131072,size_);
+    route=64; previous=target_-64;
+    let sent_=request(put(fields,0,"queue-text+"),pane,thread,key,0,size_+target_);
+    route=0; previous=0;
+    if sent_==0 { return 0; }
+    let ok_=is(fields,name_n,"queued");
+    if snapshot(1)==0 { return 0; }
+    if !ok_ { return notify(88); }
+    return project_queue(1);
+  }
+
+  proc reject_chunk() {
+    queue_used[slot]=0;
+    return notify(88);
+  }
+
+  # G inserts count and digest only on its first fragment. Offsets
+  # always refer to original composer bytes, including an empty draft.
+  proc queue_chunk(action) {
+    if transfer(0,16,0)==0 { return 0; }
+    let token_=bitcast_i64(load64(io,0));
+    let pos_=load32(io,8);
+    let chunk_=load32(io,12);
+    let n_=chunk_%4096;
+    var extra=0;
+    if action==71 && pos_==0 { extra=68; }
+    if transfer(0,n_+extra,0)==0 { return 0; }
+    if (n_==0 && (pos_!=0 || action!=71 || chunk_!=4096)) || n_+extra>4078 ||
+       chunk_>=8192 || pos_+n_>131072 || phase[slot]==0 || take_version[slot]!=0 {
+      return reject_chunk();
+    }
+    let early_=managed[slot]==1 && following[slot]==0 && action==81;
+    if action<100 && (phase[slot]!=3 || (announced==0 && !early_) || token_!=key) { return reject_chunk(); }
+    if pos_==0 {
+      if queue_used[slot]!=0 { return reject_chunk(); }
+      queue_token[slot]=token_;
+      queue_action_id[slot]=action;
+      if extra>0 {
+        let count=load32(io,0);
+        if count<1 || count>100 || digest(4)==0 { return reject_chunk(); }
+        copybytes(queue_claim,slot*65,io,4,64);
+        queue_claim[slot*65+64]=count;
+      }
+    }
+    if queue_token[slot]!=token_ || queue_used[slot]!=pos_ || queue_action_id[slot]!=action {
+      return reject_chunk();
+    }
+    copybytes(queue_body,slot*131072+pos_,io,extra,n_);
+    let size_=pos_+n_;
+    queue_used[slot]=size_;
+    if chunk_<4096 { return notify(86); }
+    queue_used[slot]=0;
+    return queue_commit(action,token_,size_);
+  }
+
+  # Keep the queue owner until the window has saved the restored text.
+  # An amendment needs only the original prompt, never a file transfer.
+  proc queue_take(index_,mode_) {
+    requested=index_+1; copied= -1;
+    if load_view()==0 { return 0; }
+    requested=0;
+    if copied<0 { return 0; }
+    let item=slot*10+1+index_;
+    if mode_==6 && item_count[item]>0 {
+      copybytes(io,0,item_id,item*64,64);
+      io[64]=item_count[item];
+      copybytes(take_claim,slot*65,io,0,65);
+      let n=file_operation(put(fields,0,"withdraw"),65);
+      if n!=5 || !is(io,n,"ready") {
+        if project_queue(5)==0 { return 0; }
+        return notify(88);
+      }
+      take_version[slot]=state[6]; take_index[slot]=index_;
+    }
+    if mode_==7 && item_count[item]>0 {
+      var i=0;
+      while i<copied && blank(i)==1 { i=i+file_width(i); }
+      if i==copied { copied=put(prompt,0,"Review the attached files."); }
+    }
+    if project_queue(mode_)==0 { return 0; }
+    store32(io,0,copied);
+    copybytes(io,4,prompt,0,copied);
+    return transfer(1,4+copied,1);
+  }
+
+  proc finish_take(action,expected_,index_) {
+    let matches=take_version[slot]==expected_ && take_index[slot]==index_;
+    take_version[slot]=0;
+    var removed=0;
+    if action==95 && matches && take_current()==1 {
+      copybytes(io,0,take_claim,slot*65,65);
+      if request(put(fields,0,"withdraw-files+"),pane,thread,expected_,index_,65)==0 { return 0; }
+      if is(fields,name_n,"discarded") { removed=1; }
+      if snapshot(1)==0 { return 0; }
+    }
+    copybytes(io,0,take_claim,slot*65,64);
+    var n=put(fields,0,"queue");
+    if removed==1 { n=put(fields,0,"draft"); }
+    if file_operation(n,64)!=0 {
+      if load_view()==0 { return 0; }
+      recover_files();
+    }
+    if removed==0 {
+      if action==99 && matches { return queue_view(5); }
+      return notify(88);
+    }
+    if state[8]==0 && phase[slot]==5 {
+      if release_copy()==0 { return 0; }
+      return complete(2);
+    }
+    return project_queue(5);
+  }
+
+  proc queue_action(action) {
+    if transfer(0,9,0)==0 { return 0; }
+    let expected_=bitcast_i64(load64(io,0));
+    let index_=io[8];
+    if phase[slot]==0 { return notify(88); }
+    if take_version[slot]!=0 {
+      if action!=95 && action!=99 { return notify(88); }
+      return finish_take(action,expected_,index_);
+    }
+    if action==99 { return notify(88); }
+    if phase[slot]==3 && announced==0 && (action==94 || action==95) { return notify(88); }
+    if action==98 && phase[slot]==1 && following[slot]==1 {
+      if event(put(fields,0,"begin"),expected_,index_,0)==0 { return 0; }
+      if !is(fields,name_n,"editing") { return notify(88); }
+      phase[slot]=5; following[slot]=0; file_count[slot]=0;
+      return queue_take(index_+1,7);
+    }
+    if action==89 || action==96 || action==97 {
+      if phase[slot]!=1 || expected_!=key || following[slot]!=1 { return notify(88); }
+      if action==89 { return park_hold(); }
+      if action==96 {
+        if event(put(fields,0,"now"),key,0,0)==0 || state[3]!=3 { return 0; }
+        phase[slot]=2; due[slot]=milliseconds()+10000;
+        return notify(82);
+      }
+      if event(put(fields,0,"park-hold"),key,0,0)==0 || !is(fields,name_n,"paused") { return 0; }
+      phase[slot]=5; following[slot]=0; file_count[slot]=0;
+      return queue_take(0,6);
+    }
+    if phase[slot]!=3 && phase[slot]!=5 { return notify(88); }
+    var n_=put(fields,0,"pause");
+    if action==91 { n_=put(fields,0,"resume"); }
+    if action==92 { n_=put(fields,0,"earlier"); }
+    if action==93 { n_=put(fields,0,"later"); }
+    if action==98 { n_=put(fields,0,"begin"); }
+    if action==95 { n_=put(fields,0,"discard"); }
+    if event(n_,expected_,index_,0)==0 { return 0; }
+    if state[3]==1 { return queue_hold(); }
+    if action==94 && is(fields,name_n,"paused") && index_<state[8] { return queue_take(index_,6); }
+    if action==98 && is(fields,name_n,"editing") && index_<state[8] { return queue_take(index_,7); }
+    if action==95 && is(fields,name_n,"discarded") && state[8]==0 && phase[slot]==5 {
+      if release_copy()==0 { return 0; }
+      return complete(2);
+    }
+    if is(fields,name_n,"moved") || is(fields,name_n,"queued") ||
+       is(fields,name_n,"paused") || is(fields,name_n,"discarded") {
+      return queue_view(5);
+    }
+    return notify(88);
+  }

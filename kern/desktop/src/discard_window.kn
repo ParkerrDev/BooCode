@@ -1,0 +1,91 @@
+  # The layout and hit testing share a 400 by 208 panel. At the minimum
+  # viewport width, both actions and all warning lines still fit.
+  proc discard_width() {
+    return lesser(400,px_width-16);
+  }
+
+  proc discard_label(n_,page_,left_,base_,color_,center_) {
+    var x_=left_;
+    var i_=0;
+    if center_==1 {
+      var span_=0;
+      while i_<n_ {
+        span_=span_+px_round(load32(px_glyphs,px_glyph(page_,asset[i_])+8));
+        i_=i_+1;
+      }
+      x_=x_-span_/2;
+    }
+    i_=0;
+    while i_<n_ {
+      let glyph_=px_glyph(page_,asset[i_]);
+      px_letter(glyph_,x_,base_,color_);
+      x_=x_+px_round(load32(px_glyphs,glyph_+8));
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  proc discard_button(choice_,x_,y_) {
+    let ink_=4294967295;
+    var fill_=808465407;
+    if choice_==2 { fill_=3071821311; }
+    if psave_dialog==choice_ {
+      px_box((x_-3)*256,(y_-3)*256,134*256,44*256,9*256,384,4042322175);
+    }
+    px_box(x_*256,y_*256,128*256,38*256,6*256,0,fill_);
+    var size_=put(asset,0,"Keep working");
+    if choice_==2 { size_=put(asset,0,"Close window"); }
+    return discard_label(size_,20,x_+64,y_+24,ink_,1);
+  }
+
+  proc discard_panel() {
+    let width_=discard_width();
+    let left_=(px_width-width_)/2;
+    let top_=(px_height-208)/2;
+    let at_=left_+18;
+    px_box(0,0,px_width*256,px_height*256,0,0,155);
+    px_box(left_*256,top_*256,width_*256,208*256,12*256,0,421075967);
+    px_box(left_*256,top_*256,width_*256,208*256,12*256,256,1195854591);
+    discard_label(put(asset,0,"Close without saving?"),41,at_,top_+38,4294967295,0);
+    var size_=put(asset,0,"Your latest changes could not be saved.");
+    if psave_failed==2 { size_=put(asset,0,"The saved session could not be read."); }
+    discard_label(size_,4,at_,top_+74,3503346687,0);
+    discard_label(put(asset,0,"Closing now discards your unsaved"),4,at_,top_+96,3503346687,0);
+    discard_label(put(asset,0,"drafts and layout changes."),4,at_,top_+116,3503346687,0);
+    discard_button(1,left_+width_-286,top_+149);
+    return discard_button(2,left_+width_-146,top_+149);
+  }
+
+  proc discard_hit() {
+    if wl_value!=272 { return 0; }
+    let width_=discard_width();
+    let x_=wl_x/256-(px_width-width_)/2-width_+286;
+    let y_=wl_y/256-(px_height-208)/2-149;
+    if y_<0 || y_>=38 { return 0; }
+    if x_>=0 && x_<128 { return 1; }
+    if x_>=140 && x_<268 { return 2; }
+    return 0;
+  }
+
+  # Ignore repeated compositor close requests. Discard requires an
+  # explicit click or keyboard activation of the selected button.
+  proc discard_event(event_) {
+    var choice_=0;
+    kb_repeat_at=0;
+    if event_==8 { psave_press=discard_hit(); }
+    if event_==9 {
+      if psave_press==discard_hit() { choice_=psave_press; }
+      psave_press=0;
+    }
+    if event_==7 || event_==15 || event_==3 || event_==13 { psave_press=0; }
+    if event_==13 {
+      if kb_sym==65307 { choice_=1; }
+      if kb_sym==65289 || kb_sym==65056 || kb_sym==65361 || kb_sym==65363 {
+        psave_dialog=3-psave_dialog;
+      }
+      if kb_mods==0 && (kb_sym==65293 || kb_sym==65421 || kb_sym==32) { choice_=psave_dialog; }
+    }
+    if choice_==1 { psave_dialog=0; psave_warned=0; }
+    if choice_==2 { return 1; }
+    return 0;
+  }

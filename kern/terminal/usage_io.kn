@@ -157,18 +157,7 @@
     if days==7 { n=rw_next(put(rw_spec,n,"week")); }
     if days==30 { n=rw_next(put(rw_spec,n,"month")); }
     if days==90 { n=rw_next(put(rw_spec,n,"quarter")); }
-    # Only the host supplies wall time. It sees no query, report or labels.
-    store32(frame,0,4294967293); store32(frame,4,0);
-    write(1,frame,0,8);
-    var i=0;
-    while i<8 {
-      let got=read(0,frame,i,8-i);
-      if got==0 { fail("terminal: clock unavailable"); }
-      i=i+got;
-    }
-    let stamp=bitcast_i64(load64(frame,0));
-    if stamp<0 || stamp>=2145916800 { return 0; }
-    n=rw_next(putnum(rw_spec,n,stamp));
+    n=rw_next(put(rw_spec,n,"now"));
     try let clock_=monotonic() else { return 0; }
     rw_end=clock_+10000000000;
     try let pid=spawn(rw_spec,n,80,rw_fds) else { return 0; }

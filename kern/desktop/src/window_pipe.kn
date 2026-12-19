@@ -1,0 +1,22 @@
+  proc nav_send(fd_,size_) {
+    var pos_=0;
+    while pos_<size_ {
+      if psave_wait(fd_,1)!=1 { return 0; }
+      let n_=lesser(4096,size_-pos_);
+      try write(fd_,out,pos_,n_) else { return 0; }
+      pos_=pos_+n_;
+    }
+    return 1;
+  }
+
+  proc nav_take(fd_,start_,size_) {
+    var pos_=0;
+    while pos_<size_ {
+      if psave_wait(fd_,0)!=1 { return 0; }
+      try let n_=read(fd_,out,start_+pos_,size_-pos_) else { return 0; }
+      if n_==0 { return 0; }
+      pos_=pos_+n_;
+    }
+    return 1;
+  }
+

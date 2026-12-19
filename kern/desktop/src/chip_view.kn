@@ -1,0 +1,225 @@
+  # The saved draft and undo stack keep the Markdown. For each visible
+  # pane, record the two endpoints of each label in both coordinate spaces.
+  proc chip_available() {
+    if px_native!=7 || pf_active!=0 || dq_modal!=0 || search_table>=0 || sent_table>=0 ||
+       shelf_rows>=0 || rewind_table>=0 || revision_depth>0 || project_identity[32]!=10 { return 0; }
+    return 1;
+  }
+
+  # Validate every span before it is used by rendering, selection or
+  # clipboard conversion. The core parser limits the search to 256
+  # prefix occurrences, 64 links and a 2048 byte Markdown line prefix.
+  proc chip_parse(n_) {
+    if n_<50 || n_>len(chip_inp) || utf8(chip_inp,0,n_)!=n_ { return 0; }
+    if put(chip_pre,0,"p3code://thread/")!=16 { return 0; }
+    chip_link_find(0,n_);
+    if chip_nlinks>64 { return 0; }
+    var k_=0;
+    var pos_=0;
+    while k_<chip_nlinks {
+      let start_=chip_lstart[k_];
+      let end_=chip_lend[k_];
+      let url_=chip_lhex[k_]-16;
+      if start_<pos_ || url_<start_ || url_+50>end_ || end_>n_ { return 0; }
+      if chip_llab[k_]>=0 {
+        if chip_llab[k_]!=start_+1 || chip_llabend[k_]<chip_llab[k_] ||
+           chip_llabend[k_]!=url_-2 || url_-start_>2050 || end_<url_+51 { return 0; }
+      }
+      pos_=end_;
+      k_=k_+1;
+    }
+    return 1;
+  }
+
+  # The undo cursor indexes one set of at most 64 byte ranges. Zero
+  # means restore from saved Markdown, one means a known plain draft.
+  proc chip_snapshot(r_) {
+    return (r_*129+edit_cursor[r_])*516;
+  }
+
+  # Validate each retained mark against its own bytes. A long line or
+  # newly typed punctuation before a pill cannot turn it into plain text.
+  proc chip_live(r_,n_,preview_) {
+    let state_=chip_snapshot(r_);
+    let count_=load32(chip_steps,state_)-1;
+    if count_<0 { return chip_parse(n_); }
+    if count_==0 || count_>64 || n_>len(chip_inp) || utf8(chip_inp,0,n_)!=n_ { return 0; }
+    if put(chip_pre,0,"p3code://thread/")!=16 { return 0; }
+    chip_nlinks=0;
+    var i_=0;
+    var prior_=0;
+    while i_<count_ {
+      var a_=load32(chip_steps,state_+4+i_*8);
+      var b_=load32(chip_steps,state_+8+i_*8);
+      if preview_==1 && im_n>0 && im_row==r_ && b_>im_start {
+        if a_<im_stop { b_=a_; }
+        else {
+          let delta_=im_start+im_n-im_stop;
+          a_=a_+delta_; b_=b_+delta_;
+        }
+      }
+      if a_>=prior_ && b_>=a_+54 && b_<=n_ && chip_inp[a_]==91 && chip_inp[b_-1]==41 {
+        let url_=rfindbyte(chip_inp,a_,b_-a_,40)+1;
+        if url_>=a_+3 && url_+51<=b_ {
+          let old_=chip_nlinks;
+          chip_consider(a_,b_,url_);
+          if chip_nlinks!=old_+1 || chip_llab[old_]!=a_+1 || chip_lend[old_]!=b_ {
+            chip_nlinks=old_;
+          }
+        }
+        prior_=b_;
+      }
+      i_=i_+1;
+    }
+    if chip_nlinks>0 { return 1; }
+    return 0;
+  }
+
+  proc chip_restore_marks(state_,s_,n_) {
+    store32(chip_steps,state_,1);
+    if n_<54 || n_>len(chip_inp) || findbyte(ar,s_,n_,91)==s_+n_ { return 0; }
+    copybytes(chip_inp,0,ar,s_,n_);
+    if chip_parse(n_)==0 { return 0; }
+    var i_=0;
+    var k_=0;
+    while i_<chip_nlinks {
+      if chip_llab[i_]>=0 && cmpbytes(chip_inp,chip_lhex[i_],project_identity,0,32)==0 {
+        store32(chip_steps,state_+4+k_*8,chip_lstart[i_]);
+        store32(chip_steps,state_+8+k_*8,chip_lend[i_]);
+        k_=k_+1;
+      }
+      i_=i_+1;
+    }
+    store32(chip_steps,state_,k_+1);
+    return 0;
+  }
+
+  proc chip_keep(a_,b_) {
+    let k_=load32(chip_pending,0)-1;
+    if k_<0 || k_>=64 { return 0; }
+    store32(chip_pending,4+k_*8,a_);
+    store32(chip_pending,8+k_*8,b_);
+    store32(chip_pending,0,k_+2);
+    return 0;
+  }
+
+  # Stage marks before a typing run merges with the previous step.
+  # Plain insertions never create pills, even for valid local Markdown.
+  proc chip_splice(r_,s_,n_,start_,drop_,add_) {
+    store32(chip_pending,0,0);
+    if chip_available()==0 { return 0; }
+    let state_=chip_snapshot(r_);
+    if load32(chip_steps,state_)==0 { chip_restore_marks(state_,s_,n_); }
+    let count_=load32(chip_steps,state_)-1;
+    store32(chip_pending,0,1);
+    var i_=0;
+    while i_<count_ && load32(chip_steps,state_+8+i_*8)<=start_ {
+      chip_keep(load32(chip_steps,state_+4+i_*8),load32(chip_steps,state_+8+i_*8));
+      i_=i_+1;
+    }
+    var j_=0;
+    while j_<chip_added {
+      chip_keep(start_+chip_from[j_],start_+chip_to[j_]);
+      j_=j_+1;
+    }
+    while i_<count_ {
+      let a_=load32(chip_steps,state_+4+i_*8);
+      let b_=load32(chip_steps,state_+8+i_*8);
+      # An input method may delete surrounding text but retain the
+      # selected bytes, including any complete marks in that selection.
+      if chip_retain>0 && a_>=chip_retain-1 && b_<=chip_retain-1+add_ {
+        chip_keep(start_+a_+1-chip_retain,start_+b_+1-chip_retain);
+      }
+      if a_>=start_+drop_ { chip_keep(a_+add_-drop_,b_+add_-drop_); }
+      i_=i_+1;
+    }
+    if cmpbytes(chip_steps,state_,chip_pending,0,4+count_*8)!=0 { return 1; }
+    return 0;
+  }
+
+  # Rust chip_label counts unescaped scalars before trimming. Interior
+  # Unicode whitespace stays verbatim except for C0 and C1 controls.
+  proc chip_label(s_,k_) {
+    let start_=ap;
+    var p_=chip_llab[k_];
+    let stop_=chip_llabend[k_];
+    var shown_=ap;
+    var count_=0;
+    while p_<stop_ && count_<256 {
+      if chip_inp[p_]==92 { p_=p_+1; }
+      if p_>=stop_ { ap=shown_; return 0; }
+      let next_=decode(s_+p_)-s_;
+      let control_=cp<32 || (cp>=127 && cp<=159);
+      if control_ || is_white_space(cp) {
+        if shown_>start_ {
+          if control_ { ar[ap]=32; ap=ap+1; }
+          else { copybytes(ar,ap,chip_inp,p_,next_-p_); ap=ap+next_-p_; }
+        }
+      } else {
+        copybytes(ar,ap,chip_inp,p_,next_-p_);
+        ap=ap+next_-p_; shown_=ap;
+      }
+      count_=count_+1;
+      p_=next_;
+    }
+    ap=shown_;
+    if ap==start_ { ap=put(ar,ap,"Thread"); }
+    return 0;
+  }
+
+  proc chip_view(r_,s_,n_) {
+    if r_<0 || r_>=4 || s_<0 || s_>len(ar)-n_ { return 0; }
+    chip_count[r_]=0;
+    if chip_available()==0 || n_<54 || n_>len(chip_inp) || ap+n_+1024>len(ar) { return 0; }
+    if findbyte(ar,s_,n_,91)==s_+n_ { return 0; }
+    copybytes(chip_inp,0,ar,s_,n_);
+    if chip_live(r_,n_,1)==0 { return 0; }
+    let first_=ap;
+    var at_=0;
+    var k_=0;
+    while k_<chip_nlinks {
+      # A provisional link or a mark within a label stays literal.
+      let marked_=im_n>0 && im_row==r_ && chip_lstart[k_]<im_start+im_n && chip_lend[k_]>im_start;
+      if !marked_ && chip_llab[k_]>=0 && cmpbytes(chip_inp,chip_lhex[k_],project_identity,0,32)==0 {
+        let j_=64*r_+chip_count[r_];
+        let gap_=chip_lstart[k_]-at_;
+        copybytes(ar,ap,chip_inp,at_,gap_);
+        ap=ap+gap_;
+        chip_begin[j_]=chip_lstart[k_]; chip_stop[j_]=chip_lend[k_];
+        chip_url[j_]=chip_lhex[k_]-16;
+        chip_id[j_]=chip_lid[k_];
+        chip_draw[j_]=ap-first_;
+        chip_label(s_,k_);
+        chip_limit[j_]=ap-first_;
+        chip_count[r_]=chip_count[r_]+1;
+        at_=chip_lend[k_];
+      }
+      k_=k_+1;
+    }
+    if at_>0 {
+      copybytes(ar,ap,chip_inp,at_,n_-at_);
+      ap=ap+n_-at_; ntext_s[cur]=first_; ntext_n[cur]=ap-first_;
+    }
+    return 0;
+  }
+
+  proc chip_position(r_,pos_,reverse_,mode_) {
+    if chip_available()==0 || pos_<=0 || r_<0 || r_>=4 { return pos_; }
+    var i_=r_*64;
+    var offset_=0;
+    while i_<r_*64+chip_count[r_] {
+      var a_=chip_begin[i_]; var b_=chip_stop[i_];
+      var c_=chip_draw[i_]; var d_=chip_limit[i_];
+      if reverse_==1 {
+        a_=chip_draw[i_]; b_=chip_limit[i_]; c_=chip_begin[i_]; d_=chip_stop[i_];
+      }
+      if pos_<=a_ { return pos_+offset_; }
+      if pos_<b_ {
+        if field_pill(b_,pos_,pos_,a_,b_,mode_)==a_ { return c_; }
+        return d_;
+      }
+      offset_=d_-b_;
+      i_=i_+1;
+    }
+    return pos_+offset_;
+  }

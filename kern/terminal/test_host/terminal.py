@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""POSIX adapter for the offline terminal task. No store or keyboard policy."""
+"""Reference adapter for framed tests and simulated host failures."""
 from contextlib import ExitStack, contextmanager, nullcontext
 import os
 from pathlib import Path
@@ -11,10 +10,11 @@ from struct import pack, unpack
 import subprocess
 import sys
 import termios
-from time import monotonic_ns, time_ns
+from time import monotonic_ns
 import tty
 
-TASK = Path(__file__).resolve().parent / ".build/terminal"
+BASE = Path(__file__).resolve().parent
+TASK = (BASE.parent if __package__ else BASE) / ".build/terminal"
 ENTER = b"\x1b[?1049h\x1b[?25l\x1b[?2004h"
 LEAVE = b"\x1b[0m\x1b[?25h\x1b[?2004l\x1b[?1049l"
 EXITS = (signal.SIGHUP, signal.SIGTERM, signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP)
@@ -59,7 +59,7 @@ def session():
 
 
 class Picks:
-    """Open user-selected files and publish opaque native tables under the session slot lock."""
+    """Request private file operations and bounded metadata under the session slot lock."""
 
     def __init__(self, private, store, workspace):
         self.private, self.store, self.workspace = private, store, workspace
@@ -72,20 +72,16 @@ class Picks:
             raise ValueError("Invalid queue selection")
         return self.private / f"{self.workspace}.terminal.{slot}.queued.{thread}.{selection.decode()}.ktb"
 
-    def verify(self, slot, thread, project, selection, count, image, *, accepted=False):
-        # Verify the actual stored bytes with the native reader. The name
-        # alone is never evidence of the contents or of a matching scope.
-        cmd = [TASK.with_name("store"), self.store, "pick-files", str(thread), str(project),
-               str(slot), self.workspace]
-        query = pack("<III", len(image), 0, 0) + bytes(64) + image
-        out = subprocess.run(cmd, input=query, capture_output=True, check=True, timeout=15).stdout
-        return self.verified(out, selection, count, accepted)
-
-    def listing(self, path, slot, thread, project, verb):
+    def listing(self, path, slot, thread, project, verb, claim_fd=None):
         cmd = [TASK.with_name("store"), self.store, verb, str(thread), str(project),
                str(slot), self.workspace]
+        passed = ()
+        if claim_fd is not None:
+            cmd.append(str(claim_fd))
+            passed = (claim_fd,)
         with self.opened(path, True) as (source, _):
-            out = subprocess.run(cmd, stdin=source, capture_output=True, check=True, timeout=15).stdout
+            out = subprocess.run(cmd, stdin=source, pass_fds=passed, capture_output=True,
+                                 check=True, timeout=15).stdout
         if not 76 <= len(out) <= 32768:
             raise ValueError("Invalid file list")
         count, length, stale = unpack("<III", out[:12])
@@ -95,23 +91,14 @@ class Picks:
 
     def review(self, slot, thread, project, entry):
         path = self.queued(slot, thread, entry.selection)
-        out = self.listing(path, slot, thread, project, "pick-review")
-        return self.verified(out, entry.selection, entry.files, False)
-
-    @staticmethod
-    def verified(out, selection, count, accepted):
-        if (not 76 <= len(out) <= 32768 or out[12:76] != selection
-                or unpack("<III", out[:12]) != (count, len(out), int(accepted))):
-            raise ValueError("Queued file selection changed")
-        return out
-
-    @staticmethod
-    def read(path, private=False):
-        with Picks.opened(path, private) as (source, size):
-            data = source.read(size + 1)
-            if len(data) != size:
-                raise ValueError("File changed")
-            return data
+        if not 1 <= entry.files <= 100:
+            raise ValueError("Invalid queue count")
+        # Keep the claim out of argv and leave the private table on stdin.
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb") as claim:
+            with os.fdopen(writer, "wb") as sink:
+                sink.write(entry.selection + bytes([entry.files]))
+            return self.listing(path, slot, thread, project, "pick-review", claim.fileno())
 
     @staticmethod
     @contextmanager
@@ -134,43 +121,16 @@ class Picks:
             if not os.path.samestat(after, path.lstat()):
                 raise ValueError("File replaced")
 
-    def publish(self, path, old, new):
-        if len(new) > 16777216:
-            raise ValueError("Oversized private table")
-        if old:
-            if old != self.read(path, True):
-                raise ValueError("Selection changed")
-        elif os.path.lexists(path):
-            raise ValueError("Selection appeared")
-        if new:
-            import tempfile
-            with tempfile.NamedTemporaryFile(dir=self.private, prefix=".picked-", delete=False) as tmp:
-                try:
-                    tmp.write(new)
-                    tmp.flush()
-                    os.fsync(tmp.fileno())
-                    os.replace(tmp.name, path)
-                finally:
-                    Path(tmp.name).unlink(missing_ok=True)
-        else:
-            path.unlink()
-        folder = os.open(self.private, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            os.fsync(folder)
-        finally:
-            os.close(folder)
-
-    def retire_copy(self, slot, thread, project, token, deadline):
-        path = self.queued(slot, thread, token)
-        image = self.read(path, True)
-        cmd = [TASK.with_name("store"), self.store, "pick-saved", str(thread), str(project),
-               str(slot), self.workspace]
+    def cleanup(self, slot, thread, project, action, data, deadline):
+        cmd = [TASK.with_name("store"), self.store, "pick-queue", str(thread), str(project),
+               str(slot), self.workspace, self.private.absolute(), action]
         left = deadline - monotonic_ns()
         if left <= 0:
-            return
-        proof = subprocess.run(cmd, input=image, capture_output=True, check=True, timeout=left/1e9)
-        if not proof.stderr and proof.stdout == token:
-            self.publish(path, image, b"")
+            return b""
+        return subprocess.run(cmd, input=data, capture_output=True, check=True, timeout=left/1e9).stdout
+
+    def retire_copy(self, slot, thread, project, token, deadline):
+        self.cleanup(slot, thread, project, "retire", token, deadline)
 
     def change(self, slot, thread, project, drop, claim, raw):
         path = self.path(slot, thread)
@@ -180,62 +140,26 @@ class Picks:
             except FileNotFoundError:
                 return pack("<III", 0, 76, 0) + bytes(64)
             return self.listing(path, slot, thread, project, "pick-list")
-        try:
-            old = self.read(path, True)
-        except FileNotFoundError:
-            old = b""
-        scope = [str(thread), str(project), str(slot), self.workspace]
-
-        def call(verb, data):
-            return subprocess.run([TASK.with_name("store"), self.store, verb, *scope], input=data,
-                                  capture_output=True, check=True, timeout=15).stdout
-
-        name, content = b"", b""
-        if 101 <= drop <= 202:
-            if len(raw) != 96:
-                raise ValueError("Missing retry receipt")
-            content = raw
-        elif raw:
-            user = raw.decode()
-            if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in user) or user.endswith("/"):
-                raise ValueError("Invalid path")
-            source = Path(user)
-            if not source.is_absolute():
-                source = Path(call("pick-root", b"").decode()) / source
-            name, content = source.name.encode(), self.read(source)
-        request = pack("<III", len(old), len(name), drop) + claim + old + name + content
-        out = call("pick-files", request)
-        count, n, _ = unpack("<III", out[:12]) if len(out) >= 76 else (101, 0, 0)
-        if not 76 <= n <= min(len(out), 32768) or count > 100:
-            raise ValueError("Invalid file list")
-        # An exclusion without additions has a receipt and 100 choices.
-        if not count and n not in (76, 272):
-            raise ValueError("Invalid saved selection")
-        if (count > 0 or n == 272) != bool(out[n:]):
-            raise ValueError("Missing replacement")
-        self.publish(path, old, out[n:])
-        return out[:n]
-
-    def relay(self, task, length):
-        if length > 4095:
-            raise ValueError("Oversized file path")
-        header = task.stdout.read(88 + length)
-        if len(header) != 88 + length:
-            raise OSError("Short file request")
-        slot, drop, thread, project = unpack("<IIQQ", header[:24])
-        if not 1 <= slot <= 16 or not thread or not project or drop > 203 or (drop == 203 and length):
+        if len(claim) != 64 or len(raw) > 4095:
             raise ValueError("Invalid file request")
-        try:
-            data = self.change(slot, thread, project, drop, header[24:88], header[88:])
-        except (OSError, ValueError, subprocess.SubprocessError):
-            data = b""
-        task.stdin.write(pack("<I", len(data)) + data)
-        task.stdin.flush()
+        cmd = [TASK.with_name("store"), self.store, "pick-local", str(thread), str(project),
+               str(slot), self.workspace, self.private.absolute()]
+        return subprocess.run(cmd, input=pack("<I", drop) + claim + raw,
+                              capture_output=True, check=True, timeout=15).stdout
 
 
 def exchange(task, size, data=b"", expired=False):
     task.stdin.write(pack("<III", *size, 4097 if expired else len(data)) + data)
     task.stdin.flush()
+    length, pending = reply(task)
+    frame = task.stdout.read(length)
+    if len(frame) != length:
+        raise OSError("short frame")
+    write(frame)
+    return length, pending
+
+
+def reply(task):
     transport = getattr(task, "transport", None)
     while True:
         header = task.stdout.read(8)
@@ -246,59 +170,48 @@ def exchange(task, size, data=b"", expired=False):
                     raise WorkspaceError(reason)
             raise OSError("terminal task stopped")
         length, pending = unpack("<II", header)
-        if length == 0xfffffffd and pending == 0:
-            task.stdin.write(pack("<Q", time_ns() // 1_000_000_000))
-            task.stdin.flush()
-            continue
-        if length == 0xfffffffe and getattr(task, "picks", None):
-            task.picks.relay(task, pending)
-            continue
         if length != 0xffffffff or not transport:
             break
         transport.relay(task, pending)
     if length > 4194304 or pending > (5 if transport else 2):
         raise OSError("invalid frame")
-    frame = task.stdout.read(length)
-    if len(frame) != length:
-        raise OSError("short frame")
-    write(frame)
     return length, pending
 
 
 def interact(task):
-    size = os.get_terminal_size(0)
-    length, pending = exchange(task, size)
-    while length:
-        # Reading the PTY size also works on a slave without a controlling
-        # process group, which receives no SIGWINCH.
-        ready, _, _ = select.select([0, task.stdout], [], [], .05 if pending & 1 else .15)
-        current = os.get_terminal_size(0)
-        if task.stdout in ready:
-            raise OSError("terminal task stopped")
-        if 0 in ready:
-            data = os.read(0, 4096)
-            if not data:
-                return
-            length, pending = exchange(task, current, data)
-        elif current != size or pending:
-            length, pending = exchange(task, current, expired=bool(pending & 1))
-        size = current
+    task.stdin.write(b"\x01")
+    task.stdin.flush()
+    length, pending = reply(task)
+    if length:
+        raise OSError("unexpected screen on the control pipe")
     return pending
 
 
+def renderer(command, interactive=False):
+    with ExitStack() as stack:
+        passed = []
+        if interactive:
+            command.append("--tty")
+            for stream in (0, 1):
+                fd = os.dup(stream)
+                stack.callback(os.close, fd)
+                command.append(str(fd))
+                passed.append(fd)
+        return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, pass_fds=passed, restore_signals=False)
+
+
 def first_workspace(store):
-    with subprocess.Popen([TASK, store, "--new-workspace"], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, restore_signals=False) as task:
+    with renderer([TASK, store, "--new-workspace"], interactive=True) as task:
         try:
             result = interact(task)
-            if result is None:
-                return False
             if task.wait(timeout=2):
                 raise WorkspaceError("Check the workspace before opening it again.")
             return result == 2
         finally:
             if task.poll() is None:
                 task.kill()
+                task.wait()
 
 
 def options(args):
@@ -332,6 +245,9 @@ def check_private(private, store):
 
 def delivery_api():
     # Viewer and editor-only sessions do not import the delivery stack.
+    if __package__:
+        from . import transport
+        return transport
     sys.path.insert(0, str(TASK.parent.parent))
     try:
         import transport
@@ -352,7 +268,7 @@ def diagnostic(raw):
 
 
 def startup_reply(task, editing):
-    """Wait for the locked workspace result before starting any session."""
+    """Wait for the locked workspace identity before entering terminal mode."""
     size = 33 if editing else 5
     reply = bytearray()
     end = monotonic_ns() + 15_000_000_000
@@ -385,19 +301,17 @@ def editor_args(private, slot, store, delivery):
 
 
 @contextmanager
-def launch(private, slot, args, delivery=None, *, interactive=False):
+def launch(private, slot, args, delivery=None, *, interactive=False, in_session=False):
     with ExitStack() as stack:
         extra = ["--open-view"]
         if private is not None:
             extra = editor_args(private, slot, args[0], delivery)
         elif delivery:
             raise ValueError
-        task = stack.enter_context(subprocess.Popen(
-            [TASK, args[0], *extra, *args[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, restore_signals=False))
+        task = stack.enter_context(renderer([TASK, args[0], *extra, *args[1:]], interactive))
         try:
             workspace = startup_reply(task, private is not None)
-            if interactive:
+            if interactive and not in_session:
                 stack.enter_context(session())
             task.transport = None
             task.picks = None
@@ -459,10 +373,17 @@ def main(args):
         print("Use one terminal for input and output.", file=sys.stderr)
         return 64
     try:
+        # Minimal older installs may only have the framed renderer.
+        viewer = TASK.with_name("viewer")
+        if delivery is None and viewer.is_file():
+            edit = ["--edit", private] if private is not None else []
+            if slot != "0":
+                edit.extend(["--slot", slot])
+            os.execv(viewer, [viewer, *edit, *(["--new-workspace"] if creating else []), *args])
         with session() if creating else nullcontext():
             if creating and not first_workspace(args[0]):
                 return 0
-            with launch(private, slot, args, delivery, interactive=not creating) as task:
+            with launch(private, slot, args, delivery, interactive=True, in_session=creating) as task:
                 interact(task)
                 return task.wait(timeout=2)
     except WorkspaceError as error:
@@ -479,7 +400,3 @@ def main(args):
             return 2
         print("Cannot display the workspace. Check the terminal build, store and thread IDs.", file=sys.stderr)
         return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

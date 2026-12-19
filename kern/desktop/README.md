@@ -34,13 +34,184 @@ crash reports, creating private state or starting GTK. Use the matching
 desktop entry point. It cannot prevent a separate service from retrying
 or a different client from replacing files after the check.
 
+## Offline Metal desktop
+
+After sourcing `../env.sh`, run `python3 -B build.py` from this folder.
+Start `./build/desktop` on a Wayland session to open the packaged
+split-pane sample. The executable resolves its sibling assets from
+argv[0]. The build uses FontTools and Pillow with FreeType to pack
+the character maps and masks of the four verified Rune faces. Runtime layout,
+alpha compositing, input dispatch and buffer submission run inside the
+Metal executable. The ordinary GTK launcher remains available separately.
+
+Run `python3 -B package_preview.py build /path/to/new-folder` for a
+relocatable Linux copy. For a test build from arm_check.py add `--arm`
+to select the ELF instead of the local test runner. The package includes
+the optional word dictionary when present. See [the preview guide](PREVIEW.md)
+for supported interactions and limitations.
+
+Run `./build/desktop --store DIR [--thread ID ...]` for a read-only view.
+[The native loader](src/project_window.kn) runs the sibling Metal projects
+task with `check-format` and then `workspace`. It joins the bundled
+workspace layout and the pipe output in memory, below the same one MiB
+limit as the GTK host. It allows 30 seconds for the two operations together.
+Opening can create a missing store lock. The reader exits before the window
+connects to Wayland. No private session or provider starts in this mode.
+[Project window tests](project_window_test.py) compare the initial frames
+with the two frozen workspace exports and check change log replay, locking,
+selection failures, incompatible headers and the combined byte limit.
+
+For saved project panes with local edits, run
+`./build/desktop --workspace DIR --recovery /PRIVATE/DIR [--slot N]`.
+The [projects worker](../projects/private_view.kn) checks the recovery
+location and returns the workspace ID and desktop view under one lock.
+The native window uses that ID for the desktop session. It checks the
+reserved slot and shows it in the window title. [Workspace window
+tests](workspace_window_test.py) cover two simultaneous slots, recovery
+after reordering and parking panes, distinct stores with overlapping thread
+IDs and rejection of invalid locations before workspace identity creation.
+[Native pane navigation](src/pane_window.kn) routes the workspace
+shortcuts and clicks through the same action planner used by the GTK
+host. It flushes drafts, verifies the workspace identity and expected
+pane order with the [store](../branch/panes.kn) and stages the change
+under lock. A separate instance of the Metal renderer reads the candidate
+and window handover from a pipe. It matches editors through the session
+worker and renders the replacement before the window acknowledges the
+change. An uncertain commit requires a fresh reload. The window waits
+synchronously for the transaction, so a contended lock can pause input.
+[Pane tests](pane_window_test.py) cover the shortcuts, pointer actions,
+cancelled previews, changed identity, stale layouts and a failed exit
+after a real commit.
+
+[Private draft tests](park_window_test.py) exercise switching and reopening
+unsent conversations. The native window sends only the saved editor keys
+to the store through a pipe. The [private sidebar](../branch/parked.kn)
+shows hidden conversations in the current projects first. The session
+worker keeps the text and directed selections. It rejects a replacement
+that would leave more than 64 parked editors. New thread checks for one
+eligible empty conversation in the same project and pane position under
+the workspace lock. The current store gives blank conversations real
+thread IDs, so two ambiguous candidates cause a fresh thread to open.
+
+The [native window](src/dispatch_window.kn) can send text in up to four
+top-level threads at once. One worker per window owns the durable controller.
+It tracks each display row separately from its controller slot, checks the
+thread before binding a preview and polls each provider independently.
+Active streams pin the layout during transcript reloads. The [worker](send_window.kn) validates the
+target, holds the request for three seconds and dispatches through the
+controller and watcher. The window keeps newer typing when the receipt
+arrives. [Offline tests](send_window_test.py) use the packaged local echo
+program. See [preview instructions](PREVIEW.md#try-a-local-reply).
+After the store confirms acceptance, the native worker checks the watcher's
+desktop stream against that turn with [preview-wire](../watch/preview.kn).
+The window reloads the saved user message and verifies the thread before
+rendering provisional text and tool events. A stalled or missing decoder
+can end the preview. Final history still comes from the workspace.
+Click the tool count to expand or collapse details. On completion the
+window matches the live turn ID to the saved reply and validates the
+store's tool records before reopening it. Reloads preserve expansion and
+the selected page when the thread, message, version and record still match.
+Offline provider tests cover file selection, queued follow-ups with files,
+editing, reordering, withdrawal, recovery after a restart, reattaching
+archived files and exporting copies without overwriting existing files. See
+[the preview guide](PREVIEW.md) for limits. Live accounts remain unverified.
+
+The package includes the standalone Metal recovery worker. The sample
+uses a dedicated workspace ID and slot 1 with `--private DIR`. To use a
+trusted state file, run `./build/desktop SCENE --private DIR WORKSPACE SLOT`.
+Supply an absolute private directory, a 32 digit lowercase hexadecimal
+workspace ID and a slot from 1 to 16. Nonempty live prompts take precedence.
+Empty prompts can recover matching rows. Unmatched rows stay parked.
+Only editor text and selections are saved. The window uses the session
+timer with a 400 ms idle delay and a two second limit on continuous edits.
+[Recovery tests](private_window_test.py) run both executables on a private
+Wayland socket and check restart, contention, stalls and revision conflicts.
+
+The renderer accepts a trusted state file followed by `--wayland` and
+an absolute socket path. With `--pixels WIDTH HEIGHT` it instead writes
+one opaque BGRA frame to stdout. An invalid size returns 64. An unhandled
+draw command in this offscreen mode returns 65. Both use the P3D4 paint
+list, the shared artwork index, Rune line breaks and editor geometry.
+The rasterizer currently supports the seven command types in the frozen
+samples. It approximates clipping, uses a limited 9 to 24 pixel glyph bank,
+and does not reproduce all effects, complex scripts or picture rendering.
+
+[The direct window test](pixel_test.py) checks both panes through a
+private Wayland socket. It reads the submitted memory files, checks
+insertion, deletion and two resizes, and compares frames with offscreen
+output. Run `python3 -B compare_pixels.py` with NumPy installed to count
+pixel differences from the existing Pango and Cairo host. The report
+also excludes background, rail and surface colors in a separate count.
+Neither test establishes Rust pixel parity.
+
+## Native Wayland presentation
+
+[wayland.kn](wayland.kn) uses Metal's local socket, memory file and
+descriptor transfer operations with Rune's Wayland client. Rebuild the
+local compiler with `make metal cross` after updating those operations.
+The desktop build produces `build/wayland` and `build/wayland.keys`
+alongside the GTK host. Keep both together and launch by path. Building
+the key name table uses libxkbcommon. Layout tests also use xkbcli.
+
+The probe takes one absolute trusted Wayland socket path. By default it
+negotiates an offline P3 Code toplevel without mapping it. With a second
+argument of `--frame`, supply two little-endian u32 dimensions and a single
+opaque BGRA frame on stdin. They must match the configured size. The probe
+exits after a frame callback. On success it writes four little-endian u32
+values giving width, height, configure serial and supported format bits.
+It shares a three-second deadline across startup and first frame input.
+
+With `--stream`, keep the input pipe open for the window lifetime. Read
+20-byte records from stdout while writing. Each frame begins with three
+little-endian u32 values for width, height and configure serial, followed
+by the opaque BGRA pixels. The upload deadline is three seconds from the
+first header byte. Closing the input between frames ends the session.
+
+The final u32 in each record identifies its meaning.
+
+| Kind | First four little-endian words |
+| --- | --- |
+| 1 configured, 2 frame callback, 3 stale input, 4 closed | Width, height, current serial, supported formats |
+| 5 enter, 6 move, 7 leave | Signed 24.8 x and y, timestamp when available, zero |
+| 8 press, 9 release | Same coordinates, timestamp, Linux button code |
+| 10 vertical wheel, 11 horizontal wheel | Same coordinates, timestamp, signed 24.8 axis delta |
+| 13 key press or repeat, 14 release | Keysym, Unicode scalar, XKB modifiers, evdev code |
+| 15 keyboard focus | Three zeros and a focus bit |
+
+After a configuration change, render the new size and tag it with that
+serial. A size suggestion takes effect only after the corresponding
+xdg_surface configure. The client discards stale input without attaching
+its buffer. Wait for a frame callback before submitting another frame.
+A callback permits repainting. The previous buffer may still be in use.
+
+The native renderer accepts an unmodified 20-byte record as the body of
+event 152 with three zero arguments. It returns a u32 repaint flag and a
+new frame when the flag is 1. It handles workspace sizes from 320 by 240,
+single primary clicks, native caret placement, prompt and timeline
+scrolling, table wheels and divider drags. A focused keyboard supports
+direct text, selection, cursor movement, deletion, Shift+Enter, Ctrl+A
+and undo or redo. Rune reads serialized layouts with conventional modifier
+masks. Custom XKB actions, composition, IME, clipboard and full shortcut
+routing still need work. Other UI actions still need the desktop host.
+
+The [test](wayland_test.py) runs as part of the normal desktop check and
+its Arm scene mode. It uses a C compiler, libwayland-server, wayland-scanner
+and the stable xdg-shell XML from wayland-protocols. A private test peer
+checks all 17 reference scenes at 1120 by 740, including byte-for-byte
+comparison of the shared pixels. A second check sends 51 frames through
+one connection with 17 resizes and delayed releases. The test harness
+still relays records and supplies frames from the Python and Cairo
+painter. The regular application still opens through GTK.
+
 ## How it works
 
 `build.py` assembles the private fragments in `src/` and packs four required
 TrueType files and an optional Arabic face in `build/desktop.faces` next to the executable. The live
 task and batch comparisons use the same native measurement path. The
 compiler imports the shared Rune sources
-with `--include "$KERN_TREE"`. The build script still selects the used
+with `--include "$KERN_TREE"`. The launcher, outbox and renderer use
+`--opt`. The desktop checks replay frozen layouts and delivery decisions
+with these settings. The build script still selects the used
 parts of the field scroll and line storage files.
 The task reads a state file named on its command
 line and prints one line per element: parent, role, key and the rounded box
@@ -71,7 +242,7 @@ lines and compares the boxes with the reference.
 | `history_transfer.kn` | Private renderer handover | Rechecks previously measured row heights on Rewind |
 | `messages.kn` | `view.rs` | Message bubbles, provider labels and actions |
 | `activity.kn`, `activity_actions.kn` | `work/view.rs`, `work/rows.rs` | Saved call counts, timings, paging and reply validation |
-| `markdown.kn` | rune-kit Markdown | Paragraphs, bold runs, inline code and fenced code blocks |
+| `markdown.kn` | rune-kit Markdown | [Markdown blocks and code spans](#markdown-blocks-and-code-spans), nested emphasis and message layout |
 | `minimap.kn` | `minimap.rs` | Positions the turn map using visible messages from the first layout pass |
 | `hit.kn` | Rune `element_at_with`, `Pick::interactive` | Topmost interactive element, clipping and window bounds |
 | `reply.kn` | `branches.rs` Studio::respond | Verify an assistant response and prepend its quotation as a private edit |
@@ -96,11 +267,18 @@ for file in kern/desktop/reference/*.kn; do cmp "$file" "$P3_KERN_REFERENCE/${fi
 bin/guard kern/desktop/check
 ```
 
-Run `bin/guard kern/desktop/check --arm-scenes` to build the desktop tasks
-in a temporary directory and compare the same 17 scenes under
-`qemu-aarch64-static`. The Python host also replays launch, delivery,
-preview, editor transfer and limits checks against the AArch64 programs.
-The check leaves the native desktop build in place and opens no window.
+Run `bin/guard kern/desktop/check --arm-scenes` to build the renderer and
+artwork task for AArch64 Linux and compare the same frozen scenes under
+`qemu-aarch64-static`. It also checks saved and streamed Markdown,
+reply quoting, the editor transfer tests and the
+desktop recovery suite with an AArch64 store, session and renderer.
+The artwork replay checks packed images, mixed dynamic sizes, Cairo row
+padding, file and request errors, and a worker restart on AArch64.
+The interrupted handoff replay builds the account and picker tasks for
+AArch64 too. It checks private draft staging, process exit, restart and
+copy under the shared lock. Python drives the tasks and Cairo draws to
+memory on the host. The replay leaves the desktop build in place and
+opens no window.
 
 | File | Contents |
 | --- | --- |
@@ -167,8 +345,8 @@ live and batch text. The desktop selects Inter first for sans and
 Liberation Mono first for code. It selects the weight in each family
 independently. Weights 560 through 700 in the eleven styles select
 Inter SemiBold. The fractional styles keep their original binary32 sizes.
-The first face covering the base and all its marks wins. Both style and
-original bytes must match a cached run. Each process has one immutable
+The first face covering the base and all its marks wins. Style, figure mode and
+original bytes must all match a cached run. Each process has one immutable
 bank, family order per style and missing-glyph policy. The same 131,072
 entries now hold 383 short runs up to 256 bytes and 31 long runs up to
 1,056 bytes. The latter allow a complete lookahead cluster at a split.
@@ -182,9 +360,9 @@ The supported subset includes Latin, Greek, Cyrillic, selected punctuation,
 Han including Extension B and 41 combining marks. Rune orders and composes
 up to seven marks on a base. An unmapped unmarked scalar uses the primary
 face's glyph zero advance. LF has no glyph. Mono uses two cells for Han
-and the non-ASCII cell rule for marked ASCII bases. Inline code retains
-3.5 points of padding on each side and the measured 23.797 point line
-height. Selected CJK and fullwidth punctuation uses the primary face's
+and the non-ASCII cell rule for marked ASCII bases. Ordinary inline code defaults to 3.5 points of padding on each side.
+With default fonts, measured prose and list items keep a 22.4 point baseline. Legacy prose
+with ordinary inline code keeps its 23.797 point line height. Selected CJK and fullwidth punctuation uses the primary face's
 glyph advance, including glyph zero, or two cells in mono.
 
 An incomplete marked cluster would stop Rune's input stream. The desktop
@@ -250,8 +428,8 @@ to the available width.
 A separate 509-slot cache holds scalar flags for complete paragraphs up
 to 256 bytes. Hits compare length and every byte. A width or style change
 can reuse the flags, then project them onto the current clusters. A shaped
-run never stores surrounding paragraph decisions. Above 65,536 bytes,
-on dictionary requests such as Thai, or with synthetic inline code padding,
+run never stores surrounding paragraph decisions. Above 65,536 bytes or
+on dictionary requests such as Thai,
 the desktop keeps the provisional breaks from shaping. This fallback
 preserves the entire input and hard breaks. It can differ from Rust for
 punctuation and dictionary boundaries. The intrinsic minimum still uses
@@ -304,6 +482,1348 @@ unpaged and free of live jobs. The comparisons cover geometry, text widths,
 picks and editor snapshots. They do not establish parity for color, opacity,
 rich text, glyph placement or every label. Persistent undo history,
 attachments, structured citations, inspector, other pages and popups remain open.
+
+## Markdown blocks and code spans
+
+The desktop build uses the shared SlopLang `rune/markdown` sources. The scanner
+keeps the original message intact. The view builds a separate display copy,
+so replies retain heading markers, code fences and line endings.
+Saved and streaming replies use the same formatting trigger and parser
+for messages up to 65,536 bytes. A live reply retains its own interaction
+rules. For example, the Reply action needs a saved message ID.
+
+### Stable block keys
+
+`Window.markdown_block_keys` replaces the complete map of reply keys
+to ordered pairs of source byte offsets and block IDs. Pass an empty
+mapping to restore ordinal keys, or supply `block_keys` to `window.run`
+for the initial display and each replacement. A live owner uses the
+thread number, as in `live-reply-61`. A saved owner uses the message
+number, as in `response-1`.
+
+Keep the IDs stable when editing a message. Use `replace` to install the
+updated offsets and the new source in one frame. The tuple contains
+the pane number, existing message number and replacement text.
+
+```python
+prefix = "雪\n\n"
+window.markdown_block_keys(
+    {"response-1": [(0, "intro"), (len(prefix.encode()), "tasks")]},
+    replace=(1, 1, prefix + "- [ ] work"),
+)
+```
+
+An offset identifies the start of a top-level block's first line,
+including indentation. The first pair for an offset wins. Empty,
+unmatched or duplicate IDs leave the block with a generated name.
+The renderer reserves all matching IDs before selecting fallbacks.
+Nested blocks keep their own keys. Task callbacks report the outer ID
+and the marker offset in the new source.
+
+Query 134 carries a little-endian u32 owner count. Each owner has
+two u32 values for name length and pair count, then the UTF-8 name.
+Each pair has a u32 offset, a u32 byte count and the ID bytes.
+The optional replacement text follows the maps. The header's three
+arguments give pane, message and replacement byte count, all zero
+for a map-only update. The reply is a complete frame.
+
+The map accepts up to 64 owners, 8192 pairs and 512 KiB total.
+Owner names use 1 to 64 UTF-8 bytes. IDs use up to 256 bytes, with
+the same control-byte and tilde restrictions as image keys. The
+existing 4096-node limit applies to the whole desktop.
+
+Code fences use the shared SlopLang highlighter and bundled
+`build/desktop.lex` table. The 211 aliases select 80 named lexers. An
+empty tag or an explicit plain tag such as `log` or `csv` leaves the
+text uncolored. Other tags use Rune's automatic lexer. A live fence
+colors completed lines and leaves the unfinished line plain.
+
+The desktop retains one block. The automatic lexer can resume at the last
+completed line and recover nested comment and string state after edits.
+Named lexers reuse an exact match and rescan changed blocks. A missing or
+mismatched table or a lexer limit leaves the code readable in the regular
+monospace face. Color spans preserve byte positions and geometry.
+
+A `diff` or `patch` fence creates a full-width row for each line. The
+shared Rune reader decodes the language and tracks whether the fence is
+still open. Rows use keys `l0`, `l1` and so on. File and hunk headers
+use muted text. Added and removed rows use opaque green and red tints.
+An empty line occupies one monospace space. The original bytes remain
+available to Reply, including the markers and line endings. The layout
+pass reserves two nodes per row before mounting the card. If those nodes
+do not fit, the reply stays readable as plain Markdown.
+
+The desktop makes no image requests. Without a supplied picture,
+it renders a nonempty target
+in ordinary prose as a separate image row, with a 16-point missing-image
+glyph, a 6-point gap and the decoded alt text. Margins collapse at 24
+points. An empty alt produces a zero-height block. Headings, table cells,
+emphasis and surrounding links retain inline alt text. Only the enclosing
+link provides a clickable destination. Quoting still copies the complete
+Markdown. The artwork worker includes Rune's glyph and the build copies
+its MIT license into `build/LICENSE.rune`.
+
+Call `window.markdown_image(source, width, height, rgba)` to supply a
+decoded picture for saved and live Markdown. Use the resolved source
+string and straight RGBA bytes, left to right and top to bottom.
+Calling the method again replaces that source. Passing just the source
+removes its picture and restores the configured missing-image mode.
+The cache belongs to the current renderer and stays out of saved drafts
+and handovers. It holds up to 64 sources of 4,096 UTF-8 bytes each and
+64 MiB of pixels. Each picture may have up to 4,194,304 pixels and a
+maximum dimension of 16,384.
+
+An unkeyed ready picture occupies one node of role 8 and kind 38. The alt text
+becomes its label, with `Image preview` for an empty alt. Normal layout
+uses the intrinsic width up to the available column width. Rune's
+centered prose setting replaces the width limit on unframed pictures,
+including when that expands a small picture. The height follows the
+aspect ratio. Ordinary inline labels keep the surrounding text style.
+
+Use `window.markdown_image(source, width, height, rgba, key="open-diagram")`
+to keep a caller key on the image. The kind 39 outer column owns the
+document block key, margins and centering. The kind 38 child keeps
+its natural width up to the available space and receives focus and
+presses. Repeated uses of a source share the key under distinct block
+paths. Replacing the source without a key restores the single node.
+Keys take 1 to 256 UTF-8 bytes. ASCII control bytes and the reserved
+single tilde are invalid. The GTK adapter accepts an optional
+`image_keys` mapping by source alongside `images`.
+
+Event 132 converts up to one MiB of RGBA at a time in SlopLang and
+returns the same byte count in premultiplied BGRA for Cairo. Event 131
+binds a source to a slot, width and height, or clears the slot with
+zero dimensions and an empty source. The modifier word holds the slot
+in its low byte and the key byte count above it. The source bytes
+precede the key bytes in the payload. The reply is a new frame. The
+slot, title byte count and flags follow the label length on picture nodes.
+Flag bit 0 distinguishes an empty alt from a literal `Image preview`.
+Bit 1 identifies the focused image.
+The UTF-8 title follows the label payload. Each frame can store one
+MiB of titles. A title that does not fit is omitted without losing the
+picture. Detached height measurements release their title storage.
+The host keeps each picture until the last drawing using it expires.
+
+Pass `images={source: (width, height, rgba)}` to `window.run` to install
+decoded pictures on startup and replacement displays. This mapping
+stays with the caller. The renderer makes no external requests.
+Pass `on_image(source, alt, node)` as the optional action callback.
+It receives the decoded source, original plain alt (possibly empty)
+and the displayed node including its picture, title and bounds.
+Use the same keyword with `Window.task_event` for offscreen input.
+
+Actionable pictures get a zoom-in cursor. Press and release over the
+same picture to activate it. Tab and Shift+Tab traverse pictures, links
+and enabled tasks in document order. Space activates a focused picture.
+Enter leaves it focused. Keyboard focus paints a three-point outline
+at half opacity. A layout update can retain focus by path but clears
+an unfinished press. Without a callback, pictures remain passive.
+
+The desktop reserves room for the document and its text before layout.
+Only resolved images that split a paragraph consume extra rows. Escaped
+and unfinished markers cost no extra nodes. If the rows exceed the shared
+limit, the renderer restores the node, text and link cursors and displays
+that message as plain text. Other panes keep their remaining capacity.
+
+The laws in `src/markdown_room.laws.kn` check that the available row
+count fits both the tree and the text arena and that one more row would
+exceed a limit. `markdown_budget_test.py` compares the compiled rule
+with an independent calculation on the native target and optionally Arm.
+
+The default Rune dialect omits raw HTML blocks and inline tags from
+formatted replies. Text between inline tags keeps its styles. Code spans
+and fenced code keep their literal tags. A link or reference definition
+inside a raw block cannot add a clickable range. This includes raw blocks
+in quoted list items. Text resumes after a closing line, an applicable blank
+line or a line outside the item. Hidden parts still count toward the list
+index limit. Reply still quotes the original source. The plain display fallback keeps all source bytes.
+
+A scene can opt into Rune's literal HTML dialect by including one table.
+
+```text
+table markdown_dialect {
+  html_as_text hard_breaks
+  1 0
+}
+```
+
+Both fields accept 0 or 1 and default to zero when the table is absent.
+Saved messages and streamed replies share the parsing settings. HTML stays literal text. Inline tags
+inherit the surrounding style, and blocks render as multiline paragraphs.
+Raw HTML cannot supply Markdown reference definitions. Bare URL detection
+still applies to visible prose. Set `hard_breaks` to 1 to show a newline
+at soft breaks, including those inside inline tags. Block breaks remain
+newlines in either mode.
+
+To select the five parsing options, add `autolink autolink_code math_allow_suffix`
+to the header and three values to the row. Their defaults are `1 0 0`.
+Prose URLs and HTTP(S) URLs inside inline code can be enabled independently.
+Explicit links retain their destinations. The last option allows text
+immediately after a closing math delimiter.
+
+An optional sixth column, `missing_image`, selects how a block image
+appears when no picture is available. Both shorter table forms use 0.
+
+| Value | Python argument | Display | Nodes per image |
+| --- | --- | --- | --- |
+| 0 | `"glyph"` | Broken image glyph and alt text | 3 |
+| 1 | `"alt_text"` | Alt text aligned with the left edge | 2 |
+| 2 | `"hidden"` | Zero-height block | 1 |
+
+An empty label always uses one zero-height block. These modes keep block
+margins, inline labels and the source used by Reply intact.
+
+Call `window.markdown_dialect(html_as_text=True, missing_image="alt_text")`
+to replace the current renderer's settings. Omitted arguments take their
+defaults. The method returns true after reading a changed frame and false
+for an unchanged request. A new renderer starts with its scene settings.
+There is no desktop settings control for this yet.
+
+An optional seventh field, `stream_tables`, accepts 0 or 1. It affects
+only live preview sizing. Use `window.markdown_dialect(stream_tables=True)`
+to turn it on, including during a reply. Saved history keeps its existing
+measurements if only this setting changes.
+
+An optional eighth field, `table_tabular_figures`, defaults to 1.
+Set it to 0 or call `window.markdown_dialect(table_tabular_figures=False)`
+to restore proportional figures in table cells. Changing this setting
+invalidates saved history measurements.
+
+The optional ninth and tenth fields, `table_widest_first` and
+`table_full_width`, both default to 0. For example, call
+`window.markdown_dialect(table_widest_first=True, table_full_width=True)`
+to fill the row and let short columns keep their natural width while
+longer columns wrap. Spare space follows each column's natural share.
+Start, center and end alignment place it after, around or before the
+cell in reading order. With full width alone, cells expand proportionally.
+Both settings invalidate saved row measurements.
+
+The optional eleventh field, `table_column_rules`, accepts a packed
+RGBA integer, with red in the high byte and alpha in the low byte.
+Omit it or use -1 to disable rules in a scene. At runtime, use
+`window.markdown_dialect(table_column_rules=0x3366ccff)` for opaque
+blue or pass `None` to turn rules off. A half-point line spans the row
+at the leading edge of every column after the first, on the right
+in a right-to-left table. It adds no layout width or hit target.
+Changing just the color preserves measured history.
+
+The optional twelfth field, `table_flush_left`, defaults to 0. Set it to
+1 to remove padding at the start of the first column.
+In right-to-left tables this is the right edge. The optional thirteenth
+field, `table_column_align`, defaults to 1. Set it to 0 to align every
+cell to the start of its column regardless of Markdown alignment markers.
+For both settings together, call
+`window.markdown_dialect(table_flush_left=True, table_column_align=False)`.
+These settings apply to the header, sampled and offscreen rows, and saved
+history. They also affect how full-width tables place spare space.
+
+To change cell padding, pass horizontal and vertical distances in points.
+For example, `window.markdown_dialect(table_cell_padding=(3.25, 2.5),
+table_header_pad=(17.75, 8.25))` gives the header more room than the
+body. Body padding defaults to (10, 6). The header inherits body padding
+unless overridden. The equivalent scene fields after `table_column_align`
+are `table_pad_x table_pad_y` followed optionally by
+`table_head_pad_x table_head_pad_y`. Supply both axes in each pair, in
+thousandths of a point. Negative and nonfinite values become zero. The
+desktop rejects individual insets at or above 8,388,608 points because
+a pair would exceed the signed display-list coordinate range.
+
+Use `window.markdown_dialect(inline_code_pad=8)` for eight points on
+each side of ordinary inline code. Scene field 29 (`inline_code_pad`)
+uses thousandths of a point. Negative and nonfinite values become zero.
+The desktop supports up to 65,504 points per side. Links enclosing code
+and shortcut keycaps keep their own spacing. Each of the two narrow
+spaces takes half the inset. Break opportunities stay at zero width.
+
+Use `window.markdown_dialect(inline_code_font=(1.125, 530))` to set
+the scale relative to the surrounding font and the weight. The defaults
+are 0.9 and 400. Scene fields 30 and 31 are a pair, `inline_code_scale`
+in thousandths and `inline_code_weight` in whole units. The desktop
+shaper supports sizes from 1 through 1024 points and weights from 1
+through 1000. Scale must fit all four parent sizes, from 13 through 17.
+SlopLang measures each line using the larger ascent and descent of the
+surrounding text and its code runs. Linked code uses the same font.
+Shortcut groups keep their own label sizes. The painter passes the
+rounded weight to Pango, which selects an available monospace face.
+
+Use `window.markdown_strong(weight=530, color=0xe6374cb2)` for strong
+text. The weight defaults to 670 and accepts values from 1 through
+1000. Both shapers round fractional requests up to preserve the font
+selection boundaries above 400 and 500. The
+optional packed RGBA color defaults to the surrounding ink. Zero is
+transparent. Links and inline code keep their own colors, and code
+keeps its own weight. Table headers inherit the weight. Their plain
+text keeps its regular header ink.
+
+A saved scene accepts one `markdown_strong` row with integer columns
+`weight` and `color`. Use -1 for inherited ink. Event 137 carries a
+color presence bit in the modifier word, the binary32 weight in x and
+the packed color in y. Without an override y must be zero. The event
+has no trailing bytes. A call with no arguments restores the defaults.
+
+Closed inline code containing only a shortcut such as `Ctrl+Shift+P`
+or `⌘K ⌘S` renders as keycaps by default. Linked code, prose mixed
+with shortcuts and unfinished spans stay ordinary text. Call
+`window.markdown_dialect(shortcut_keycaps=False)` to use code styling
+instead. The corresponding scene field 28 is `shortcut_keycaps`.
+The history pane word stores the disabled bit at position 25.
+
+The frame keeps the authored text and pads. Rich faces 9 and 25 mark
+a shortcut, with 32 added for strikethrough. The two face values keep
+adjacent groups distinct. After the range array, nodes containing face
+15 or 47 carry a little-endian binary32 inset in points. If the node
+contains ordinary or linked code (base face 8 or 10), three binary32
+values follow any inset. They give the scale, weight and line height
+with code. Nodes with ordinary code or shortcuts (base face 8 or 9)
+then carry a presence byte. Bits 0 and 1 select the foreground and
+background respectively. Each selected color adds one little-endian
+packed RGBA word in that order. Bit 2 requests a forced-colors inset
+on shortcuts and has no payload. It is valid only when the node has
+shortcuts. Nodes with strong spans (base face 7) then carry a
+binary32 weight, one color presence byte and, when set, a packed
+RGBA word. Shortcut records follow these fields and precede links. Nodes with shortcuts carry
+six bytes shared by all groups. They encode the
+cap side in points, cap gap, stroke gap and radius in half points,
+font size in quarter points and tracking in 1/1024 of a point.
+Each shortcut supplies a u32 group advance and u8 stroke count. Each stroke
+supplies a u8 cap count, followed by a u8 byte length, u8 width, u32
+horizontal position and UTF-8 label per cap. Positions and dimensions
+are in half points. SlopLang treats a group as one atom and the painter
+reserves its advance on the first pad, conceals the rest and draws the
+labels over it. SlopLang uses Rune's neutral cap heights of 21 points
+for H1, 18 for H2, 16 for H3 through H6 and 17 for body text.
+
+Use `window.markdown_reveal_lines({"response-1": 1.5, "live-reply-61": 2})`
+to reveal the start of each reply's final paragraph. A fractional count
+adds a soft bottom edge three quarters of a body line deep. The text
+keeps its full layout inside the clip. The paragraph must be the last
+rendered leaf, including inside a quote or list. A final code fence or
+heading leaves earlier paragraphs alone. Negative counts become zero.
+None and nonfinite counts remove the limit. Each call replaces the map.
+Pass an empty map to clear it.
+
+Event 136 accepts up to 64 records. Each starts with a little-endian
+u32 name length and nonnegative finite binary32 line count, followed
+by 1 to 64 UTF-8 bytes for the reply key. Measured row transfer stays
+off while a limit is installed. Clip groups use kind 40 for whole
+lines and 41 for a fractional reveal. Kind 41 uses the bottom edge
+of the shared mask row and rotates it vertically during paint.
+
+Use `window.markdown_dialect(scroll_wide=True, wrap_code=True)` to keep
+tables scrollable while wrapping ordinary code at cluster boundaries.
+The default for `wrap_code` is false. It also works without wide scrolling.
+With wide scrolling, the keyed viewport and its children keep their
+paths across toggles. The wrapped viewport ignores horizontal wheel
+events. Returning to scrolling restores its previous offset.
+
+```python
+window.markdown_code_wrap({
+    "response-1": {0: False, (2, "print(42)"): True},
+    "live-reply-61": {1: True},
+})
+```
+
+Each call replaces the complete set of overrides. Pass `{}` to clear it.
+Ordinals start at zero per document. Nested code and Mermaid blocks
+count. Mermaid fallback uses the ordinary prose wrapping option and
+ignores the code override. Diffs follow prose and consume no ordinal.
+An optional source matches the entire displayed code string after
+indent removal and line ending normalization. A mismatch uses the
+dialect default. Overrides are runtime state. Measured row export is
+disabled while they are installed.
+
+Event 135 carries a little-endian u32 owner count. Each owner has a
+u32 name length and record count, then its UTF-8 name. Records have
+three u32 fields for the increasing ordinal, boolean and source size.
+Zero size matches any source. A positive size is one plus the number
+of UTF-8 bytes that follow. Limits are 64 owners, 64 bytes per name,
+8192 records per owner, 65536 bytes per source and 512 KiB per update.
+
+Use `window.markdown_dialect(wrap_anywhere=True)` to break an oversized
+token at cluster boundaries in prose, headings, lists, quotes, table
+cells, code and diffs. Spaces remain preferred breaks. The default is
+false. Scene field 25 (`wrap_anywhere`) and event 114 bit 18 carry the
+setting. With `scroll_wide=True`, ordinary code keeps hard lines and
+scrolls horizontally inside the card. Diff rows still wrap. Event 119
+scrolls the viewport under the pointer for both code and tables.
+
+The SlopLang code layout counts grapheme clusters and advances a tab
+to the next multiple of four columns on its logical line. CJK text,
+emoji presentation selectors and regional pairs use the shared Rune
+cell rules. Scrolling keeps the original UTF-8 bytes and line breaks.
+The reference font measurements target Linux at scale one.
+
+Call `window.markdown_dialect(scroll_wide=True)` to keep natural column
+widths when a table overflows. The default wraps. Use the horizontal
+wheel or Shift with the vertical wheel to move the header and body
+together. RTL tables start at the right. The renderer remembers the
+last 256 distinct displaced code and table paths in a circular buffer, including
+when vertical scrolling replaces the visible rows. Paths use keyed
+ancestors and must fit in 512 bytes.
+
+Use `window.markdown_dialect(prose_width=480, prose_center=True)` to
+center prose in wider panes. Without centering, paragraphs, lists,
+quotes and headings align to the document's start edge. Centering
+also limits code, rules and image blocks. Positive widths from 0.001
+through 65504 points are stored in thousandths. Omit the width or
+pass a nonpositive or nonfinite value to remove the cap. Centering
+has no effect without a cap.
+
+A centered table can widen past the prose column evenly on both sides.
+Content-width tables hug their columns. Full-width tables keep at least
+the prose width when space permits. Nested tables stay inside their
+list or quote and account for the marker or quote gutter. When no
+fixed text width is supplied, a scrolling table has a full-width block
+and a separate child keyed `scroll` for the visible viewport.
+
+If you know the Markdown text width, pass `table_text_width=300` with
+`scroll_wide=True`. The value is in points. Columns shrink to fit that
+measure, including the one-point outline. A word that cannot fit stays
+whole and can scroll into view. The outline stays at the viewport edges.
+Without centered prose, `table_full_width=True` fills the pane even if the
+measure is smaller. With `table_widest_first=True`, short columns keep
+their natural widths while longer ones share the remaining space.
+Without a measure, wide tables retain the natural sizing described above.
+
+Scrollable code fades over 12 points by default and tables over 24.
+Use `window.markdown_dialect(scroll_wide=True, wide_fade=18, table_fade=0)`
+to soften the code edges and keep table edges sharp. Set `wide_fade=0`
+to turn off code fading. Negative and nonfinite values also disable it.
+A fitting or wrapped block has no scroll fade. Changing the width keeps
+the current horizontal position. Scene field 27 (`wide_fade`) uses
+thousandths of a point.
+
+Use `window.markdown_dialect(dir_tentative="rtl")` or `"ltr"` to set the
+initial reading direction. Pass `None` to restore automatic direction.
+The first strong block sets the document edge. A leading numeric table
+keeps its tentative column order even when later text moves the table.
+Scene field 24 (`dir_tentative`) and bits 16 and 17 of event 114 encode
+automatic (0), left to right (1) or right to left (2).
+
+Scene fields 19 through 23 are `scroll_wide`, `table_fade`,
+`table_text_width`, `prose_width` and `prose_center`. The first and last
+are booleans. The other three use thousandths of a point. A zero width
+removes that measure. Event 119 carries signed horizontal motion in the modifier
+word and unsigned pointer coordinates in x and y, all in 64ths of a
+point. A positive delta moves content right. A zero reply leaves the
+event unconsumed. A one precedes the updated frame. The renderer
+retains 16 fractional bits for the scroll position. It passes the wheel
+to the parent when half a point or less remains in that direction.
+Smaller amounts of overflow can still produce visible edge fades.
+
+A scrolling code or table viewport's PUSH command sets bit 14 of argument d when a and b
+hold left and right IEEE binary16 ramp widths in points. The reader
+also accepts the earlier 16.16 strengths when the bit is clear.
+Argument c holds the configured width in 64ths of a point. A code
+viewport reports at least one unit for a positive ramp. Its packed
+width retains binary16 precision even below that unit. The low 14
+bits of d pack the two seven-bit fade origins with the left first.
+The artwork task samples both ramps at device pixel centers. It multiplies
+their coverage where they overlap. Cairo repeats one A8 row vertically
+inside the viewport clip. The outline paints after the mask in fixed mode.
+
+Set `window.markdown_dialect(table_row_hover=0x3366cc80)` to highlight
+the body row under the pointer. The optional eighteenth scene field
+`table_row_hover` takes a packed RGBA color or -1 for the default, off.
+The header and horizontal dividers stay clear. A row lights immediately
+and fades out over 100 ms. The last body row follows the outline's
+5.5-point inner bottom corners. Moving over a link keeps its hit target.
+Layout changes pick the row under the current pointer again and drop
+old fades so recycled slots cannot inherit an unrelated highlight.
+
+Table measurement uses Liberation Sans regular and bold advances and
+pair adjustments for the 27 Hebrew letters. Plain Arabic cells up to
+4,096 bytes use Noto Naskh Arabic regular, medium and bold advances
+when the optional Arabic face is available. Plain letters from U+0621
+through U+064A and spaces use the Unicode joining masks directly.
+Other runs use the editor's joining analysis when supported.
+Unsupported runs keep the fallback estimate. The pinned advances match
+Rune's font selection on this Linux system. Other systems can differ.
+
+Event 114 takes a mask in the modifier word. From low to high the bits
+select literal HTML, hard breaks, disabled prose URLs, linked code URLs
+and math suffixes. Bits 5 and 6 encode the missing image mode. Bit 7
+selects streaming table widths. Bit 8 disables tabular figures.
+Bits 9 and 10 enable widest-first sizing and full width. Bit 11
+selects an RGBA color in the x word. Bit 12 removes the first column's
+start padding and bit 13 ignores Markdown alignment markers.
+Bit 14 enables horizontal scrolling and bit 15 is reserved. Bits 16
+and 17 select the tentative direction (0 through 2). Bit 18 permits
+emergency breaks. Bit 19 enables code wrapping, also available through
+scene field 26 (`wrap_code`). Bit 20 disables shortcut keycaps. Higher
+bits and bit 15 must be zero.
+The low seven bits must be at most 95.
+The x word must be zero when bit 11 is clear. The y word defaults to zero.
+With bit 14 set, values 1 through 4192257 encode one plus the table fade
+width in 64ths of a point.
+An empty payload restores default padding. A 16-byte payload specifies
+body x, body y, header x and header y as little-endian binary32 points.
+A 20-byte payload appends a little-endian u32 hover color. Shorter
+payloads turn off the hover style. A 24-byte payload adds a final u32
+holding the text width in thousandths of a point shifted left one bit.
+The low bit enables the preceding hover color, which must otherwise
+be zero. A 28-byte payload appends another u32 with the prose width in
+thousandths shifted left one bit and centering in the low bit.
+A 32-byte payload adds the code fade as little-endian binary32 points.
+Shorter packets restore the 12-point code default.
+A 36-byte payload adds the inline code inset as little-endian binary32
+points. Shorter packets restore the 3.5-point inset.
+A 44-byte payload appends two little-endian binary32 values for inline
+code scale and weight. Shorter packets restore the default font.
+The renderer returns a 32-bit status of 0 for invalid flags or coordinates, 1 followed
+by a frame for a change, or 2 for no change. In measured history, the low
+byte of the pane word holds its index. The next byte holds bits 0 to 6
+and the proportional figure setting in its high bit. Bits 16 and 17
+of the pane word store widest-first sizing and full width. Bits 18 and 19
+store the padding and alignment overrides. Bit 20 stores horizontal scrolling.
+The fixed table measure sets bit 9 of the history pane count and adds
+one u32 in thousandths after any padding. Bit 10 adds the prose word
+after any table measure. Different measures invalidate
+cached heights. Custom padding sets bit 8 in the history pane count and inserts the four
+normalized padding words before the first pane. The default layout keeps
+the original encoding. A custom inline code inset sets bit 16 of the
+history pane count and adds one binary32 value after any code frame
+dimensions. Bit 17 appends the custom scale and weight after any inset.
+Changing the font invalidates cached line heights and shaped code runs.
+Bit 18 appends a binary32 strong weight when it differs from 670.
+Bit 19 appends a binary32 header weight when it differs from the
+strong weight. The cache compares the effective weights, so explicitly
+selecting the current inherited weight preserves measured heights.
+A weight change invalidates strong runs and cached row heights.
+A color change preserves measurements.
+Only matching masks, fonts, padding and measures can reuse heights. Hover color is paint-only.
+
+Events 118 and 128 track ready image titles and table rows. Event 128
+also tracks editable task boxes. A titled picture opens help after
+500 ms over the same visible target. Moving off it or receiving a new
+tree clears the help. Missing pictures keep their ordinary fallback.
+Both take elapsed microseconds in the modifier word and x and y in
+64ths of a point. Use x = 0xffffffff for leave or 0xfffffffe for a clock
+tick at the same point. In the four-byte response bit 0 requests a
+paint list and bit 1 requests another clock tick. Bit 2 adds a u32
+help node index before any paint list. Zero closes the card. The existing
+tree, editor selection and link identities remain valid. The GTK host
+only sends motion for a frame that requested tracking.
+
+The host measures image titles at Rune's system wrap width of 300
+points. The artwork worker centers the help card six points below the
+image. If the card would overflow and fits above the image, it flips
+above with the same gap. Both axes clamp to a four-point margin.
+The worker snaps the origin and size independently to device pixels.
+
+With zero width and height, a 44-byte `P3H1` request contains the tag,
+eight little-endian signed i32 values and two binary32 device scales.
+The first six integers give the image rectangle relative to the viewport
+and the viewport dimensions in 64ths of a point. The last two give the
+measured text size in whole points. The reply gives two rectangles as
+eight binary32 values, first in logical points and then in device pixels.
+
+A backslash before ASCII punctuation displays the punctuation literally.
+Escaping the first backtick of a longer run leaves the remaining backticks
+available to open code. Inside code the backslash is part of the text.
+Reply keeps the original escapes.
+
+Heading levels one through six retain their level in the live tree. The first two
+use 17 and 15 point type with 24 point lines. The rest use 13 point type with
+20 point lines. Levels four through six use muted ink. An underline after prose
+makes a heading. A thematic break takes half a point of layout height and paints a one-pixel rule at scale one. The Rust
+formatting trigger still applies, so a message containing only letters, spaces,
+newlines and equals signs stays plain. A document too large for the available
+node or text budget also displays as plain text.
+
+The renderer first builds a provisional tree with one text leaf per
+reply. This reserves space for the surrounding controls, other panes and
+their raw messages. When a reply needs formatting, the renderer rebuilds
+the tree using the remaining capacity for Markdown. Only the final tree
+goes through layout. The renderer reserves 128 nodes and 64 KiB of text
+space for measurement and live updates. Hidden history rows reuse the
+same temporary space for links, text and nodes after each measurement.
+A reply that falls back to plain text can regain formatting on the next
+frame if another pane releases space.
+
+Each quote level adds a two-point rule and twelve points of left padding.
+Paragraphs, headings, lists and code blocks inside a quote use the same
+scanner as the rest of the document. A continuation can omit its marker.
+A greater-than sign in a quoted code block remains part of the code after
+the enclosing markers are removed. Both indented and fenced code preserve
+interior blank lines.
+
+Tables share column widths across rows. For up to 32 body rows, every
+cell contributes to column sizing. Larger tables use the header, the first
+24 body rows and the union of each column's eight longest remaining cells
+by displayed UTF-8 byte length. Earlier rows win ties. All rows wrap at the
+chosen widths. Cells clip overflow at their own boundaries.
+The minimum content width uses the longest sampled word, capped at
+120 points by default. Set the cap with `window.table_min_column(80)`
+or restore the default with `window.table_min_column()`. Apply the cap
+before adding cell padding. Short words can still occupy less space.
+Both proportional and widest-first shrinking use this limit. Scrolling
+tables retain their natural or fixed-width sizing.
+
+A saved `markdown_table_min_column` table takes one integer column,
+`millipoints`, and one row. Live event 141 carries binary32 points in x
+with zero modifiers, zero y and no payload. Negative and nonfinite
+values map to zero. Measured history stores a nondefault cap as a
+binary32 word after the weight fields and marks it with bit 21.
+
+The table frame reserves half a point on each edge and uses a six-point
+corner radius. A half-point rule precedes each body row. Above 32 body
+rows, two binary searches select rows intersecting the conversation viewport
+plus two viewport heights on either side. Only those body rows emit paint
+commands. The header stays in the display list and scrolls with the table.
+
+P3 reserves a pool of body rows using the window height, with space for
+five viewports plus two boundary rows and a minimum of 33 slots. A shorter
+table uses only its own row count. For longer tables P3 stores cell text
+and link ranges separately, measures full row heights at the chosen widths,
+and searches cumulative heights to bind the pool when scrolling. A
+1,200-row, two-column table in a 460-point window uses 68 body slots.
+The frame can store 65,536 compact body cells. The existing document byte,
+link and node limits still apply, including to very wide tables.
+
+P3 selects the sizing sample before shaping text, so excluded rows skip
+intrinsic width measurement. A
+single-line cell whose measured text fits reuses that width during layout.
+For detached history, P3 uses Rune's row height estimate when every cell
+fits or has a single unbreakable alphanumeric word. Wrapped text, alternate
+line heights and ambiguous breaks retain the full measurement path.
+
+A trailing pipe-prefixed header can appear before the delimiter is complete.
+By default both saved and live replies use Rune's document mode, so a
+partial final row can participate in sizing. With `stream_tables` enabled,
+live previews size columns from the header and all finished rows. The
+last row stays visible while it arrives. Its text starts affecting widths
+as soon as a line feed follows the row's start. A lone carriage return
+does not settle it. Width changes take effect in the next frame without
+animation.
+The first strong character in the header, then the body in source order,
+sets the table direction. Numeric tables inherit the previous strong block
+or the document direction. Inline code, math, addresses and file paths
+are excluded from that choice. A right-to-left table puts its first column
+on the right. Start and end alignment follow the table even for cells
+whose own text reads the other way. The renderer preserves source byte
+offsets for links and computes alignment again when it binds new rows.
+
+Markdown prose, headings and cells keep code, math, addresses and
+technical words such as file paths in left-to-right isolates. The layout
+uses invisible marks around each unit. Reply and the logical node text
+retain the original bytes.
+
+Use `window.table_font(size=13.25, weight=500, line_height=19.75)`
+to set the table text size, body weight and absolute line height.
+The defaults are 14 points, 400 and 22.4 points. Size accepts 1 to 256
+points, weight 1 to 1000 and line height 1 to 1024 points. The table
+uses the installed face set. A smaller line height mounts more rows
+to keep the viewport filled. The table sizes inline code relative
+to the cell font, with the shaper's 1 to 1024 point size limits.
+
+Use `window.table_font(13, 440, 16, tracking=-0.04)` to tighten
+table lettering by 0.04 points. Tracking accepts finite values from
+-16 to 16 points and defaults to zero. It affects column widths,
+wrapping and link hit areas. Keycaps, code padding and surrounding
+prose keep their own spacing.
+
+A saved `markdown_table_font` table has one row. The `size`,
+`line_height` and optional `tracking` columns use integer thousandths
+of a point. The `weight` column uses whole units. Event 142 uses zero
+modifiers and coordinates and three little-endian binary32 values
+in size, weight, line height order. Nonzero tracking adds a fourth
+binary32 value. Measured history stores the first three after the
+optional minimum column width when bit 22 is set. Bit 23 adds tracking
+after them. In rich text frames a leading -1 and the unsigned binary32
+bits of tracking precede the span count when tracking is nonzero.
+Omitting tracking resets it to zero.
+
+Table headers inherit the strong weight (670 by default). Call
+`window.table_header_weight(500)` to set an independent weight for
+ordinary header text, or `window.table_header_weight()` to resume
+inheritance. Explicit strong spans, inline code and body cells retain
+their own weights. A saved scene can supply a `markdown_table_header`
+table with one integer column named `weight` and one row from 1 to
+1000. Live event 138 carries the binary32 weight in x, or zero to
+reset. The modifier and y words are zero and there is no payload.
+
+Use `window.table_colors(rules=0x2266afff, header_rule=0xed9e35bb,
+header_fill=0x67991177, header_text=0xffffffff)` to replace the table
+colors. Omitted fields and `None` restore inheritance. The half-point
+line above the first body row uses `header_rule`, falling back to
+`rules`. Later lines use `rules`. A header alone has no divider.
+Transparent fills and rules suppress paint and keep the same spacing.
+Links retain their own color. These settings leave column rules,
+row measurements and scroll position unchanged.
+
+A saved `markdown_table_colors` table has one row with the four
+columns above in packed RGBA format. Use -1 for inheritance.
+Live event 139 sets modifier bits 0 through 3 in the same order.
+Both coordinates are zero. The payload holds four little-endian
+32-bit words, with zero for absent fields. A present zero means
+transparent black.
+
+### Streaming motion
+
+Pass `streaming_motion=False` to `window.markdown_dialect` to show
+incoming reply blocks and completed table widths immediately. A partial
+last row still waits for completion when `stream_tables=True`. Pointer
+hover, manual scroll, and transitions on saved message edits remain
+independent. Turning streaming motion off during a resize lands the
+columns at their measured widths.
+
+The default is enabled. Saved scenes can append `streaming_motion` as
+field 32 after both inline font settings. Event 114 uses bit 21 to
+disable motion. Changing this preference preserves history measurements.
+
+### Table growth
+
+Set `table_growth=True` alongside `stream_tables=True`, `scroll_wide=True`
+and a fixed `table_text_width` to reveal appended rows through a moving
+bottom clip. This models a table inside Rune's default growth stack.
+The measured table keeps its final height. The clip limits painting and
+pointer hits while the new area opens. Turning off `streaming_motion`
+immediately shows the whole table. Ordinary streams default to no growth
+clip. Event 114 uses bit 22 and saved dialects use optional field 33,
+`table_growth`, after `streaming_motion`.
+
+Set `windowed_cards=True` before applying the card preset to match Rune's
+windowed divider placement. Above 32 body rows each row after the first
+owns a one point top rule. Smaller cards and ordinary cards put the rule
+below each row except the last. The choice follows the logical row when
+a desktop node is reused. Event 114 uses bit 23 and saved dialects use
+optional field 34, `windowed_cards`, after `table_growth`. This option
+does not change row pooling or estimate the heights of unseen rows.
+
+Set `windowed_rows=True` with streaming tables, motion, wide scrolling
+and a fixed text width to use fractional height estimates for plain live
+tables above 32 body rows. An unseen single line uses the configured
+leading before rounding. A measured line uses the snapped text height.
+At the default size and padding this gives 34.9 and 34.90625 points per
+body row including its divider. Wrapped rows keep their measured heights.
+New rows beyond the viewport enter the measured range in batches of up
+to half a viewport per frame, with at least one row per batch. Event 114
+uses bit 24. Saved dialects use field 35 after `windowed_cards`.
+
+A pane following the latest reply scrolls with the revealed height.
+Scrolling up keeps the current reading position while rows arrive.
+Scrolling back to the visible end restores following. Each pane keeps
+its own offset. A growing table reserves only its presented height for
+the surrounding conversation, including when older messages are virtual.
+When a card gains a row, the former last row gains its divider on the
+same spring as the columns.
+
+Paint command 24 opens the growth clip on the table viewport. Its first
+two arguments carry the presented height in 64ths of a point and the
+binary16 bottom fade width in points. Command 25 closes the group after
+the outline and scrollbar. All unused arguments are zero.
+
+### Streaming table widths
+
+With `stream_tables=True`, `scroll_wide=True` and a fixed
+`table_text_width`, a live reply holds its column measurements until
+a row is complete. New rows appear at their measured widths. The
+viewport and existing visible cells move toward the new widths, each
+keeping its own velocity when another row arrives. Cells outside the
+old viewport take their new widths immediately. This works with the
+scrollbar disabled too.
+
+The optional thumb follows the changing extent on its own spring.
+A hand scroll or viewport resize interrupts that glide. The visible
+thumb and its hit area travel together. Motion status bit 3 with bit 0
+returns the updated tree and paint commands so hit testing follows
+the cells. A paint tick requests another frame until motion settles.
+
+A right-to-left table stays anchored to the moving right edge of the
+viewport. Drag distance starts at the right end of the track, so an
+incoming row can widen the table without reversing or resetting the
+drag. A pointer over the expanding block can reveal its scrollbar.
+Only the visible thumb strip accepts a press.
+
+### Horizontal table scrollbar
+
+Call `window.table_scroll_bar(0x123456cc, 0xabcdefee)` for regular and
+hovered RGBA colors. Call it without arguments to disable the bar.
+Saved scenes accept a single `markdown_table_scroll_bar` row with
+`thumb thumb_hover` columns. Enable horizontal scrolling and set a
+fixed table text width. Only overflowing tables with room for the
+thumb show a bar. The overlay leaves the measured rows unchanged.
+
+Hover the table to reveal the thumb. A press needs more than 140 ms
+of hover unless the table just scrolled. Dragging works outside the
+table until release or cancellation. The wheel keeps the bar visible
+for 800 ms, then it fades over 200 ms when the pointer is away.
+
+Event 147 takes the enable flag and both colors. Event 148 takes
+press, move, release or cancel (1 through 4) and signed coordinates
+in 64ths of a point. Both events have empty payloads. Paint command
+23 carries the rounded thumb rectangle in 128ths, RGB and alpha.
+A hidden thumb keeps its command so the host can detect hover.
+
+### Table style presets
+
+Use `window.table_card()` for Rune's neutral dark table card or
+`window.table_card(dark=False)` for the light kit. Both use a filled
+frame, raised body and a faint header. They set 16-point table margins,
+full width, tabular figures, 12-point horizontal padding and 10-point
+vertical padding (8 in the header). The 13-point font uses 16-point
+line height, -0.04 tracking and weight 440 (500 in the header).
+
+A custom kit supplies `layer`, `border`, `base`, `faint`, `size` and
+`line_height` as keywords. The four colors use packed RGBA. Supply
+`shadows` in resolved paint order using the body format below. The
+neutral kit puts its contact ring before the drop shadow.
+
+To match a data table, pass `size`, `weight`, `line_height`, optional
+`tracking`, `cell_pad`, `row_height`, `rule` and `header_text` as
+keywords to `window.table_like`. Cell padding and row height accept
+0 to 1024 points. Both row types receive half the space left after
+subtracting line height from row height, with a minimum of zero.
+This removes the frame, body and separate header padding. An existing
+outline takes the rule color. A missing outline stays absent. Header
+weight, width policy, figure style and margins keep their values.
+
+Saved scenes apply `markdown_table_card` then `markdown_table_like`
+after individual settings. The card takes one row with `dark` (0 or 1)
+or the six custom kit columns. Optional `markdown_table_card_shadows`
+uses the body shadow format with a custom kit. The data table takes one
+row with all eight keywords above. Scene lengths and tracking are in
+thousandths of a point and weight uses whole units.
+
+Event 145 uses modifier 0 for light or 1 for dark with zero coordinates
+and no payload. Modifier 2 uses x for the layer count and carries four
+little-endian color words, binary32 size and line height, then the
+shadow records. Event 146 uses zero modifiers and coordinates, six
+binary32 values in the order above and two color words. Unused
+coordinates are zero. History stores the resulting settings.
+
+Use `window.table_frame(0x112233ff, 0x55667780, pad=2)` for a rounded
+fill and a half-point inset ring. Both colors are packed RGBA. The
+desktop accepts padding from 0 to 1024 points. Rune reserves at least
+half a point on every side, even with transparent colors. A fixed text
+width keeps the frame in place as the rows scroll horizontally. Without
+a fixed width, the frame moves with the rows. Calling `table_outline`
+clears the frame.
+
+A saved scene can specify either `markdown_table_frame` or
+`markdown_table_outline`. The frame takes a single row with `fill`,
+`ring` and `pad`. The padding uses thousandths of a point. Event 143 uses
+zero modifiers and coordinates. Its little-endian payload contains two
+unsigned 32-bit colors followed by binary32 padding in points. History
+bit 24 adds the effective binary32 inset after any table font fields.
+Changing only the colors preserves the cached measurements.
+
+Use `window.table_body(0x202020ff, radius=4, shadows=[(0, 1, 2, 0,
+0x00000040, False)])` to place body rows on a raised card. Omit the
+arguments to clear the card. The header has no fill or separator.
+Each body row except the last reserves one pixel for its bottom rule.
+A header-only table has no card. With a fixed text width, the rows
+scroll over a stationary card and the edge fade applies to the contents.
+
+Each shadow supplies horizontal offset, vertical offset, blur, spread,
+packed RGBA and an inset flag. The desktop accepts up to eight layers.
+Lengths use points. Offsets and spread range from -128 to 128, blur from
+0 to 128, and the body radius from 0 to 1024. Outer shadows paint in
+order behind the body. Inset shadows paint in order over the fill.
+A translucent fill clears the interior of its outer shadows. A fully
+transparent fill lets the shadows show through.
+
+For a saved scene, `markdown_table_body` has one row with `fill` and
+`radius`. Optional `markdown_table_shadows` rows have `x y blur spread
+color inset`. Use thousandths of a point, packed RGBA and 0 or 1 for
+the inset flag. Event 144 uses modifier 1 to enable the body, x for
+the layer count and zero for y. Its little-endian payload starts with
+a 32-bit fill and a binary32 radius, then four binary32 lengths and
+two 32-bit words per shadow. To reset, send zero modifiers, coordinates
+and eight zero bytes. Measured history bit 25 records body presence.
+Changes to color, radius and shadows preserve cached row measurements.
+
+Call `window.table_outline(None)` to remove the rounded outline.
+The rows start at the top and side edges, the clip is square, and a
+half-point rule follows the final row. A header-only table uses the
+header rule for this line. Pass packed RGBA to set a rounded outline.
+Even fully transparent RGBA keeps the border inset and rounded clip.
+Call `window.table_outline()` to restore the theme.
+
+For saved scenes, `markdown_table_outline` takes one row and one
+integer column named `color`. Use -1 to remove the outline, or omit
+the table for the theme. Event 140 uses modifier 0 for the theme,
+1 for removal and 2 for RGBA in x. Unused coordinates are zero and
+the payload is empty. Measured history marks an absent outline with
+bit 20. Changing the color alone preserves the cached measurements.
+
+All cells
+add Rune's 0.01 point wrapping allowance before rounding their
+intrinsic widths. The default table style
+uses the bundled Inter faces and their OpenType `tnum` substitutions
+for both measurement and drawing. At 14 points the digits in a regular
+cell each advance 9.078125 points. The corresponding header advance is
+9.0576171875 points. Inline code keeps its monospace face. On older
+Pango versions without private font loading the host uses its default
+font map, so the painted advances can differ. Other optional table
+styles remain open.
+
+Use `window.markdown_margins(paragraph=(0, 6), list=(0, 6), h3=(20, 8))`
+to set top and bottom spacing in points. Each call replaces the full
+margin style. Supplying any pair enables Rune's fractional paragraph
+leading even at the neutral values. Pass no arguments to restore P3's
+original line metrics and default margins. Values range
+from 0 to 1024 points and round to 1/64 point. The optional scene table
+`markdown_margins` has columns `kind top bottom` with one row per override.
+Use the numeric kinds below and give both dimensions in 64ths of a point.
+
+| Kind | Option | Default top | Default bottom |
+| --- | --- | ---: | ---: |
+| 1 | paragraph | 0 | 12 |
+| 2 | h1 | 28 | 12 |
+| 3 | h2 | 24 | 10 |
+| 4 | h3 | 20 | 8 |
+| 5 | h4 | 20 | 8 |
+| 6 | image | 24 | 24 |
+| 7 | code | 12 | 24 |
+| 8 | table | 12 | 16 |
+| 9 | list | 8 | 12 |
+| 10 | quote | 16 | 16 |
+| 11 | rule | 32 | 32 |
+
+Levels 4 through 6 inherit h3 unless h4 is supplied. Adjacent blocks
+use their larger facing margin. After a heading, only another heading,
+an image or a horizontal rule can increase that gap. The first and last
+edges pass through lists and quotes. The document suppresses the two
+outer edges. An item's first paragraph has no margins. Later paragraphs
+inside that item keep 8 points above and 12 below. Nested lists keep
+4 points on each side.
+
+Code blocks default to 12 points of padding on each side and a 6-point
+corner radius. Use `window.code_frame(x=8, y=4, radius=2)` to change
+horizontal padding, vertical padding and rounding in saved and streamed
+replies. Each value accepts 0 to 1024 points in steps of 1/64 point.
+Omitted values return to their defaults. Changing only the radius keeps
+the cached text layout.
+
+Use `window.code_colors(fill=0x141820ff, border=0x70809080)` for code and
+diff cards. Each color is packed RGBA. Zero is transparent. Omit either
+color to follow the active palette for that part. A saved scene can set
+one `markdown_code_colors` row with columns `fill` and `border`, using
+-1 for palette colors. Color changes preserve measured rows.
+
+Use `window.code_inks(text=0xddeeffff, plain=0xccccccff,`
+`shell=(0x152030ff, 0x556677ff, 0x99ccffff))` to change the base text
+color of code blocks. Syntax spans keep their own colors. Untagged code
+and the tags `text`, `txt`, `plain` and `plaintext` use the plain color
+when set. Unknown tags use the general color. The shell tuple sets fill,
+border and text together for `bash`, `sh`, `shell`, `zsh`, `fish`, `console`
+and `terminal`. These tags ignore ASCII case. The tuple suppresses syntax
+colors until removed. Diff rows keep their own colors.
+
+A saved scene accepts one `markdown_code_inks` row with columns `text`,
+`plain`, `shell_fill`, `shell_border` and `shell_text`. Use packed RGBA
+or -1 to inherit. Set all three shell values together or leave all three
+at -1. Append both `inline_text` and `inline_bg` columns for inline
+code and shortcut keycaps. Each accepts -1 independently.
+
+Use `window.code_inks(inline_text=0x22d769ff, inline_bg=0x2547de58)`
+to change those colors live. Explicit Markdown links keep their link
+style. URLs detected inside code keep the inline colors until hover or
+keyboard focus adds an accent and underline. Zero is fully
+transparent. Omitted colors inherit the palette. Each call replaces
+the whole set, so include any block overrides you want to keep.
+Calling `window.code_inks()` clears all overrides.
+
+Use `window.code_inks(forced_colors=True)` when the system forces
+theme colors. A saved scene can append an eighth column named
+`forced_colors` with 0 (default) or 1. Each shortcut keycap gets a
+half-point inset border in the palette's text color, even with a
+transparent fill or a custom label color. The border leaves layout
+and link hit areas unchanged. Increasing palette contrast alone
+leaves the border off.
+
+To keep the same text color readable across the background, rail and
+surface, add the following optional table to the scene.
+
+```
+table palette_contrast {
+  increased
+  0
+}
+```
+
+The desktop resolves the palette's text and muted colors against all
+three backgrounds. Use 0 for a 4.5 to 1 target or 1 for 7 to 1. If the
+target is impossible, Rune's algorithm maximizes the lowest contrast.
+Omit the table to use the palette unchanged. The desktop caches the two
+resolved colors across frames while the inputs stay the same.
+
+Use `window.diff_style(added=0x18a05040, removed=0xe0303040, increased=True)`
+to tint added and removed lines. The other optional RGBA values are
+`text` for context, `hunk` for headers, `added_text` and `removed_text`.
+Omitted colors use the palette. Call `window.diff_style()` to reset.
+
+SlopLang treats the card RGB as opaque, blends row colors in linear
+light and adjusts the text in OKLab. The default contrast target is
+4.5 to 1. Increased contrast targets 7 to 1. When neither black nor
+white reaches the target, the more legible of the two wins. A saved
+scene can set one `markdown_diff` row with columns `text hunk added_text
+removed_text added removed increased`. Use -1 to inherit a color and
+0 or 1 for the contrast setting.
+
+Each block quote reserves three nodes. Its row owns an anonymous
+rule and an anonymous padded column. The first block inside the quote
+has path `#1/b0` relative to the row, including in nested list items.
+Block quotes use a two-point rule and twelve points of padding on the
+leading side. Set `window.quote_style(width=1.25, pad=8, rule=0x31415980,
+text=0xf0e0d0ff)` to change saved and streamed replies. Dimensions are
+points from 0 to 1024 rounded to 1/64. Zero width hides the rule. Colors
+are packed RGBA. Omit either color to inherit the palette. Paragraphs
+inside quotes inherit the text color, while headings keep their own.
+Call `window.quote_style()` to restore defaults.
+
+The optional one-row `markdown_quote` table takes `width pad rule text`
+with dimensions in 64ths and -1 for inherited colors. History measurements
+depend on the combined inset. Moving space between the rule and padding
+or changing only colors keeps the saved heights reusable.
+
+Ordered and bullet lists share the same item scanner. Numbers advance from
+the first source number. Each level defaults to a 32 point marker column.
+An ordered group sizes that column from its last ordinal with tabular digits.
+Nested rows belong to the parent item's body and contribute to its height.
+By default a task replaces the marker with a 16 point square keyed `control`,
+eight points from the text. The control centers a 10 point `mark` for open
+and completed tasks or a six point `active` dot for work in progress.
+The gutter follows the item's reading direction. Only the original
+Markdown is quoted.
+
+Use `window.task_style(size=13, radius=2, left=12, top=4, active="ring",
+nested=(16, 28), gap=8)` to style saved and streamed replies together.
+Call `window.task_style()` to restore defaults. Each call replaces the
+whole list style. Dimensions are points rounded to 1/64, from zero to
+1024. Explicit top and left offsets must round below 1024. Omit top
+to center the box on the first line. Omit left to keep an eight point
+gap before the text. Otherwise the gap comes from the top-level
+`indent`, left and size. The two `nested` widths apply to bullets and
+numbers. A narrow column first reduces the leading space and then
+widens to preserve the checkbox gap.
+
+Pass `markers_outside=True` to draw discs on the first line and align
+tabular numbers toward the item text with one measured space between
+them. The default centers bullet glyphs and numbers. Both modes widen
+the column for the last ordinal and mirror the gutter for right-to-left
+items. The desktop resolves discs at device scale one.
+
+In-progress marks support `dot`, `dash` and `ring`. Optional `colors`
+takes seven packed 0xRRGGBBAA values in order, checked fill, check
+mark, open fill, open border, active mark, active fill and active border.
+Omit the tuple for the P3 palette. Radius, colors and active mark
+do not affect cached row heights.
+
+With an active task handler, hovering a checkbox immediately tints its
+fill. Leaving the box fades the tint over 100 ms. The label still toggles
+the task without triggering the tint. Read-only tasks keep their base
+colors. For direct replay use `window.table_motion(point, tasks=True)`
+and keep the flag set on clock ticks. Omitting it clears any task tint.
+
+The same settings can be supplied before the first frame in a
+`markdown_tasks` table with one row. Use `size left top indent bullets
+numbers gap radius active` in 64ths of a point, with -1 for automatic
+offsets and 0, 1 or 2 for the active mark. Optionally append
+`fill_on mark fill_off border_off active_ink active_fill active_border`.
+Append an optional `outside` column (0 or 1) after the basic fields or
+the complete palette. History transfers include marker placement and
+the seven layout fields when customized.
+
+Conversation tasks are read-only by default. Pass `on_task` to
+`window.run` to receive `(reply_key, block_key, marker_offset, checked)`.
+Set `tasks_read_only=True` to suppress activation with a handler installed.
+The reply key identifies a saved response or live thread. The block key
+identifies the outer Markdown block. The offset counts UTF-8 bytes to
+the opening bracket in that reply's original source, including quote
+prefixes. Open and active items request a check. Done items request
+an uncheck. The owner decides whether to update the source.
+
+Click and release on the same row, or use Tab and Shift+Tab to move
+among visible tasks and Space to activate. Enter leaves the state
+unchanged. Escape clears task focus. A new desktop frame cancels
+pending presses so a recycled row cannot toggle a different task.
+Native clients use `Window.task_event` for these actions. Event 120
+returns the decision, top-level node, source offset and focus node.
+Tab and Shift+Tab show a one-pixel ring around the focused checkbox.
+Clicking hides the ring even when the same row retains focus for Space.
+Bit 2 of the decision signals a fresh paint stream when the visible
+ring moves, appears or disappears.
+
+A resize, style change or reply update retains focus by the row's path
+inside its reply. If the row loses its checkbox, focus moves to the
+next surviving task in the nearest list, then the previous task, then
+the enclosing task. An ordinary item at an existing path can become a
+task during that update. Space uses the new source offset and state.
+Focus clears when the reply disappears or no eligible path remains.
+An in-flight press is canceled on a new frame. A retained task row
+(kind 18, role 0) appends a single 1 to its drawing attributes so the
+host can route keys without relying on the previous node number.
+
+A reply edit that inserts a visible task row fades in the row and its
+children together. Turning an existing item into a task fades in the
+checkbox alone. An existing task keeps its elapsed time when later text
+arrives at the same keyed path. The initial desktop frame shows the
+mounted tasks immediately. A layout rebuild outside reply updates
+can settle these transitions early.
+
+P3D4 verb 14 opens an insertion group when the second coordinate is 1.
+The first coordinate carries 16-bit opacity, including zero. Both
+coordinates are zero on close. A group can cover a reply paragraph or
+heading, a list (kind 17), a row (18), a checkbox gutter (20 to 22)
+or a quote (23). The same group can enclose a code card, a table
+or a thematic break. Nested rows share their entering parent's opacity
+so their contents fade only once.
+
+New reply blocks use the same spring as checkboxes. Rewriting the text
+at an existing position keeps its age. The first paragraph also keeps
+its age when a plain reply becomes a Markdown document. A single list
+row owns its timer so later siblings can appear independently. Initial
+history loads display immediately. A layout reset outside reply edits
+can settle an in-flight insertion early.
+
+When a mounted task changes between open, checked and in progress,
+SlopLang animates the fill and outline in premultiplied OKLab. A second
+change samples the current position and velocity of each color channel.
+Edits to the label preserve the animation. Open and checked tasks share
+a check whose opacity changes with the control spring. Moving between
+either state and an active task also changes which mark is mounted.
+The incoming mark paints first, followed by the departing mark until
+it fades. Reversals carry position and velocity for both marks. The
+default colors still come from the P3 palette.
+
+When the pointer hovers over a changing checkbox, the desktop composites
+the hover surface over the animated fill in sRGB before rounding to
+bytes. A reply edit at the same task path preserves the remaining hover
+fade, including when the task changes state again during that fade.
+After the spring settles the desktop uses the original palette bytes.
+
+While any such change is active, P3D4 verb 15 on the root with zero
+payload requests motion ticks even if the pointer is stationary.
+The renderer skips this record. Paint uses the usual verb 11 commands
+and the desktop releases the color clock after 500 ms. A layout rebuild
+outside a reply update can finish the change early.
+
+When a reply edit removes a visible checkbox, the desktop keeps its old
+drawing under the closest surviving ancestor while the control fades.
+The departing drawing has no hit target or keyboard action. A checkbox
+restored on the same list row replaces the departing drawing. Overlapping
+edits advance independent clocks. Checkboxes use up to five commands
+each and share a limit of 1,024 departing groups with other blocks. A new layout outside the reply update
+path can end the effect early.
+
+P3D4 verb 13 opens a group with its 16-bit opacity in the first coordinate.
+The same verb with zero closes it. Inside are one to five box or task
+commands attached to the same node. Start the frame clock when
+`window.entering_tasks` or `window.exiting_tasks` is true, even when
+the pointer is stationary. Advance it with
+`window.table_motion(..., elapsed_us)` until the pending flag clears.
+
+P3D4 verb 16 draws a departing reply block at its old coordinates.
+It carries a 16-bit opacity, a positive identity, the first and last
+node ordinals from the prior frame, and two zeros. SlopLang marks the
+drawing commands to retain, including matched clips, table cell fills,
+code backgrounds and quote rules. A plain code card clips its contents
+to its rounded border. A diff card paints a rounded border without
+clipping its lines. Old links have no
+pointer or keyboard targets. The renderer limits retained spans to
+4,096 nodes in total and discards them when their clocks finish.
+A return to the same block position during removal takes over the
+current opacity and velocity. The first paragraph keeps its position
+when a formatted reply becomes a plain text leaf.
+
+The plain text trigger also preserves a message containing only an ordered list or plus
+bullets when it has no formatting punctuation recognized by P3.
+
+The first row starts at the top of its list. Neighboring rows use the
+largest of four points, the previous item's bottom margin and the next
+item's top margin. A single paragraph adds no margin. A heading inside a
+quote can increase the space above the whole row, including the marker.
+
+A list item can contain several paragraphs, ATX and setext headings,
+dividers and fences. Indented code can start after a blank line or five
+columns after the marker.
+Tabs in list padding and code indentation advance to four-column stops
+measured from the original line, including any quote markers. When the
+indent ends inside a tab, P3 shows its remaining columns as spaces.
+Tabs beyond the indent stay literal.
+Only the first block gets a marker.
+After a nested list, a new parent paragraph returns to its original text
+column. A fence keeps links and list markers literal. If the display
+would run out of nodes, the whole message falls back to its source.
+A table can open on the marker line or at a new paragraph inside an
+item. Delimiters and body rows must reach the item's text column.
+Short rows reserve their empty cells before layout. A table that would
+exhaust the node budget leaves the original message visible. A quote
+inside a list item can contain headings, paragraphs, code, tables and
+another list. The quote bar starts at the item's text column. Adjacent
+depth changes keep their shared bars. Quoting a selection preserves
+the original list markers and quote prefixes. Lists and quotes can
+alternate repeatedly. Reference lookup, node reservation and drawing
+visit nested blocks in the same order. If a message exceeds the node
+budget, P3 shows its original Markdown.
+
+Headings, lists, quotes and table rows accept LF, CRLF and lone CR.
+A streaming update can split CRLF between chunks. Rescanning consumes
+the pair as one line ending. A lone CR inside a fenced code line remains
+literal, as in Rune's pinned parser.
+
+In Markdown paragraphs, two trailing spaces or an unpaired backslash
+force a new line. A soft break becomes a space. CRLF counts as one break
+outside code spans. Inside code spans, literal normalization applies.
+Rune's wrapping rules for CJK text and punctuation add zero-width spaces
+to the display padding around inline code. Face 15 gives those markers
+zero advance. Quoting a reply copies the original Markdown, including
+line endings and indentation. Run `python3 -B reply_test.py --markdown`
+after building the desktop to check saved replies and streaming previews.
+
+Saved and streaming replies pair asterisks, underscores and tildes within a
+paragraph. Single and double tildes strike text when the widths match.
+An active task box can consume a closing tilde without striking the item.
+An incomplete pair remains visible until the closing marker arrives. Inline
+code keeps its own weight and inherits italics and strikethrough. Pango paints italic runs
+while the layout task measures them with the corresponding upright face.
+
+When a reply takes the Markdown path, inline equations preserve their TeX,
+including dollar or parenthesis delimiters. Links and images written inside
+an equation stay literal. A link around the whole equation still works.
+Standalone display equations use the code block layout with delimiters
+removed. An unfinished display block remains eligible for ordinary Markdown
+until its closer arrives. P3 does not typeset TeX or change which messages
+qualify for Markdown. Quoting restores the original source.
+
+The live task sends emphasis, inline code and code padding as ordered UTF-8 byte
+ranges. A styled text node appends the range count to its drawing attributes.
+After the text come that many nine-byte records, each containing little-endian
+u32 start and exclusive end offsets and a one-byte face. The base faces are
+1 for prose, 7 for bold, 8 for code, 9 for shortcut groups, 10 for code
+in link labels and 15 for padding. Italic adds 16 to prose, bold and
+both code faces. Shortcut groups use that bit to separate adjacent groups. Strikethrough adds 32 to any face, including italic faces
+and code padding. Plain prose needs no record.
+Nodes without styles, links or isolates keep their original format. The host rejects truncated,
+overlapping and out-of-bounds records and ranges that split a character.
+
+Written links display the label with its own emphasis and code. Code
+inside the label uses monospace text with the link's color and underline.
+It has no pill background, padding, extra break opportunities or keycaps.
+The label includes an inner LRI and PDI around the code. The marked
+projection adds the outer isolate for display. URLs detected inside
+ordinary code keep the code background and padding. Angle
+URIs and email addresses display their contents. The prose scanner
+recognizes HTTP, HTTPS and lowercase `www.` outside code and existing links.
+The same formatting trigger applies to every message, so a plain URL
+without a Markdown trigger stays plain. A split destination stays visible
+until its closing parenthesis arrives. Reply retains the original Markdown.
+
+Saved replies and live previews resolve `[label][key]`, `[key][]` and
+`[key]` against definitions anywhere in the same message. A definition
+can follow its use. The first matching definition wins after case folding
+and whitespace normalization. A preview updates earlier labels as the
+definition arrives. Reply preserves the definition lines and the label syntax.
+Each document can spend up to 256 KiB of the remaining frame space on
+reference records, including 20 bytes per record plus the destination.
+References that do not fit remain visible as Markdown.
+
+A text node with links appends a byte count after the style count,
+including a zero style count when needed. After the style records come
+ordered link records. Each has three little-endian u32 values for start,
+exclusive end and destination byte length, a signed 64-bit thread ID
+(zero for ordinary links), then the UTF-8 destination. The host checks
+record lengths, UTF-8 boundaries and ordering. Hit testing uses the
+painted layout and clip, and ignores a superseded frame.
+
+When a text node needs isolates, a third optional count after the style
+count and link byte count gives the marked UTF-8 length. Either preceding
+count can be zero. After the logical text and its style and link records
+come the marked bytes, then one pair of little-endian u32 offsets per
+style and per link, in that order. Each pair addresses the marked text.
+The SlopLang renderer adds U+2066 and U+2069 around each unit, including
+its padding. A span inside a unit excludes its boundary marks. A span
+crossing more than one unit can include marks. Pango uses the marked
+version for drawing and pointer geometry.
+
+The pointer becomes a hand over a link. Resting underlines use 40%
+accent mixed against the page background. Hover uses the full accent.
+Pass `on_link_hover` to `window.run` to receive a destination and a
+window rectangle as `(left, top, width, height)` in points. An exit
+sends `(None, None)`. Switching links inside a text node reports only
+the new link. Moving to a different block reports the exit first.
+Entering a wrapped link reports the hit line, and moving within the
+same link does not repeat the callback. Redraws check a stationary
+pointer against the replacement layout. The desktop uses its bundled
+Inter face where the local Pango font map supports loading font files.
+
+A primary click copies ordinary destinations to the clipboard. Canonical
+`p3code://thread/WORKSPACE/ID` links require a writable workspace. A worker
+checks the workspace ID before focusing an existing pane or switching
+through the same parked-editor transaction as Search. Foreign workspaces
+are refused. No external browser launches. Tab and Shift+Tab visit visible
+links in source order, interleaved with editable task boxes. Enter and
+Space activate the focused link through the same handler as a click.
+Escape clears focus. Read-only task labels still expose links.
+Accessibility, per-occurrence image styling and exact Rune underline opacity remain open.
+
+After all nodes, `src/paint.kn` writes a `P3D4` display list. It reads the
+eight RGB colors by column name from the live scene. The host can redraw
+without opening the scene again. Rebuild the task with the paint host.
+
+The header contains the four magic bytes, a little-endian u32 command
+count and 27 u32 colors. The first ten are in background, rail, surface,
+text, muted,
+line, accent, error, diff addition and diff removal order. The two diff
+colors use Rune's neutral dark or light tints, selected at a background
+luminance of 0.35. The remaining 17 are the desktop's fixed dark or light
+syntax colors. Only code nodes of kind 36 accept style IDs 64 through 80.
+They index these colors in order. The host uses foreground attributes
+without changing line height. A final u32 gives the default inline code size in
+1/1024 pixel units. Each command names a node (u16), operation
+(u8), palette slot (u8) and six signed i32 arguments. All multibyte
+fields are little-endian. Bit 7 of the operation byte marks commands
+available for reply removal. The decoder strips that bit before dispatch
+and checks that both ends of a clip agree. The renderer keeps the original
+command order and draws a clip inside the enclosing opacity group.
+The decoder limits the list to seven
+commands per node on average and
+requires balanced clips before passing the list to Cairo.
+
+| Operation | Arguments |
+| --- | --- |
+| 1, 2 | Push a clip with corner radius in argument five (64ths of a point for code cards, zero for a rectangle), argument six enables table motion, or pop the matching node |
+| 3 | Box x, y, width and height in 128ths of a point, radius in points (64ths for code cards), outline flag |
+| 4 | Three stroke vertices in 128ths of a point |
+| 5 | Brand asset number |
+| 6 | Alignment, editor, flags, size in 1/1024 pixels, Pango weight, line height |
+| 7, 8 | Control mask or provider artwork from the node |
+| 9 | Rectangle x, y, width and height in 128ths of a point, 24-bit RGB, 8-bit alpha. Palette slot must be zero |
+| 10 | Body row bounds as in operation 9, RGB, and alpha in the low byte with the bottom radius in 128ths above it. Palette slot must be zero |
+| 11 | Rounded shapes for tasks, quote rules and code cards. Bounds as in operation 9, RGB, then alpha in bits 0 to 7, shape in bits 8 and 9 and radius in 128ths above them. Code cards use shape 0 for fill and 1 for outline |
+| 12 | Text arguments as in operation 6, with packed RGBA replacing the editor for quoted prose, code block text or diff lines |
+| 17 | Draw the registered picture in the node bounds with a four-point corner radius |
+
+Text alignment uses 0 for left, 1 for center and 2 for right. Editor
+value -1 requests active geometry, 0 draws ordinary text and 1 through
+4 identify passive prompts with Arabic text of at most 4,096 Unicode
+scalars for mixed-script geometry.
+
+Layout and paint share the sizes and weights in `src/typography.kn`.
+The renderer scales badge and code sizes in binary32 before converting
+to Pango units. Text flags select monospace (1), word wrapping (2),
+unlimited width inside a clipped badge (4), IME underlining (8),
+right-to-left Markdown text (16) and tabular figures (32). Only table
+cells accept the figure flag. Table cells, marked runs and right-to-left
+Markdown use physical alignment and a fixed Pango base direction.
+Wrapping and unlimited width are mutually exclusive. Plain paragraphs
+use the default line spacing. Fields, headings and paragraphs with
+styled spans or links request an explicit line height in whole points.
+Table cells request absolute line heights in negative 1/1024 point units
+for Pango. The default is -22938. SlopLang rounds the
+combined line height once per cell to the nearest 1/64 point for layout,
+including offscreen rows and restored history. Pango still
+rasterizes text. Python still handles native surface replay and input.
+`frame_test.py` checks malformed records, palette column order, redraw
+after deleting a temporary scene, and the focused prompt and border
+after a pointer click.
+
+Run `kern/desktop/check` to replay tables, lists, headings, live transitions, quote
+source, large document fallback, inline code, fenced code, links and nested
+emphasis. Native OS heading announcements remain open.
 
 ## Pointer checks
 
@@ -571,7 +2091,8 @@ key event while the workspace worker is busy. A commit can follow the
 end of preedit during the same event. The host retires the old context
 before reset and ignores late signals. Polls keep running during
 composition and transcript replacements wait for the mark to finish.
-Detached pages use the existing keyboard handling. External candidate services still need integration checks.
+Detached pages use the existing keyboard handling. External candidate
+services still need integration checks.
 
 [Composition](ime.py) is a synchronous adapter for the active composer
 in a writable workspace. Use it on the same serialized stream as the
@@ -605,8 +2126,8 @@ other window commands. The platform owns the input context and focus.
    button and shared draft save are suppressed while a ticket is open.
    The host must also guard its direct keyboard delivery path.
 
-After accepted updates, queue a redraw. The renderer clears the manual
-scroll override. After drawing, `painter.ime_cursor` gives the caret
+After accepted updates, clear the active prompt's manual scroll override
+and queue a redraw. After drawing, `painter.ime_cursor` gives the caret
 rectangle in logical window coordinates or `None` when unavailable.
 Use the rectangle to position the candidate window. Native geometry
 supplies the visible rows and the caret. The existing Pango fallback
@@ -616,7 +2137,7 @@ projection and its collapsed display cursor. Queries 28, 30 and 33
 continue to read only the committed model and directed selection.
 
 Packets use the existing five little-endian u32 words and UTF-8 payload.
-For 55 through 58, 94, 99 and 151, read one u32 reply. Zero refuses without a frame.
+For 55 through 58, 94 and 99, read one u32 reply. Zero refuses without a frame.
 
 | Event | Three arguments before payload length | Success |
 | --- | --- | --- |
@@ -628,7 +2149,6 @@ For 55 through 58, 94, 99 and 151, read one u32 reply. Zero refuses without a fr
 | 94 | Ticket, first scalar, second scalar | 1 and frame |
 | 99 | Ticket, first scalar, second scalar | 1 and frame |
 | 100 | 0, 0, 0 | Clause count and records, no frame |
-| 151 | Ticket, first scalar, second scalar | 1 and frame |
 
 Events 56, 57 and 94 take text. Both endpoints are relative to the mark,
 or both `0xffffffff` for absent. Event 94 accepts GTK character indices
@@ -680,7 +2200,8 @@ UTF-8 and Unicode 18 grapheme boundaries. A commit that joins with the
 suffix advances the caret to the end of the joined grapheme, including
 on redo. This is stricter than Rune's scalar offsets. Losing focus
 cancels here even where Rune would finish by committing. The adapter
-does not implement secure fields or detached pages. The GTK host owns key filtering.
+does not implement secure fields or detached pages. The GTK host owns
+key filtering.
 
 ### Reconversion
 
@@ -829,7 +2350,13 @@ editor's final text and verifies that Ctrl+Z cannot leak the earlier draft.
 If typing continues while a project edit is saved, the list stays closed
 and the new text remains available for Save a copy.
 
-## Keyboard routing
+## Offline window
+
+`src/live.kn` keeps the task alive across input events. `host.py` exchanges
+frame records over pipes. `window.py` connects a GTK 4 drawing area, pointer
+and keyboard to that task. `paint.py` uses Cairo and Pango to draw
+the tree with the project's brand and provider assets. The Linux host needs
+Python 3 with PyGObject, PyCairo and introspection data for those libraries.
 
 [The keyboard task](keyboard.kn) routes key presses on a dedicated pipe.
 This keeps input available while the workspace worker is using a renderer.
@@ -852,8 +2379,35 @@ The router defers up to 256 presses and distinguishes queue and send
 warnings from a full buffer. The four reply bytes are operation, argument,
 modifiers and IME treatment. Treatment 0 bypasses filtering, 1 requests
 ordinary filtering and 2 through 5 indicate Enter, Escape, undo and redo.
-Treatment 6 requests Henkan reconversion on preedit start. The desktop leaves the three document flags clear.
+Treatment 6 requests Henkan reconversion on preedit start.
 An input method that consumes the press suppresses the proposed action.
+
+Phase 5 carries input method callbacks on the same dedicated pipe. GTK
+owns the live context, cursor rectangle and marked text handle. The Metal
+task tracks the filter pass, Henkan request, one-use surrounding text
+ticket and pending preedit end. An end signal followed by a commit within
+one key event must commit before cancellation. Outside a filter pass, each
+end gets a distinct generation. Only the latest generation can cancel a
+mark, even when a new preedit reuses the same text handle.
+
+Each 27-byte callback starts with `IME1`, then one byte each for signal,
+mark present, renderer available, platform consumed and cancel on a miss.
+A little-endian u32 holds the filter treatment, surrounding text ticket
+or end generation. Nine zero bytes, phase 5 and four zero bytes follow.
+The five-byte reply contains a decision and a little-endian u32 ticket
+or generation. [The GTK adapter](gtk_ime.py) names the signal and decision
+codes. The router rejects an unmatched filter result, malformed flags
+and reserved bytes. Detaching a context invalidates its outstanding
+tickets before GTK reset can emit callbacks.
+
+Operation 20 tries the renderer's document action before filtering.
+Tab and Shift+Tab traverse controls. At a traversal boundary the input
+method can still handle the key. Enter returns the renderer's response.
+For Escape and Space the modifier byte is one, so even a missed action
+consumes the key. Operation 21 dismisses image help. After Space activates
+a control the router consumes repeats across page changes and busy periods
+until release, cancellation or focus loss. If release happens while the
+press is queued, replay stops at that release and preserves the next tap.
 
 A deferred press reports the queue length before insertion. Replay
 reports the remaining length after removing the oldest event. Recovery
@@ -868,14 +2422,208 @@ Run `python3 -B keyboard_test.py` from this directory after building to
 exercise all eleven page contexts, the queue limit, modifier handling,
 Unicode replacement, undo, redo and malformed requests without GTK.
 
-## Offline window
+[The control task](src/symbols.kn) selects the icon for a button and uses
+the shared SlopLang SVG scanner to resolve its path. The first use of an
+icon sends its ID and command count after the drawing attributes of a role
+3 node. After any artwork text, each 28-byte record holds a little-endian
+u32 verb and six binary32 coordinates. Later uses send the ID and a zero
+count. The host checks the verbs and finite coordinates once, then
+caches the exact bytes as the artwork lookup key. A new task starts a
+fresh cache. The live task and artwork compiler share
+[the same paths](src/symbol_data.kn).
 
-`src/live.kn` keeps the task alive across input events. `host.py` exchanges
-frame records over pipes. `window.py` connects a GTK 4 drawing area, pointer
-and keyboard to that task. `paint.py` uses Cairo, Pango and librsvg to draw
-the tree with the project's brand and provider assets and the control paths
-in `desktop/src/controls.rs`. The Linux host needs Python 3 with PyGObject,
-PyCairo and introspection data for those libraries.
+The build runs [the artwork task](artwork.kn) in two modes. With
+`controls`, it writes `build/desktop.strokes` through standard output.
+The P3S1 header and u32 icon count precede 63 records. Each holds a u32
+path byte count, u32 mask count, the command bytes and sixteen square
+masks. A u32 side precedes each mask's tightly packed alpha bytes.
+All integers are little-endian. Identical paths share a runtime lookup.
+
+SlopLang draws round 1.65-unit strokes in a 24-unit view. The bank
+covers sides 12 through 19 at 1x and 2x. The artwork worker draws other
+sizes from the same path commands and pads each A8 row to a multiple of
+four bytes. Cairo applies the ink color through the returned mask. The
+host caches 256 path and size pairs.
+
+Without arguments the task runs from the project root. It opens 19 SVG files and three RGBA files, compiles paths and
+resolves local gradient, mask and filter IDs. It rasterizes Antigravity's
+11 filtered layers, applies Rune's Gaussian weights to padded alpha
+planes and composites the field in premultiplied BGRA. Only the smooth
+interior is sampled at 144 pixels. Its outline, the other marks and
+Muse's gradients scale with the target.
+
+The build saves the task's output as `build/desktop.art`. The bank
+starts with `P3A2` and a little-endian u32 record count. Two u32 lengths
+precede each ASCII name and binary payload. Brand records contain
+146-row premultiplied images. A provider payload starts with a u32
+document length and a u32 raster count. The document contains the vector
+commands and paint definitions. For the masked mark a 144-square BGRA
+field replaces filter records after the mask path. Each raster following
+the document starts with a u32 side and contains square BGRA pixels.
+
+The task packs all seven desktop sizes at 1x and 2x. SlopLang computes
+coverage, gradient interpolation, bilinear mask sampling and source-over
+compositing for other sizes. Cairo displays the resulting surface.
+The host caches 128 provider surfaces and scales any request above 640
+pixels to fit. Keep both banks beside the executable and rebuild after
+changes to the sources. The build copies the tiny-skia license too.
+
+On the first cache miss the host starts `artwork serve` in the build
+directory. The task indexes both banks once with a combined limit of
+4 MiB. Each request begins with three little-endian u32 values for
+width, height and key length, followed by exactly that many key bytes.
+A positive width and zero height request a square control mask by path.
+For a checked Markdown task, the key is the nine ASCII bytes `kit-check`
+followed by the little-endian binary32 glyph size in device pixels. Use
+the ceiling of that size less 1/64 pixel for the canvas, with a minimum
+of one pixel. The worker keeps the fractional scale and pads each A8 row
+to four bytes. Both palette and custom colors use this mask. Run
+`python3 -B artwork_test.py --worker` to compare all 640 integer sizes
+and 2,048 fractional samples with the recorded Rune digests.
+
+A zero width with
+height 146 requests a brand by name. Two positive dimensions request
+a provider by name. Each response begins with its u32 byte count, then
+the A8 mask or premultiplied BGRA image. The worker exits on EOF or a
+bad request. The host drops an interrupted connection and starts a new
+worker on the next miss. The one-shot `render` and `stroke` modes still
+accept a width, height and raw document for independent comparisons.
+
+The desktop measures both transformed axes with Cairo and asks the
+artwork worker for device geometry. With zero width and height the
+64-byte key contains `P3G1`, a little-endian u32 mode and seven binary64
+values for x, y, width, height, the two axis scales and the presented
+height. Only growth uses the last field. Check marks use a device-space
+origin. Other modes use logical coordinates.
+
+The reply holds two u32 raster dimensions and four binary64 values.
+Growth (0) returns the clip rectangle after snapping the target bottom
+and subtracting the distance still to reveal. Horizontal and vertical
+edges (1 and 2) return the sample count as raster width, then the scale
+and offset for the mask axis. Provider marks (3) fit within 640 pixels
+on each axis. Controls (4) return a centered square origin and scale.
+Providers and controls round ties to even. Checks (5) snap the origin
+to device pixels and return the scale and fractional sample size.
+The desktop caches 256 plans and applies them through Cairo.
+
+With zero width and height, a 32-byte key requests a horizontal edge mask. It
+contains a u32 sample count (1 through 65,536), binary32 logical span,
+then six u32 fields for left and right ramps, width, flags and two packed
+stop words. Width and flags follow the table PUSH command. Flags 15 and
+16 select explicit stops on the left and right respectively. The worker
+also accepts negative half widths for linear ramps. The desktop currently
+requests smooth ramps. The response is a single A8 row with zero padding
+to a multiple of four bytes.
+
+The painter reads up to 1,024 P3D4 commands at a time and sends the
+boxes, strokes, fills, scroll bars, task shapes, clips and text in each group
+to the artwork worker. It replays the answers in the original draw order,
+including any intervening text and images. The cache holds 32 batches.
+
+With zero width and height, a `P3V2` key starts with the four tag bytes
+and a little-endian u32 count from 1 through 1,024. Each 32-byte shape record
+holds four bytes for verb, role, kind and palette slot, six signed i32
+operands and the current u32 palette RGB. For PUSH the first four
+operands give the node rectangle in 64ths of a logical pixel.
+
+Each 56-byte shape reply holds a u32 mode, u32 RGBA and six binary64
+values. Mode 0 skips drawing. Modes 1 and 5 give x, y, width and height
+for a rectangle or check mask. Modes 2 and 6 give opposite arc centers
+for a rounded box or a header with a square bottom join. Mode 3 gives
+left, top, right and the lower arc center y for a bottom-rounded fill.
+For boxes the last two values give radius and stroke width. Mode 4
+uses all six values for three points along a stroke.
+
+The artwork worker also reads shape-only `P3V1` batches. In `P3V2`,
+verbs 6 and 12 each take 64 bytes. Eight bytes identify the verb,
+role, kind, wrap, alignment, shortcut or link presence, marked text and
+code face. Two u32 values give the paint flags and font size, followed
+by signed i32 leading and binary32 tracking. Five binary64 values give
+the box width, height, inline scale, inline weight and inline line height.
+
+[Metal text planning](src/text_plan.kn) returns a 56-byte record for each
+run in draw order. The first eight bytes select the field font map,
+fractional advances, wrapping, direction, alignment, table treatment,
+header ink and low flags. Eight signed words give width, tab stop, line
+height, tracking, inline size, weight, line height and extra leading.
+Two binary64 values give the horizontal inset and usable height.
+Unconstrained text uses width -1. Keep fractional widths for editors
+and list markers. Round ordinary labels up to the next whole point
+so a rounded advance cannot elide the end of a fitting word.
+The host still supplies Pango glyph measurements and draws through Cairo.
+
+For rounded paths with fractional dimensions, the host sends an 80-byte
+`P3R1` key with zero width and height. A little-endian u32 mode follows
+the tag. Nine binary64 values give x, y, width, height, radius and four
+mode arguments. Mode 0 takes four zeros. Mode 1 takes the clip extents
+(left, top, right, bottom) and trims distant table edges before Cairo
+converts them to fixed point. Mode 2 takes a positive stroke width and
+three zeros. It places the whole stroke inside the original bounds.
+
+The reply is one vector record with mode 0, 1 or 2 and an unused color.
+The host keeps its current ink, caches up to 512 plans and replays each
+path in order. A keycap sets its pen before constructing the path. An
+image focus ring sets it afterwards. Rebuild the worker and host together.
+
+The desktop sends each table card to the artwork worker as a single
+`P3C1` request with zero width and height. The four tag bytes precede
+three little-endian binary64 values for owner x, owner width and device
+scale. The body and up to eight shadows follow in their original six
+signed 32-bit paint fields. The worker snaps the body to device pixels,
+preserves equal horizontal insets and computes each shadow's spread,
+position, corner radius and blur. It orders the outer shadows before
+the fill and the inset shadows after it.
+
+The first 40 reply bytes give x, y, width, height and clamped radius
+as binary64 values. Each subsequent 56-byte operation holds a u32 mode,
+a u32 RGBA color and six binary64 values for the cast rectangle, radius
+and Gaussian sigma. The low three mode bits select a solid path (1),
+blurred mask (2), ring (3) or full inset coverage (4). Bit 3 clips to
+the body and bit 4 cuts out its interior. The painter caches up to 128
+plans by body, shadows, owner geometry and scale. It uses the returned
+bounds for both paint and foreground clipping.
+
+With zero width and height, a 36-byte key requests a shadow tile. Three
+little-endian u32 fields give width (1 to 2048), height (1 to 128) and
+inset (0 or 1). Six binary32 values give the first pixel center relative
+to the cast center (x, y), half width, half height, corner radius and
+Gaussian sigma in device pixels. The worker uses the same four samples
+as Rune and returns A8 rows padded with zeros to a multiple of four bytes.
+
+The live painter uses a 96-byte key with zero width and height to let
+Metal choose the tiles. Eleven little-endian binary64 fields carry the cast
+rectangle (x, y, width, height), clip edges (left, top, right, bottom),
+radius, Gaussian sigma in pixels and device scale. Two u32 fields carry
+the inset flag and the zero-based tile index. The worker clips outer
+shadows to three standard deviations and keeps the full clip for inset
+shadows. It rounds outwards in device pixels before splitting the result
+into columns of up to 2048 pixels and rows of up to 128 pixels.
+
+An empty intersection returns a single zero u32. Otherwise the payload
+starts with the u32 tile count, signed 64-bit device x and y, and u32
+width and height. A8 samples follow with four-byte row alignment. The
+host requests one tile at a time in column order and passes the mask to
+Cairo. The worker accepts up to 65,536 tiles per cast and positive scales
+up to 4096. The 36-byte form remains available for direct sampler tests.
+
+The offscreen tests require librsvg introspection data. [The artwork
+test](artwork_test.py) compares the original vector packets with librsvg,
+checks the 266 packed rasters against on-demand rendering and compares
+171 native renders to frozen Rune pixels. [The reference adapter](artwork_reference.py)
+records the probe interface and the upstream Rune revision. The fixture
+contains zlib-compressed BGRA in sorted file order and increasing size.
+The tests also check rectangular marks, fractional scales, truncated
+records and every brand byte.
+
+The window runs without reading Rust source. [The symbol test](symbol_test.py)
+uses `desktop/src/controls.rs` as an independent reference for all 63 paths.
+Grip's six small circles use different arc subdivisions in Rune and librsvg.
+The test pins the command stream checked against Rune and measures the
+raster difference at three scales. It also compares 1,197 masks across
+19 sizes against `reference/controls.a8.z`, a zlib stream of Rune alpha
+planes in source order and then increasing side. The reference adapter
+takes the probe executable followed by `controls` to rebuild this fixture.
+Small curved hairlines and clipped outlines can still differ from Rune.
 
 From the project root, build the window and its helpers with `bin/guard kern/desktop/check`.
 The checks run offscreen. Choose a sample scene or a snapshot from an
@@ -941,11 +2689,22 @@ folder. A linked profile cannot send through the preset launcher. Add a
 separate named profile to keep the default preset available. Credit
 redemption and interactive sign-in remain unavailable.
 
+The Python host handles approval and forwards incremental results to
+the page. The [Metal batch worker](limits_batch.kn) runs one reader at
+a time, checks the approved identities and account versions around each
+read and stops when the host closes its control pipe. The
+[offline tests](limits_batch_test.py) pause a synthetic provider while
+changing the workspace, executable or linked folders.
+
 In a writable workspace, click **Usage** or press Ctrl+U to open the
 [usage report](../statistics/README.md). Choose 24 hours, 7, 30 or 90
 days. Selecting a range refreshes the report. Switching between Overview,
 Providers, Models and Timeline keeps the same snapshot. Unreported cost,
 unreported cache savings and measured zero have distinct meanings.
+
+The SlopLang helpers write usage, revision, draft and sent prompt pages
+directly into an anonymous file. The host checks the page prefix and total
+size before passing the file descriptor to the renderer.
 
 Press Ctrl+H to see the launch choices for future turns. Ctrl+1 switches
 Codex and Ctrl+2 switches Claude Code. A reply with a measurement shows
@@ -1108,7 +2867,11 @@ a recorded PID use the local incident text and skip the journal. The list
 shows the newest 100 open, submitting or unconfirmed reports. Page buttons
 use the same snapshot. Ctrl+R reloads it. Escape returns to the editor.
 An occurrence, status, PID or timestamp change requires reloading before
-diagnosis. The host rechecks the selection after gathering the journal.
+diagnosis. The [Metal report worker](diagnose.kn) reads the selection,
+releases the store lock, gathers the journal and checks the same selection
+again before returning a crash draft. It checks dismissal receipts against
+both the selected ID and occurrence count. A mismatched receipt leaves
+the outcome uncertain. Reload Reports before taking another action.
 
 Use a disposable [local workspace](#local-workspace) with a saved layout.
 The direct path takes the same four facts as Omarchy's crash notification.
@@ -1120,11 +2883,12 @@ kern/desktop/window.py --workspace DIR --diagnose-report ID
 ```
 
 Put `--diagnose` last. The PID is required. Omitted process, executable
-and signal fields come from `coredumpctl info`. The [Kern formatter](../branch/diagnosis.kn)
+and signal fields come from `coredumpctl info`. The [Metal formatter](../branch/diagnosis.kn)
 uses the last `coredumpctl list` row for the time and Omarchy's prompt
 from [the Rust reference](../../src/incidents/crash.rs). It keeps the
 first 120 complete log lines within 16 KiB and omits an empty log section.
-Journal output travels through pipes. Each command has a three-second
+Journal output travels through pipes to the worker. Keep `build/diagnose`
+and `build/store` with the desktop executable. Each journal command has a three-second
 deadline and a 1 MiB capture limit. Unavailable output leaves facts
 unknown. Check the process and time in the draft because PIDs can recur.
 
@@ -1155,6 +2919,11 @@ and stale data. For a fresh comparison pass the Rust CLI path as the
 first argument. The test inserts synthetic rows into a disposable Rust
 store and compares `inbox list` and a non-crash `inbox draft` with the
 frozen digest. The crash prompt checks use `diagnose_test.py`.
+
+[diagnose_native_test.py](diagnose_native_test.py) runs on x86-64 and
+emulated AArch64. It checks malformed UTF-8, NUL bytes, exact and excess
+capture sizes, a process that closes stdout before exiting, independent
+journal lookups and refusals before any subprocess starts.
 
 [diagnose_test.py](diagnose_test.py) checks 15 frozen Rust prompt hashes,
 including supplied fields, absent and damaged input, Unicode limits,
@@ -1236,7 +3005,7 @@ the conversation when you return through Search or the sidebar.
 
 [Search](search.py) owns a detached renderer for the Find panel and a
 bounded set of parked editors. Keep one instance per writable workspace
-session. The GTK host owns shortcut dispatch, worker serialization,
+session. The keyboard task chooses shortcuts. GTK handles worker serialization,
 private checkpoints and swapping displays. Keep the original Display
 open while searching. Resize the detached display with event 16 and
 paint it normally. Keep its query out of autosave, the outbox and send.
@@ -1706,7 +3475,9 @@ measurements. A cleared child environment does not isolate a live
 service. Live accounts, approvals, session resumption, model overrides
 and extra folders are outside this preset.
 
-### Queued follow-ups
+### Queued follow-ups in the Python host
+
+For the standalone Metal window, see [Queue messages and files](PREVIEW.md#queue-messages-and-files-during-a-reply). The controls below apply to the Python host.
 
 The row above each composer shows one queued prompt at a time. Select
 the position to cycle through the queue. The arrows move the visible
@@ -1760,7 +3531,7 @@ uncertain delivery and session recovery. It clamps the position when a
 queue shrinks. For event 108 the renderer returns a one-byte position followed by a
 frame. Zero means hidden and 1 through 9 identify the visible row.
 A refusal returns 255 alone. The [tests](queue_test.py) compare native
-trees and layout with events 44 and 65. No preview
+trees, layout and paint commands with events 44 and 65. No preview
 goes into the workspace or editor handover. Text originally typed in
 the composer can still appear in its private undo history. The worker
 checks the original thread, slot, version, index and queue contents
@@ -1794,6 +3565,15 @@ Run `bin/guard kern/desktop/check` for the two-request offline fixture,
 stale panes, single-use decisions, blocked writes, expiry and cancellation.
 
 ### New local project
+
+In the [Metal preview](PREVIEW.md#open-a-local-project), Ctrl+O opens a
+blank conversation in the active pane, even with all four panes occupied.
+A private checkpoint keeps the previous draft. The first send creates the
+thread. The [project worker](../projects/README.md#open-from-a-running-desktop)
+and [session worker](../recovery/README.md#private-blank-panes) coordinate
+recovery if the window closes during a save.
+
+#### GTK project form
 
 In a writable workspace, press **Ctrl+O** or click the plus beside Projects.
 Enter an optional name and press Tab. Put each absolute folder path on a
@@ -1829,6 +3609,14 @@ detached page is open. Other hosts can use the same protocol.
    preview. Swap displays and close both old displays only on success.
    On error retain both and show the reason. Reload before retrying if
    the commit outcome is uncertain.
+
+Event 113 reads both committed editor cells in one request. Its reply
+starts with `ok`, a space, the payload byte count and LF. The payload
+holds two little-endian 32-bit byte counts, then the name and folder
+text in UTF-8. The name can use 128 bytes and the folders 131,072.
+A refusal returns a diagnostic followed by a space, zero and LF.
+The host checks the lengths again before staging. This keeps extra
+bytes out of the writer's acknowledgement channel.
 
 The [project writer](../projects/README.md) creates one idle thread and
 focuses it. The shared compactor accepts the project and folder rows.
@@ -1878,7 +3666,7 @@ before dispatching event 13.
    Update the renderer and Reply adapter together.
 3. On the input thread call `pending.apply(window)` with the **current**
    window. It consumes the new frame itself. On success focus the composer,
-   clear its manual scroll override, use query 36 to reveal the caret,
+   let the renderer reveal the caret on the next paint,
    call `autosave.changed()` when enabled and queue a redraw. On cancellation
    or a failed check call `pending.cancel(window)`. Report a validation,
    store or timeout error without replaying the click or saving an edit.
@@ -1984,14 +3772,31 @@ Remove and edit offer ten minutes of Undo. Forget drops that recovery copy.
 Project edits stay separate from the conversation's private autosave.
 In-progress edits to a saved version live only in the catalog renderer.
 
-`catalog.py` transports complete Kern forms rows through an anonymous file.
-The renderer reads up to 16 rows, reducing the page for large bodies and
-short windows. Older drafts continues after the last visible sequence.
+The SlopLang [store](../store/README.md#explicit-project-drafts) assembles
+the draft page, including its title, navigation flags and undo row.
+`catalog.py` filters the display title and transports complete forms through
+an anonymous file. The store limits the page to 16 rows and shortens it
+for large bodies. The renderer also accounts for short windows.
+Older drafts continues after the last visible sequence.
 Newest returns to the beginning. The preview shows up to 150 scalars
 with line breaks flattened. Insert and edit use the full original bytes.
 `catalog_test.py` exercises restart, project isolation, selection, two
 competing edits, save as copy, removal, Undo, Forget, a 128 KiB draft
 and paging at 480 by 360 and 1600 by 1200.
+
+Event 112 resolves a catalog action against the current page. Put the
+project ID in bytes 8 through 15 of the packet in little-endian order.
+The text is the action, a space and its decimal argument. Use -1 for
+no argument. The reply gives the store operation, optional target and
+payload byte count separated by spaces, then LF and the exact text.
+A header starting with `!` reports a refusal with zero payload bytes.
+
+An edit reads the active draft version and the current editor bytes
+together. Remove returns only the ID of a visible row. Undo and Forget
+use the page's recovery ID. A resize or a new search can invalidate
+the previous paging cursor. The renderer refuses stale requests
+without changing the editor. The store still checks the version
+under its own lock before writing.
 
 After [offline draft exchange](../sync/README.md), reopen Ctrl+P to see
 the new versions. Concurrent replacements appear as separate **Parallel
@@ -2063,8 +3868,8 @@ unsaved until the window closes. A stale revision prevents an automatic overwrit
 a write completes can lose the latest edits. Attachments, rich marks and
 legacy Rust session import remain open.
 
-`recovery_test.py` exercises the compiled tasks and the GTK host's
-scheduler offscreen. It races identity creation, reserves two slots,
+`recovery_test.py` exercises the compiled tasks and the GTK adapter
+offscreen. It races identity creation, reserves two slots,
 reverses four panes after a narrow resize, edits during an outstanding
 save, interrupts a session, changes revisions and checks corruption,
 failed publication, clear and private file permissions.
@@ -2142,7 +3947,11 @@ It returns the signed vertical delta in 128ths on its own line. Events
 word. The next two words are the pointer position in logical points.
 Query 27 asks for a workspace action, 28 transfers the private state
 between renderers, and 29 focuses a slot. Query 30 exports only the
-editor rows for recovery. Event 31 restores one empty editor and permits
+editor rows for recovery. Event 104 accepts the
+[desktop editor block](../recovery/README.md#desktop-editor-block).
+Success returns `ok` and a newline followed by one frame. A rejected
+block returns one error line and leaves the existing frame intact.
+Event 31 restores one empty editor and permits
 a payload up to the full shared draft budget. Event 32 opens or cancels
 a saved draft edit. Query 33 reads a version and length-delimited text
 for the host to pass between the project view and the store.
@@ -2159,7 +3968,7 @@ Pixel parity remains unverified.
 
 ## Native pointer geometry
 
-The GTK adapter uses [query 87](src/pointer.kn) for divider cursors
+The GTK adapter uses [query 87](src/pointer.kn) for divider and task cursors
 and event 93 for presses and scrolling. The task checks painted fields in reverse order,
 using the actual Cairo clip. A stale field is left out until it is drawn
 again. The task selects native placement or a Pango byte lookup, requests
@@ -2169,7 +3978,9 @@ Search and rewind pages handle the wheel before any prompt.
 
 Send five little-endian u32 values `(87, mode, flags, 0, payload_bytes)`.
 Mode 0 checks hover, 1 through 3 give the press count capped at three,
-4 scrolls up and 5 scrolls down. Use flags 0 for hover. For presses bit 0 extends a selection.
+4 scrolls up and 5 scrolls down. In mode 0, flags = 1 enables the hand
+cursor over the full editable task row. Dividers take precedence. The
+checkbox tint still covers only the box. For presses bit 0 extends a selection.
 The next two bits give the page (ordinary, search, rewind or picker).
 The payload starts with two binary64 coordinates in logical points.
 Up to four 48-byte prompt records follow in paint order. Each holds
@@ -2179,7 +3990,7 @@ flag as four u32 values, then left, top, right and bottom as binary64.
 The reply contains four u32 values. The first is the event or action,
 the second its argument, and the third the one-based prompt slot or
 zero. Event 21 reports the cursor in the fourth word (0 default,
-1 column resize, 2 row resize). For placement events 19, 20, 38 and 39 the fourth
+1 column resize, 2 row resize, 3 task pointer in hover mode only). For placement events 19, 20, 38 and 39 the fourth
 word requests word selection after placement. Events 19 and 20 need a
 Pango byte lookup. Events 38 and 39 use the returned scroll and coordinates
 rounded to the nearest 64th with ties to even. Reply 87 updates the
@@ -2193,8 +4004,72 @@ Query 115 resolves a logical byte position in a text node. Send
 `(115, node_index, byte_offset, trailing_scalars, 0)` as five little-endian
 u32 values. The adapter checks the current frame before sending. A prompt
 returns one plus the caret byte after advancing by the trailing count.
-Zero means a miss, including an index inside a UTF-8 scalar.
-This query leaves the selection and frame unchanged.
+For a linked run use zero trailing scalars. The result is the one-based
+link ordinal at the glyph. Zero means a miss, including an index inside a
+UTF-8 scalar. This query leaves the selection and frame unchanged.
+
+For Pango hits on a marked run, query 117 takes the same fields with
+zero trailing scalars and a byte offset in the marked text. It returns
+the corresponding logical link ordinal. A stale node or an offset inside
+a multibyte character misses.
+
+Query 129 uses five little-endian u32 values
+`(129, node_index, byte_offset, marked, 0)`. Supply 1 for marked
+text or 0 for logical text. Node 0xffffffff clears hover. The response
+is two little-endian u16 values. The first is the one-based link index
+or zero. Bit 0 of the second requests a leave, then bit 1 requests an
+enter. SlopLang compares the keyed node path, link index and destination
+across frames. Query 149 computes the hit line box from the painted
+layout's Pango measurements.
+
+Query 149 takes `(149, mode, node_index, marked, bytes)` followed by at
+most 1 MiB. All fields are little-endian. Text offsets count UTF-8 bytes
+in the same logical or marked run as query 129. Measurements use signed
+32-bit units of 1/1024 point. The query leaves hover state unchanged.
+
+* Mode 0 tests a collapsed space. Supply a u32 byte offset, pointer x
+  and y relative to the layout, layout height, glyph x and width, space
+  advance and tracking. The u32 reply is the offset plus one on a hit,
+  zero otherwise. The right and bottom boundaries are exclusive.
+* Mode 1 takes a zero-based link ordinal, hit byte offset, line start
+  and length, followed by run start and length pairs, all u32. The
+  desktop intersects each run with the link and line. It returns a u32
+  pair count and the trailing soft space offset plus one (zero if absent),
+  then one pair of first and last scalar offsets per intersection. With
+  no intersections the hit offset supplies both endpoints.
+* Mode 2 takes line top and bottom, the collapsed space x, advance and
+  tracking (three zeros when absent), then signed x and width pairs for
+  the requested endpoints. Send zero for node and marked. The reply
+  gives four binary64 values in points for x, y, width and height relative
+  to the layout. Both edges of right-to-left glyphs contribute. Round
+  y and height to whole points with ties to even. The host adds the
+  painted layout origin before calling the hover handler.
+
+Query 130 sends `(130, mode, include_tasks, 0, 0)` as five little-endian
+u32 values. Use 0 to cancel, 3 or 4 to move forward or backward, 5 for
+Space and 6 for Enter. Set include_tasks to 1 for interactive checkboxes.
+The four-word reply follows query 120. When bit 3 of the status is set,
+the next two words identify a link by node and one-based ordinal.
+The last word is zero for links. Focused role 2 nodes append the same
+ordinal after the marked byte count (zero bytes for unmarked text).
+Focus follows the keyed node and ordinal through edits. If the ordinal
+disappears, focus returns to the first remaining link in that node.
+
+Query 133 enables focusable image actions. The low three modifier bits
+use the task modes. Bit 3 enables tasks and bit 4 includes keyboard links.
+Pointer coordinates use 64ths of a point. Response bit 4 identifies a
+picture. The low two bits give 1 for focus or 2 for activation. The next
+word holds its node index. The remaining words are zero. As with tasks,
+bit 2 requests a new display list. Cursor mode accepts flag bit 1 for
+actionable images and returns cursor 4 over a visible picture.
+For picture verb 17, a nonzero final word supplies the RGB focus color.
+The preceding four words after the corner radius contain the outer
+outline bounds in whole points.
+
+The renderer builds a sorted range index on the first link query for a
+node. Repeated queries use binary search. Changing nodes, switching between logical and
+marked offsets or emitting a frame discards the cached index. Pango still supplies glyph positions
+and Cairo supplies the visible clip.
 
 Query 34 reads the last frame. Send five little-endian unsigned 32-bit
 words `(34, scroll_y_64, x_64, y_64, 0)`. The three distances are in 64ths
@@ -2296,11 +4171,20 @@ undo history and handover bytes.
   Active fields apply reveal before emitting visible rows or glyphs.
   A passive mixed field only clamps its saved offset. Explicit probes
   36, 81 and 82 still leave the renderer's viewport unchanged.
+  Queries 95 and 96 add the [composition geometry](#input-method-composition)
+  to the active replies.
 * For a Pango fallback send `(91, node_index, height, midpoint, 0)`.
   Both measurements are whole logical points. The midpoint is the
   vertical center of the caret from the top of the unscrolled layout.
   Send 4294967295 for a passive field. Read a signed decimal line with
   the local origin in 128ths of a point.
+* For an active fallback editor send `(91, node_index, height, 0, 48)`.
+  The payload gives signed x, y and caret height in 1/1024-point units,
+  a reserved zero word and four binary64 clip edges in logical points.
+  The renderer uses the caret midpoint for reveal and clips the result
+  against the visible field. Read five binary64 values for the absolute
+  text top and the caret x, y, width and height. An invisible caret
+  returns four zero coordinates. Manual scroll stays in effect.
 * Send `(92, pane_number, 0, 0, 0)` to inspect a pane. The two little-endian
   u32 reply words give scroll in 64ths and the manual flag. Pane zero
   clears all four slots on a display switch and returns two zeros.
@@ -2556,7 +4440,7 @@ A rejected first replay leaves the pane available for binding. A later
 failure leaves both cursors and the clock intact. Acknowledgement 0
 means refusal, 1 introduces a single new frame and 3 means no change.
 The [laws](src/preview_poll.laws.kn) cover the three outcomes.
-The desktop tests compare published trees and layout against
+The desktop tests compare published trees and drawing commands against
 the separate bind, status and batch events.
 
 Event 106 applies a batch after checking the same 48-byte identity as
@@ -2616,13 +4500,12 @@ are separate reads and the pipe carries no independent store authority.
 [Live::apply](../../desktop/src/work.rs) accumulates text, clipping at
 UTF-8 boundaries. [Studio::live_messages](../../desktop/src/view.rs)
 places it after history and suppresses it when the matching answer
-arrives. Four independent 2 MiB reply slices follow the 1 MiB styled
-text arena. Event 47 retains its 64 KiB limit and can hold three bytes
-of a pending scalar. A filled buffer or low
-layout arena space shows “Preview limit”. The live block uses the
-provider mark and a working label. The existing Markdown subset
-applies through 4 KiB and 32 lines when there is room, then wrapped
-plain text takes over. [Tool events](#live-tool-activity) and permission
+arrives. The desktop stores four independent 2 MiB reply slices above
+the 1 MiB styled text arena. The [Markdown renderer](#markdown-blocks-and-code-spans)
+formats replies up to 64 KiB regardless of line count. Larger replies
+use one plain text run in their own slice. Event 47 retains its 64 KiB
+limit and can hold three bytes of a pending scalar. A full buffer or
+insufficient layout space shows “Preview limit”. [Tool events](#live-tool-activity) and permission
 prompts use separate records. The preview has no message id, turn marker,
 selection, quote, copy or edit actions. Only the final saved message
 can supply these actions.
@@ -2635,6 +4518,9 @@ guard. The offscreen suite checks the compiled delivery fixture,
 native completion, splits with 1 and 2,048 rows, following and held
 scroll, tab changes, reflow, undo, private handovers, Markdown, byte
 splits, stale identities, malformed packets and the exact prefix limit.
+The Markdown tests compare saved and live trees with coordinates relative
+to each reply. They also check the shared frame budget, a 2,048-row
+history during resize and repeated measurements of link-heavy rows.
 
 ## Kern gaps
 

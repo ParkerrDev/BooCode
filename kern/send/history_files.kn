@@ -1,0 +1,214 @@
+  # Only selected metadata leaves the store. The checked message and
+  # attachment tables share the lock acquired for the current desktop pane.
+  proc history_reply(count,n) {
+    store32(pick_check,0,count);
+    store32(pick_check,4,n);
+    write(1,pick_check,0,n);
+    return 0;
+  }
+
+  # Count by message row, since imported attachment IDs need not occur
+  # in message order. Walk back to retain the latest 2048 matching IDs.
+  proc history_counts(m,thread) {
+    let start=arena_used;
+    if tab_rows[m]>len(arena)-start { fail("files: too many messages"); }
+    var i=0;
+    while i<tab_rows[m] { arena[start+i]=0; i=i+1; }
+    i=0;
+    while i<tab_rows[pick_shared] {
+      let r=lookup(m,integer_at(pick_shared,1,i));
+      if r>=0 && arena[start+r]<100 { arena[start+r]=arena[start+r]+1; }
+      i=i+1;
+    }
+    var count=0;
+    i=tab_rows[m];
+    while i>0 && count<2048 {
+      i=i-1;
+      if arena[start+i]>0 && integer_at(m,1,i)==thread { count=count+1; }
+    }
+    var at=8;
+    while i<tab_rows[m] {
+      if arena[start+i]>0 && integer_at(m,1,i)==thread {
+        store64(pick_check,at,u64(integer_at(m,0,i)));
+        store32(pick_check,at+8,arena[start+i]);
+        at=at+12;
+      }
+      i=i+1;
+    }
+    return history_reply(count,at);
+  }
+
+  proc history_list(message) {
+    let t=pick_shared;
+    var i=0;
+    var count=0;
+    var at=8;
+    while i<tab_rows[t] && count<100 {
+      if integer_at(t,1,i)==message {
+        let id=integer_at(t,0,i);
+        let name=cell(t,3,i);
+        let mime=cell(t,4,i);
+        let bytes_=integer_at(t,5,i);
+        let n=cl[cell(t,6,i)];
+        if id<1 || bytes_<0 || (n>=0 && n!=bytes_) ||
+           cl[name]<1 || cl[name]>255 || cl[mime]<1 || cl[mime]>255 {
+          fail("files: invalid attachment metadata");
+        }
+        store64(pick_check,at,u64(id));
+        store64(pick_check,at+8,u64(bytes_));
+        store32(pick_check,at+16,0);
+        if n>=0 { store32(pick_check,at+16,1); }
+        store32(pick_check,at+20,cl[name]);
+        store32(pick_check,at+24,cl[mime]);
+        copybytes(pick_check,at+28,arena,cv[name],cl[name]);
+        copybytes(pick_check,at+28+cl[name],arena,cv[mime],cl[mime]);
+        at=at+28+cl[name]+cl[mime];
+        count=count+1;
+      }
+      i=i+1;
+    }
+    return history_reply(count,at);
+  }
+
+  # Reuse feeds the exact archived bytes through the usual draft edit.
+  # It recomputes the media type and allocates a fresh source token.
+  proc history_reuse(thread,project,slot_,m,row,content) {
+    let name=cell(pick_shared,3,row);
+    if cl[name]<1 || cl[name]>255 || cl[content]>16777216 { fail("files: invalid attachment"); }
+    attachment_fetch(content);
+    local_directory(thread,slot_);
+    let base=arena_used;
+    if len(arena)-base<76 { fail("files: draft header exceeds memory"); }
+    arena_used=base+76;
+    pick_base=arena_used;
+    pick_old=local_read(pick_dest_n,1,16777216);
+    store32(arena,base,pick_old);
+    store32(arena,base+4,cl[name]);
+    store32(arena,base+8,0);
+    copybytes(arena,base+12,pick_input,0,64);
+    let n=cl[name]+cl[content];
+    if n>len(arena)-arena_used { fail("files: attachment exceeds memory"); }
+    copybytes(arena,arena_used,arena,cv[name],cl[name]);
+    copybytes(arena,arena_used+cl[name],arena,cv[content],cl[content]);
+    arena_used=arena_used+n;
+    return pick_apply(thread,project,slot_,base,arena_used,m);
+  }
+
+  # The chooser displays stored folder metadata. It does not authorize
+  # execution or open the folder. Explicit thread folders take priority.
+  proc history_path_reply(n) {
+    if n<1 || n>4095 || pick_check[8]!=47 || findbyte(pick_check,8,n,0)!=8+n {
+      return history_reply(0,8);
+    }
+    return history_reply(n,8+n);
+  }
+
+  # Imported projects use serde_json's compact array of UTF-8 paths.
+  # A second element or invalid escape leaves the chooser without a root.
+  proc history_path_digit(b) {
+    if b>=48 && b<=57 { return b-48; }
+    if b>=97 && b<=102 { return b-87; }
+    return -1;
+  }
+
+  proc history_import_path(a) {
+    let start=cv[a];
+    let stop=start+cl[a]-2;
+    if cl[a]<5 || arena[start]!=91 || arena[start+1]!=34 ||
+       arena[stop]!=34 || arena[stop+1]!=93 { return history_reply(0,8); }
+    var i=start+2;
+    var n=0;
+    while i<stop {
+      var b=arena[i];
+      if b==34 || b<32 || n>=4095 { return history_reply(0,8); }
+      i=i+1;
+      if b==92 {
+        if i>=stop { return history_reply(0,8); }
+        let esc=arena[i];
+        i=i+1;
+        b=0;
+        if esc==34 || esc==92 || esc==47 { b=esc; }
+        if esc==98 { b=8; }
+        if esc==102 { b=12; }
+        if esc==110 { b=10; }
+        if esc==114 { b=13; }
+        if esc==116 { b=9; }
+        if esc==117 && i+4<=stop && arena[i]==48 && arena[i+1]==48 {
+          let hi=history_path_digit(arena[i+2]);
+          let lo=history_path_digit(arena[i+3]);
+          if hi>=0 && hi<2 && lo>=0 { b=hi*16+lo; }
+          i=i+4;
+        }
+        if b==0 { return history_reply(0,8); }
+      }
+      pick_check[8+n]=b;
+      n=n+1;
+    }
+    return history_path_reply(n);
+  }
+
+  proc history_path(thread,project) {
+    let f=layout(side(put(want,0,"thread_folders")),put(query,0,"thread path"),1);
+    let r=lookup(f,thread);
+    var path_cell= -1;
+    if r>=0 { path_cell=cell(f,1,r); }
+    else {
+      let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
+      let row=lookup(projects,project);
+      if row<0 { fail("files: project missing"); }
+      let roots=cell(projects,2,row);
+      if matches(roots,put(want,0,"folder_identities"))==0 { return history_import_path(roots); }
+      let folders=layout(side(put(want,0,"folder_identities")),put(query,0,"rowid project path identity"),3);
+      var i=0;
+      while i<tab_rows[folders] {
+        if integer_at(folders,1,i)==project {
+          if path_cell>=0 { return history_reply(0,8); }
+          path_cell=cell(folders,2,i);
+        }
+        i=i+1;
+      }
+    }
+    if path_cell<0 || cl[path_cell]<1 || cl[path_cell]>4095 { return history_reply(0,8); }
+    copybytes(pick_check,8,arena,cv[path_cell],cl[path_cell]);
+    return history_path_reply(cl[path_cell]);
+  }
+
+  proc history_files(op) {
+    let thread=number_arg(3);
+    let project=number_arg(4);
+    let slot_=number_arg(5);
+    if thread<1 || project<1 || slot_<1 || slot_>16 { fail("files: invalid scope"); }
+    var path_n=0;
+    if op==3 {
+      path_n=read_up_to(0,4096);
+      if path_n<2 || path_n>=4096 { fail("files: invalid save path"); }
+      copybytes(pick_input,0,arena,0,path_n);
+    }
+    if op==2 {
+      if read_up_to(0,65)!=64 { fail("files: invalid draft digest"); }
+      copybytes(pick_input,0,arena,0,64);
+    }
+    # A delegated draft receives the parent folder when plan_thread
+    # creates its thread. Its own folder now takes precedence.
+    if op==4 {
+      pick_context(thread,project);
+      if pick_pane(thread)<0 { fail("files: pane changed"); }
+      return history_path(thread,project);
+    }
+    pick_desktop=1;
+    pick_context(thread,project);
+    let m=write_messages();
+    pick_attachments();
+    if op==0 { return history_counts(m,thread); }
+    let message=number_arg(8);
+    let r=lookup(m,message);
+    if message<1 || r<0 || integer_at(m,1,r)!=thread { fail("files: message changed"); }
+    if op==1 { return history_list(message); }
+    let id=number_arg(9);
+    let row=lookup(pick_shared,id);
+    if id<1 || row<0 || integer_at(pick_shared,1,row)!=message { fail("files: attachment changed"); }
+    let content=cell(pick_shared,6,row);
+    if cl[content]<0 || cl[content]!=integer_at(pick_shared,5,row) { fail("files: unavailable attachment"); }
+    if op==3 { return history_export(content,path_n); }
+    return history_reuse(thread,project,slot_,m,row,content);
+  }

@@ -8,7 +8,9 @@
     if kind == 6 && pane_by_id(id) >= 0 { return workspace_focus(pane_by_id(id)); }
     if (kind == 1 || kind == 2) && count == 4 { return workspace_reply(put(out, 0, "full")); }
     if kind == 3 && count == 1 { return workspace_reply(put(out, 0, "last")); }
-    if (kind == 3 || kind == 4 || kind == 6 || (kind == 5 && count == 4)) && cb[draft_cell(r)] > 0 {
+    # Only the private window confirms an editor checkpoint before changing threads.
+    let parking=nav_capture==1 && px_native==7 && psave_pid>0 && (kind==4 || kind==6);
+    if !parking && (kind == 3 || kind == 4 || kind == 6 || (kind == 5 && count == 4)) && cb[draft_cell(r)] > 0 {
       return workspace_reply(put(out, 0, "draft"));
     }
     if kind == 17 {
@@ -20,7 +22,7 @@
     op = putnum(out, put(out, op, " "), active_row() + 1);
     var i = 0;
     while i < count {
-      op = putnum(out, put(out, op, " "), pane_thread(i));
+      op = putnum(out, put(out, op, " "), editor_thread(i));
       i = i + 1;
     }
     return workspace_reply(op);
@@ -195,9 +197,59 @@
     return workspace_request(key, active_row(), 0, 0);
   }
 
+  # A concrete thread keeps the original 28-byte header. For a blank,
+  # append project, parent and slot after the byte count. Each record is
+  # checked against the length prefix before any optional field is read.
+  proc session_header(at_) {
+    let end_=load32(out,0);
+    if at_<40 || end_>262376 || at_>end_-28 { fail("missing workspace editor"); }
+    let id_=bitcast_i64(load64(out,at_));
+    if id_<0 { fail("invalid workspace thread"); }
+    var width_=28;
+    if id_==0 {
+      width_=48;
+      if at_>end_-width_ { fail("missing blank owner"); }
+      if bitcast_i64(load64(out,at_+28))<1 || bitcast_i64(load64(out,at_+36))<0 ||
+         load32(out,at_+44)<1 || load32(out,at_+44)>4 { fail("invalid blank owner"); }
+    }
+    let n_=load32(out,at_+24);
+    if n_>len(drafts) || n_>end_-at_-width_ { fail("truncated workspace editor"); }
+    return width_;
+  }
+
+  proc session_row(at_) {
+    if session_header(at_)==28 { return pane_by_id(bitcast_i64(load64(out,at_))); }
+    let r_=row_for_slot(load32(out,at_+44));
+    if r_<0 || editor_thread(r_)!=0 || editor_project(r_)!=bitcast_i64(load64(out,at_+28)) ||
+       editor_parent(r_)!=bitcast_i64(load64(out,at_+36)) { return -1; }
+    return r_;
+  }
+
+  proc session_focus() {
+    let r_=active_row();
+    let id_=editor_thread(r_);
+    if id_>0 { return id_; }
+    return 0-pane_number(r_);
+  }
+
+  proc session_active(focus_) {
+    if focus_>0 { return pane_by_id(focus_); }
+    if focus_< -4 || focus_==0 { return -1; }
+    let target_=0-focus_;
+    var at_=40;
+    var i_=0;
+    while i_<load32(out,4) {
+      let width_=session_header(at_);
+      if width_==48 && load32(out,at_+44)==target_ { return session_row(at_); }
+      at_=at_+width_+load32(out,at_+24);
+      i_=i_+1;
+    }
+    return -1;
+  }
+
   # Private handover between two native renderers. Four panes share the
   # same 256 KiB draft budget. Store offsets plus one so zero follows tail.
-  proc export_session() {
+  proc pack_session() {
     store32(out, 4, tb_rows[st_panes]);
     store32(out, 8, win(put(name, 0, "width")));
     store32(out, 12, win(put(name, 0, "height")));
@@ -205,23 +257,36 @@
     store32(out, 20, i64(to_bits(shares[1])));
     store32(out, 24, i64(to_bits(shares[2])));
     store32(out, 28, win(put(name, 0, "expanded")));
-    store64(out, 32, u64(pane_thread(active_row())));
+    store64(out, 32, bitcast_u64(session_focus()));
     op = 40;
     var r = 0;
     while r < tb_rows[st_panes] {
       let cell = draft_cell(r);
       let n = cb[cell];
-      if n + op + 28 > 262296 { fail("too much editor state"); }
-      store64(out, op, u64(pane_thread(r)));
+      let thread_=editor_thread(r);
+      var width_=28;
+      if thread_==0 { width_=48; }
+      if n + op + width_ > 262376 { fail("too much editor state"); }
+      store64(out, op, u64(thread_));
       store64(out, op + 8, u64(offsets[r] + 1));
       store32(out, op + 16, anchors[r]);
       store32(out, op + 20, carets[r]);
       store32(out, op + 24, n);
-      copybytes(out, op + 28, ar, ca[cell], n);
-      op = op + 28 + n;
+      if thread_==0 {
+        store64(out,op+28,u64(editor_project(r)));
+        store64(out,op+36,u64(editor_parent(r)));
+        store32(out,op+44,pane_number(r));
+      }
+      copybytes(out, op + width_, ar, ca[cell], n);
+      op = op + width_ + n;
       r = r + 1;
     }
     store32(out, 0, op);
+    return op;
+  }
+
+  proc export_session() {
+    op=pack_session();
     return flush();
   }
 
@@ -246,7 +311,7 @@
     if is_null(st_panes,r,parent) == 0 { b = int_cell(st_panes,r,parent); }
     store32(out,0,48+n);
     store64(out,4,u64(int_cell(st_panes,r,project)));
-    store64(out,12,u64(pane_thread(r)));
+    store64(out,12,u64(editor_thread(r)));
     store64(out,20,u64(b));
     store32(out,28,pane_number(r));
     store32(out,32,anchors[r]);
@@ -261,33 +326,52 @@
 
   # Private recovery rows use the same P T B S A C N protocol as session.
   # Only local editors are included. No transcript is sent to recovery.
+  proc editor_rows(start_,blank_) {
+    let project = column(st_panes, put(name, 0, "project"));
+    let parent = column(st_panes, put(name, 0, "parent"));
+    op=start_;
+    if blank_!=3 {
+      op = putnum(out, start_, tb_rows[st_panes]);
+      out[op] = 10;
+      op = op + 1;
+    }
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      let cell = draft_cell(r);
+      var n = cb[cell];
+      var a_=anchors[r];
+      var c_=carets[r];
+      let original_=(blank_==2 || blank_==3) && dq_modal==r+1 && dq_owner==pane_thread(r);
+      if original_ { n=dq_bytes; a_=dq_anchor; c_=dq_caret; }
+      if blank_==1 { n=0; a_=0; c_=0; }
+      var b = 0;
+      if is_null(st_panes, r, parent) == 0 { b = int_cell(st_panes, r, parent); }
+      if op + n + 160 > len(out) { fail("too much editor text"); }
+      op = putnum(out, op, int_cell(st_panes, r, project));
+      op = putnum(out, put(out, op, " "), editor_thread(r));
+      op = putnum(out, put(out, op, " "), b);
+      op = putnum(out, put(out, op, " "), pane_number(r));
+      if (blank_==2 || blank_==3) && dh_owner[r]!=0 {
+        a_=a_+281474976710656+524288*dh_owner[r];
+      }
+      op = putnum(out, put(out, op, " "), a_);
+      op = putnum(out, put(out, op, " "), c_);
+      op = putnum(out, put(out, op, " "), n);
+      out[op] = 10;
+      if original_ { copybytes(out,op+1,dq_original,0,n); }
+      else { copybytes(out, op + 1, ar, ca[cell], n); }
+      op = op + 1 + n;
+      r = r + 1;
+    }
+    return 0;
+  }
+
   proc export_editors() {
     let project = column(st_panes, put(name, 0, "project"));
     let parent = column(st_panes, put(name, 0, "parent"));
     let selected = load32(packet,4);
     if selected > 0 { return export_editor(selected-1,project,parent); }
-    op = putnum(out, 4, tb_rows[st_panes]);
-    out[op] = 10;
-    op = op + 1;
-    var r = 0;
-    while r < tb_rows[st_panes] {
-      let cell = draft_cell(r);
-      let n = cb[cell];
-      var b = 0;
-      if is_null(st_panes, r, parent) == 0 { b = int_cell(st_panes, r, parent); }
-      if op + n + 160 > len(out) { fail("too much editor text"); }
-      op = putnum(out, op, int_cell(st_panes, r, project));
-      op = putnum(out, put(out, op, " "), pane_thread(r));
-      op = putnum(out, put(out, op, " "), b);
-      op = putnum(out, put(out, op, " "), pane_number(r));
-      op = putnum(out, put(out, op, " "), anchors[r]);
-      op = putnum(out, put(out, op, " "), carets[r]);
-      op = putnum(out, put(out, op, " "), n);
-      out[op] = 10;
-      copybytes(out, op + 1, ar, ca[cell], n);
-      op = op + 1 + n;
-      r = r + 1;
-    }
+    editor_rows(4,0);
     store32(out, 0, op - 4);
     return flush();
   }
@@ -299,8 +383,9 @@
     let parent = column(st_panes, put(name,0,"parent"));
     var b = 0;
     if is_null(st_panes,r,parent) == 0 { b = int_cell(st_panes,r,parent); }
+    if editor_thread(r)==0 && load32(out,p+24)!=pane_number(r) { return 0; }
     if bitcast_i64(load64(out,p)) != int_cell(st_panes,r,project) ||
-       bitcast_i64(load64(out,p+8)) != pane_thread(r) || bitcast_i64(load64(out,p+16)) != b {
+       bitcast_i64(load64(out,p+8)) != editor_thread(r) || bitcast_i64(load64(out,p+16)) != b {
       return 0;
     }
     return 1;
@@ -328,21 +413,22 @@
     while p < end {
       if end-p < 40 { return put(out,0,"Short private editor header."); }
       let slot_ = load32(out,p+24);
-      if slot_ <= last || slot_ > tb_rows[st_panes] { return put(out,0,"Invalid private pane order."); }
+      if slot_ <= last || slot_ > 4 || row_for_slot(slot_) < 0 { return put(out,0,"Invalid private pane order."); }
       last = slot_;
-      let r = slot_-1;
+      let r = row_for_slot(slot_);
       if editor_owner(p,r) == 0 || cb[draft_cell(r)] != 0 {
         return put(out,0,"Wrong private editor.");
       }
-      let anchor = load32(out,p+28);
-      let caret = load32(out,p+32);
+      let anchor = load32(out,p+28)%524288;
+      let caret = load32(out,p+32)%524288;
+      let marked_=load32(out,p+28)>=524288 || load32(out,p+32)>=524288;
       let n = load32(out,p+36);
       p = p+40;
       added = added+n;
       if fits_edit(-1,added) == 0 {
         return put(out,0,"Saved drafts exceed the desktop text limit.");
       }
-      if n == 0 || n > end-p || anchor > n || caret > n || findbyte(out,p,n,0) != p+n {
+      if (n == 0 && !marked_) || n > end-p || anchor > n || caret > n || findbyte(out,p,n,0) != p+n {
         return put(out,0,"Invalid saved draft or selection.");
       }
       if utf8(out,p,n) != p+n || utf8(out,p,anchor) != p+anchor || utf8(out,p,caret) != p+caret {
@@ -362,9 +448,10 @@
     }
     var p = 0;
     while p < end {
-      let r = load32(out,p+24)-1;
+      let r = row_for_slot(load32(out,p+24));
       let n = load32(out,p+36);
-      install_draft(r,p+40,n,load32(out,p+28),load32(out,p+32));
+      dh_owner[r]=load32(out,p+28)/524288+8192*(load32(out,p+32)/524288);
+      if n>0 { install_draft(r,p+40,n,load32(out,p+28)%524288,load32(out,p+32)%524288); }
       p = p+40+n;
     }
     return 1;
@@ -399,9 +486,9 @@
   }
 
   proc resume_editor(at, n) {
-    let r = pane_by_id(bitcast_i64(load64(out, at)));
+    let r = session_row(at);
     if r < 0 {
-      if n != 0 { fail("A removed pane has an unsent draft. Clear it before reloading."); }
+      if n != 0 && nav_parking==0 { fail("A removed pane has an unsent draft. Clear it before reloading."); }
       return 0;
     }
     let saved_offset = bitcast_i64(load64(out, at + 8));
@@ -410,7 +497,7 @@
     if anchor > n || caret > n || saved_offset < 0 || saved_offset > 1099511627777 {
       fail("invalid editor position");
     }
-    let s = at + 28;
+    let s = at + session_header(at);
     if utf8(out, s, n) != s + n || utf8(out, s, anchor) != s + anchor || utf8(out, s, caret) != s + caret {
       fail("invalid editor boundary");
     }
@@ -445,35 +532,54 @@
     }
     let t = find_table(put(name, 0, "activation"));
     if t < 0 { fail("expected writable workspace"); }
+    let physical_=blank_view_focus();
+    if physical_>0 {
+      ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=physical_;
+      return 0;
+    }
     var focus = int_cell(t, 0, column(t, put(name, 0, "thread")));
     if focus == 0 {
       focus = bitcast_i64(load64(out, 32));
-      if pane_by_id(focus) >= 0 && tb_rows[st_panes] > 1 {
+      if session_active(focus) >= 0 && tb_rows[st_panes] > 1 {
         ca[cell_at(st_window, 0, column(st_window, put(name, 0, "expanded")))] = zoom;
       }
     }
-    let active = pane_by_id(focus);
+    let active = session_active(focus);
     if active >= 0 { ca[cell_at(st_window, 0, column(st_window, put(name, 0, "pane")))] = pane_number(active); }
+    return 0;
+  }
+
+  proc apply_session(end) {
+    if end<40 || end>262376 || load32(out,0)!=end { fail("invalid workspace size"); }
+    var remaining = load32(out, 4);
+    if remaining < 1 || remaining > 4 { fail("invalid workspace pane count"); }
+    resume_window();
+    var at = 40;
+    var total_=0;
+    while remaining > 0 {
+      let header_=session_header(at);
+      let n = load32(out, at + 24);
+      total_=total_+n;
+      if total_>len(drafts) { fail("too much editor text"); }
+      var prior_=40;
+      while prior_<at {
+        let width_=session_header(prior_);
+        if width_==header_ && load64(out,at)==load64(out,prior_) &&
+           (width_==28 || load32(out,prior_+44)==load32(out,at+44)) { fail("duplicate editor owner"); }
+        prior_=prior_+width_+load32(out,prior_+24);
+      }
+      resume_editor(at, n);
+      at = at + header_ + n;
+      remaining = remaining - 1;
+    }
+    if at != end { fail("unexpected workspace data"); }
     return 0;
   }
 
   proc resume_session() {
     take_state(0, 4);
     let end = load32(out, 0);
-    if end < 40 || end > 262296 { fail("invalid workspace size"); }
+    if end < 40 || end > 262376 { fail("invalid workspace size"); }
     take_state(4, end - 4);
-    resume_window();
-    var remaining = load32(out, 4);
-    if remaining < 1 || remaining > 4 { fail("invalid workspace pane count"); }
-    var at = 40;
-    while remaining > 0 {
-      if at + 28 > end { fail("missing workspace editor"); }
-      let n = load32(out, at + 24);
-      if at + 28 + n > end { fail("truncated workspace editor"); }
-      resume_editor(at, n);
-      at = at + 28 + n;
-      remaining = remaining - 1;
-    }
-    if at != end { fail("unexpected workspace data"); }
-    return 0;
+    return apply_session(end);
   }

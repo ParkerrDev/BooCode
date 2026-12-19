@@ -1,0 +1,210 @@
+  # A real editor follows the thread. A blank editor belongs to a project,
+  # optional parent and physical slot, even when other slots are hidden.
+  proc blank_draft(project,thread,parent,physical) {
+    var found=0;
+    var i=0;
+    while i<parked_count {
+      let at=i*32;
+      let t=bitcast_i64(load64(parked_keys,at+8));
+      if t==thread {
+        let p=bitcast_i64(load64(parked_keys,at));
+        let owner=bitcast_i64(load64(parked_keys,at+16));
+        let slot_=bitcast_i64(load64(parked_keys,at+24));
+        if thread>0 && (p!=project || owner!=parent) { fail("Changed draft ownership."); }
+        if p==project && owner==parent && (thread>0 || physical==slot_) {
+          found=found+1;
+        }
+      }
+      i=i+1;
+    }
+    return found;
+  }
+
+  proc blank_copy(dst,src) {
+    blank_slots[dst]=blank_slots[src];
+    blank_projects[dst]=blank_projects[src];
+    blank_threads[dst]=blank_threads[src];
+    blank_parents[dst]=blank_parents[src];
+    blank_names[dst]=blank_names[src];
+    blank_lengths[dst]=blank_lengths[src];
+    return 0;
+  }
+
+  proc blank_close(row,live) {
+    if blank_count==1 { fail("Keep at least one pane open."); }
+    if live!=0 { fail("Clear or send this draft first."); }
+    var i=row;
+    while i+1<blank_count {
+      blank_copy(i,i+1);
+      i=i+1;
+    }
+    blank_count=blank_count-1;
+    if blank_focus==row { blank_focus=0; }
+    if blank_focus>row { blank_focus=blank_focus-1; }
+    return 0;
+  }
+
+  proc blank_slot() {
+    if blank_count>=4 { fail("Close a pane to open another."); }
+    var at=0;
+    while at<blank_count && blank_slots[at]==at+1 { at=at+1; }
+    var i=blank_count;
+    while i>at {
+      blank_copy(i,i-1);
+      i=i-1;
+    }
+    blank_count=blank_count+1;
+    blank_slots[at]=at+1;
+    return at;
+  }
+
+  # The existing branch planner checks the message and version, then
+  # stages the history prefix. Only the primary window changes shared
+  # slots, in the same frame as the new thread and copied messages.
+  proc blank_fork(row,id,version,live) {
+    let thread=blank_threads[row];
+    if thread<=0 { fail("Fork from a real thread."); }
+    if blank_count==4 && live!=0 { fail("Clear or send this draft first."); }
+    let project=blank_projects[row];
+    let fresh=pane_fork(thread,id,version,-1);
+    var at=row;
+    if blank_count<4 { at=blank_slot(); }
+    if blank_draft(project,fresh,0,blank_slots[at])!=0 { fail("Fork destination already has a draft."); }
+    blank_projects[at]=project;
+    blank_threads[at]=fresh;
+    blank_parents[at]=0;
+    blank_lengths[at]=0;
+    blank_focus=at;
+    if blank_window==1 {
+      tx_row(put(want,0,"panes"),2,blank_slots[at]-1);
+      tx_integer(fresh);
+    }
+    return 0;
+  }
+
+  proc blank_insert(kind,row) {
+    let project=blank_projects[row];
+    var parent=0;
+    if kind==2 {
+      parent=blank_threads[row];
+      if parent==0 { fail("Delegate from a real thread."); }
+    }
+    var at=row;
+    if kind==4 {
+      blank_focus=row;
+      if blank_threads[row]==0 && blank_parents[row]==0 { return 0; }
+    } else {
+      at=blank_slot();
+    }
+    if blank_length>0 {
+      copybytes(source_key,0,arena,blank_name,blank_length);
+      if enabled_provider(blank_length)==0 &&
+         (!is(source_key,blank_length,"Grok") || profile_available(blank_length)==0) {
+        fail("Choose an enabled provider.");
+      }
+    }
+    if blank_draft(project,0,parent,blank_slots[at])>1 { fail("Ambiguous blank draft."); }
+    blank_projects[at]=project;
+    blank_threads[at]=0;
+    blank_parents[at]=parent;
+    blank_names[at]=blank_name;
+    blank_lengths[at]=blank_length;
+    blank_focus=at;
+    return 0;
+  }
+
+  proc blank_open(t,row,id) {
+    let r=lookup(t,id);
+    if r<0 { fail("Thread no longer exists."); }
+    var i=0;
+    while i<blank_count {
+      if blank_threads[i]==id { fail("Thread already open."); }
+      i=i+1;
+    }
+    let project=integer_at(t,1,r);
+    let parent=blank_parent(t,r);
+    if blank_draft(project,id,parent,blank_slots[row])>1 { fail("Ambiguous thread draft."); }
+    blank_projects[row]=project;
+    blank_threads[row]=id;
+    blank_parents[row]=parent;
+    blank_lengths[row]=0;
+    blank_focus=row;
+    return 0;
+  }
+
+  # The arguments after WINDOW are exactly the desktop change request.
+  # A preview only changes the store on primary real-thread transitions.
+  proc blank_pane() {
+    blank_mode=3;
+    blank_window=number_arg(3);
+    let kind=number_arg(4);
+    let index=number_arg(5);
+    let id=number_arg(6);
+    let version=number_arg(7);
+    let active=number_arg(8);
+    if kind<1 || kind>6 || index<1 || index>argc()-9 ||
+       active<1 || active>argc()-9 || version<0 || (kind!=5 && version!=0) ||
+       (kind>=5 && id<=0) || (kind<5 && id!=0) {
+      fail("Invalid private pane request.");
+    }
+    blank_provider();
+    if (kind==3 || kind>=5) && blank_length!=0 { fail("Unexpected provider."); }
+    if lock_present()==0 { fail("Reopen the workspace first."); }
+    lock_store(1,1);
+    pane_identity();
+    parked_read();
+    blank_packet();
+    if blank_count!=argc()-9 || active!=blank_focus+1 { fail("Workspace focus changed."); }
+    var i=0;
+    while i<blank_count {
+      if number_arg(i+9)!=blank_threads[i] { fail("Workspace order changed."); }
+      i=i+1;
+    }
+    log_load();
+    check_log_tail();
+    if kind==5 {
+      let threads=link_open(put(want,0,"threads"),1);
+      let messages=link_open(put(want,0,"messages"),1);
+      check_conversation(threads,messages,-1,0);
+    } else { check_links(3); }
+    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
+    blank_check(p);
+    let t=write_threads();
+    let row=index-1;
+    let physical=blank_slots[row];
+    let prior=blank_threads[row];
+    let live=blank_draft(blank_projects[row],prior,blank_parents[row],physical);
+    if live>1 { fail("Ambiguous parked draft."); }
+    if kind==3 { blank_close(row,live); }
+    else {
+      if kind==5 { blank_fork(row,id,version,live); }
+      else {
+        if kind==6 { blank_open(t,row,id); }
+        else { blank_insert(kind,row); }
+      }
+    }
+    var off=0;
+    var size=0;
+    let layout_change=blank_window==1 && (kind==6 || ((kind==3 || kind==4) && prior>0));
+    if layout_change {
+      tx_begin();
+      if kind==6 {
+        tx_row(put(want,0,"panes"),2,physical-1);
+        tx_integer(id);
+      } else { tx_row(put(want,0,"panes"),0,physical-1); }
+    }
+    if kind==5 || layout_change {
+      off=tx_finish();
+      size=arena_used-off;
+      tx_frame(off,size,1);
+    }
+    scene_render(1,blank_threads[blank_focus]);
+    store32(head,0,out_n);
+    write(1,head,0,4);
+    flush();
+    if read(0,head,0,1)!=1 { fail("Workspace change cancelled."); }
+    if head[0]==0 { return 0; }
+    if head[0]!=1 { fail("Workspace change cancelled."); }
+    if size==0 { return 0; }
+    return publish_frame(off,size);
+  }

@@ -11,7 +11,7 @@
         let ms = int_cell(t, i, column(t, put(name, 0, "elapsed")));
         let turn = column(t, put(name, 0, "turn"));
         if id <= last || total < 0 || total > 4294967295 || issues < 0 || issues > total ||
-           ms < 0 || ms > 4294967295 || (total == 0 && ms < 2000) ||
+           ms < 0 || ms > 4294967295 ||
            int_cell(t, i, column(t, put(name, 0, "record"))) <= 0 ||
            text_n(t, i, turn) != 32 { fail("invalid saved work"); }
         var j = text_s(t, i, turn);
@@ -42,6 +42,9 @@
       if int_cell(t, mid, c) < id { lo = mid + 1; } else { hi = mid; }
     }
     if lo >= tb_rows[t] || int_cell(t, lo, c) != id { return -1; }
+    # Keep quick turns addressable without showing an activity label.
+    if int_cell(t,lo,column(t,put(name,0,"tools")))==0 &&
+       int_cell(t,lo,column(t,put(name,0,"elapsed")))<2000 { return -1; }
     return lo;
   }
 

@@ -1,0 +1,62 @@
+# Local stream-json peer for interactive delivery checks. Echo the exact
+# prompt without opening the workspace or contacting a provider.
+task {
+  buf prompt[131073];
+  buf response[786560];
+  buf hex[16];
+
+  words idle[1];
+
+  # Give the viewer time to paint the provisional line before the
+  # final record replaces it. This peer uses no network or accounts.
+  proc preview(len_prompt) {
+    var n=put(response,0,"{'type':'stream_event','event':{'delta':{'type':'text_delta','text':'Local echo received ");
+    n=putnum(response,n,len_prompt);
+    n=put(response,n," bytes'}}}");
+    var i=0;
+    while i<n {
+      if response[i]==39 { response[i]=34; }
+      i=i+1;
+    }
+    response[n]=10;
+    write(1,response,0,n+1);
+    idle[0]= -1;
+    try let mask=waitfds(idle,1,0,900) else { return 0; }
+    return mask;
+  }
+
+  proc main() {
+    var n=0;
+    var done=0;
+    while n<len(prompt) && done==0 {
+      let got=read(0,prompt,n,len(prompt)-n);
+      if got==0 { done=1; }
+      n=n+got;
+    }
+    if n==0 || n>=len(prompt) || utf8(prompt,0,n)!=n { return 64; }
+    preview(n);
+    if put(hex,0,"0123456789abcdef")!=16 { return 64; }
+    var at=put(response,0,"{'type':'result','subtype':'success','result':'Local echo: ");
+    var i=0;
+    while i<at {
+      if response[i]==39 { response[i]=34; }
+      i=i+1;
+    }
+    i=0;
+    while i<n {
+      let b=prompt[i];
+      if b<32 {
+        response[at]=92;
+        at=put(response,at+1,"u00");
+        response[at]=hex[b/16]; response[at+1]=hex[b%16]; at=at+2;
+      } else {
+        if b==34 || b==92 { response[at]=92; at=at+1; }
+        response[at]=b; at=at+1;
+      }
+      i=i+1;
+    }
+    response[at]=34; response[at+1]=125; response[at+2]=10;
+    write(1,response,0,at+3);
+    return 0;
+  }
+}

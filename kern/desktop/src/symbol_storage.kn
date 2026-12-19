@@ -1,0 +1,4 @@
+  buf svg_data[1024];
+  buf svg_ops[28672];
+  buf symbol_key[128];
+  buf symbol_sent[64];

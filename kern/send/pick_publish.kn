@@ -1,0 +1,4 @@
+  proc pick_publish(end) {
+    try rename_new(pick_path,end,pick_dest,pick_dest_n) else { return 0; }
+    return 1;
+  }

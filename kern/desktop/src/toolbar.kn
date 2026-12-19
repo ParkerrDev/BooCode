@@ -30,7 +30,9 @@
       return text(2, put(ar, ap, "Conversation"));
     }
     let c = column(st_threads, put(name, 0, "title"));
-    return text_at(2, text_s(st_threads, r, c), text_n(st_threads, r, c));
+    let result_ = text_at(2, text_s(st_threads, r, c), text_n(st_threads, r, c));
+    mixed_label_node[made] = 1;
+    return result_;
   }
 
   proc toolbar(width_: f32, rail) {

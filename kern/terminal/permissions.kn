@@ -1,0 +1,137 @@
+  # Permission records travel on watcher stdout, separately from the
+  # untrusted preview stream. Retain tickets only for this watcher.
+  proc start_reviews() {
+    screens[pane]=selection;
+    shown[pane]=0; until_ns[pane]=0; decision_n[pane]=0;
+    if tickets[pane]>0 {
+      var i=(pane-1)*262144;
+      while i<pane*262144 { store32(heads,i,0); i=i+4; }
+      tickets[pane]=0;
+    }
+    return 0;
+  }
+
+  proc nibble(b) {
+    if b>=48 && b<=57 { return b-48; }
+    if b>=97 && b<=102 { return b-87; }
+    return -1;
+  }
+
+  # Use the first two random bytes for the bucket. Compare all 16
+  # bytes before rejecting a collision as a replay.
+  proc remember(at) {
+    if tickets[pane]>=262144 { return 0; }
+    var i=0;
+    while i<16 {
+      let a=nibble(records[at+i*2]);
+      let b=nibble(records[at+i*2+1]);
+      if a<0 || b<0 { return 0; }
+      packed_key[i]=a*16+b;
+      i=i+1;
+    }
+    let bucket=(pane-1)*262144+4*(packed_key[0]*256+packed_key[1]);
+    let base=(pane-1)*5242880;
+    let head=load32(heads,bucket);
+    var index=head;
+    while index>0 {
+      let entry=base+(index-1)*20;
+      if cmpbytes(seen,entry,packed_key,0,16)==0 { return 0; }
+      index=load32(seen,entry+16);
+    }
+    let next=base+tickets[pane]*20;
+    copybytes(seen,next,packed_key,0,16);
+    store32(seen,next+16,head);
+    tickets[pane]=tickets[pane]+1;
+    store32(heads,bucket,tickets[pane]);
+    return 1;
+  }
+
+  proc review_record(at,n) {
+    let expires_ns=bitcast_i64(load64(records,at+16));
+    let off=pane*8320;
+    if expires_ns<=0 || load64(records,at+8)!=u64(thread) ||
+       cmpbytes(records,at+24,proofs,pane*96+64,32)!=0 { return 0; }
+    if n==0 {
+      if expires_ns!=until_ns[pane] || cmpbytes(records,at+56,offers,off+96,32)!=0 { return 0; }
+      until_ns[pane]=0; decision_n[pane]=0; shown[pane]=0;
+      return 1;
+    }
+    let start=at+88;
+    let prefix=put(fields,0,"Grok · ");
+    if until_ns[pane]!=0 || n<prefix || cmpbytes(records,start,fields,0,prefix)!=0 ||
+       utf8(records,start,n)!=start+n || findbyte(records,start,n,0)!=start+n ||
+       remember(at+56)==0 { return 0; }
+    copybytes(offers,off,proofs,pane*96,96);
+    copybytes(offers,off+96,records,at+56,n+32);
+    decision_n[pane]=128+n; until_ns[pane]=expires_ns; shown[pane]=0;
+    return 1;
+  }
+
+  # Keep the original announcement at the start, and any partial
+  # record or completion at the end. A complete record is consumed once.
+  proc consume_reviews() {
+    let offset=pane*24672;
+    let start=offset+announced[pane];
+    let end=offset+recorded[pane];
+    var at=start;
+    var more=1;
+    while more==1 && end-at>=4 {
+      if cmpbytes(records,at,fields,0,put(fields,0,"P3D1"))==0 {
+        if end-at>45 { return 0; }
+        decision_n[pane]=0; shown[pane]=0;
+        more=0;
+      } else {
+        if cmpbytes(records,at,fields,0,put(fields,0,"P3R1"))!=0 { return 0; }
+        if end-at<88 { more=0; }
+        else {
+          let n=load32(records,at+4);
+          if n>8192 { return 0; }
+          if end-at<n+88 { more=0; }
+          else {
+            if review_record(at,n)==0 { return 0; }
+            at=at+n+88;
+          }
+        }
+      }
+    }
+    if at>start {
+      var i=0;
+      while i<end-at { records[start+i]=records[at+i]; i=i+1; }
+      recorded[pane]=announced[pane]+end-at;
+    }
+    return 1;
+  }
+
+  proc remaining() {
+    let base=pane*16;
+    if review==0 || accepted[pane]==0 || watchers[pane]==0 || decision_n[pane]==0 ||
+       state[base+3]!=5 || state[base+10]!=0 || state[base+2]!=stream_key[pane] ||
+       stream_thread[pane]!=thread { return 0; }
+    try let stamp=monotonic() else { return 0; }
+    if until_ns[pane]<=stamp { return 0; }
+    let left=until_ns[pane]-stamp;
+    if left>60000000000 { return 0; }
+    return (left+999999999)/1000000000;
+  }
+
+  # Only the exact packet sent to the renderer can be answered. Retire
+  # it before the single atomic pipe write, even when the pipe is full.
+  proc decide() {
+    result_n=put(result,0,"stale");
+    if remaining()==0 || shown[pane]!=1 || selection!=screens[pane] ||
+       amount!=decision_n[pane] || cmpbytes(io,0,offers,pane*8320,amount)!=0 { return 1; }
+    shown[pane]=0; decision_n[pane]=0;
+    choice[0]=78;
+    if is(command,verb,"allow-once") { choice[0]=89; }
+    store64(choice,1,u64(thread));
+    copybytes(choice,9,io,64,64);
+    result_n=put(result,0,"refused");
+    ready_fds[0]=inputs[pane]; ready_fds[1]=listeners[0];
+    try let mask=waitfds(ready_fds,2,1,0) else { return 1; }
+    if mask!=1 { return 1; }
+    try let stamp=monotonic() else { return 1; }
+    if stamp>=until_ns[pane] { return 1; }
+    try write(inputs[pane],choice,0,73) else { return 1; }
+    result_n=put(result,0,"answered");
+    return 1;
+  }

@@ -1,5 +1,5 @@
 """Exercise the Reports inbox using only synthetic table rows and journals."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 from hashlib import sha256
 import json
 import os
@@ -10,8 +10,8 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from diagnose import diagnose_report, dismiss_report, prompt, query, reports_page
-from diagnose_test import INFO, LIST, journal, refused
+from diagnose import diagnose_report, dismiss_report, prompt, reports_page
+from diagnose_test import INFO, LIST, executable, journal, query, refused
 from harness_test import draw
 from host import HERE, Workspace, connect
 from paint import PangoCairo
@@ -122,6 +122,16 @@ def traverse(w, width, height):
     return order
 
 
+@contextmanager
+def no_journal(root):
+    with TemporaryDirectory(dir=root) as tmp:
+        marker = Path(tmp) / "unexpected"
+        executable(Path(tmp) / "coredumpctl", 'echo called > "$HOME/unexpected"')
+        with patch.dict(os.environ, {"HOME": tmp, "PATH": tmp}):
+            yield
+        assert not marker.exists()
+
+
 def dismissal(root):
     scene = fixture(root, "dismiss")
     capture = ("capture-crash", 843, "/private/bin/editor", "SIGABRT")
@@ -133,7 +143,7 @@ def dismissal(root):
         assert (action, stale) == ("dismiss-report", (1, 1))
         assert store(scene, *capture) == b"id occurrences\n1 2\n"
         before = image(scene)
-        with patch("diagnose.journal", side_effect=AssertionError("unexpected journal")):
+        with no_journal(root):
             refused(dismiss_report, scene, stale)
             refused(dismiss_report, Workspace(scene.directory), (1, 2))
             for invalid in ((), (True, 2), (1, 0), (1, "2"), (1, 2**31), (2**63, 1), (1, 2, 3)):
@@ -144,9 +154,14 @@ def dismissal(root):
             with closing(reports_page(scene)) as updated:
                 _, current = click(updated.window, "dismiss-report-1")
                 assert current == (1, 2)
-                with patch("diagnose.query", return_value=b"id occurrences\n1 1\n") as wrong:
+                wrong = root / "wrong-receipt"
+                executable(wrong, """test "$2" = dismiss-incident && test "$3" = 1 && test "$4" = 2 || exit 1
+echo called > "$HOME/checked"
+printf 'id occurrences\n1 1\n'
+""")
+                with patch("diagnose.STORE", wrong), patch.dict(os.environ, {"HOME": str(root)}):
                     refused(dismiss_report, scene, current)
-                    wrong.assert_called_once_with(scene, "dismiss-incident", *current)
+                assert (root / "checked").is_file()
                 assert image(scene) == before
                 with closing(dismiss_report(scene, current)) as empty:
                     assert any(n.text == "No open reports on this device." for n in empty.window.tree)
@@ -222,11 +237,14 @@ def checks(root, expected):
             bad[i] += 1
             refused(diagnose_report, scene, workspace, bad)
         before = image(scene)
-        def changed(*_):
-            replace(scene, rows[:-2])
-            return ""
-        with patch("diagnose.journal", changed):
+        # Replace the report while the actual journal child runs.
+        table = scene.directory / "incidents.ktb"
+        changed = root / "changed"
+        changed.write_bytes(encode(Table(decode(table.read_bytes()).columns, tuple(rows[:-2]))))
+        executable(root / "coredumpctl", 'if test "$1" = info; then /bin/mv "$HOME/changed" "$TABLE"; fi')
+        with patch.dict(os.environ, {"HOME": str(root), "PATH": str(root), "TABLE": str(table)}):
             refused(diagnose_report, scene, workspace, crash)
+        assert not changed.exists()
         replace(scene, rows)
         assert image(scene) == before and workspace.editors() == saved
         journal(root)
@@ -240,7 +258,7 @@ def checks(root, expected):
                 assert draft.window.record()[1] == "keep 🐈".encode()
                 draft.window.send(11, 2, value="z")
                 assert not draft.window.record()[1]
-                with patch("diagnose.journal", side_effect=AssertionError("unexpected journal")):
+                with no_journal(root):
                     with closing(diagnose_report(scene, draft.window, tool)) as other:
                         assert other.window.active == 4 and other.window.record()[1] == details[2:]
         log = (scene.directory / "log.ktl").read_bytes()
@@ -261,11 +279,14 @@ if __name__ == "__main__":
             if "--freeze" in sys.argv:
                 REFERENCE.write_text(capture)
             assert REFERENCE.read_text() == capture
-        checks(root, REFERENCE.read_text())
+        with patch.dict(os.environ, {"HOME": str(root), "PATH": str(root)}):
+            checks(root, REFERENCE.read_text())
         launch = subprocess.Popen
 
         def local_only(command, **kwargs):
-            assert command[0] in (HERE / "build/store", HERE / "build/desktop"), command
+            assert command[0] in (HERE / "build/store", HERE / "build/desktop", HERE / "build/diagnose"), command
+            if command[0] == HERE / "build/diagnose":
+                assert command[3] in ("target", "reports", "dismiss"), command
             if command[0] == HERE / "build/store":
                 assert command[2] in ("desktop-view", "capture-crash", "dismiss-incident",
                                       "report-target", "reports", "compact"), command

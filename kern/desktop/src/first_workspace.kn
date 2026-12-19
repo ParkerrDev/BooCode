@@ -1,0 +1,45 @@
+  # The detached form starts with one empty editor. No store, selection
+  # or recovery files are opened until the user confirms the form.
+  proc boot_scene() {
+    nav_layout=read_source(0,1);
+    copybytes(nav_scene,0,ar,0,nav_layout);
+    var n_=put(ar,nav_layout,"table activation {|thread|0|}|table projects {|id name|1 @@|}|");
+    n_=put(ar,n_,"table threads {|id project title provider model status|}|");
+    n_=put(ar,n_,"table blank_view {|version focus project revision|1 1 1 1|}|");
+    n_=put(ar,n_,"table panes {|number project thread provider draft scroll parent|1 1 ~ @@ @@ ~ ~|}|");
+    n_=put(ar,n_,"table messages {|thread id role body version|}|");
+    var i_=nav_layout;
+    while i_<n_ {
+      if ar[i_]==124 { ar[i_]=10; }
+      if ar[i_]==64 { ar[i_]=34; }
+      i_=i_+1;
+    }
+    return parse_source(n_);
+  }
+
+  proc boot_publish() {
+    let size_=project_spec(4);
+    if size_==0 { return 0; }
+    nav_size=pack_session();
+    copybytes(nav_session,0,out,0,nav_size);
+    op=0;
+    try let now_=monotonic() else { return 0; }
+    psave_deadline=now_+15000000000;
+    try let pid_=spawn(psave_spec,size_,96,nav_store) else { psave_deadline=0; return 0; }
+    copybytes(out,0,pf_packet,0,pf_size);
+    var ok_=nav_send(nav_store[1],pf_size);
+    if ok_==1 { ok_=nav_stage(nav_store[1],nav_store[2],0,10); }
+    if ok_==1 {
+      nav_uncertain=1;
+      out[0]=1;
+      ok_=nav_send(nav_store[1],1);
+      if ok_==1 { ok_=project_prefix(nav_store[2]); }
+      if ok_==1 { ok_=nav_confirm(nav_store[2]); }
+    }
+    psave_drop(nav_store[1]); psave_drop(nav_store[2]);
+    let saved_=window_reap(pid_);
+    psave_deadline=0; op=0;
+    if ok_==0 || saved_==0 { return 0; }
+    nav_uncertain=0;
+    return 1;
+  }

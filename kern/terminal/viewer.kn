@@ -1,0 +1,622 @@
+# Supervise the sibling renderer. Only the child reads keys and paints.
+task {
+  buf path[4096];
+  buf spec[38000];
+  buf link_name[64];
+  buf leaf_name[256];
+  buf canonical[4096];
+  buf private_path[4096];
+  words info[12];
+  var private_n;
+  var editing;
+  var slot;
+  var creating_store;
+  buf saved[36];
+  buf raw_mode[36];
+  buf enter[32];
+  buf leave[32];
+  buf header[33];
+  buf signal_info[128];
+  buf reason[241];
+  var renderer_code;
+  words child[4];
+  words listeners[2];
+  var enter_n;
+  var leave_n;
+  var interrupted;
+  var reason_n;
+  var store_index;
+  var active;
+  var created;
+
+  var tty_in;
+  var tty_out;
+  var configured;
+  var streaming;
+  var review;
+  words screens[5];
+  words until_ns[5];
+  words shown[5];
+  words decision_n[5];
+  buf offers[41600];
+  buf choice[73];
+  # Per active pane, 65536 bucket heads and 262144 packed tickets.
+  buf heads[1048576];
+  buf seen[20971520];
+  buf packed_key[16];
+  words tickets[5];
+  words readers[5];
+  words accepted[5];
+  words stream_key[5];
+  words stream_thread[5];
+  words partial[5];
+  words bound[5];
+  words offsets[5];
+  words frames[5];
+  words events[5];
+  words tool_bytes[5];
+  words position[5];
+  buf proofs[480];
+  buf fragments[20480];
+  buf incoming[20480];
+  buf batch[20580];
+  buf profile[16];
+  var profile_n;
+  var alias_count;
+  var alias_launch;
+  words alias_thread[4];
+  words alias_index[4];
+  words alias_size[4];
+  buf alias_name[64];
+  buf program_path[4096];
+  var program_n;
+  buf tools[4096];
+  var tools_n;
+  buf workspace[32];
+  buf store_path[4096];
+  var store_n;
+
+  # One controller owns the private slot. Watchers are indexed by the
+  # controller's stable pane, independent of screen order and focus.
+  words controller[4];
+  words pipes[4];
+  words watchers[5];
+  words inputs[5];
+  words outputs[5];
+  words expires[5];
+  words recorded[5];
+  words announced[5];
+  buf records[123360];
+  words ready_fds[2];
+  var relay_until;
+  var window_id;
+  var thread;
+  var pane;
+  var key;
+  var version;
+  var selection;
+  var amount;
+  var route;
+  var previous;
+  buf command[384];
+  var verb;
+  buf io[262145];
+  buf fields[512];
+  var field_n;
+  var cursor;
+  var name_n;
+  buf result[64];
+  var result_n;
+  words state[80];
+  buf drafts[655360];
+  buf queued[655360];
+  words draft_n[5];
+  words queue_n[5];
+  words files[5];
+  words first_files[5];
+  var project;
+  var local_review;
+  # One job and up to nine queue selections per durable pane.
+  buf selections[3200];
+  words attached[50];
+  buf claims[480];
+  words claim_size[5];
+  buf fingerprints[320];
+  words consume_copy[5];
+  buf scan_list[512];
+  buf move_token[65];
+  buf released[64];
+  words stage_fd[5];
+  buf stage_names[320];
+  buf stage_path[384];
+  buf stage_entropy[16];
+  buf stage_list[8192];
+  words stage_mark[12];
+  var cleanup_error;
+
+  proc end_arg(n) {
+    spec[n]=0;
+    return n+1;
+  }
+
+  proc discard(fd) {
+    try close(fd) else { return 0; }
+    return 0;
+  }
+
+  proc directory_name(n,follow) {
+    try let fd=dir(path,n,follow) else { return 0; }
+    let size=putnum(link_name,put(link_name,0,"/proc/self/fd/"),fd);
+    try let absolute=target(link_name,size,canonical) else {
+      discard(fd);
+      return 0;
+    }
+    discard(fd);
+    if absolute<1 || canonical[0]!=47 { return 0; }
+    return absolute;
+  }
+
+  proc missing_leaf(n,private_) {
+    if (private_==0 && creating_store==0) { return 0; }
+    var at=n;
+    while at>0 && path[at-1]!=47 { at=at-1; }
+    if at==n || n-at>255 { return 0; }
+    copybytes(leaf_name,0,path,at,n-at);
+    var parent=at;
+    if parent==0 { parent=put(path,0,"."); }
+    var absolute=directory_name(parent,1);
+    if absolute==0 || absolute+1+n-at>4095 { return 0; }
+    if absolute>1 { canonical[absolute]=47; absolute=absolute+1; }
+    copybytes(canonical,absolute,leaf_name,0,n-at);
+    return absolute+n-at;
+  }
+
+  proc executable() {
+    try meta(program_path,program_n,1,info) else { return 0; }
+    if bit(info[0],61440)!=32768 || bit(info[0],73)==0 { return 0; }
+    return 1;
+  }
+
+  proc choose_alias(id_) {
+    if alias_count==0 { return 1; }
+    alias_launch=0;
+    var i_=0;
+    while i_<alias_count {
+      if alias_thread[i_]==id_ {
+        profile_n=alias_size[i_];
+        copybytes(profile,0,alias_name,i_*16,profile_n);
+        alias_launch=alias_index[i_];
+        let n_=arg(alias_launch,path);
+        program_n=n_-profile_n-1;
+        copybytes(program_path,0,path,profile_n+1,program_n);
+        return 1;
+      }
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  proc approve_alias(i_) {
+    if editing==0 || alias_count>=4 || i_+5>=argc() { return 0; }
+    try let width_=arg(i_+1,path) else { return 0; }
+    try let id_=parse64(path,0,width_) else { return 0; }
+    if id_<1 || width_>19 || path[0]<49 || path[0]>57 { return 0; }
+    try let n_=arg(i_+2,path) else { return 0; }
+    let k_=findbyte(path,0,n_,61);
+    if k_<1 || k_>16 || k_+2>=n_ || path[k_+1]!=47 || utf8(path,0,n_)!=n_ ||
+       is(path,k_,"Claude") || is(path,k_,"OpenCode") || is(path,k_,"Grok") ||
+       is(path,k_,"Brainshell") || is(path,k_,"ChatGPT") { return 0; }
+    var j_=0;
+    var visible_=0;
+    while j_<k_ {
+      let c_=path[j_];
+      if c_!=32 { visible_=1; }
+      if c_<128 && !(c_>=65 && c_<=90) && !(c_>=97 && c_<=122) && !(c_>=48 && c_<=57) &&
+         c_!=32 && c_!=40 && c_!=41 && c_!=45 && c_!=46 && c_!=95 { return 0; }
+      j_=j_+1;
+    }
+    if visible_==0 { return 0; }
+    j_=0;
+    while j_<alias_count {
+      if alias_thread[j_]==id_ || (alias_size[j_]==k_ && cmpbytes(alias_name,16*j_,path,0,k_)==0) { return 0; }
+      j_=j_+1;
+    }
+    alias_thread[alias_count]=id_;
+    alias_index[alias_count]=i_+2;
+    alias_size[alias_count]=k_;
+    copybytes(alias_name,alias_count*16,path,0,k_);
+    try let vn_=arg(i_+3,path) else { return 0; }
+    if vn_<1 || vn_>19 || path[0]<48 || path[0]>57 || (vn_>1 && path[0]==48) { return 0; }
+    try let v_=parse64(path,0,vn_) else { return 0; }
+    if v_<0 { return 0; }
+    try let hn_=arg(i_+4,path) else { return 0; }
+    if hn_<2 || hn_>4095 || path[0]!=47 || utf8(path,0,hn_)!=hn_ { return 0; }
+    alias_count=alias_count+1;
+    if choose_alias(id_)==0 || executable()==0 { return 0; }
+    configured=1; streaming=1;
+    return 1;
+  }
+
+  proc viewer_usage() {
+    var n=put(path,0,"usage: viewer [--edit PRIVATE [--slot N] [--send PROFILE /path/to/executable [--preview] [--review-grok]]] STORE [THREAD ...]");
+    path[n]=10;
+    n=put(path,n+1,"       viewer --edit PRIVATE [--slot N] --codex THREAD NAME=/absolute/program VERSION /absolute/home [--codex ...] STORE [THREAD ...]");
+    path[n]=10;
+    n=put(path,n+1,"       viewer [--edit PRIVATE [--slot N]] --new-workspace /absolute/store");
+    path[n]=10;
+    try write(2,path,0,n+1) else { return 64; }
+    return 64;
+  }
+
+  proc options() {
+    if argc()<2 || argc()>30 { return 0; }
+    store_index=1;
+    try let first=arg(1,path) else { return 0; }
+    if is(path,first,"--edit") {
+      if argc()<4 { return 0; }
+      try let editing_n=arg(2,path) else { return 0; }
+      if editing_n==0 { return 0; }
+      editing=1;
+      store_index=3;
+      let third=arg(3,path);
+      if is(path,third,"--slot") {
+        if argc()<6 { return 0; }
+        let width_=arg(4,path);
+        if width_<1 || width_>2 || path[0]<49 || path[0]>57 { return 0; }
+        try let value=parse64(path,0,width_) else { return 0; }
+        if value<1 || value>16 { return 0; }
+        slot=value;
+        store_index=5;
+      }
+    }
+    while is(path,arg(store_index,path),"--codex") {
+      if approve_alias(store_index)==0 { return 0; }
+      store_index=store_index+5;
+    }
+    if is(path,arg(store_index,path),"--send") {
+      if alias_count!=0 { return 0; }
+      if editing==0 || argc()<store_index+4 { return 0; }
+      try let size=arg(store_index+1,profile) else { return 0; }
+      if !is(profile,size,"Claude") && !is(profile,size,"Codex") &&
+         !is(profile,size,"Grok") && !is(profile,size,"OpenCode") { return 0; }
+      profile_n=size;
+      try let length=arg(store_index+2,program_path) else { return 0; }
+      program_n=length;
+      if length<2 || length>4095 || program_path[0]!=47 || executable()==0 { return 0; }
+      configured=1;
+      store_index=store_index+3;
+      if is(path,arg(store_index,path),"--preview") {
+        streaming=1; store_index=store_index+1;
+        if argc()<=store_index { return 0; }
+      }
+      if is(path,arg(store_index,path),"--review-grok") {
+        if !is(profile,profile_n,"Grok") { return 0; }
+        review=1; store_index=store_index+1;
+        if argc()<=store_index { return 0; }
+      }
+    }
+    if is(path,arg(store_index,path),"--preview") || is(path,arg(store_index,path),"--review-grok") { return 0; }
+    if is(path,arg(store_index,path),"--new-workspace") {
+      if configured==1 { return 0; }
+      store_index=store_index+1;
+      creating_store=1;
+      if argc()!=store_index+1 { return 0; }
+    }
+    if argc()>store_index+5 { return 0; }
+    return 1;
+  }
+
+  # Resolve an existing directory or the parent of a new leaf. An editor
+  # may never put its private recovery underneath the shared workspace.
+  proc resolved(index,private_) {
+    try let length=arg(index,path) else { return 0; }
+    if length<1 || length>4095 { return 0; }
+    var n=length;
+    while n>1 && path[n-1]==47 { n=n-1; }
+    try filemark(path,n,info) else {
+      if errno()!=2 { return 0; }
+      return missing_leaf(n,private_);
+    }
+    if private_==1 {
+      try let owner=realuid() else { return 0; }
+      if info[0]!=16832 || info[2]!=owner { return 0; }
+    }
+    return directory_name(n,1-private_);
+  }
+
+  proc private_location() {
+    private_n=resolved(2,1);
+    if private_n<1 || private_n>4000 { return 0; }
+    copybytes(private_path,0,canonical,0,private_n);
+    let n=resolved(store_index,0);
+    if n<=1 { return 0; }
+    store_n=n;
+    copybytes(store_path,0,canonical,0,n);
+    if private_n>=n && cmpbytes(private_path,0,canonical,0,n)==0 {
+      if private_n==n || private_path[n]==47 { return 0; }
+    }
+    return 1;
+  }
+
+  proc editor_args(start,folder) {
+    var pos=end_arg(put(spec,start,"--edit"));
+    if configured==1 { pos=end_arg(put(spec,start,"--deliver")); }
+    if review==1 { pos=end_arg(put(spec,start,"--deliver-review")); }
+    if alias_count>0 { pos=end_arg(put(spec,start,"--deliver-codex")); }
+    pos=end_arg(put(spec,pos,"--local"));
+    pos=end_arg(putnum(spec,pos,slot));
+    copybytes(spec,pos,spec,0,folder);
+    pos=end_arg(put(spec,pos+folder,"session"));
+    if alias_count>0 {
+      pos=end_arg(putnum(spec,pos,alias_count));
+      var j_=0;
+      while j_<alias_count {
+        pos=end_arg(putnum(spec,pos,alias_thread[j_]));
+        copybytes(spec,pos,alias_name,j_*16,alias_size[j_]);
+        pos=end_arg(pos+alias_size[j_]);
+        j_=j_+1;
+      }
+    } else { if configured==1 {
+      copybytes(spec,pos,profile,0,profile_n);
+      pos=end_arg(pos+profile_n);
+    } }
+    pos=end_arg(put(spec,pos,"--rewind"));
+    copybytes(spec,pos,spec,0,folder);
+    pos=end_arg(put(spec,pos+folder,"rewind"));
+    copybytes(spec,pos,private_path,0,private_n);
+    return end_arg(pos+private_n);
+  }
+
+  proc arguments(input,output,creating) {
+    # An absolute launch can select a directory of linked tools.
+    # For a relative command, resolve the installed executable first.
+    try let size=arg(0,spec) else { return 0; }
+    var pos=size;
+    if size<1 || spec[0]!=47 {
+      let label=put(path,0,"/proc/self/exe");
+      try let absolute=target(path,label,spec) else { return 0; }
+      pos=absolute;
+    }
+    while pos>0 && spec[pos-1]!=47 { pos=pos-1; }
+    if pos==0 || pos+8>4095 { return 0; }
+    let folder=pos;
+    tools_n=folder;
+    copybytes(tools,0,spec,0,folder);
+    pos=end_arg(put(spec,pos,"terminal"));
+    var i=store_index;
+    while i<argc() {
+      try let n=arg(i,path) else { return 0; }
+      if n<1 || n>4095 || (n>=2 && path[0]==45 && path[1]==45) { return 0; }
+      if creating_store==1 && path[0]!=47 { return 0; }
+      copybytes(spec,pos,path,0,n);
+      pos=end_arg(pos+n);
+      if i==store_index {
+        if creating==1 { pos=end_arg(put(spec,pos,"--new-workspace")); }
+        else {
+          if editing==1 { pos=editor_args(pos,folder); }
+          else { pos=end_arg(put(spec,pos,"--open-view")); }
+        }
+      }
+      i=i+1;
+    }
+    pos=end_arg(put(spec,pos,"--tty"));
+    pos=end_arg(putnum(spec,pos,input));
+    return end_arg(putnum(spec,pos,output));
+  }
+
+  proc modes() {
+    # Linux termios. Preserve the speed, line discipline and unrelated flags.
+    copybytes(raw_mode,0,saved,0,36);
+    store32(raw_mode,0,bit(load32(saved,0),4294959616));
+    store32(raw_mode,4,bit(load32(saved,4),4294967294));
+    store32(raw_mode,8,bit(load32(saved,8),4294966991)+48);
+    store32(raw_mode,12,bit(load32(saved,12),4294934020));
+    raw_mode[22]=0;
+    raw_mode[23]=1;
+    enter[0]=27;
+    var n=put(enter,1,"[?1049h");
+    enter[n]=27;
+    n=put(enter,n+1,"[?25l");
+    enter[n]=27;
+    enter_n=put(enter,n+1,"[?2004h");
+    leave[0]=27;
+    n=put(leave,1,"[0m");
+    leave[n]=27;
+    n=put(leave,n+1,"[?25h");
+    leave[n]=27;
+    n=put(leave,n+1,"[?2004l");
+    leave[n]=27;
+    leave_n=put(leave,n+1,"[?1049l");
+    return 0;
+  }
+
+  proc signal_exit() {
+    try let n=read(listeners[0],signal_info,0,128) else { return 0; }
+    if n==128 { interrupted=128+signal_info[0]; }
+    return 0;
+  }
+
+  proc receive(size,deadline) {
+    var pos=0;
+    while pos<size {
+      var ms= -1;
+      if deadline>0 {
+        try let now=monotonic() else { return 0; }
+        if now>=deadline { return 0; }
+        ms=(deadline-now)/1000000+1;
+      }
+      try let ready=waitfds(listeners,2,0,ms) else { return 0; }
+      if ready==0 { return 0; }
+      if bit(ready,1)==1 { return signal_exit(); }
+      try let got=read(child[2],header,pos,size-pos) else { return 0; }
+      if got==0 { return 0; }
+      pos=pos+got;
+    }
+    return 1;
+  }
+
+  proc greet() {
+    try let now=monotonic() else { return 0; }
+    if editing==1 {
+      if receive(33,now+15000000000)==0 || header[32]!=10 { return 0; }
+      var i=0;
+      while i<32 {
+        let b=header[i];
+        if (b<48 || b>57) && (b<97 || b>102) { return 0; }
+        i=i+1;
+      }
+      copybytes(workspace,0,header,0,32);
+      return 1;
+    }
+    if receive(5,now+15000000000)==0 { return 0; }
+    if header[4]!=10 || !is(header,4,"view") { return 0; }
+    return 1;
+  }
+
+  proc status(pid) {
+    try let code=reap(pid,0) else {
+      if errno()==11 { return -1; }
+      return -2;
+    }
+    return code;
+  }
+
+  proc stop(pid) {
+    try kill(pid,9) else { return 0; }
+    return 0;
+  }
+
+  include "stream.kn"
+  include "permissions.kn"
+  include "staging.kn"
+  include "relay.kn"
+
+  proc interact(creating) {
+    if active==0 {
+      try ttyset(raw_mode) else { return 0; }
+      active=1;
+      try write(1,enter,0,enter_n) else { return 0; }
+    }
+    header[0]=1;
+    try write(child[1],header,0,1) else { return 0; }
+    if receive(8,0)==0 { return 0; }
+    while configured==1 && load32(header,0)==4294967295 {
+      if relay(load32(header,4))==0 || receive(8,0)==0 { return 0; }
+    }
+    if load32(header,0)!=0 { return 0; }
+    if creating==1 && load32(header,4)==2 { created=1; }
+    else { if load32(header,4)>1+4*configured { return 0; } }
+    return 1;
+  }
+
+  proc pause_exit(attempt) {
+    # A renderer usually exits just after sending the final record.
+    var ms=20;
+    if attempt==0 { ms=1; }
+    try let mask=waitfds(listeners,1,0,ms) else { return 0; }
+    if mask!=0 { return signal_exit(); }
+    return 1;
+  }
+
+  proc finish(pid,ok) {
+    var attempts=0;
+    while ok==1 && attempts<100 {
+      let code=status(pid);
+      renderer_code=code;
+      if code==0 { return 1; }
+      if code!= -1 { return 0; }
+      if pause_exit(attempts)==0 { attempts=100; }
+      attempts=attempts+1;
+    }
+    stop(pid);
+    try let exit_code=reap(pid,1) else { return 0; }
+    renderer_code=exit_code;
+    if exit_code!=0 { return 0; }
+    return ok;
+  }
+
+  proc diagnostic() {
+    listeners[1]=child[3];
+    try let mask=waitfds(listeners,2,0,0) else { return 0; }
+    if bit(mask,2)==0 { return 0; }
+    try let n=read(child[3],reason,0,len(reason)) else { return 0; }
+    if n<1 { return 0; }
+    var text_n=n;
+    if reason[n-1]==10 { text_n=n-1; }
+    if text_n<1 || text_n>=len(reason) { return 0; }
+    var i=0;
+    while i<text_n {
+      if reason[i]<32 || reason[i]>126 { return 0; }
+      i=i+1;
+    }
+    reason[text_n]=10;
+    reason_n=text_n+1;
+    return 0;
+  }
+
+  proc restore(ok) {
+    try ttyset(saved) else {
+      try write(1,leave,0,leave_n) else { return 0; }
+      return 0;
+    }
+    try write(1,leave,0,leave_n) else { return 0; }
+    return ok;
+  }
+
+  proc supervise(n,creating) {
+    try let pid=spawn(spec,n,0,child) else { return 0; }
+    listeners[1]=child[2];
+    var ok=0;
+    if configured==1 {
+      discard(tty_in); discard(tty_out);
+    }
+    if creating==1 || greet()==1 { ok=interact(creating); }
+    renderer_code= -1;
+    ok=finish(pid,ok);
+    if configured==1 && shutdown_jobs()==0 { ok=0; }
+    if ok==0 && renderer_code==2 { diagnostic(); }
+    discard(child[1]);
+    discard(child[2]);
+    discard(child[3]);
+    return ok;
+  }
+
+  proc main() {
+    if options()==0 { return viewer_usage(); }
+    if editing==1 && private_location()==0 {
+      if creating_store==1 { return viewer_usage(); }
+      fail("Cannot edit. Check the workspace and private directory.");
+    }
+    try ttyget(saved) else {
+      let length=put(path,0,"Use one terminal for input and output.");
+      write(2,path,0,length);
+      byte(2,10);
+      return 64;
+    }
+    modes();
+    try let fd=ttywatch() else { fail("Cannot watch terminal signals."); }
+    listeners[0]=fd;
+    try let input=passfd(0) else { fail("Cannot pass terminal input."); }
+    try let output=passfd(1) else { fail("Cannot pass terminal output."); }
+    tty_in=input; tty_out=output;
+    let n=arguments(input,output,creating_store);
+    if n==0 { return viewer_usage(); }
+    var ok=supervise(n,creating_store);
+    if ok==1 && created==1 && editing==1 && private_location()==0 { ok=0; }
+    if ok==1 && created==1 {
+      let next=arguments(input,output,0);
+      if next==0 { ok=0; }
+      else { ok=supervise(next,0); }
+    }
+    if active==1 { ok=restore(ok); }
+    if interrupted!=0 { return interrupted; }
+    if ok==1 { return 0; }
+    if reason_n>0 {
+      let prefix=put(path,0,"P3 Code: ");
+      write(2,path,0,prefix);
+      write(2,reason,0,reason_n);
+      return 2;
+    }
+    fail("Cannot display the workspace. Check the terminal build, store and thread IDs.");
+  }
+}

@@ -6,7 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 
-from usage_test import HERE, NOW, OPEN, RELOAD, ESC, TAB, d, drive, fixture, overview, snapshot, visible
+from usage_test import HERE, NOW, OPEN, RELOAD, ESC, TAB, d, fixed_report, fixture, overview, snapshot, visible
 
 sys.path.insert(0, str(HERE.parent / "desktop"))
 from forms import source
@@ -52,7 +52,7 @@ def samples(store):
     assets, rest = source.parse(report.decode())
     assert not rest.strip()
     page = {k: asset.value.rows for k, asset in assets.items()}
-    with drive(store) as send:
+    with fixed_report(store) as send:
         send()
         for i in range(36):
             if i % 2:

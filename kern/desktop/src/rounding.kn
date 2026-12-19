@@ -1,0 +1,19 @@
+  # At magnitude 2^52 every binary64 number is already integral.
+  proc floor64(v: f64): f64 {
+    let bias = f64(4503599627370496);
+    var a = v;
+    if a < f64(0) {
+      a = -a;
+    }
+    if a >= bias {
+      return v;
+    }
+    var near = a + bias - bias;
+    if v < f64(0) {
+      near = -near;
+    }
+    if near > v {
+      return near - f64(1);
+    }
+    return near;
+  }

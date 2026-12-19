@@ -1,0 +1,554 @@
+  proc milliseconds() {
+    try let stamp=monotonic() else { return 0; }
+    return stamp/1000000;
+  }
+
+  proc relay_ready(fd,writing) {
+    let stamp=milliseconds();
+    if stamp==0 || stamp>=relay_until || interrupted!=0 { return 0; }
+    ready_fds[0]=listeners[0]; ready_fds[1]=fd;
+    try let mask=waitfds(ready_fds,2,writing*2,relay_until-stamp) else { return 0; }
+    if bit(mask,1)!=0 { return signal_exit(); }
+    if mask==2 { return 1; }
+    return 0;
+  }
+
+  proc transfer(fd,n,writing) {
+    if n<0 || n>len(io) { return 0; }
+    var at=0;
+    while at<n {
+      if relay_ready(fd,writing)==0 { return 0; }
+      var size=n-at;
+      if size>4096 { size=4096; }
+      if writing==1 {
+        try write(fd,io,at,size) else { return 0; }
+        at=at+size;
+      } else {
+        try let got=read(fd,io,at,size) else { return 0; }
+        if got==0 { return 0; }
+        at=at+got;
+      }
+    }
+    return 1;
+  }
+
+  proc read_line() {
+    field_n=0;
+    while field_n<len(fields) {
+      if relay_ready(controller[2],0)==0 { return 0; }
+      try let got=read(controller[2],fields,field_n,1) else { return 0; }
+      if got==0 { return 0; }
+      if fields[field_n]==10 {
+        name_n=findbyte(fields,0,field_n,32);
+        cursor=name_n+1;
+        return 1;
+      }
+      field_n=field_n+1;
+    }
+    return 0;
+  }
+
+  proc read_number() {
+    if cursor>=field_n { return -2; }
+    let end=findbyte(fields,cursor,field_n-cursor,32);
+    try let value=parse64(fields,cursor,end-cursor) else { return -2; }
+    cursor=end+1;
+    return value;
+  }
+
+  proc add(n,x) {
+    fields[n]=32;
+    return putnum(fields,n+1,x);
+  }
+
+  proc request(n,slot_,id,k,a,size) {
+    var pos=add(n,milliseconds());
+    pos=add(pos,slot_); pos=add(pos,id); pos=add(pos,k); pos=add(pos,a);
+    pos=add(pos,route); pos=add(pos,previous); pos=add(pos,size);
+    fields[pos]=10;
+    if relay_ready(controller[1],1)==0 { return 0; }
+    try write(controller[1],fields,0,pos+1) else { return 0; }
+    if transfer(controller[1],size,1)==0 { return 0; }
+    return read_line();
+  }
+
+  proc open_controller() {
+    if controller[0]>0 { return 1; }
+    copybytes(spec,0,tools,0,tools_n);
+    var pos=end_arg(put(spec,tools_n,"durable"));
+    copybytes(spec,pos,private_path,0,private_n);
+    pos=end_arg(pos+private_n);
+    copybytes(spec,pos,workspace,0,32);
+    pos=end_arg(pos+32);
+    pos=end_arg(put(spec,pos,"terminal"));
+    pos=end_arg(putnum(spec,pos,window_id));
+    pos=end_arg(put(spec,pos,"bound"));
+    try let pid=spawn(spec,pos,16,controller) else { return 0; }
+    if pid<=0 || read_line()==0 || !is(fields,name_n,"ready") || read_number()!=window_id { return 0; }
+    var i=0;
+    while i<4 { if read_number()<0 { return 0; } i=i+1; }
+    if cursor!=field_n+1 { return 0; }
+    return 1;
+  }
+
+  proc rows() {
+    let base=pane*16;
+    let offset=pane*131072;
+    files[pane]=0; first_files[pane]=0; queue_n[pane]=0;
+    var i=0;
+    while i<state[base+8]+2 {
+      if read_line()==0 { return 0; }
+      cursor=0;
+      let destination=read_number();
+      if destination<0 || read_number()<0 { return 0; }
+      let size=read_number();
+      var count=0;
+      if cursor<field_n {
+        count=read_number();
+        if count<1 || count>100 || field_n-cursor!=64 || destination==0 { return 0; }
+      } else { if cursor!=field_n+1 { return 0; } }
+      if i>0 {
+        let row=pane*10+i-1;
+        attached[row]=count;
+        if count>0 { copybytes(selections,row*64,fields,cursor,64); }
+      }
+      if size<0 || size>131072 || transfer(controller[2],size,0)==0 { return 0; }
+      if i==0 { draft_n[pane]=size; copybytes(drafts,offset,io,0,size); }
+      if i==2 { first_files[pane]=count; }
+      if i==state[base+9]+2 {
+        queue_n[pane]=size; files[pane]=count;
+        copybytes(queued,offset,io,0,size);
+      }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc snapshot(binding,closing) {
+    if name_n<1 || name_n>=len(result) { return 0; }
+    result_n=name_n; copybytes(result,0,fields,0,name_n);
+    if binding==1 && (is(result,result_n,"empty") || is(result,result_n,"full")) {
+      pane=0;
+      return 1;
+    }
+    let actual=read_number();
+    if actual<1 || actual>4 || (binding==0 && actual!=pane) { return 0; }
+    pane=actual;
+    let base=pane*16;
+    var i=1;
+    while i<15 {
+      let x=read_number();
+      if x<0 && (i!=4 || x!= -1) { return 0; }
+      state[base+i]=x;
+      i=i+1;
+    }
+    if cursor!=field_n+1 || state[base+8]>9 || state[base+3]>5 || (state[base+8]>0 && state[base+9]>=state[base+8]) { return 0; }
+    if closing==1 && is(result,result_n,"closed") {
+      if state[base+1]!=0 { return 0; }
+      pane=0;
+      return 1;
+    }
+    if state[base+1]!=thread { return 0; }
+    if closing==1 { return 1; }
+    return rows();
+  }
+
+  proc event(n,k,a,size) {
+    fields[n]=43;
+    if request(n+1,pane,thread,k,a,size)==0 { return 0; }
+    return snapshot(0,0);
+  }
+
+  proc delay() {
+    try let mask=waitfds(ready_fds,1,0,2) else { return 0; }
+    if mask==0 { return 1; }
+    return 0;
+  }
+
+  proc join(pid,limit) {
+    var i=0;
+    ready_fds[0]= -1;
+    while i<limit {
+      let code=status(pid);
+      if code!= -1 { return code; }
+      if delay()==0 { i=limit; }
+      i=i+1;
+    }
+    stop(pid);
+    try let code_=reap(pid,1) else { return -2; }
+    if code_==0 { return -2; }
+    return code_;
+  }
+
+  proc close_controller() {
+    if controller[0]>0 {
+      discard(controller[1]); discard(controller[2]);
+      let code=join(controller[0],500);
+      controller[0]=0;
+      if code!=0 { return 0; }
+    }
+    return 1;
+  }
+
+  proc signal_watch(p) {
+    if watchers[p]>0 {
+      ready_fds[0]=inputs[p];
+      try let mask=waitfds(ready_fds,1,1,0) else { return 0; }
+      if mask==1 {
+        fields[0]=33;
+        try write(inputs[p],fields,0,1) else { return 0; }
+      }
+    }
+    return 0;
+  }
+
+  proc wait_watch(p) {
+    if watchers[p]==0 { retire_stage(p); return 0; }
+    end_stream(p); accepted[p]=0; shown[p]=0; until_ns[p]=0;
+    discard(inputs[p]);
+    let code=join(watchers[p],7000);
+    discard(outputs[p]);
+    retire_stage(p);
+    watchers[p]=0;
+    return code;
+  }
+
+  # Failure paths still reap the process. Only a normal EOF may
+  # supply a completion, and that path checks the exit status.
+  proc abandon(p) {
+    signal_watch(p);
+    if wait_watch(p)==0 { return 0; }
+    return 0;
+  }
+
+  proc shutdown_jobs() {
+    var p=1;
+    while p<=4 { signal_watch(p); p=p+1; }
+    p=1;
+    var clean=1;
+    while p<=4 {
+      if wait_watch(p)!=0 { clean=0; }
+      p=p+1;
+    }
+    if close_controller()==0 || cleanup_error!=0 { return 0; }
+    return clean;
+  }
+
+  proc tool_args(pos) {
+    copybytes(spec,pos,store_path,0,store_n);
+    return end_arg(pos+store_n);
+  }
+
+  proc add_profile(pos) {
+    copybytes(spec,pos,profile,0,profile_n);
+    return end_arg(pos+profile_n);
+  }
+
+  proc store_reply(size) {
+    if transfer(pipes[1],size,1)==0 { return -1; }
+    discard(pipes[1]); pipes[1]= -1;
+    var used=0;
+    while used<=512 {
+      if relay_ready(pipes[2],0)==0 { return -1; }
+      try let got=read(pipes[2],io,used,513-used) else { return -1; }
+      if got==0 { return used; }
+      used=used+got;
+    }
+    return -1;
+  }
+
+  proc store_call(pos,size) {
+    try let pid=spawn(spec,pos,0,pipes) else { return -1; }
+    let used=store_reply(size);
+    if pipes[1]>=0 { discard(pipes[1]); }
+    if used<0 { stop(pid); }
+    let code=join(pid,500);
+    discard(pipes[2]);
+    ready_fds[0]=pipes[3];
+    try let mask=waitfds(ready_fds,1,0,0) else { discard(pipes[3]); return -1; }
+    if mask==0 { discard(pipes[3]); return -1; }
+    try let errors=read(pipes[3],fields,0,1) else { discard(pipes[3]); return -1; }
+    discard(pipes[3]);
+    if code!=0 || errors!=0 { return -1; }
+    return used;
+  }
+
+  proc alias_arguments(at_) {
+    let n_=arg(alias_launch+1,path);
+    copybytes(spec,at_,path,0,n_);
+    let next_=end_arg(at_+n_);
+    let h_=arg(alias_launch+2,path);
+    copybytes(spec,next_,path,0,h_);
+    return end_arg(next_+h_);
+  }
+
+  proc store_query(probe,size) {
+    copybytes(spec,0,tools,0,tools_n);
+    var pos=tool_args(end_arg(put(spec,tools_n,"store")));
+    if probe==1 {
+      pos=end_arg(put(spec,pos,"send-resolve"));
+      pos=end_arg(putnum(spec,pos,thread));
+    } else {
+      if alias_count>0 { pos=end_arg(put(spec,pos,"terminal-codex")); }
+      else { pos=end_arg(put(spec,pos,"send-target")); }
+      pos=add_profile(end_arg(putnum(spec,pos,thread)));
+      if alias_count>0 { pos=alias_arguments(pos); }
+    }
+    return store_call(pos,size);
+  }
+
+  proc digest(start) {
+    var i=start;
+    while i<start+64 {
+      let b=io[i];
+      if (b<48 || b>57) && (b<97 || b>102) { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  include "file_relay.kn"
+
+  proc envelope(n) {
+    if request(n,pane,thread,key,0,0)==0 || !is(fields,name_n,"packet") { return 0; }
+    let size=read_number();
+    if size<285 || size>131356 || cursor!=field_n+1 ||
+       transfer(controller[2],size,0)==0 || load32(io,0)!=size-4 { return 0; }
+    return size;
+  }
+
+  proc dispatch() {
+    if watchers[pane]!=0 { return 0; }
+    if alias_count>0 && (claim_size[pane]!=0 || choose_alias(thread)==0) { return 0; }
+    let size=envelope(put(fields,0,"dispatch"));
+    if size==0 { return 0; }
+    copybytes(spec,0,tools,0,tools_n);
+    var pos=end_arg(put(spec,tools_n,"watch"));
+    copybytes(spec,pos,tools,0,tools_n);
+    pos=tool_args(end_arg(pos+tools_n));
+    pos=add_profile(end_arg(putnum(spec,pos,thread)));
+    copybytes(spec,pos,program_path,0,program_n);
+    pos=end_arg(pos+program_n);
+    pos=end_arg(put(spec,pos,"60000"));
+    if claim_size[pane]==64 { pos=end_arg(put(spec,pos,"host-picked")); }
+    else {
+      if claim_size[pane]==96 { pos=end_arg(put(spec,pos,"host-files")); }
+      else {
+        if alias_count>0 { pos=end_arg(put(spec,pos,"host-tty-codex")); }
+        else { pos=end_arg(put(spec,pos,"host")); }
+      }
+    }
+    result_n=put(result,0,"lost");
+    var mode=16;
+    if streaming==1 { mode=0; pos=end_arg(put(spec,pos,"activity")); }
+    if alias_count>0 { pos=alias_arguments(pos); }
+    if review==1 {
+      if selection<1 || selection>4 { return 0; }
+      pos=end_arg(put(spec,pos,"review"));
+      pos=end_arg(put(spec,pos,"60000"));
+    }
+    if claim_size[pane]>0 {
+      if stage_fd[pane]==0 || stage_matches(pane)==0 { retire_stage(pane); return 1; }
+      pos=stage_arg(pos);
+    }
+    try let pid=spawn(spec,pos,mode,pipes) else { retire_stage(pane); return 1; }
+    if streaming==1 || review==1 { open_stream(pipes[3]); }
+    if review==1 { start_reviews(); }
+    watchers[pane]=pid; inputs[pane]=pipes[1]; outputs[pane]=pipes[2];
+    expires[pane]=milliseconds()+125000;
+    recorded[pane]=0; announced[pane]=0;
+    if transfer(inputs[pane],size,1)==0 {
+      abandon(pane);
+      return 1;
+    }
+    result_n=put(result,0,"watching");
+    return 1;
+  }
+
+  proc resolve() {
+    let size=envelope(put(fields,0,"probe"));
+    if size==0 { return 0; }
+    result_n=put(result,0,"uncertain");
+    if store_query(1,size)!=160 { abandon(pane); return 1; }
+    let had_files=attached[pane*10];
+    if had_files>0 { copybytes(released,0,selections,pane*640,64); }
+    if watchers[pane]==0 {
+      if event(put(fields,0,"settle-lost"),key,0,160)==0 { return 0; }
+      accepted_files(had_files);
+      return 1;
+    }
+    let n=announced[pane];
+    if n==0 { return 0; }
+    # The event response overwrites io with the controller's rows.
+    copybytes(proofs,pane*96,io,0,96);
+    copybytes(io,160,records,pane*24672,n);
+    if event(put(fields,0,"settle-watch"),key,0,160+n)==0 { return 0; }
+    accepted_files(had_files);
+    if !is(result,result_n,"active") { abandon(pane); }
+    else { accepted[pane]=1; }
+    return 1;
+  }
+
+  proc poll_watch() {
+    if watchers[pane]==0 || milliseconds()>=expires[pane] { return -1; }
+    ready_fds[0]=outputs[pane];
+    try let mask=waitfds(ready_fds,1,0,0) else { return -1; }
+    result_n=put(result,0,"waiting");
+    if review==1 && accepted[pane]==1 && consume_reviews()==0 { return -1; }
+    if mask==0 { return 1; }
+    let offset=pane*24672;
+    let used=recorded[pane];
+    var width=2048-used;
+    if review==1 { width=16384; }
+    if width<=0 || used+width>24672 { return -1; }
+    try let got=read(outputs[pane],records,offset+used,width) else { return -1; }
+    if got==0 {
+      if wait_watch(pane)!=0 || announced[pane]==0 || used-announced[pane]!=45 { return -1; }
+      copybytes(io,0,records,offset+announced[pane],45);
+      if event(put(fields,0,"finish-watch"),key,0,45)==0 { return 0; }
+      if is(result,result_n,"idle") || is(result,result_n,"failed") || is(result,result_n,"stopped") { return 1; }
+      return -1;
+    }
+    recorded[pane]=used+got;
+    if announced[pane]==0 {
+      let end=findbyte(records,offset,used+got,10);
+      if end<offset+used+got {
+        if end-offset>80 { return -1; }
+        announced[pane]=end-offset+1;
+        result_n=put(result,0,"started");
+      }
+    } else {
+      if review==1 && consume_reviews()==0 { return -1; }
+    }
+    return 1;
+  }
+
+  proc park() {
+    result_n=put(result,0,"busy");
+    var i=1;
+    while i<=4 {
+      if watchers[i]!=0 || state[i*16+1]!=0 { return 1; }
+      i=i+1;
+    }
+    if request(put(fields,0,"vacant"),1,0,0,0,0)==0 { return 0; }
+    if is(fields,name_n,"empty") {
+      if close_controller()==0 || cleanup_error!=0 { return 0; }
+      result_n=put(result,0,"parked");
+    }
+    return 1;
+  }
+
+  proc handle() {
+    pane=0;
+    route=0; previous=0; local_review=0;
+    if is(command,verb,"park") { return park(); }
+    if is(command,verb,"bind") || is(command,verb,"inspect") {
+      copybytes(fields,0,command,0,verb);
+      if request(verb,1,thread,0,0,0)==0 { return 0; }
+      if snapshot(1,0)==0 { return 0; }
+      if is(command,verb,"inspect") { inspect_files(); }
+      return 1;
+    }
+    pane=1;
+    while pane<=4 && state[pane*16+1]!=thread { pane=pane+1; }
+    let base=pane*16;
+    if pane>4 || state[base+2]!=key { return 0; }
+    if is(command,verb,"close") {
+      if watchers[pane]!=0 || request(put(fields,0,"close"),pane,thread,0,0,0)==0 { return 0; }
+      return snapshot(0,1);
+    }
+    if is(command,verb,"allow-once") || is(command,verb,"deny") { return decide(); }
+    if is(command,verb,"dispatch") { return dispatch(); }
+    if is(command,verb,"resolve") { return resolve(); }
+    if is(command,verb,"poll") {
+      let ok=poll_watch();
+      if ok>=0 { return ok; }
+      abandon(pane);
+      result_n=put(result,0,"lost");
+      return 1;
+    }
+    if is(command,verb,"queue-picked") { return enqueue_files(); }
+    if is(command,verb,"withdraw") && files[pane]>0 { return withdraw_files(); }
+    if is(command,verb,"start-files") || is(command,verb,"start-picked") ||
+       is(command,verb,"start") || is(command,verb,"release") { return prepare_job(); }
+    var k=key;
+    var a=0;
+    if is(command,verb,"inspect-local") { local_review=1; verb=put(command,0,"begin"); }
+    if is(command,verb,"edit") || is(command,verb,"shelve") {
+      k=state[base+12];
+      if is(command,verb,"shelve") { a=version; }
+    } else {
+      if is(command,verb,"pause") || is(command,verb,"resume") || is(command,verb,"begin") ||
+         is(command,verb,"earlier") || is(command,verb,"later") || is(command,verb,"select") ||
+         is(command,verb,"withdraw") || is(command,verb,"amend") {
+        k=version; a=selection;
+      } else {
+        if !is(command,verb,"saved") && !is(command,verb,"cancel") && !is(command,verb,"tick") &&
+           !is(command,verb,"stop") && !is(command,verb,"interrupted") { return 0; }
+      }
+    }
+    copybytes(fields,0,command,0,verb);
+    if event(verb,k,a,amount)==0 { return 0; }
+    if is(result,result_n,"stopping") { signal_watch(pane); }
+    return 1;
+  }
+
+  proc respond() {
+    let base=pane*16;
+    var text_n=0;
+    if is(result,result_n,"view") || is(result,result_n,"recovered") ||
+       is(result,result_n,"withdrawn") || is(result,result_n,"reconciled") {
+      text_n=draft_n[pane];
+    }
+    let live=stream_reply();
+    let seconds=remaining();
+    var offer_n=0;
+    if seconds>0 { offer_n=decision_n[pane]; shown[pane]=1; }
+    copybytes(fields,0,result,0,result_n);
+    var n=add(result_n,state[base+3]);
+    n=add(n,state[base+2]); n=add(n,state[base+5]);
+    n=add(n,state[base+8]); n=add(n,state[base+6]);
+    n=add(n,state[base+9]); n=add(n,state[base+7]); n=add(n,state[base+14]);
+    n=add(n,text_n); n=add(n,queue_n[pane]);
+    n=add(n,live); n=add(n,offer_n); n=add(n,seconds); n=add(n,files[pane]);
+    fields[n]=10;
+    if relay_ready(child[1],1)==0 { return 0; }
+    try write(child[1],fields,0,n+1) else { return 0; }
+    copybytes(io,0,drafts,pane*131072,text_n);
+    if transfer(child[1],text_n,1)==0 { return 0; }
+    copybytes(io,0,queued,pane*131072,queue_n[pane]);
+    if transfer(child[1],queue_n[pane],1)==0 { return 0; }
+    if live>0 {
+      copybytes(io,0,batch,0,live);
+      if transfer(child[1],live,1)==0 { return 0; }
+    }
+    if offer_n>0 {
+      copybytes(io,0,offers,pane*8320,offer_n);
+      if transfer(child[1],offer_n,1)==0 { return 0; }
+    }
+    if local_review==1 && is(result,result_n,"editing") && files[pane]>0 {
+      copybytes(io,0,selections,(pane*10+1+state[base+9])*64,64);
+      return transfer(child[1],64,1);
+    }
+    return 1;
+  }
+
+  proc relay(n) {
+    relay_until=milliseconds()+15000;
+    if n<1 || n>len(command) || transfer(child[2],n,0)==0 { return 0; }
+    copybytes(fields,0,io,0,n); field_n=n;
+    verb=findbyte(fields,0,n,32);
+    if verb<1 || verb>32 { return 0; }
+    copybytes(command,0,fields,0,verb);
+    cursor=verb+1;
+    let id=read_number();
+    thread=read_number(); key=read_number(); version=read_number();
+    selection=read_number(); amount=read_number();
+    project=read_number();
+    if project<0 || cursor!=n+1 || id<1 || id>16 || thread<1 ||
+       (slot>0 && id!=slot) || (window_id>0 && window_id!=id) || key<0 ||
+       version<0 || selection<0 || amount<0 || amount>131072 { return 0; }
+    window_id=id;
+    if open_controller()==0 || transfer(child[2],amount,0)==0 || handle()==0 { return 0; }
+    return respond();
+  }

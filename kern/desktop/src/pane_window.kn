@@ -1,0 +1,689 @@
+  proc aa_restore() {
+    aa_press[0]=0;
+    if ds_enabled==0 || px_native!=7 { return 0; }
+    var r_=0;
+    while r_<4 {
+      aa_message[r_]=0; aa_count[r_]=0; aa_total[r_]=0; aa_cursor[r_]=0;
+      if r_<tb_rows[st_panes] && pane_thread(r_)>0 && history_count[r_]>0 {
+        if af_archive_counts(r_)==0 { aa_total[r_]=0; }
+        history_width[r_]=f32(-1);
+      }
+      r_=r_+1;
+    }
+    return 0;
+  }
+
+  # Rebuild the same scene in the preview process and in the window.
+  # Only the private worker and Wayland connection survive a committed swap.
+  proc nav_base() {
+    tables=0; heads=0; cells=0; op=0;
+    task_saved=0; task_transition=0; task_focus=0; task_pressed=0;
+    picture_focus=0; link_focus_node=0; reply_pending=0;
+    viewport_reset(1);
+    var r_=0;
+    while r_<4 {
+      turn_counts[r_]=0; history_count[r_]=0;
+      history_dirty[r_]=0; history_width[r_]=f32(-1);
+      history_anchor[r_]=0; history_offset[r_]=0;
+      follow_position[r_]=0; follow_painted[r_]=0;
+      r_=r_+1;
+    }
+    copybytes(ar,0,nav_scene,0,nav_total);
+    parse_source(nav_total);
+    state_tables(); saved_init(); read_panes(); markdown_dialect();
+    rewind_init(); search_init(); init_splits(); base_ap=ap;
+    index_history(); init_carets(); live_base=base_ap;
+    bp_observe();
+    return 0;
+  }
+
+  proc nav_load() {
+    nav_base();
+    copybytes(out,0,nav_session,0,nav_size);
+    nav_parking=1;
+    apply_session(nav_size);
+    nav_parking=0;
+    return 0;
+  }
+
+  proc nav_restore() {
+    if nav_bytes>0 {
+      copybytes(out,0,nav_editors,0,nav_bytes);
+      if check_recovered(nav_bytes)!=0 || restore_batch(nav_bytes)!=1 { return 0; }
+    }
+    refresh();
+    var painted_=0;
+    var q_=0;
+    while q_<tb_rows[st_panes] {
+      if dq_size[q_]>0 {
+        if dq_project(q_)==1 { painted_=1; }
+        else { outbox_count[q_]=0; outbox_state[q_]=0; }
+      }
+      q_=q_+1;
+    }
+    if painted_==1 { refresh(); }
+    return 1;
+  }
+
+  # A disposable renderer checks the handover and draws the replacement
+  # before the parent can acknowledge the staged store transaction.
+  proc nav_preview() {
+    take_state(0,4);
+    let pinned_=load32(out,0)/2147483648;
+    let side_=load32(out,0)/1073741824%2;
+    nav_total=load32(out,0)%1073741824;
+    if nav_total<1 || nav_total>=len(rf) { return 64; }
+    take_state(0,nav_total);
+    copybytes(nav_scene,0,out,0,nav_total);
+    take_state(0,4);
+    nav_size=load32(out,0);
+    if nav_size<40 || nav_size>len(nav_session) { return 64; }
+    take_state(4,nav_size-4);
+    px_width=load32(out,8)/1000; px_height=load32(out,12)/1000;
+    if px_width*px_height>len(px_data)/4 { return 64; }
+    copybytes(nav_session,0,out,0,nav_size);
+    px_native=7; px_load(); nav_load();
+    if side_==1 {
+      # Recheck the source version with the store locked before accepting
+      # this layout. Another window may have edited it during selection.
+      take_state(0,24);
+      let thread_=bitcast_i64(load64(out,0));
+      let id_=bitcast_i64(load64(out,8));
+      let version_=bitcast_i64(load64(out,16));
+      let row_=pane_by_id(thread_);
+      if reply_matches(row_+1,thread_,id_,version_)<0 ||
+         editor_project(row_)!=editor_project(active_row()) { return 65; }
+    }
+    # Never replace a pane under a running stream, even if another
+    # window concurrently reordered the store's saved layout.
+    if pinned_==1 {
+      if load32(nav_session,4)!=tb_rows[st_panes] { return 65; }
+      copybytes(out,0,nav_session,0,nav_size);
+      var at_=40;
+      var r_=0;
+      while r_<tb_rows[st_panes] {
+        if at_+28>nav_size || session_row(at_)!=r_ { return 65; }
+        at_=at_+session_header(at_)+load32(nav_session,at_+24);
+        r_=r_+1;
+      }
+    }
+    editor_rows(4,0);
+    store32(out,0,op-4); flush();
+    take_state(0,4);
+    nav_bytes=load32(out,0);
+    if nav_bytes==4294967295 { return 0; }
+    if nav_bytes>len(nav_editors) { return 64; }
+    take_state(0,nav_bytes);
+    copybytes(nav_editors,0,out,0,nav_bytes);
+    if nav_restore()==0 { return 65; }
+    px_refresh();
+    out[0]=1; write(1,out,0,1);
+    return 0;
+  }
+
+  proc nav_verify(tx_,rx_) {
+    store32(out,0,nav_total);
+    if ds_pid>0 { store32(out,0,nav_total+2147483648); }
+    if cq_side>0 { store32(out,0,nav_total+1073741824); }
+    if nav_send(tx_,4)==0 { return 0; }
+    copybytes(out,0,nav_scene,0,nav_total);
+    if nav_send(tx_,nav_total)==0 { return 0; }
+    copybytes(out,0,nav_session,0,nav_size);
+    if nav_send(tx_,nav_size)==0 { return 0; }
+    if cq_side>0 {
+      store64(out,0,u64(cq_thread)); store64(out,8,u64(cq_id)); store64(out,16,u64(cq_version));
+      if nav_send(tx_,24)==0 { return 0; }
+    }
+    if nav_take(rx_,0,4)==0 {
+      if cq_side>0 { nav_notice=7; }
+      return 0;
+    }
+    let size_=load32(out,0);
+    if size_<1 || size_>len(psave_latest) { return 0; }
+    var prefix_=put(out,0,"match-parked ");
+    if cq_side>0 { prefix_=put(out,putnum(out,put(out,0,"match-side "),cq_side)," "); }
+    prefix_=put(out,putnum(out,prefix_,psave_rev)," ");
+    if nav_take(rx_,prefix_,size_)==0 { return 0; }
+    op=prefix_+size_;
+    if boot_new==1 { nav_bytes=0; }
+    else { nav_bytes=psave_exchange(0); }
+    if nav_bytes<0 { psave_warn(); return 0; }
+    if nav_bytes==1 && out[0]==1 {
+      nav_notice=7;
+      store32(out,0,4294967295);
+      if nav_send(tx_,4)==0 { return 0; }
+      return 0;
+    }
+    copybytes(nav_editors,0,out,0,nav_bytes);
+    copybytes(out,4,nav_editors,0,nav_bytes);
+    store32(out,0,nav_bytes);
+    if nav_send(tx_,4+nav_bytes)==0 || nav_take(rx_,0,1)==0 { return 0; }
+    if out[0]!=1 { return 0; }
+    return 1;
+  }
+
+  proc nav_packet(tx_,overlay_) {
+    copybytes(out,0,project_identity,0,32);
+    # The low byte counts private keys. Each following three bits
+    # identify the visible slot for one thread in the request.
+    var slots_=0;
+    if overlay_==1 {
+      var i_=load32(bp_view,24);
+      while i_>0 { i_=i_-1; slots_=slots_*8+load32(bp_view,68+80*i_); }
+    } else {
+      var row_=tb_rows[st_panes];
+      while row_>0 { row_=row_-1; slots_=slots_*8+pane_number(row_); }
+    }
+    store32(out,32,nav_key_size/32+slots_*256);
+    copybytes(out,36,nav_keys,0,nav_key_size);
+    var end_=36+nav_key_size;
+    if overlay_==1 {
+      copybytes(out,end_,bp_view,0,bp_length);
+      end_=end_+bp_length;
+    }
+    return nav_send(tx_,end_);
+  }
+
+  proc nav_read_scene(rx_) {
+    if nav_take(rx_,0,4)==0 { return 0; }
+    let size_=load32(out,0);
+    if size_<1 || size_>=len(rf)-nav_layout { return 0; }
+    if nav_take(rx_,0,size_)==0 { return 0; }
+    copybytes(nav_scene,nav_layout,out,0,size_);
+    nav_total=nav_layout+size_;
+    return 1;
+  }
+
+  proc nav_stage(tx_,rx_,overlay_,mode_) {
+    if mode_!=10 && nav_packet(tx_,overlay_)==0 { return 0; }
+    if mode_==3 {
+      if nav_take(rx_,0,8)==0 { return 0; }
+      pj_id=bitcast_i64(load64(out,0));
+      if pj_id<=1 || pj_id-1!=bp_revision { return 0; }
+    }
+    if nav_read_scene(rx_)==0 { return 0; }
+    let n_=arg(0,psave_spec);
+    let end_=psave_next(put(psave_spec,psave_next(n_),"--pane-preview"));
+    try let pid_=spawn(psave_spec,end_,96,nav_renderer) else { return 0; }
+    let ready_=nav_verify(nav_renderer[1],nav_renderer[2]);
+    psave_drop(nav_renderer[1]); psave_drop(nav_renderer[2]);
+    if window_reap(pid_)==0 { return 0; }
+    return ready_;
+  }
+
+  proc nav_spec(reload_) {
+    let size_=arg(0,path);
+    var dir_=size_;
+    while dir_>0 && path[dir_-1]!=47 { dir_=dir_-1; }
+    if dir_==0 { return 0; }
+    copybytes(psave_spec,0,path,0,dir_);
+    var p_=psave_next(put(psave_spec,dir_,"store"));
+    if reload_>=3 { p_=psave_next(put(psave_spec,dir_,"projects")); }
+    let n_=arg(2,path);
+    copybytes(psave_spec,p_,path,0,n_);
+    p_=psave_next(p_+n_);
+    if reload_==5 || reload_==6 {
+      if reload_==5 { p_=psave_next(put(psave_spec,p_,"promote-locked")); }
+      else { p_=psave_next(put(psave_spec,p_,"resolve-blank")); }
+      p_=psave_next(putnum(psave_spec,p_,psave_slot));
+      return psave_next(putnum(psave_spec,p_,psave_rev));
+    }
+    if reload_==9 {
+      p_=psave_next(put(psave_spec,p_,"resolve-project"));
+      p_=psave_next(putnum(psave_spec,p_,psave_slot));
+      return psave_next(putnum(psave_spec,p_,psave_rev));
+    }
+    if reload_==8 {
+      p_=psave_next(put(psave_spec,p_,"blank-refresh"));
+      return psave_next(putnum(psave_spec,p_,psave_slot));
+    }
+    if reload_>=3 && reload_!=7 {
+      if reload_==3 { p_=psave_next(put(psave_spec,p_,"editor-blank-locked")); }
+      else { p_=psave_next(put(psave_spec,p_,"blank-view")); }
+      return psave_next(putnum(psave_spec,p_,psave_slot));
+    }
+    if reload_==1 { return psave_next(put(psave_spec,p_,"editor-reload")); }
+    var i_=7;
+    if reload_==7 {
+      p_=psave_next(put(psave_spec,p_,"blank-pane"));
+      p_=psave_next(putnum(psave_spec,p_,psave_slot));
+    } else { if reload_==2 {
+      p_=psave_next(put(psave_spec,p_,"reply-tools"));
+      i_=12;
+    } else { p_=psave_next(put(psave_spec,p_,"editor-pane")); } }
+    while i_<op {
+      if out[i_]==32 { psave_spec[p_]=0; }
+      else {
+        if out[i_]<48 || out[i_]>57 { return 0; }
+        psave_spec[p_]=out[i_];
+      }
+      i_=i_+1; p_=p_+1;
+    }
+    return psave_next(p_);
+  }
+
+  # Restore the overlay before passing any visible editor keys to the
+  # private session. Empty shared layouts cannot identify a private draft.
+  proc bp_restore() {
+    if bp_version!=3 { return 1; }
+    let size_=nav_spec(4);
+    if size_==0 { return 0; }
+    nav_key_size=0;
+    try let pid_=spawn(psave_spec,size_,96,nav_store) else { return 0; }
+    let ready_=nav_packet(nav_store[1],1)==1 && nav_read_scene(nav_store[2])==1;
+    psave_drop(nav_store[1]); psave_drop(nav_store[2]);
+    if window_reap(pid_)==0 || !ready_ { return 0; }
+    nav_base();
+    return 1;
+  }
+
+  # The action planner supplies the four numeric arguments. Recheck the
+  # store's reply against the message version, record and turn in this view.
+  proc nav_calls_read(fd_) {
+    var n_=0;
+    while n_<len(calls_input) {
+      if psave_wait(fd_,0)!=1 { return 0; }
+      try let got_=read(fd_,calls_input,n_,len(calls_input)-n_) else { return 0; }
+      if got_==0 { return n_; }
+      n_=n_+got_;
+    }
+    if psave_wait(fd_,0)!=1 { return 0; }
+    try let more_=read(fd_,out,0,1) else { return 0; }
+    if more_!=0 { return 0; }
+    return n_;
+  }
+
+  proc nav_calls_fetch() {
+    let size_=nav_spec(2);
+    if size_==0 { return 0; }
+    try let now_=monotonic() else { return 0; }
+    try let pid_=spawn(psave_spec,size_,96,nav_store) else { return 0; }
+    let prior_=psave_deadline;
+    psave_deadline=now_+5000000000;
+    psave_drop(nav_store[1]);
+    let n_=nav_calls_read(nav_store[2]);
+    psave_drop(nav_store[2]);
+    let ok_=window_reap(pid_);
+    psave_deadline=prior_;
+    if ok_==0 || calls_install(n_)==0 { return 0; }
+    refresh();
+    nav_installed[pane_by_id(bitcast_i64(load64(calls_input,0)))]=n_;
+    calls_reveal();
+    return 1;
+  }
+
+  proc nav_resume_calls(thread_,at_) {
+    let r_=pane_by_id(thread_);
+    if r_<0 { return 0; }
+    copybytes(preview_input,0,ds_binding,at_+16,32);
+    store32(packet,4,r_+1);
+    store32(packet,16,32);
+    calls_open[r_]=0; calls_count[r_]=0;
+    nav_capture=1; op=0;
+    resume_calls();
+    nav_capture=0;
+    if op>12 && is(out,12,"reply-tools ") && nav_calls_fetch()==0 { nav_notice=6; }
+    op=0;
+    return 0;
+  }
+
+  # Once the acknowledgement is sent, a lost reply can mean that the
+  # log was already committed. Require a verified reload before retrying.
+  proc nav_confirm(fd_) {
+    nav_uncertain=1;
+    try let now_=monotonic() else { return 0; }
+    psave_deadline=now_+15000000000;
+    if psave_wait(fd_,0)!=1 { return 0; }
+    try let n_=read(fd_,out,0,1) else { return 0; }
+    if n_!=0 { return 0; }
+    return 1;
+  }
+
+  # Keep expanded saved calls only when the replacement still contains
+  # their exact turn, message, version and record. Rows may have moved.
+  proc nav_keep_calls() {
+    var i_=0;
+    while i_<4 {
+      nav_call_bytes[i_]=0;
+      if calls_open[i_]>0 && nav_installed[i_]>=80 {
+        nav_call_bytes[i_]=nav_installed[i_];
+        nav_call_page[i_]=calls_start[i_];
+        let base_=i_*len(calls_input);
+        copybytes(nav_calls,base_,calls_data,base_,nav_installed[i_]);
+      }
+      calls_open[i_]=0; calls_count[i_]=0; calls_start[i_]=0;
+      nav_installed[i_]=0;
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  proc nav_rematch_calls() {
+    var i_=0;
+    while i_<4 {
+      let n_=nav_call_bytes[i_];
+      if n_>0 {
+        copybytes(calls_input,0,nav_calls,i_*len(calls_input),n_);
+        let r_=pane_by_id(bitcast_i64(load64(calls_input,0)));
+        if r_>=0 {
+          calls_pending=bitcast_i64(load64(calls_input,8));
+          let offset_=offsets[r_];
+          if calls_install(n_)==1 {
+            nav_installed[r_]=n_;
+            if nav_call_page[i_]<calls_count[r_] { calls_start[r_]=nav_call_page[i_]; }
+            offsets[r_]=offset_;
+          }
+        }
+      }
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  # Query identities at the acknowledged revision. Refuse to remove
+  # a live draft if its private editor is absent from that checkpoint.
+  proc nav_parked_profiles() {
+    op=putnum(out,put(out,0,"parked-providers "),psave_rev);
+    out[op]=10; op=op+1;
+    let n_=psave_exchange(0);
+    if n_<0 || n_>len(nav_profiles) || n_%72!=0 { return 0; }
+    var p_=0;
+    while p_<n_ {
+      if load32(out,p_+20)>48 { return 0; }
+      p_=p_+72;
+    }
+    copybytes(nav_profiles,0,out,0,n_);
+    nav_profile_bytes=n_;
+    return 1;
+  }
+
+  # Restore only the exact returning project, parent and physical slot.
+  # A missing or disabled delivery path never changes this saved choice.
+  proc nav_recover_profiles() {
+    var p_=0;
+    while p_<nav_profile_bytes {
+      let r_=row_for_slot(load32(nav_profiles,p_+16));
+      if r_>=0 && editor_thread(r_)==0 && pane_number(r_)!=cq_side &&
+         editor_project(r_)==bitcast_i64(load64(nav_profiles,p_)) &&
+         editor_parent(r_)==bitcast_i64(load64(nav_profiles,p_+8)) {
+        let cell_=cell_at(st_panes,r_,column(st_panes,put(name,0,"provider")));
+        let i_=bp_name_base+48*r_;
+        let n_=load32(nav_profiles,p_+20);
+        copybytes(ar,i_,nav_profiles,p_+24,n_);
+        ca[cell_]=i_; cb[cell_]=n_;
+      }
+      p_=p_+72;
+    }
+    return 0;
+  }
+
+  proc nav_has_key(r_) {
+    var p_=0;
+    while p_<nav_key_size {
+      if bitcast_i64(load64(nav_keys,p_))==editor_project(r_) &&
+         load64(nav_keys,p_+8)==0u && bitcast_i64(load64(nav_keys,p_+16))==editor_parent(r_) &&
+         load32(nav_keys,p_+24)==pane_number(r_) { return 1; }
+      p_=p_+32;
+    }
+    return 0;
+  }
+
+  proc nav_saved_keys() {
+    op=putnum(out,put(out,0,"editor-keys "),psave_rev);
+    out[op]=10; op=op+1;
+    nav_key_size=psave_exchange(0);
+    if nav_key_size<0 || nav_key_size>len(nav_keys) || nav_key_size%32!=0 { return -1; }
+    copybytes(nav_keys,0,out,0,nav_key_size);
+    nav_profile_bytes=0;
+    var hidden_=nav_key_size/32;
+    var r_=0;
+    while r_<tb_rows[st_panes] {
+      if cb[draft_cell(r_)]>0 {
+        var p_=0;
+        while p_<nav_key_size && editor_owner(p_,r_)==0 { p_=p_+32; }
+        if p_==nav_key_size { return -1; }
+        hidden_=hidden_-1;
+      } else { if editor_thread(r_)==0 && nav_has_key(r_)==1 { hidden_=hidden_-1; } }
+      r_=r_+1;
+    }
+    if hidden_>0 && bp_version==3 && nav_parked_profiles()==0 { return -1; }
+    op=0;
+    return hidden_;
+  }
+
+  proc bp_default(at_,kind_) {
+    var n_=0;
+    if cq_side!=0 {
+      store32(out,at_,cq_side_provider);
+      copybytes(out,at_+4,cq_side_name,0,cq_side_provider);
+      return at_+4+cq_side_provider;
+    }
+    if kind_!=3 && kind_!=5 && kind_!=6 {
+      n_=bp_preferred();
+      copybytes(out,at_+4,path,0,n_);
+    }
+    store32(out,at_,n_);
+    return at_+4+n_;
+  }
+
+  # File-only blanks have no text row. Protect the same private key when
+  # a primary reload might put another window's thread in their slot.
+  proc bp_protect_files() {
+    var r_=0;
+    while r_<tb_rows[st_panes] {
+      if editor_thread(r_)==0 && cb[draft_cell(r_)]==0 && (af_count[r_]>0 || af_unknown[r_]!=0) &&
+         nav_has_key(r_)==0 {
+        if nav_key_size+32>len(nav_keys) { return 0; }
+        store64(nav_keys,nav_key_size,u64(editor_project(r_)));
+        store64(nav_keys,nav_key_size+8,u64(0));
+        store64(nav_keys,nav_key_size+16,u64(editor_parent(r_)));
+        store64(nav_keys,nav_key_size+24,u64(pane_number(r_)));
+        nav_key_size=nav_key_size+32;
+      }
+      r_=r_+1;
+    }
+    return 1;
+  }
+
+  proc nav_replace(request_) {
+    var reload_=request_;
+    if request_==0 || request_==3 { if bp_fetch()==0 { bp_count=0; } }
+    var kind_=0;
+    if request_==1 && bp_version==3 { reload_=4; }
+    if request_==0 && op>9 && out[8]==32 {
+      kind_=out[7]-48;
+      if kind_==1 || kind_==2 || kind_==4 || bp_version==3 {
+        if (kind_==3 || (kind_==5 && tb_rows[st_panes]==4)) && op>10 && out[9]>=49 && out[9]<=52 &&
+           (af_count[out[9]-49]>0 || af_unknown[out[9]-49]!=0) {
+          nav_notice=2; return 0;
+        }
+        reload_=7;
+      }
+    }
+    var overlay_=0;
+    if reload_>=3 {
+      if bp_pack()==0 { return 0; }
+      overlay_=1;
+    }
+    let writing_=reload_==0 || reload_==3 || reload_==7;
+    if nav_uncertain==1 && writing_ { return 0; }
+    if reload_==3 {
+      if px_native!=7 || ds_pid!=0 || tb_rows[st_panes]<1 || tb_rows[st_panes]>4 ||
+         pf_size<9 || pf_size>len(pf_packet) { return 0; }
+      let title_=load32(pf_packet,0);
+      let paths_=load32(pf_packet,4);
+      if title_>128 || paths_<1 || paths_>131072 || pf_size!=8+title_+paths_ { return 0; }
+    }
+    let size_=nav_spec(reload_);
+    op=0;
+    if size_==0 { return 0; }
+    if psave_flush()==0 { psave_warn(); return 0; }
+    nav_size=pack_session();
+    copybytes(nav_session,0,out,0,nav_size);
+    op=0;
+    try let now_=monotonic() else { return 0; }
+    psave_deadline=now_+10000000000;
+    if nav_saved_keys()<0 { psave_warn(); return 0; }
+    if reload_==8 && bp_protect_files()==0 { psave_deadline=0; return 0; }
+    try let pid_=spawn(psave_spec,size_,96,nav_store) else { psave_deadline=0; return 0; }
+    var ready_=1;
+    if reload_==3 {
+      if nav_take(nav_store[2],0,1)==0 || out[0]!=82 { ready_=0; }
+      else {
+        copybytes(out,0,pf_packet,0,pf_size);
+        let total_=bp_default(pf_size,0);
+        pj_width=load32(out,pf_size);
+        copybytes(pj_provider,0,out,pf_size+4,pj_width);
+        ready_=nav_send(nav_store[1],total_);
+      }
+    }
+    if reload_==7 { ready_=nav_send(nav_store[1],bp_default(0,kind_)); }
+    if ready_==1 { ready_=nav_stage(nav_store[1],nav_store[2],overlay_,reload_); }
+    if ready_==0 && nav_notice==7 && writing_ {
+      out[0]=0;
+      if nav_send(nav_store[1],1)==0 { nav_notice=1; }
+    }
+    var ack_=1;
+    if ready_==1 && reload_==3 {
+      let deadline_=psave_deadline;
+      psave_deadline=0;
+      bp_version=3;
+      psave_changed();
+      ready_=psave_flush();
+      psave_deadline=deadline_;
+      if ready_==1 { ready_=pj_claim(); }
+      if ready_==0 { psave_warn(); nav_uncertain=1; }
+      else {
+        nav_uncertain=1;
+        store64(out,1,u64(psave_rev));
+        copybytes(out,9,bp_token,0,32);
+        ack_=41;
+      }
+    }
+    if ready_==1 && writing_ {
+      out[0]=1;
+      ready_=nav_send(nav_store[1],ack_);
+      if ready_==1 { ready_=nav_confirm(nav_store[2]); }
+    }
+    psave_drop(nav_store[1]); psave_drop(nav_store[2]);
+    let saved_=window_reap(pid_);
+    if ack_==41 {
+      if ready_==0 || saved_==0 || pj_finish(1)==0 { psave_warn(); ready_=0; }
+    }
+    psave_deadline=0; op=0;
+    if ready_==0 || saved_==0 { return 0; }
+    nav_uncertain=0;
+    if writing_ { rail_offset=0; }
+    if reload_==3 || reload_==7 { bp_version=3; }
+    nav_keep_calls();
+    nav_load();
+    nav_recover_profiles();
+    nav_rematch_calls();
+    if nav_restore()==0 { fail("Cannot restore validated pane state."); }
+    if cq_recover()==0 { psave_warn(); nav_uncertain=1; return 0; }
+    # Publish the new pane and its selection in one private checkpoint.
+    if cq_side!=0 { return 1; }
+    psave_changed();
+    if bp_version==3 && psave_flush()==0 { psave_warn(); nav_uncertain=1; return 0; }
+    af_restore(); aa_restore(); refresh();
+    return 1;
+  }
+
+  proc nav_transaction(reload_) {
+    if dq_modal==0 { return nav_replace(reload_); }
+    let r_=dq_modal-1;
+    dq_suspend();
+    let result_=nav_replace(reload_);
+    dq_reopen(r_);
+    return result_;
+  }
+
+  proc nav_open_parked() {
+    if psave_rev==0 { return 0; }
+    try let now_=monotonic() else { return 0; }
+    psave_deadline=now_+10000000000;
+    let hidden_=nav_saved_keys();
+    psave_deadline=0;
+    if hidden_<0 { psave_warn(); return 0; }
+    if hidden_>0 && nav_transaction(1)==0 { nav_notice=1; }
+    return 0;
+  }
+
+  proc nav_commit(reload_) {
+    if ds_pid!=0 { return 0; }
+    return nav_transaction(reload_);
+  }
+
+  proc nav_result() {
+    if op>12 && is(out,12,"reply-tools ") {
+      if nav_calls_fetch()==0 { nav_notice=6; }
+      return 1;
+    }
+    if is(out,op,"redraw") { refresh(); return 1; }
+    if is(out,op,"reload") {
+      var mode_=1;
+      if bp_version==3 && psave_slot==1 { mode_=8; }
+      if nav_commit(mode_)==0 { nav_notice=1; }
+      return 1;
+    }
+    if op>7 && is(out,7,"change ") {
+      if nav_commit(0)==0 && nav_notice==0 { nav_notice=1; }
+      return 1;
+    }
+    if op==7 && is(out,6,"focus ") {
+      let row_=out[6]-49;
+      ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=pane_number(row_);
+      refresh(); psave_changed();
+      return 1;
+    }
+    if is(out,op,"draft") { nav_notice=2; }
+    if is(out,op,"last") { nav_notice=3; }
+    if is(out,op,"full") { nav_notice=4; }
+    if is(out,op,"missing") { nav_notice=5; }
+    if nav_notice!=0 { return 1; }
+    return 0;
+  }
+
+  proc nav_input(kind_,sym_,mods_) {
+    nav_notice=0;
+    var action_=0;
+    if kind_==13 {
+      if mods_==4 {
+        if sym_==116 { action_=1; }
+        if sym_==119 { action_=3; }
+        if sym_==110 { action_=4; }
+        if sym_==114 { action_=7; }
+        if sym_>=49 && sym_<=52 { action_=sym_-41; }
+      }
+      if mods_==5 && (sym_==116 || sym_==84) { action_=2; }
+      if action_==0 { return 0; }
+    } else {
+      if load32(packet,0)!=13 { return 0; }
+    }
+    if kind_==13 { kb_repeat_at=0; }
+    nav_capture=1; op=0;
+    if action_==0 { workspace_click(load32(packet,8),load32(packet,12)); }
+    else {
+      if action_>=8 { workspace_focus(row_for_slot(action_-7)); }
+      else { workspace_request(action_,active_row(),0,0); }
+    }
+    nav_capture=0;
+    let handled_=nav_result();
+    op=0;
+    return handled_;
+  }
+
+  proc nav_banner() {
+    var n_=put(asset,0,"Pane change failed. Reload with Ctrl+R.");
+    if nav_uncertain==1 { n_=put(asset,0,"Save uncertain. Press Ctrl+R before retrying."); }
+    if nav_notice==2 { n_=put(asset,0,"Clear the draft before replacing this pane."); }
+    if nav_notice==3 { n_=put(asset,0,"Keep at least one pane open."); }
+    if nav_notice==4 { n_=put(asset,0,"Close a pane to open another."); }
+    if nav_notice==5 { n_=put(asset,0,"That pane is not open."); }
+    if nav_notice==6 { n_=put(asset,0,"Could not load tool calls. Reload with Ctrl+R."); }
+    if nav_notice==7 { n_=put(asset,0,"Finish a draft before opening another thread."); }
+    if nav_notice==10 { n_=put(asset,0,"This thread is no longer in this workspace"); }
+    if nav_notice==9 { n_=put(asset,0,"This thread belongs to another BooCode workspace"); }
+    if nav_notice==8 { n_=put(asset,0,"Another turn arrived. Review your message before sending."); }
+    return window_notice(n_);
+  }

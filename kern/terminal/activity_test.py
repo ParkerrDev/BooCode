@@ -1,9 +1,9 @@
 """Ordered tool previews in the disposable terminal, using no provider accounts."""
 from pathlib import Path
-from shutil import copyfile
 from struct import pack
 import os
 import sys
+import test_host
 
 import delivery_test as d
 from compare import B, HERE, ORACLE, QUIT, TAB
@@ -175,8 +175,7 @@ def main(root):
     d.CLI.mkdir(parents=True)
     (d.CLI.parent / "desktop").symlink_to(HERE.parent / "desktop")
     (d.CLI / ".build").symlink_to(d.BIN)
-    for name in ("terminal.py", "transport.py"):
-        copyfile(HERE / name, d.CLI / name)
+    test_host.fixture(d.CLI)
     live(root)
     only(root)
     native(root, "states", b"")

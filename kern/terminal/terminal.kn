@@ -1,4 +1,4 @@
-# Offline reader. Only the host owns terminal modes and the resize signal.
+# Offline reader. The launcher saves and restores terminal modes.
 include "text/case.kn"
 include "text/props/white_space.kn"
 include "rune/grapheme/properties.kn"
@@ -19,6 +19,9 @@ task {
   # terminal mode. Existing direct readers still use the frame protocol.
   var startup;
   var args_end;
+  var tty_output;
+  var tty_previous;
+  words tty_input[2];
   var start_writes;
   var slot_deadline;
   var local_slot;
@@ -28,6 +31,7 @@ task {
   buf staging[4352];
   var editing;
   var sending;
+  var text_only;
   var file_check;
   var file_receipt;
   buf file_token[96];
@@ -36,6 +40,9 @@ task {
   words picked_rows[100];
   buf picked_input[4096];
   buf picked_path[4352];
+  buf queued_claim[65];
+  words queued_before[12];
+  words queued_after[12];
   var picked_n;
   var picked_count;
   var picked_bound;
@@ -51,6 +58,10 @@ task {
   var picked_follow;
   var provider_n;
   buf provider_name[16];
+  var mapped_profiles;
+  words mapped_threads[4];
+  words mapped_lengths[4];
+  buf mapped_names[64];
   words delivery[4];
   words job_key[4];
   words job_phase[4];
@@ -481,9 +492,59 @@ task {
     return 1;
   }
 
+  # Sample the size even without SIGWINCH. Keep the unclipped dimensions
+  # for comparison so large terminals stay quiet when idle.
+  proc tty_event() {
+    let first=tty_previous<0;
+    var wait_ms=150;
+    if escape==1 { wait_ms=50; }
+    while true {
+      var ready=0;
+      if !first {
+        try let mask=waitfds(tty_input,2,0,wait_ms) else { fail("terminal: input unavailable"); }
+        if mask>=2 { finish_slot(); fail("terminal: launcher stopped"); }
+        ready=mask;
+      }
+      try let size=ttysize(tty_input[0]) else { fail("terminal: cannot read dimensions"); }
+      if first || ready!=0 || size!=tty_previous || escape==1 || busy_panes()!=0 {
+        tty_previous=size;
+        screen_w=size/65536;
+        screen_h=size%65536;
+        if ready!=0 {
+          let n=read(tty_input[0],packet,12,4096);
+          if n==0 { return -1; }
+          return n;
+        }
+        if escape==1 { return 4097; }
+        return 0;
+      }
+    }
+    return -1;
+  }
+
+  proc next_event() {
+    if tty_output>0 { return tty_event(); }
+    if receive(0,12)==0 { return -1; }
+    screen_w=load32(packet,0);
+    screen_h=load32(packet,4);
+    let n=load32(packet,8);
+    if n<=4096 && receive(12,n)!=1 { fail("terminal: missing input"); }
+    return n;
+  }
+
   proc main() {
     args_end=argc();
-    if args_end<2 || args_end>14 { fail("terminal: choose a store and up to four threads"); }
+    if args_end>=5 && is(path,arg(args_end-3,path),"--tty") {
+      args_end=args_end-3;
+      tty_input[0]=number_arg(args_end+1);
+      tty_output=number_arg(args_end+2);
+      if tty_input[0]<3 || tty_output<3 || tty_input[0]==tty_output { fail("terminal: invalid descriptors"); }
+      try cloexec(tty_input[0]) else { fail("terminal: cannot isolate input"); }
+      try cloexec(tty_output) else { fail("terminal: cannot isolate output"); }
+      tty_input[1]=0;
+      tty_previous= -1;
+    }
+    if args_end<2 || args_end>22 { fail("terminal: choose a store and up to four threads"); }
     try let n=arg(1,path) else { fail("terminal: invalid store"); }
     if n==0 || n>4095 { fail("terminal: invalid store"); }
     dir_n=n;
@@ -502,15 +563,21 @@ task {
       session_args();
       snapshot(1);
     }
+    if tty_output>0 {
+      # Wait for raw mode only after releasing the workspace lock.
+      if read(0,packet,0,1)!=1 || packet[0]!=1 { finish_slot(); fail("terminal: startup cancelled"); }
+    }
     var first_frame=1;
-    while receive(0,12)==1 {
-      screen_w=load32(packet,0);
-      screen_h=load32(packet,4);
-      let events=load32(packet,8);
+    while true {
+      let events=next_event();
+      if events<0 {
+        finish_slot();
+        if tty_output>0 { store64(frame,0,bitcast_u64(0)); write(1,frame,0,8); }
+        return 0;
+      }
       if screen_w>65535 || screen_h>65535 || events>4097 { fail("terminal: invalid event"); }
       if screen_w>512 { screen_w=512; }
       if screen_h>256 { screen_h=256; }
-      if events<=4096 && receive(12,events)!=1 { fail("terminal: missing input"); }
       if first_frame==1 && retry_gate==0 {
         var p=0;
         while p<pane_count { inspect_job(p); p=p+1; }
@@ -541,13 +608,16 @@ task {
       warned=blocked;
       used=8;
       if quitting==0 { paint(); }
-      store32(frame,0,used-8);
-      store32(frame,4,escape%2+busy_panes()*4);
-      if form_created==1 { store32(frame,4,2); }
-      write(1,frame,0,used);
+      if tty_output>0 && quitting==0 {
+        if used>8 { write(tty_output,frame,8,used-8); }
+      } else {
+        store32(frame,0,used-8);
+        store32(frame,4,escape%2+busy_panes()*4);
+        if form_created==1 { store32(frame,4,2); }
+        write(1,frame,0,used);
+      }
       if quitting==1 { finish_slot(); return 0; }
     }
-    finish_slot();
     return 0;
   }
 }

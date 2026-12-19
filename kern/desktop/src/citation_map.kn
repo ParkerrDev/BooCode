@@ -1,0 +1,46 @@
+  # Map display bytes to original Markdown, excluding visual code pads.
+  # Skip transformed blocks when the source is not contiguous.
+  proc cq_paragraph(s_,e_) {
+    cq_scan=0;
+    if cq_message==0 || s_<cq_body || e_>cq_body+cq_size || e_-s_>65536 { return 0; }
+    cq_owner[cur]=cq_message;
+    if cq_stage==1 && cq_node==cur && cq_message==cq_id { cq_scan=ap+1; }
+    return 0;
+  }
+
+  proc cq_map(first_,stop_,a_,b_) {
+    if cq_scan==0 || first_>=stop_ || first_<cq_scan-1 || stop_>cq_scan-1+65536 { return 0; }
+    var x_=first_;
+    var y_=stop_;
+    while x_<y_ && rf[x_]%16==15 { x_=x_+1; }
+    while y_>x_ && rf[y_-1]%16==15 { y_=y_-1; }
+    # A shortcut owns the narrow-space pads. Code inside a link owns
+    # the inserted LRI and PDI. Neither pair belongs to the quoted text.
+    if ar[a_]==96 && y_-x_>12 && rf[x_]%16==9 {
+      x_=x_+6; y_=y_-6;
+    }
+    if ar[a_]==96 && y_-x_>6 && rf[x_]%16==10 {
+      x_=x_+3; y_=y_-3;
+    }
+    var from_=a_;
+    var to_=b_;
+    if ar[a_]==96 && to_-from_>y_-x_ {
+      while from_<to_ && ar[from_]==96 && ar[to_-1]==96 && to_-from_>=y_-x_+2 {
+        from_=from_+1; to_=to_-1;
+      }
+      if to_-from_==y_-x_+2 { from_=from_+1; to_=to_-1; }
+    }
+    if ar[a_]==92 && b_-a_==2 && y_-x_==1 { from_=a_+1; }
+    var i_=first_;
+    while i_<stop_ {
+      let offset_=(i_-cq_scan+1)*8;
+      var start_=0; var end_=0;
+      if i_>=x_ && i_<y_ {
+        start_=from_-cq_body+1; end_=to_-cq_body;
+        if to_-from_==y_-x_ { start_=start_+i_-x_; end_=start_; }
+      }
+      store32(cq_source,offset_,start_); store32(cq_source,offset_+4,end_);
+      i_=i_+1;
+    }
+    return 0;
+  }

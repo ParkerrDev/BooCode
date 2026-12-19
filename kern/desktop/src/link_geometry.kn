@@ -1,0 +1,136 @@
+  # Pointer queries use offsets into the same projection as the painted text.
+  proc glyph_byte(n_,marked_,at_) {
+    if marked_==1 { return md_marked[at_]; }
+    return ar[ntext_s[n_]+at_];
+  }
+
+  proc soft_space(n_,marked_,at_,size_) {
+    if at_+1>=size_ { return 0; }
+    if glyph_byte(n_,marked_,at_)!=32 || glyph_byte(n_,marked_,at_+1)==10 { return 0; }
+    return at_+1;
+  }
+
+  proc link_metric(at_) {
+    return pointer_signed(load32(out,at_));
+  }
+
+  proc space_hit(n_,marked_,size_,bytes_) {
+    if bytes_!=32 { fail("invalid link probe"); }
+    let at_=load32(out,0);
+    let x_=link_metric(4);
+    let y_=link_metric(8);
+    let height_=link_metric(12);
+    let edge_=link_metric(16);
+    let width_=link_metric(20);
+    let advance_=link_metric(24)+link_metric(28);
+    var hit_=0;
+    if y_>=0 && y_<height_ && width_==0 && x_>=edge_ && x_<edge_+advance_ {
+      hit_=soft_space(n_,marked_,at_,size_);
+    }
+    store32(out,0,hit_);
+    write(1,out,0,4);
+    return 0;
+  }
+
+  # Compact intersecting run endpoints in place. A final UTF-8 scalar
+  # can occupy up to four bytes, even on a right-to-left run.
+  proc link_runs(n_,marked_,size_,bytes_,count_) {
+    if bytes_<16 || bytes_%8!=0 { fail("invalid link runs"); }
+    let which_=load32(out,0);
+    let index_=load32(out,4);
+    let line_=load32(out,8);
+    let limit_=line_+load32(out,12);
+    if which_>=count_ || limit_>size_ || index_>=size_ { fail("invalid link line"); }
+    var start_=load32(hit_ranges,8*which_);
+    var end_=load32(hit_ranges,8*which_+4);
+    if line_>start_ { start_=line_; }
+    if limit_<end_ { end_=limit_; }
+    var soft_=0;
+    if end_==limit_ && end_>start_ { soft_=soft_space(n_,marked_,end_-1,size_); }
+    var used_=8;
+    var p_=16;
+    while p_<bytes_ {
+      var a_=load32(out,p_);
+      var b_=a_+load32(out,p_+4);
+      if b_>size_ { fail("invalid link run"); }
+      if a_<start_ { a_=start_; }
+      if b_>end_ { b_=end_; }
+      if a_<b_ {
+        b_=b_-1;
+        while b_>a_ && glyph_byte(n_,marked_,b_)/64==2 { b_=b_-1; }
+        store32(out,used_,a_);
+        store32(out,used_+4,b_);
+        used_=used_+8;
+      }
+      p_=p_+8;
+    }
+    if used_==8 {
+      store32(out,8,index_);
+      store32(out,12,index_);
+      used_=16;
+    }
+    store32(out,0,used_/8-1);
+    store32(out,4,soft_);
+    write(1,out,0,used_);
+    return 0;
+  }
+
+  proc link_nearest(v_) {
+    let base_=v_/1024;
+    if v_%1024>512 || (v_%1024==512 && base_%2==1) { return base_+1; }
+    return base_;
+  }
+
+  proc link_round(v_) {
+    if v_<0 { return 0-link_nearest(0-v_); }
+    return link_nearest(v_);
+  }
+
+  # Measure both signed edges. A collapsed space adds only its far edge.
+  proc link_bounds(bytes_) {
+    if bytes_<28 || (bytes_-20)%8!=0 { fail("invalid link measurements"); }
+    let top_=link_metric(0);
+    let bottom_=link_metric(4);
+    if bottom_<top_ { fail("invalid link height"); }
+    var left_=link_metric(20);
+    var right_=left_;
+    var p_=20;
+    while p_<bytes_ {
+      let x_=link_metric(p_);
+      let end_=x_+link_metric(p_+4);
+      if x_<left_ { left_=x_; }
+      if x_>right_ { right_=x_; }
+      if end_<left_ { left_=end_; }
+      if end_>right_ { right_=end_; }
+      p_=p_+8;
+    }
+    let advance_=link_metric(12)+link_metric(16);
+    if advance_>0 {
+      let edge_=link_metric(8)+advance_;
+      if edge_<left_ { left_=edge_; }
+      if edge_>right_ { right_=edge_; }
+    }
+    store64(out,0,to_bits(f64(left_)/f64(1024)));
+    store64(out,8,to_bits(f64(link_round(top_))));
+    store64(out,16,to_bits(f64(right_-left_)/f64(1024)));
+    store64(out,24,to_bits(f64(link_round(bottom_-top_))));
+    write(1,out,0,32);
+    return 0;
+  }
+
+  proc link_geometry() {
+    let mode_=load32(packet,4);
+    let n_=load32(packet,8);
+    let marked_=load32(packet,12);
+    let bytes_=load32(packet,16);
+    if mode_==2 { return link_bounds(bytes_); }
+    if mode_>1 || marked_>1 || n_>=nodes || nrole[n_]!=2 || link_bytes[n_]==0 {
+      fail("invalid link geometry");
+    }
+    let count_=pointer_spans(n_,marked_);
+    var size_=ntext_n[n_];
+    if marked_==1 { size_=hit_marked_size; }
+    if count_==0 { fail("missing link text"); }
+    if mode_==0 { return space_hit(n_,marked_,size_,bytes_); }
+    return link_runs(n_,marked_,size_,bytes_,count_);
+  }

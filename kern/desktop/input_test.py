@@ -62,6 +62,16 @@ table results {
     return path
 
 
+def alt_chords_type_nothing_off_macos():
+    with connect("empty-light") as w:
+        for mods, value in ((4, "d"), (5, "D")):
+            w.send(12, mods, value=value)
+            assert (w.record()[1], w.anchor, w.focus) == (b"", 0, 0)
+        w.send(12, value="d")
+        w.send(12, 1, value="D")
+        assert (w.record()[1], w.anchor, w.focus) == (b"dD", 2, 2)
+
+
 def clipboard():
     with connect("split-black") as w:
         w.send(11, 2, value="a")
@@ -101,4 +111,5 @@ def clipboard():
 
 with tempfile.TemporaryDirectory() as tmp:
     check(Path(tmp) / "editor.kn")
+alt_chords_type_nothing_off_macos()
 clipboard()

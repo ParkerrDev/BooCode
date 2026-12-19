@@ -84,6 +84,20 @@
     let frame=put(arena,start,"KTL1");
     copybytes(arena,frame,arena,off-12,size+12);
     init_install(directory,put(path,dir_n,"/log.ktl"),start,size+16);
+    # Keep using the pinned directory until the recovery ID is durable.
+    if blank_mode==1 && argc()==4 {
+      if random_id()==0 { fail("Cannot generate the new workspace identity."); }
+      copybytes(arena,start,head,0,16);
+      init_install(directory,put(path,dir_n,"/sync-id"),start,16);
+      var j=0;
+      while j<16 {
+        emit(hex(arena[start+j]/16));
+        emit(hex(arena[start+j]%16));
+        j=j+1;
+      }
+      emit(10);
+      flush();
+    }
     close(directory);
     return 0;
   }

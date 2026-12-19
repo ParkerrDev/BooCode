@@ -80,8 +80,9 @@ def interact(child, master, slave, started, drafts, measure_idle):
 
 
 def trial(build, db, private, drafts, measure_idle):
-    command = [sys.executable, "-I", "-B", build/"terminal.py", "--edit", private,
-               "--slot", "1", db, *map(str, drafts)]
+    viewer = build / ".build/viewer"
+    launcher = [viewer] if viewer.is_file() else [sys.executable, "-I", "-B", build/"terminal.py"]
+    command = [*launcher, "--edit", private, "--slot", "1", db, *map(str, drafts)]
     master, slave = pty.openpty()
     with closing(os.fdopen(master, "rb", buffering=0)), closing(os.fdopen(slave, "rb", buffering=0)):
         termios.tcsetwinsize(slave, (38, 132))
@@ -129,7 +130,7 @@ def samples(pair, modules, count):
                     yield (i-3, which, *result), waiting
 
 
-PROGRAMS = ("terminal.py", ".build/terminal", ".build/session", ".build/store")
+PROGRAMS = (".build/terminal", ".build/session", ".build/store")
 STAMP = ("candidate", "program", "sha256", "architecture", "kernel", "python")
 KEYS = ("sample", "candidate")
 IDLE = ("elapsed_ns", "ticks", "ticks_per_second")
@@ -138,7 +139,8 @@ MODES = (("first", 1), ("resume", 4))
 
 def executables(builds):
     for index, root in enumerate(builds):
-        for name in PROGRAMS:
+        launcher = ".build/viewer" if (root / ".build/viewer").is_file() else "terminal.py"
+        for name in (launcher, *PROGRAMS):
             digest = sha256((root/name).read_bytes()).hexdigest()
             yield index, name, digest, platform.machine(), platform.release(), platform.python_version()
 
@@ -172,7 +174,13 @@ def checked(records, columns, count):
 def summarize(text):
     assets, rest = parse(text)
     programs = assets["executables"].value
-    inventory = [(n, p) for n in (0, 1) for p in PROGRAMS]
+    inventory = []
+    for n in (0, 1):
+        launchers = [name for index, name, *_ in programs.rows
+                     if index == n and name in ("terminal.py", ".build/viewer")]
+        if len(launchers) != 1:
+            raise ValueError("expected one terminal launcher")
+        inventory.extend((n, p) for p in (*launchers, *PROGRAMS))
     if (rest.strip() or programs.columns != STAMP or
             [r[:2] for r in programs.rows] != inventory or
             len({r[3:] for r in programs.rows}) != 1 or

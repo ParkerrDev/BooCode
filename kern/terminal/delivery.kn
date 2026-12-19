@@ -171,13 +171,16 @@
     file_check=0;
     let r=lookup(thread_table,ids[p]);
     let profile=cell(thread_table,4,r);
-    if parents[p]!=0 || cl[profile]!=provider_n || cmpbytes(arena,cv[profile],provider_name,0,provider_n)!=0 {
+    if parents[p]!=0 || select_profile(p)==0 || cl[profile]!=provider_n || cmpbytes(arena,cv[profile],provider_name,0,provider_n)!=0 {
       if job_phase[p]>0 { notice=8; } else { delivery[p]=12; }
       return 0;
     }
     if sizes[p]==0 { delivery[p]=16; return 0; }
     var follow=0;
     if job_phase[p]>=4 || queue_n[p]>0 || following[p]==1 { follow=1; }
+    if text_only==1 && (approved!=0 || picked_present(p)==1 || file_receipt!= -1) {
+      notice=59; return 0;
+    }
     if approved==2 || picked_present(p)==1 {
       if job_phase[p]==4 || (approved==2 && picked_follow!=follow) { notice=46; return 0; }
       if file_receipt== -2 || approved==1 { notice=43; return 0; }

@@ -7,6 +7,7 @@ work=$(mktemp -d "$TMPDIR/kern-send.XXXXXXXX")
 trap 'rm -r "$work"' EXIT
 if [[ ${1:-} == --arm ]]; then
   python3 -B "$here/replay.py" "$work" --arm
+  python3 -B "$here/desktop_queue_test.py" "$work" --arm
   exit 0
 fi
 if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
@@ -21,11 +22,16 @@ python3 -B "$here/compare.py" "$work/send"
 python3 -B "$here/controls.py" "$work/send"
 python3 -B "$here/build.py" "$work/durable"
 python3 -B "$here/replay.py" "$work"
+python3 -B "$here/desktop_queue_test.py" "$work"
 # The standalone recovery suite has a private directory named receipt.
 bin="$work/handoff"
 "$here/../watch/build.sh" "$bin"
 "$KERN" --json build "$here/../store/store.kn" --io --files --include "$KERN_TREE" -o "$bin/plain-store"
 cp "$work/durable" "$bin/"
+"$KERN" build "$here/../terminal/loopback.kn" --io -o "$bin/local-echo"
+timeout 60s python3 -B "$here/desktop_pick_test.py" "$bin"
+timeout 60s python3 -B "$here/desktop_queue_store_test.py" "$bin"
+timeout 60s python3 -B "$here/history_files_test.py" "$bin"
 if [[ -x "$work/targets" ]]; then cp "$work/targets" "$bin/"; fi
 STORE_TMP="$bin" timeout 90s python3 -B "$here/handoff.py" "$bin" "$KERN_TREE"
 STORE_TMP="$bin" timeout 45s python3 -B "$here/opencode.py" "$bin" "$KERN_TREE"

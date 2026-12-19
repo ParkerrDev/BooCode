@@ -1,0 +1,144 @@
+  # Row indexes are checked before rendering, including hidden HTML parts.
+  words list_group[4096];
+  words list_body[4096];
+  words row_root[4096];
+  words list_column[4096];
+  # A nested list suspends one row per enclosing item quote.
+  words row_first[4096];
+  words row_stop[4096];
+  words margin_top[4096];
+  words margin_bottom[4096];
+  words block_margins[22];
+  var margins_custom;
+  words row_depth[4096];
+  buf margin_kind[4096];
+  var markers_outside;
+  var marker_space;
+
+  words task_offset[4096];
+  words task_block[4096];
+  var task_source_start;
+  var task_pressed;
+  var task_focus;
+  var task_ring;
+  var hover_tasks;
+
+  # Event 121. First seven words affect measurement and cache reuse.
+  # Size, left, top, indent, nested bullets and numbers, gap, radius,
+  # active shape, followed by seven optional packed RGBA colors.
+  words task_style[16];
+  var task_colors;
+
+  # Quote dimensions in 64ths. Colors are RGBA plus one, zero inherits.
+  var quote_width;
+  var quote_pad;
+  var quote_rule;
+  var quote_text;
+
+  # Code and diff card geometry in 64ths of a point.
+  var card_x;
+  var card_y;
+  var card_radius;
+  # Packed RGBA plus one. Zero follows the active palette.
+  var card_fill;
+  var card_border;
+  # General ink, plain ink, shell fill, shell border and shell ink.
+  var shortcut_border;
+  words code_inks[7];
+  words pending_inks[7];
+  buf card_family[4096];
+
+  # Context, header, added text, removed text, added fill and removed fill.
+  words diff_style[6];
+  words pending_diff[6];
+  words diff_rgb[6];
+  var diff_high;
+  var diff_ready;
+
+  # A refresh can recycle every node and arena address. Keep just the
+  # focused reply's list paths until the replacement frame is ready.
+  # Key snapshots include up to 512 KiB of caller block IDs.
+  buf task_keys[589824];
+  words task_parent[4096];
+  words task_key_at[4096];
+  words task_key_size[4096];
+  words task_match[4096];
+  words task_scope[4096];
+  var task_saved;
+
+  # Each mounted checkbox needs at least a row, gutter, box and mark.
+  # Five 28-byte commands hold fill, border, two marks and the focus ring.
+  buf task_cache[143360];
+  words task_cache_at[4096];
+  var task_cache_used;
+  var task_home;
+  var task_limit;
+  var task_transition;
+  buf exit_paint[143360];
+  words exit_head[4096];
+  words exit_next[1025];
+  var exit_count;
+  words exit_anchor[1025];
+  words exit_age[1025];
+  # Id zero denotes the inline checkbox cache. Other groups reference
+  # an immutable span of the preceding frame by its original ordinals.
+  buf picture_sources[262144];
+  words picture_size[65];
+  words picture_key_size[65];
+  words picture_width[65];
+  words picture_height[65];
+  var picture_limit;
+  buf picture_slot[4096];
+  buf picture_titles[1048576];
+  words picture_title_at[4096];
+  words picture_title_size[4096];
+  var picture_title_used;
+  var picture_ring;
+  var picture_focus;
+  var picture_pressed;
+  var picture_target;
+  var picture_wait;
+  var retain_start;
+  var retain_stop;
+  var exit_serial;
+  var exit_nodes;
+  words exit_position[1025];
+  buf exit_kind[1025];
+  words block_position[4096];
+  words old_position[4096];
+  buf block_returning[4096];
+  # Position and velocity pairs for live, prior and returning nodes,
+  # then for the 1024 retained groups (slot zero is unused).
+  words md_block_state:f32[26626];
+  words md_block_value:f32[2];
+  words exit_id[1025];
+  words exit_first[1025];
+  words exit_last[1025];
+  words old_block_end[4096];
+  buf old_first_block[4096];
+
+  # Reply updates keep a mounted row's entry clock by its keyed path.
+  var enter_limit;
+  var enter_count;
+  words enter_time[4096];
+  buf enter_row[4096];
+  buf mixed_label_node[4096];
+  buf plain_reply[4096];
+  buf old_item[4096];
+  words old_at[4096];
+  words old_enter_time[4096];
+  buf old_enter_row[4096];
+
+  var color_count;
+  words color_time[4096];
+  words old_color_time[4096];
+  buf color_from[4096];
+  # Alternate banks so remapping one row cannot overwrite another.
+  var color_bank;
+  words color_initial:f32[131072];
+  words color_prior[4096];
+  words md_lanes:f32[20];
+  buf old_task_kind[4096];
+  # Two banks of 4096 rows with three position, speed, target triples.
+  words md_mark_lanes:f32[73728];
+  words old_task_hover[4096];

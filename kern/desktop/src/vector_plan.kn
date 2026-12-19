@@ -1,0 +1,25 @@
+  proc vector_plan(bytes_) {
+    let count_=load32(svg_ops,4);
+    let mixed_=is(svg_ops,4,"P3V2");
+    if (!mixed_ && !is(svg_ops,4,"P3V1")) || count_<1 || count_>1024 || bytes_<8+32*count_ {
+      fail("invalid vector batch");
+    }
+    var i_=0;
+    var at_=8;
+    while i_<count_ {
+      if at_+32>bytes_ { fail("short draw batch"); }
+      if mixed_ && (svg_ops[at_]==6 || svg_ops[at_]==12) {
+        if at_+64>bytes_ { fail("short text record"); }
+        text_plan(at_,56*i_);
+        at_=at_+64;
+      } else {
+        vector_shape(at_,56*i_);
+        at_=at_+32;
+      }
+      i_=i_+1;
+    }
+    if at_!=bytes_ { fail("unused draw operands"); }
+    bank_reply(56*count_);
+    write(1,svg_color,0,56*count_);
+    return 0;
+  }

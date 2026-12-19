@@ -5,7 +5,7 @@ import subprocess
 
 import cairo
 
-from host import HERE, connect
+from host import HERE, TEXT, connect
 from paint import Painter, Pango
 from unittest.mock import patch
 
@@ -101,6 +101,17 @@ def text_hits():
     print("text hits: scalar counts, split bytes, stale nodes and invalid indices passed")
 
 
+def passive():
+    with connect("split-black") as w:
+        for size in (4096, 4097):
+            w.send(11, 2, value="a")
+            w.send(14, value="雪" * (size - 1) + "س")
+            w.send(29, 1)
+            editors = {w.tree[i].key: editor for i, code, _, _, editor, *_ in w.commands if code == TEXT}
+            assert editors["pane-2/prompt"] == (2 if size == 4096 else 0), editors
+            w.send(29, 2)
+
+
 def malformed():
     point = struct.pack("<dd", 0, 0)
     bad = [(0, point[:15]), (6, point), (1, struct.pack("<dd", math.nan, 0)),
@@ -115,5 +126,6 @@ def malformed():
 presses()
 prompts()
 text_hits()
+passive()
 malformed()
-print("native pointer clips, divider edges, wheel limits, word selection and refusals passed")
+print("native pointer clips, divider edges, wheel limits, word selection, passive prompts and refusals passed")

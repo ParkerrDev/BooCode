@@ -93,7 +93,8 @@ view, the controller writes a little-endian u32 payload size followed by
 the thread and queue version as two little-endian i64 values. Each queued
 entry contributes a little-endian u32 byte count followed by its excerpt
 in queue order. The payload is 16 to 5092 bytes. Status-only replies
-omit it.
+omit it. The [renderer](../desktop/src/outbox.kn) validates the packet
+and copies only the selected excerpt into the visible row.
 
 The [Rust fixtures](reference/excerpts.json) cover plain submissions.
 After a move, the selected index follows the moved row. After a withdrawal
@@ -381,7 +382,7 @@ An armed desktop follow-up is a separate job. Cancel it explicitly.
 A bound terminal can submit `queue-files` with the same TOKEN, DRAFT,
 ROUTE and AFTER as `start`. Its 65 bytes contain the lowercase hexadecimal
 selection digest and a single byte for the count (1 through 100).
-[The host](../terminal/transport.py) saves the immutable private KTB1
+[The host](../terminal/file_relay.kn) saves the immutable private KTB1
 image before requesting admission. It releases the draft copy only
 after the queue owns the prompt and selection. The reverse transfer
 saves the draft copy before removing the queue entry. On reconnect an
@@ -822,3 +823,14 @@ four profiles. The adapter accepts top-level text sends only, up to
 The host still owns GTK wiring, event scheduling, conflict presentation,
 storage of opt-in settings, transcript refresh and inspection of interrupted
 turns. There is no live provider or GUI verification.
+
+## Native desktop queue
+
+The standalone window opens the durable controller in `bound-panel`
+mode. It uses `inspect` at startup to read an existing queue without
+allocating a binding. During an accepted turn, `queue-text+` takes the
+current token and UTF-8 text followed by the route and predecessor
+digests. Only a committed enqueue authorizes clearing the matching
+composer. `park-hold` returns a follow-up to a paused queue. Withdrawal
+copies the row into an empty composer and checkpoints it before issuing
+a versioned discard. An interrupted withdrawal can leave both copies.

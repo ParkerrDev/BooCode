@@ -1,0 +1,89 @@
+  proc parked_read() {
+    var got=0;
+    while got<4 {
+      let n=read(0,head,got,4-got);
+      if n==0 { fail("Missing private editor count."); }
+      got=got+n;
+    }
+    preserve_slots=1;
+    parked_slots=load32(head,0)/256;
+    parked_count=load32(head,0)%256;
+    if parked_count>68 { fail("Too many private editors."); }
+    got=0;
+    while got<parked_count*32 {
+      let n=read(0,parked_keys,got,parked_count*32-got);
+      if n==0 { fail("Short private editor list."); }
+      got=got+n;
+    }
+    return 0;
+  }
+
+  proc parked_row(t,i) {
+    let id=bitcast_i64(load64(parked_keys,i*32+8));
+    if id<=0 { return -1; }
+    let r=lookup(t,id);
+    if r<0 || integer_at(t,1,r)!=bitcast_i64(load64(parked_keys,i*32)) { return -1; }
+    var parent=0;
+    if cl[cell(t,2,r)]>=0 { parent=integer_at(t,2,r); }
+    if parent!=bitcast_i64(load64(parked_keys,i*32+16)) { return -1; }
+    return r;
+  }
+
+  proc parked_shown(r) {
+    var i=0;
+    while i<parked_visible {
+      if parked_rows[i]==r { return 1; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Place hidden drafts above the six ordinary recent threads. The
+  # caller's session controls the ordering only in this private view.
+  proc parked_sidebar(p,t,tm,count) {
+    parked_visible=0;
+    var i=parked_count;
+    while i>0 {
+      i=i-1;
+      let r=parked_row(t,i);
+      if r>=0 && selected_row(r,count,0)==0 && parked_shown(r)==0 &&
+         selected_row(lookup(p,integer_at(t,1,r)),count,1)==1 {
+        scene_thread(t,tm,r);
+        parked_rows[parked_visible]=r;
+        parked_visible=parked_visible+1;
+      }
+    }
+    return 0;
+  }
+
+  # New can resume a unique unsent top-level draft in the same project
+  # and slot. Recheck its state under the write lock, including history.
+  proc parked_blank(t,slot_,count) {
+    let project=integer_at(t,1,lookup(t,picks[slot_-1]));
+    var candidate=0;
+    var i=0;
+    while i<parked_count {
+      let r=parked_row(t,i);
+      if r>=0 && integer_at(t,1,r)==project && cl[cell(t,2,r)]<0 &&
+         bitcast_i64(load64(parked_keys,i*32+24))==scene_positions[slot_-1]+1 &&
+         matches(cell(t,3,r),put(want,0,"New thread"))==1 &&
+         matches(cell(t,5,r),put(want,0,"idle"))==1 {
+        let id=integer_at(t,0,r);
+        var j=0;
+        while j<count && picks[j]!=id { j=j+1; }
+        if j==count {
+          if candidate!=0 { return 0; }
+          candidate=id;
+        }
+      }
+      i=i+1;
+    }
+    if candidate==0 { return 0; }
+    let m=write_messages();
+    i=0;
+    while i<tab_rows[m] {
+      if integer_at(m,1,i)==candidate { return 0; }
+      i=i+1;
+    }
+    return candidate;
+  }

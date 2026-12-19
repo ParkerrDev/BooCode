@@ -69,7 +69,7 @@ def conditional(scene):
                 for v in (w, old):
                     v.send(29, 1)
                     v.send(11, event, value="z")
-            assert w.handover() == old.handover() and w.tree == old.tree and w.layout == old.layout
+            assert w.handover() == old.handover() and w.tree == old.tree and w.commands == old.commands
     print("delivery changes: exact owner, bytes and selection, inactive pane, one request, undo and redo")
 
 

@@ -30,7 +30,7 @@ def compile_pair(folder, probes):
         task = out / "desktop.kn"
         task.write_text(contents)
         task.with_suffix(".faces").write_bytes(faces)
-        subprocess.run([os.environ["KERN"], "build", task, "--io", "--include", os.environ["KERN_TREE"],
+        subprocess.run([os.environ["KERN"], "build", task, "--io", "--spawn", "--include", os.environ["KERN_TREE"],
                         "-o", out / "desktop"], check=True, timeout=90)
 
 

@@ -1,6 +1,24 @@
+  # The growth row masks the table without changing its measured geometry.
+  proc growth_clip(n) {
+    if table_growth==0 || paint_kind[n]!=37 || glide_slot[n]==0 || glide_dirty==1 { return 0; }
+    let s_=glide_slot[n]-1;
+    if glide_view[s_]!=n+1 { return 0; }
+    let h_=snap(f32(grow_h[s_]));
+    let eps_=f32(1)/f32(100);
+    if f32(grow_h[s_])>=grow_target[s_]-eps_ && grow_mask[s_]<=eps_ { return 0; }
+    return h_;
+  }
+
+  proc growth_hidden(n,y:f32) {
+    let clip_=growth_clip(n);
+    if clip_>0 && y>=nfy[n]+f32(clip_)/f32(64) { return 1; }
+    return 0;
+  }
+
   # Rune interactive picks use reverse paint order. A descendant can
   # overflow an ordinary parent but cannot escape a scroll viewport.
   proc contains(n, x: f32, y: f32) {
+    if growth_hidden(n,y)==1 { return 0; }
     if x >= nfx[n] && x < nfx[n] + nfw[n] && y >= nfy[n] && y < nfy[n] + nfh[n] {
       return 1;
     }

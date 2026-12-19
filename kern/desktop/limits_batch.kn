@@ -1,0 +1,250 @@
+# One approved batch. The private plan and file identities arrive on stdin.
+# Closing the pipe cancels the active reader and prevents later probes.
+task {
+  buf packet[1050672];
+  buf reply[2097153];
+  buf spec[16384];
+  buf path[4096];
+  buf header[12];
+  buf reading[4096];
+  words offsets[64];
+  words marks[12];
+  words pipes[4];
+  words events[2];
+  var size;
+  var rows;
+  var timeout_ms;
+  var cancelled;
+  var deadline;
+
+  proc clock_ms() {
+    try let now=monotonic() else { return 0; }
+    return now/1000000;
+  }
+
+  proc fill(start,stop) {
+    var at=start;
+    while at<stop {
+      try let n=read(0,packet,at,stop-at) else { return 0; }
+      if n==0 { return 0; }
+      at=at+n;
+    }
+    return 1;
+  }
+
+  proc pin(i) { return size+48+i*32; }
+  proc word(at) { return bitcast_i64(load64(packet,at)); }
+
+  proc parse_plan() {
+    if fill(0,8)==0 { return 0; }
+    size=load32(packet,0);
+    rows=load32(packet,4);
+    if size<8 || size>1048576 || rows>64 || fill(8,pin(rows))==0 { return 0; }
+    var at=8;
+    var previous=0;
+    var i=0;
+    while i<rows {
+      if at+28>size { return 0; }
+      let id=load32(packet,at);
+      let state=load32(packet,at+16);
+      let name_n=load32(packet,at+20);
+      let home_n=load32(packet,at+24);
+      let enabled=word(pin(i));
+      if id<=previous || id>64 || word(at+4)<0 || load32(packet,at+12)>1 ||
+         (state!=0 && state!=1 && state!=8) || (state==0)!=(home_n==0) ||
+         name_n<1 || name_n>48 || at+28+name_n+home_n>size ||
+         (enabled!=0 && enabled!=1) || (enabled==1 && (state!=1 || home_n>4095)) { return 0; }
+      if findbyte(packet,at+28,name_n+home_n,0)!=at+28+name_n+home_n ||
+         utf8(packet,at+28,name_n)!=at+28+name_n ||
+         utf8(packet,at+28+name_n,home_n)!=at+28+name_n+home_n { return 0; }
+      offsets[i]=at;
+      previous=id;
+      at=at+28+name_n+home_n;
+      i=i+1;
+    }
+    if at!=size { return 0; }
+    return 1;
+  }
+
+  proc matches(at) {
+    if marks[7]!=word(at) || marks[8]!=word(at+8) || marks[6]!=word(at+16) { return 0; }
+    return 1;
+  }
+
+  # Paths are canonicalized at approval. Reject any replacement symlink,
+  # including an ancestor that now reaches the original directory.
+  proc inspect(n) {
+    if n<2 || n>4095 || path[0]!=47 { return 0; }
+    var at=1;
+    while at<n {
+      let stop=findbyte(path,at,n-at,47);
+      if stop==at || (path[at]==46 && (stop==at+1 ||
+         (stop==at+2 && path[at+1]==46))) { return 0; }
+      try filemark(path,stop,marks) else { return 0; }
+      if stop==n { return 1; }
+      if bit(marks[0],61440)!=16384 { return 0; }
+      at=stop+1;
+    }
+    return 0;
+  }
+
+  proc unchanged(i) {
+    let at=offsets[i];
+    let n=load32(packet,at+24);
+    copybytes(path,0,packet,at+28+load32(packet,at+20),n);
+    try let uid=realuid() else { return 0; }
+    if inspect(n)==0 || bit(marks[0],61440)!=16384 || bit(marks[0],18)!=0 ||
+       marks[2]!=uid || matches(pin(i)+8)==0 { return 0; }
+    try let length=arg(4,path) else { return 0; }
+    if inspect(length)==0 || bit(marks[0],61440)!=32768 || bit(marks[0],73)==0 ||
+       matches(size)==0 || marks[4]!=word(size+24) || marks[5]!=word(size+32) ||
+       marks[9]!=word(size+40) { return 0; }
+    return 1;
+  }
+
+  proc discard(fd) {
+    if fd>=0 { try close(fd) else { return 0; } }
+    return 0;
+  }
+
+  proc stopped(ms) {
+    events[0]=0;
+    try let ready=waitfds(events,1,0,ms) else { cancelled=1; return 1; }
+    if ready!=0 { cancelled=1; }
+    return cancelled;
+  }
+
+  proc receive(limit) {
+    events[0]=0; events[1]=pipes[2];
+    var at=0;
+    while at<=limit {
+      let now=clock_ms();
+      if now==0 || now>=deadline { return -1; }
+      try let ready=waitfds(events,2,0,deadline-now) else { return -1; }
+      if bit(ready,1)!=0 { cancelled=1; return -1; }
+      if ready!=2 { return -1; }
+      try let n=read(pipes[2],reply,at,limit+1-at) else { return -1; }
+      if n==0 { return at; }
+      at=at+n;
+    }
+    return -1;
+  }
+
+  proc status(pid) {
+    try let code=reap(pid,0) else {
+      if errno()==11 { return -1; }
+      return -2;
+    }
+    return code;
+  }
+
+  proc terminate(pid) {
+    try kill(pid,9) else { return 0; }
+    return 0;
+  }
+
+  proc pause_reap() {
+    try let mask=waitfds(events,1,0,2) else { return 0; }
+    if mask!=0 { return 0; }
+    return 1;
+  }
+
+  proc finish(pid) {
+    discard(pipes[1]); discard(pipes[2]);
+    # A reader owns the app-server group. Closing its input lets it reap
+    # that group even when the desktop has already gone away.
+    events[0]= -1;
+    var attempts=0;
+    while attempts<1000 {
+      let code=status(pid);
+      if code!= -1 { return code; }
+      if pause_reap()==0 { attempts=1000; }
+      else { attempts=attempts+1; }
+    }
+    terminate(pid);
+    try let last=reap(pid,1) else { return -2; }
+    if last<0 { return -2; }
+    return -2;
+  }
+
+  proc end(at) {
+    spec[at]=0;
+    return at+1;
+  }
+
+  proc argument(index,at) {
+    try let n=arg(index,path) else { fail("Invalid batch argument."); }
+    if n<1 || n>4095 || (index!=5 && path[0]!=47) { fail("Invalid batch argument."); }
+    copybytes(spec,at,path,0,n);
+    return end(at+n);
+  }
+
+  proc current() {
+    let n=end(put(spec,argument(2,argument(1,0)),"limits-plan"));
+    deadline=clock_ms()+15000;
+    try let pid=spawn(spec,n,81,pipes) else { return 0; }
+    let got=receive(2097152);
+    let code=finish(pid);
+    if code!=0 || got<size || cmpbytes(packet,0,reply,0,size)!=0 { return 0; }
+    return 1;
+  }
+
+  proc reader(i) {
+    let at=offsets[i];
+    let name_n=load32(packet,at+20);
+    let home_n=load32(packet,at+24);
+    var p=argument(3,0);
+    copybytes(spec,p,packet,at+28,name_n);
+    p=end(putnum(spec,end(p+name_n),load32(packet,at+12)));
+    p=argument(5,argument(4,p));
+    p=put(spec,end(p),"CODEX_HOME=");
+    copybytes(spec,p,packet,at+28+name_n,home_n);
+    return end(put(spec,end(end(p+home_n)),"/"));
+  }
+
+  proc publish(i,state,n) {
+    store32(header,0,i); store32(header,4,state); store32(header,8,n);
+    try write(1,header,0,12) else { return 0; }
+    if n>0 { try write(1,reading,0,n) else { return 0; } }
+    return 1;
+  }
+
+  proc probe(i) {
+    let n=reader(i);
+    deadline=clock_ms()+timeout_ms+2000;
+    try let pid=spawn(spec,n,80,pipes) else { return publish(i,5,0); }
+    let got=receive(4096);
+    let code=finish(pid);
+    if cancelled==1 { return 0; }
+    if code==0 && got>0 { copybytes(reading,0,reply,0,got); }
+    if current()==0 || unchanged(i)==0 { return 0; }
+    if stopped(0)==1 { return 0; }
+    if code==0 && got>0 { return publish(i,2,got); }
+    if code==10 { return publish(i,3,0); }
+    if code==11 { return publish(i,4,0); }
+    if code==13 { return publish(i,6,0); }
+    if code==15 { return publish(i,7,0); }
+    return publish(i,5,0);
+  }
+
+  proc main() {
+    if argc()!=6 { return 64; }
+    try let n=arg(5,path) else { return 64; }
+    if n<1 || n>5 { return 64; }
+    try let ms=parse64(path,0,n) else { return 64; }
+    if ms<1 || ms>20000 || parse_plan()==0 { return 64; }
+    timeout_ms=ms;
+    var i=0;
+    while i<rows {
+      if word(pin(i))==1 {
+        if stopped(0)==1 { return 14; }
+        if current()==0 || unchanged(i)==0 || stopped(0)==1 || probe(i)==0 {
+          if cancelled==1 { return 14; }
+          return 3;
+        }
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+}

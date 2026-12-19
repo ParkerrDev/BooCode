@@ -7,9 +7,10 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from time import monotonic_ns
 
-# This module runs only in the standalone terminal process. Reuse the
-# existing durable packet, store proof and watcher codecs with local binaries.
+# Test copies live beside the disposable build.
 HERE = Path(__file__).resolve().parent
+if __package__:
+    HERE = HERE.parent
 sys.path.insert(0, str(HERE.parent / "desktop"))
 import delivery_wire as wire
 from delivery_review import Decision, DecisionResult
@@ -46,7 +47,7 @@ class Transport:
         self.positions = {}
         self.offers = {}
         self.file_claims = {}
-        self.pick_images = {}
+        self.fingerprints = {}
         self.staged = {}
 
     def close(self):
@@ -62,21 +63,32 @@ class Transport:
             if self.controller:
                 self.controller.close()
 
-    def destination(self, claim=b"", image=None, files=0):
+    def destination(self, claim=b"", *, files=0, enqueue=False, stage=None):
         if not self.executable.is_file() or not os.access(self.executable, os.X_OK):
             raise ValueError("Executable unavailable")
         verb = "send-files" if claim else "send-target"
+        scope = ()
+        fingerprint = None
         if len(claim) == 64:
-            if image is None:
-                image = self.picks.read(self.picks.path(self.slot, self.thread), True)
-                self.pick_images[self.thread] = image
-            verb, claim = "send-picked", bytes([self.slot]) + claim + image
-        scope = (self.project, files) if files else ()
+            verb = "pick-enqueue" if enqueue else "pick-dispatch"
+            claim = bytes([self.slot]) + claim
+            scope = (self.project, files, self.picks.private.absolute(), self.args[1])
+            if not enqueue:
+                scope += (stage or "-",)
         data = wire.store(self.store, verb, self.thread, self.provider, *scope, data=claim)
+        if stage and not files:
+            fingerprint, data = data[:64], data[64:]
+            if not re.fullmatch(wire.HASH, fingerprint):
+                raise ValueError("Missing release fingerprint")
         row = TARGET.fullmatch(data)
         if not row or row[1].decode() != self.args[1]:
             raise ValueError("Workspace or target changed")
-        return SimpleNamespace(route=row[2].decode(), predecessor=row[3].decode() if row[3] else None)
+        return SimpleNamespace(route=row[2].decode(), predecessor=row[3].decode() if row[3] else None,
+                               fingerprint=fingerprint)
+
+    def move_files(self, action, data):
+        return wire.store(self.store, "pick-queue", self.thread, self.project, self.slot,
+                          self.args[1], self.picks.private.absolute(), action, data=data)
 
     def enqueue_files(self, pane, data):
         if len(data) != 65 or not 1 <= data[64] <= 100 or pane.count >= 8:
@@ -84,91 +96,54 @@ class Transport:
         selection = data[:64]
         if any(row.selection == selection for row in pane.queue):
             return "duplicate"
-        source = self.picks.path(self.slot, self.thread)
         try:
-            target = self.picks.queued(self.slot, self.thread, selection)
-            image = self.picks.read(source, True)
-            destination = self.destination(selection, image, data[64])
-            # Publish the immutable copy before its durable queue reference.
-            if os.path.lexists(target):
-                if self.picks.read(target, True) != image:
-                    return "target"
-            else:
-                self.picks.publish(target, b"", image)
+            destination = self.destination(selection, files=data[64], enqueue=True)
         except wire.ERRORS:
             return "target"
         result = self.event(pane, "queue-files", key=pane.token, arg=pane.revision,
                             data=data, destination=destination)
-        discard = source if result == "queued" else target
-        self.picks.publish(discard, image, b"")
+        self.move_files("queue" if result == "queued" else "draft", selection)
         return result
-
-    def queued_image(self, entry, *, accepted=False):
-        path = self.picks.queued(self.slot, self.thread, entry.selection)
-        image = self.picks.read(path, True)
-        self.picks.verify(self.slot, self.thread, self.project, entry.selection, entry.files,
-                          image, accepted=accepted)
-        return path, image
 
     def withdraw_files(self, pane, index, version):
         if index != pane.selected or version != pane.version or pane.draft.text:
             return "stale"
-        source = self.picks.path(self.slot, self.thread)
-        if os.path.lexists(source):
-            return "occupied"
         try:
-            path, image = self.queued_image(pane.queue[index])
-            self.picks.publish(source, b"", image)
+            entry = pane.queue[index]
+            status = self.move_files("withdraw", entry.selection + bytes([entry.files]))
+            if status == b"occupied":
+                return "occupied"
+            if status != b"ready":
+                return "target"
         except wire.ERRORS:
             return "target"
         result = self.event(pane, "withdraw", key=version, arg=index)
-        self.picks.publish(path if result == "withdrawn" else source, image, b"")
+        self.move_files("draft" if result == "withdrawn" else "queue", entry.selection)
         return result
 
     def retire_accepted(self, pane):
         # Inspection holds the private slot. Never touch a live queue
         # reference or an unconfirmed job, even if the turn was saved.
-        owned = {row.selection for row in (*pane.queue, pane.job)} if pane else set()
-        prefix = f"{self.args[1]}.terminal.{self.slot}.queued.{self.thread}."
+        owned = b"".join(row.selection for row in (*pane.queue, pane.job)) if pane else b""
         deadline = monotonic_ns() + 250_000_000
         try:
-            with os.scandir(self.picks.private) as directory:
-                candidates = 0
-                for i, entry in enumerate(directory):
-                    if i >= 4096 or candidates >= 8 or monotonic_ns() >= deadline:
-                        break
-                    if not entry.name.startswith(prefix) or not entry.name.endswith(".ktb"):
-                        continue
-                    token = os.fsencode(entry.name[len(prefix):-4])
-                    if token in owned or not re.fullmatch(wire.HASH, token):
-                        continue
-                    candidates += 1
-                    try:
-                        self.picks.retire_copy(self.slot, self.thread, self.project, token, deadline)
-                    except wire.ERRORS:
-                        continue  # Keep every disputed or changed copy.
-        except OSError:
+            tokens = self.picks.cleanup(self.slot, self.thread, self.project, "scan", owned, deadline)
+        except wire.ERRORS:
             return
+        if len(tokens) > 512 or len(tokens) % 64:
+            return
+        for i in range(0, len(tokens), 64):
+            try:
+                self.picks.retire_copy(self.slot, self.thread, self.project, tokens[i:i+64], deadline)
+            except wire.ERRORS:
+                continue  # Keep every disputed or changed copy.
 
     def recover_files(self, pane):
         # A crash during a transfer can leave both private names. The
         # checkpoint decides ownership. Preserve an unrelated newer draft.
-        path = self.picks.path(self.slot, self.thread)
-        if not os.path.lexists(path):
-            return
         try:
-            view = self.picks.change(self.slot, self.thread, self.project, 0, bytes(64), b"")
-            selection = view[12:76]
-            target = self.picks.queued(self.slot, self.thread, selection)
-            if not os.path.lexists(target):
-                return
-            image = self.picks.read(target, True)
-            if self.picks.read(path, True) != image:
-                return
-            # Before an enqueue commits or after a withdrawal commits,
-            # only the draft owns the set. In between, only the queue does.
-            owned = any(item.selection == selection for item in (*pane.queue, pane.job))
-            self.picks.publish(path if owned else target, image, b"")
+            owned = b"".join(row.selection for row in (*pane.queue, pane.job) if row.files)
+            self.move_files("recover", owned)
         except wire.ERRORS:
             return
 
@@ -186,19 +161,20 @@ class Transport:
         if result not in ("active", "interrupted", "reconciled", "recovered"):
             return "uncertain"
         if pane.job.files:
-            self.pick_images.pop(self.thread, None)
+            self.fingerprints.pop(self.thread, None)
             if result in ("active", "interrupted", "reconciled"):
                 try:
-                    path, image = self.queued_image(pane.job, accepted=True)
-                    self.picks.publish(path, image, b"")
+                    self.picks.retire_copy(self.slot, self.thread, self.project,
+                                           pane.job.selection, monotonic_ns() + 15_000_000_000)
                 except wire.ERRORS:
                     pass  # Preserve a changed or unverified private copy.
-        elif result in ("active", "interrupted") and self.thread in self.pick_images:
+        elif result in ("active", "interrupted") and self.thread in self.fingerprints:
             # Never delete later typing or a replacement selection on recovery.
-            before = self.pick_images.pop(self.thread)
+            fingerprint = self.fingerprints.pop(self.thread)
             try:
-                self.picks.publish(self.picks.path(self.slot, self.thread), before, b"")
-            except (OSError, ValueError):
+                wire.store(self.store, "pick-consume", self.thread, self.project, self.slot,
+                           self.args[1], self.picks.private.absolute(), data=fingerprint)
+            except wire.ERRORS:
                 pass  # Native source-token matching blocks another release.
         if result == "active" and watch and (watch.preview.reader is not None or watch.reviews):
             self.confirmed[pane.thread] = (watch, pane.token, proof[:96])
@@ -309,7 +285,7 @@ class Transport:
             verb = "start"
         elif verb in ("start", "close", "cancel"):
             self.file_claims.pop(thread, None)
-            self.pick_images.pop(thread, None)
+            self.fingerprints.pop(thread, None)
         if verb == "close":
             status = pipe.request("close", pane.slot, thread)
             if status == "closed":
@@ -327,14 +303,15 @@ class Transport:
                         raise ValueError("Invalid review pane")
                     self.positions[thread] = (index, pane.slot)
                     options["review_ms"] = 60_000
-                if self.file_claims.pop(thread, None):
-                    self.staged[thread] = TemporaryDirectory(dir="/var/tmp", prefix="p3-files-")
-                    options["file_root"] = self.staged[thread].name
-                    if thread in self.pick_images:
+                claim = self.file_claims.pop(thread, None)
+                if claim:
+                    if len(claim) == 64:
+                        if thread not in self.staged:
+                            raise ValueError("Missing release snapshot")
                         options["picked"] = True
-                        path = Path(self.staged[thread].name) / "picked.ktb"
-                        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as target:
-                            target.write(self.pick_images[thread])
+                    else:
+                        self.staged[thread] = TemporaryDirectory(dir="/var/tmp", prefix="p3-files-")
+                    options["file_root"] = self.staged[thread].name
                 self.watches[thread] = wire.Watch(self.store, thread, self.provider,
                                                   self.executable, 60_000, packet, **options)
                 self.watches[thread].preview.ordered = self.preview
@@ -374,30 +351,42 @@ class Transport:
         if verb == "edit":
             kwargs.update(key=pane.revision, data=data)
         if verb in ("start", "release"):
-            try:
-                if verb == "release" and pane.following:
-                    entry = pane.queue[0]
-                    self.file_claims.pop(thread, None)
-                    self.pick_images.pop(thread, None)
-                    if entry.files:
-                        path = self.picks.queued(self.slot, thread, entry.selection)
-                        image = self.picks.read(path, True)
-                        destination = self.destination(entry.selection, image, entry.files)
-                        self.file_claims[thread] = entry.selection
-                        self.pick_images[thread] = image
-                    else:
-                        destination = self.destination()
-                else:
-                    destination = self.destination(self.file_claims.get(thread, b""))
-            except wire.ERRORS:
-                return "target"
-            kwargs.update(destination=destination)
-            if verb == "start":
-                kwargs["arg"] = pane.revision
+            return self.prepare(pane, verb)
         result = self.event(pane, verb, **kwargs)
         if result == "stopping" and watch:
             watch.stop()
         return result
+
+    def prepare(self, pane, verb):
+        thread = self.thread
+        files = 0
+        claim = self.file_claims.get(thread, b"")
+        if verb == "release" and pane.following:
+            entry = pane.queue[0]
+            files = entry.files
+            claim = entry.selection if files else b""
+            self.file_claims.pop(thread, None)
+        self.fingerprints.pop(thread, None)
+        stage = None
+        try:
+            try:
+                if verb == "release" and len(claim) == 64:
+                    stage = TemporaryDirectory(dir="/var/tmp", prefix="p3-files-")
+                destination = self.destination(claim, files=files, stage=stage.name if stage else None)
+            except wire.ERRORS:
+                return "target"
+            args = {"arg": pane.revision} if verb == "start" else {}
+            result = self.event(pane, verb, key=pane.token, destination=destination, **args)
+            if result == "released" and stage:
+                self.staged[thread] = stage
+                stage = None
+                self.file_claims[thread] = claim
+                if destination.fingerprint:
+                    self.fingerprints[thread] = destination.fingerprint
+            return result
+        finally:
+            if stage:
+                stage.cleanup()
 
     def review_files(self, entry):
         # The controller already paused and selected this row. Only the
@@ -418,7 +407,7 @@ class Transport:
             self.slot = slot
             self.controller = wire.Controller(SimpleNamespace(args=self.args, slot=slot), wire.now_ms)
         data = wire.exact(task, n, 131072)
-        event = "begin" if verb == b"inspect-row" else verb.decode("ascii")
+        event = "begin" if verb in (b"inspect-row", b"inspect-local") else verb.decode("ascii")
         result = self.request(event, key, int(version), int(index), data)
         pane = self.panes.get(self.thread)
         state = (pane.phase, pane.token, pane.seconds, pane.count, pane.version,
@@ -435,7 +424,12 @@ class Transport:
         fields = (result, *state, len(text), len(preview), len(live), len(offer), seconds, files)
         response = " ".join(map(str, fields)) + "\n"
         extra = b""
-        if verb == b"inspect-row" and result == "editing" and files:
+        if verb == b"inspect-local" and result == "editing" and files:
+            extra = pane.queue[pane.selected].selection
+            if not re.fullmatch(wire.HASH, extra):
+                raise ValueError("Invalid queue selection")
+        # Older renderers still request a framed metadata list.
+        elif verb == b"inspect-row" and result == "editing" and files:
             view = self.review_files(pane.queue[pane.selected])
             extra = len(view).to_bytes(4, "little") + view
         task.stdin.write(response.encode("ascii") + text + preview + live + offer + extra)
