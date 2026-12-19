@@ -172,7 +172,7 @@ pub(super) async fn discover(store: &Store, project: i64, repo: &str) -> Result<
 fn provenance(line: &str) -> Option<(&str, &str)> {
     let (commit, body) = line.split_once('\0')?;
     let (action, subject) = body.split_once('\0')?;
-    let (tag, message) = action.strip_prefix("pbraincode/")?.split_once(": ")?;
+    let (tag, message) = action.strip_prefix("boocode/")?.split_once(": ")?;
     (sha(commit) && tag.len() == 32 && !subject.is_empty() && subject == message)
         .then_some((commit, tag))
 }

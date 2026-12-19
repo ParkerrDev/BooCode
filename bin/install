@@ -4,10 +4,10 @@ cd "$(dirname "$0")/.."
 umask 077
 root="$HOME/.local"
 data="$root/share/omarchycode"
-for name in pbraincode pbraincode-remote pbraincode-desktop; do
+for name in boocode boocode-remote boocode-desktop; do
   path="$root/bin/$name"
   if [[ -e "$path" || -L "$path" ]]; then
-    [[ -L "$path" && "$(readlink "$path")" == "omarchycode${name#pbraincode}" ]] || {
+    [[ -L "$path" && "$(readlink "$path")" == "omarchycode${name#boocode}" ]] || {
       printf 'Existing command belongs to another installation. %s\n' "$path" >&2
       exit 1
     }
@@ -15,22 +15,22 @@ for name in pbraincode pbraincode-remote pbraincode-desktop; do
 done
 install -d -m700 "$data"
 cargo build --release --locked --workspace --exclude omarchycode-phone
-bin/build-pbrain "$root/bin/pbraincode-engine"
-if [[ ! -e "$root/bin/pbrain" && ! -L "$root/bin/pbrain" ]]; then
-  ln -s pbraincode-engine "$root/bin/pbrain"
+bin/build-actionshellengine "$root/bin/boocode-engine"
+if [[ ! -e "$root/bin/actionshellengine" && ! -L "$root/bin/actionshellengine" ]]; then
+  ln -s boocode-engine "$root/bin/actionshellengine"
 fi
 for name in omarchycode omarchycode-remote omarchycode-desktop; do
   install -Dm755 "target/release/$name" "$root/bin/.$name.new"
   mv "$root/bin/.$name.new" "$root/bin/$name"
-  link="$root/bin/pbraincode${name#omarchycode}"
+  link="$root/bin/boocode${name#omarchycode}"
   if [[ ! -L "$link" ]]; then ln -s "$name" "$link"; fi
 done
 integrations/build "$data/integrations"
 install -Dm644 assets/icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg"
 install -Dm644 assets/omarchycode.desktop "$root/share/applications/omarchycode.desktop"
 if [[ $(uname -s) == Linux ]]; then
-  install -Dm644 omarchy/pbraincode-upstream.service "$root/share/systemd/user/pbraincode-upstream.service"
-  unit=pbraincode-alerts.service
+  install -Dm644 omarchy/boocode-upstream.service "$root/share/systemd/user/boocode-upstream.service"
+  unit=boocode-alerts.service
   install -Dm644 "omarchy/$unit" "$root/share/systemd/user/$unit"
   if command -v systemctl >/dev/null && systemctl --user is-active --quiet "$unit" &&
       [[ $(systemctl --user show "$unit" -p FragmentPath --value) == "$root/share/systemd/user/$unit" ]]; then

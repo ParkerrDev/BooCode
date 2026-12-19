@@ -53,7 +53,7 @@ const workspace = mkdtempSync(join(tmpdir(),'collector-check-'))
 try {
   const profiles = files.map(file=>({name:file.slice(0,-5),command:'cat',usage_file:join(root,file)}))
   writeFileSync(join(workspace,'providers.json'),JSON.stringify(profiles))
-  const reports = snapshot({HOME:workspace,PBRAINCODE_HOME:workspace,OMARCHYCODE_HOME:workspace})
+  const reports = snapshot({HOME:workspace,BOOCODE_HOME:workspace,OMARCHYCODE_HOME:workspace})
   let windows=0
   for (const [index,profile] of profiles.entries()) {
     const file = profile.usage_file

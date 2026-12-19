@@ -40,7 +40,7 @@ async fn hello(
 ) -> Result<Json<Hello>, StatusCode> {
     blocking(&s, move |store| {
         Ok::<_, anyhow::Error>(Hello {
-            alert_receipts: headers.contains_key("x-pbraincode-alerts").then_some(1),
+            alert_receipts: headers.contains_key("x-boocode-alerts").then_some(1),
             id: identity(&store)?,
             settings: store.settings()?,
         })
@@ -230,7 +230,7 @@ impl Peer {
             .request(
                 self.client
                     .get(self.origin.join(SYNC)?)
-                    .header("x-pbraincode-alerts", "1"),
+                    .header("x-boocode-alerts", "1"),
                 4096,
             )
             .await?;

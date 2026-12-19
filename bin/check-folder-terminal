@@ -11,7 +11,7 @@ trap cleanup EXIT
 mkdir -p "$base/config/foot" "$base/state" "$base/home"
 opts=(HOME="$base/home" XDG_CONFIG_HOME="$base/config" XDG_CACHE_HOME="$base/cache"
       XDG_STATE_HOME="$base/xdg-state" XDG_DATA_HOME="$base/data"
-      PBRAINCODE_HOME="$base/state" OMARCHYCODE_HOME="$base/state")
+      BOOCODE_HOME="$base/state" OMARCHYCODE_HOME="$base/state")
 printf 'foot.desktop\n' >"$base/config/xdg-terminals.list"
 test "$(env "${opts[@]}" xdg-terminal-exec --print-id)" = foot.desktop
 cat >"$base/observe" <<'SH'
@@ -39,10 +39,10 @@ done
 desk=$(agent-ws new "oc-folder-$$")
 agent-ws run --desk "$desk" env "${opts[@]}" "$cli-desktop"
 for _ in {1..60}; do
-  if agent-ws windows "$desk" | grep -Ei 'omarchycode|pbraincode' >/dev/null; then break; fi
+  if agent-ws windows "$desk" | grep -Ei 'omarchycode|boocode' >/dev/null; then break; fi
   sleep .2
 done
-agent-ws windows "$desk" | grep -Ei '^(omarchycode|pbraincode)[[:space:]].*at 10,10 size 1580x980$' >/dev/null || {
+agent-ws windows "$desk" | grep -Ei '^(omarchycode|boocode)[[:space:]].*at 10,10 size 1580x980$' >/dev/null || {
   echo 'Expected the stock 1600x1000 agent desk' >&2
   exit 1
 }

@@ -42,17 +42,17 @@ the catalog. Sending or editing a prompt does.
 
 ## Command line
 
-Use `pbraincode messages THREAD` to find a message ID. The examples below
+Use `boocode messages THREAD` to find a message ID. The examples below
 use message 42 and thread 7. A branch prints the new thread ID. Resend
 prints the ID on standard error and streams the response on standard output.
 
 ```sh
-pbraincode branch 42
-pbraincode branch 42 "Try a smaller change"
-pbraincode resend 42
-pbraincode branches 7
-pbraincode undo 42
-pbraincode redo 42
+boocode branch 42
+boocode branch 42 "Try a smaller change"
+boocode resend 42
+boocode branches 7
+boocode undo 42
+boocode redo 42
 ```
 
 Pass the last thread ID as a second argument to `branches` to read the

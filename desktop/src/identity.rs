@@ -28,7 +28,7 @@ impl Studio {
         let dark = c.background.luminance() < 0.35;
         let symbol = match command.unwrap_or(name).to_ascii_lowercase().as_str() {
             "codex" | "openai" | "chatgpt" => artwork!("codex", dark),
-            "omarchycode" | "pbraincode" if name == "ChatGPT" => artwork!("codex", dark),
+            "omarchycode" | "boocode" if name == "ChatGPT" => artwork!("codex", dark),
             "claude" | "anthropic" => artwork!("claudeAgent", dark),
             "opencode" => artwork!("opencode", dark),
             "cursor" | "cursor-agent" | "grok-build" => artwork!("cursor", dark),
@@ -37,7 +37,7 @@ impl Studio {
             "openrouter" => artwork!("openrouter", dark),
             "pi" => artwork!("pi", dark),
             "muse" => artwork!("muse", dark),
-            "bs" | "brainshell" | "pbrainshell" => return Icon::Terminal.draw(size, c.text),
+            "bs" | "actionshell" => return Icon::Terminal.draw(size, c.text),
             _ => return monogram(name, size, c),
         };
         icon(symbol, size).color(c.text)

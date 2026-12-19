@@ -134,7 +134,7 @@ def branch_history(cli):
 
 def open_invitation(link):
     simulator('open-url', link.decode().strip())
-    first = wait_for('Open in “pBrainCode”[?]|id=pair ')
+    first = wait_for('Open in “BooCode”[?]|id=pair ')
     if 'Open in' in first.group(0):
         button = wait_for(r'^(@e\d+) button "Open" ')
         simulator('tap', button.group(1))
@@ -267,7 +267,7 @@ def exercise(cli, key):
 
 with tempfile.TemporaryDirectory() as folder:
     state = Path(folder)
-    env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder)
+    env = dict(os.environ, BOOCODE_HOME=folder, OMARCHYCODE_HOME=folder)
     observed = state / 'observed.json'
     observed.write_text(json.dumps({'limits':[{'label':'Weekly','percent':.35}],
                                     'resetCredits':{'available':2}}))

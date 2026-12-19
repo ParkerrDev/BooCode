@@ -219,7 +219,7 @@ impl Studio {
             },
             Panel::Models => ("Artificial Analysis", self.models()),
             Panel::Help => ("Keyboard shortcuts", self.help()),
-            Panel::Quit => ("Close pBrainCode?", self.quit_view()),
+            Panel::Quit => ("Close BooCode?", self.quit_view()),
             Panel::Discard => ("Close without saving?", self.quit_view()),
             Panel::Settings => return self.settings_view(width),
             Panel::Navigation => ("Projects", self.projects()),

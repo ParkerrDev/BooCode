@@ -3,8 +3,8 @@
 set -euo pipefail
 dest=$1
 shift
-revision=7f7e2027b2916fa15fdc3aa10f433dbfba9fa474
-stage=${CARGO_TARGET_DIR:-target}/pbrain-package/${1:-native}
+revision=545e339d10964d186215d245ac8373241d77b85d
+stage=${CARGO_TARGET_DIR:-target}/actionshellengine-package/${1:-native}
 export CARGO_NET_GIT_FETCH_WITH_CLI=true
 args=()
 if [[ $# != 0 ]]; then
@@ -14,12 +14,12 @@ if [[ $# != 0 ]]; then
   fi
 fi
 cargo install --locked --root "$stage" --target-dir "$stage/build" \
-  --git https://github.com/ParkerrDev/pbrain.git --rev "$revision" "${args[@]}" pbrain
+  --git https://github.com/ParkerrDev/ActionShellEngine.git --rev "$revision" "${args[@]}" actionshellengine
 if [[ $# == 0 || $(uname -s) == Darwin ]]; then
-  "$stage/bin/pbrain" protocol >/dev/null
+  "$stage/bin/actionshellengine" protocol >/dev/null
 fi
 mkdir -p "$(dirname "$dest")"
 tmp=$(mktemp "$dest.XXXXXXXX")
 trap 'rm -f "$tmp"' EXIT
-install -m755 "$stage/bin/pbrain" "$tmp"
+install -m755 "$stage/bin/actionshellengine" "$tmp"
 mv -f "$tmp" "$dest"

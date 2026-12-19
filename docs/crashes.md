@@ -21,28 +21,28 @@ For a crash on another platform or a program the watcher missed, supply the
 real PID, program and signal. For example, in a disposable workspace:
 
 ```sh
-export PBRAINCODE_HOME="$(mktemp -d)"
-id=$(pbraincode inbox capture 412 example SIGSEGV)
-pbraincode inbox show "$id"
-pbraincode inbox draft "$id"
-pbraincode inbox open "$id"
+export BOOCODE_HOME="$(mktemp -d)"
+id=$(boocode inbox capture 412 example SIGSEGV)
+boocode inbox show "$id"
+boocode inbox draft "$id"
+boocode inbox open "$id"
 ```
 
-Use `pbraincode inbox list` for the 100 most recent unresolved reports.
+Use `boocode inbox list` for the 100 most recent unresolved reports.
 Add `--all` to include published and dismissed reports. Dismiss with
-`pbraincode inbox dismiss ID COUNT` using the occurrence count you reviewed.
+`boocode inbox dismiss ID COUNT` using the occurrence count you reviewed.
 A later occurrence invalidates an old decision. Occurrences count arrivals
 at the inbox. A repeat after closing a report starts a new record.
 
 A diagnosis can queue a suspected bug without a crash. For instance,
-`pbraincode inbox suggest omarchy omarchy-menu` or
-`pbraincode inbox suggest pbraincode desktop` prints the local report ID.
+`boocode inbox suggest omarchy omarchy-menu` or
+`boocode inbox suggest boocode desktop` prints the local report ID.
 The source is a triage hint. A crash in a packaged program alone does
 not establish an Omarchy bug. Verify the responsible code or configuration.
 
 The inbox stores a filtered executable basename, signal, PID and times
 or a short failure category and local thread reference. It excludes core
-data, arguments, transcripts, paths and raw stderr. pBrainCode records
+data, arguments, transcripts, paths and raw stderr. BooCode records
 failed turns, failed or denied tool calls and failures of integrated commands
 it waits for. A panic in the desktop, CLI or gateway leaves a marker for
 the next workspace open when the state directory is writable. Streaming
@@ -52,7 +52,7 @@ catalog and sync rules.
 
 ## Review a GitHub issue
 
-1. Select **Omarchy** or **pBrainCode** only after confirming responsibility.
+1. Select **Omarchy** or **BooCode** only after confirming responsibility.
    Include reproduction steps, the expected behavior and evidence. For
    Omarchy include the relevant hardware and minimal redacted diagnostics.
 2. **Search and preview** checks GitHub authentication and searches open
@@ -61,11 +61,11 @@ catalog and sync rules.
    Check other terms manually if necessary. An exact title match in the
    results blocks submission.
 3. Check the account, repository, title and complete body. The template
-   includes OS, architecture, pBrainCode version, local Omarchy version
+   includes OS, architecture, BooCode version, local Omarchy version
    when available and a short symptom summary. Check any text you added
    for secrets and private detail. **Back to edit** discards the preview.
 4. **Approve and publish** submits that preview once to
-   `omacom/omarchy` or `ParkerrDev/pBrainCode`. It creates an issue only.
+   `omacom/omarchy` or `ParkerrDev/BooCode`. It creates an issue only.
    Code publication, patch approval and merging are separate operations.
    A changed GitHub account or report blocks the write. For an unconfirmed
    or interrupted submission check the repository first. There is no

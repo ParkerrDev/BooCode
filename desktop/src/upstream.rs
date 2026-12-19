@@ -90,12 +90,10 @@ impl Studio {
         );
         if self.upstream.items.is_empty() {
             return list.child(
-                text(
-                    "No reviews on this device. Run pbraincode upstream watch on your review host.",
-                )
-                .font(BODY)
-                .color(c.muted)
-                .wrap(),
+                text("No reviews on this device. Run boocode upstream watch on your review host.")
+                    .font(BODY)
+                    .color(c.muted)
+                    .wrap(),
             );
         }
         for item in &self.upstream.items {
@@ -210,7 +208,7 @@ impl Studio {
     fn review_decision(&self, item: &Review, body: El) -> El {
         let c = self.data.colors;
         if item.state == "ready" {
-            return body.child(text("Authorize one agent to implement this change in an isolated copy, run local CI and push to ParkerrDev/pBrainCode on master.").font(BODY).color(c.text).wrap())
+            return body.child(text("Authorize one agent to implement this change in an isolated copy, run local CI and push to ParkerrDev/BooCode on master.").font(BODY).color(c.text).wrap())
                 .child(row().gap(10.).flex_wrap()
                     .child(self.review_button("review-skip","Decline",Action::Decide(item.id,false)))
                     .child(primary("review-port","Approve port and push",c,app(Action::Decide(item.id,true)))));

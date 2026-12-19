@@ -182,7 +182,7 @@ async fn permission(req: &Request, what: &str, emit: &mut impl FnMut(Output<'_>)
     };
     emit(Output::Permission(Some(&request)));
     emit(Output::Progress(&format!(
-        "Permission requested · {what}\nReview with pbraincode permission {}",
+        "Permission requested · {what}\nReview with boocode permission {}",
         req.thread
     )));
     let result = watch.wait_for_decision(&request.ticket).await;

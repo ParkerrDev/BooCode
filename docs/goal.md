@@ -1,12 +1,12 @@
-# Finish pBrainCode
+# Finish BooCode
 
-OmarchyCode was renamed to pBrainCode. The original scope below, all
+OmarchyCode was renamed to BooCode. The original scope below, all
 compatibility requirements and the checks in [progress](progress.md)
-remain active. Include the consent-based pbrain and pbrainshell integration
+remain active. Include the consent-based actionshellengine and actionshell integration
 checks recorded there. Paste this into a new goal in the same checkout.
 
 ```text
-/goal Finish pBrainCode on master against every requirement in docs/goal.md. Audit the current build, then implement, install, measure and verify the remaining work. Keep docs/progress.md current so another session can resume. Work through independent tasks when blocked. Claim 100% only when every requirement has reproducible evidence and no unresolved gaps remain.
+/goal Finish BooCode on master against every requirement in docs/goal.md. Audit the current build, then implement, install, measure and verify the remaining work. Keep docs/progress.md current so another session can resume. Work through independent tasks when blocked. Claim 100% only when every requirement has reproducible evidence and no unresolved gaps remain.
 ```
 
 ## Establish the baseline
@@ -69,7 +69,7 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   necessary platform bindings, packaging, extension glue and proof files outside
   Rust. Inventory and justify those boundaries. A launcher or shell wrapper
   around another product leaves its replacement open.
-  Ship pBrain and pBrainCode as one product. Test with pBrainShell absent.
+  Ship Action Shell Engine and BooCode as one product. Test with ActionShell absent.
 
 ### B. Design the workspace
 
@@ -117,7 +117,7 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   an actual provider run. Handle offline and rate-limited requests.
   Inspect the public website for missing metric provenance. Distinguish
   the website's current label from the version attached to a score.
-- **C5.** Exercise Brainshell from setup through a live task, tool use, progress,
+- **C5.** Exercise ActionShell from setup through a live task, tool use, progress,
   cancellation, recovery and result delivery. Verify Elevate MCP's allowed,
   denied and cancelled paths through its existing privilege boundary.
 
@@ -128,8 +128,8 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   Super+Ctrl+Shift+A and the default bug diagnosis action open OmarchyCode.
   Show a reviewable diagnosis draft before sharing logs. Preserve other bindings
   and provide a tested undo path. Leave system-managed Omarchy files untouched.
-  - **D1-inbox.** Accept application crashes, pBrainCode failures and tool
-    failures into pBrainCode. Allow a user to start a scoped repair. Draft
+  - **D1-inbox.** Accept application crashes, BooCode failures and tool
+    failures into BooCode. Allow a user to start a scoped repair. Draft
     issues for diagnosed Omarchy bugs and require review and explicit approval
     before publication. Check privacy, repeated crashes and ambiguous delivery.
 - **D2.** Deliver a signed, installed Rune client on Parker's physical iPhone.

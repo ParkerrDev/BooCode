@@ -18,12 +18,12 @@ existing provider picker with shared files. Use the CLI for more options.
 ## CLI
 
 ```sh
-pbraincode delegate 12 Reviewer --background --task-only --worktree review/cache "Review the cache"
-pbraincode children 12
-pbraincode permission 13
-pbraincode deny 13 TICKET
-pbraincode stop 13 TURN
-pbraincode collect 12 14
+boocode delegate 12 Reviewer --background --task-only --worktree review/cache "Review the cache"
+boocode children 12
+boocode permission 13
+boocode deny 13 TICKET
+boocode stop 13 TURN
+boocode collect 12 14
 ```
 
 Substitute actual parent, child, turn and ticket IDs. A running agent can
@@ -58,7 +58,7 @@ prioritizes coding, retained context and working from multiple devices.
 | --- | --- | --- |
 | H1 | Parallel children, per-child provider and account, checkout and context selection, approval, stop and collection | Explicit per-child model, tool scope, cost and time budgets, reconnect after host failure |
 | H2 | Searchable transcripts, recent context, editing and restored drafts | Safe retry and turn undo, long-session compression with citations and resumed state |
-| H3 | Explicit pbrain skill and memory operations, staged imports and locally verified reusable actions | Reviewable skill proposals, curation and cross-provider discovery with conflicts and opt-outs |
+| H3 | Explicit actionshellengine skill and memory operations, staged imports and locally verified reusable actions | Reviewable skill proposals, curation and cross-provider discovery with conflicts and opt-outs |
 | H4 | Local composer commands, model selection and usage meters | Command completion, per-project behavior profiles and historical usage insights |
 | H5 | User service for workflow alerts | User-created recurring jobs, missed-run policy, delivery to the right thread and pause or revoke |
 | H6 | Paired remote gateway with CLI and phone clients | Opt-in messaging adapters, scoped identities, replies, intervention and revocation |

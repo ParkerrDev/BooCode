@@ -79,7 +79,11 @@ impl Brain {
             ("export", [name, n, scope]) => {
                 Self::Export((*name).into(), revision(n)?, (*scope).into())
             }
-            _ => return Err(invalid("Invalid pbrain command. Run pbraincode help")),
+            _ => {
+                return Err(invalid(
+                    "Invalid actionshellengine command. Run boocode help",
+                ));
+            }
         };
         Ok(action)
     }
@@ -130,7 +134,7 @@ impl Brain {
     }
 }
 
-const HELP: &str = "pbrain · Local project only\nUse /brain actions, history, stats, skills or memory.\n/brain observe lines a.txt shares the latest verified count.\n/brain run count lines in a.txt reads a project file without a model.\n/brain explain count lines in a.txt reviews the choice.\n/brain undo N reverts the learned record only.\nEnd each request with --consent. No automatic fallback.";
+const HELP: &str = "actionshellengine · Local project only\nUse /brain actions, history, stats, skills or memory.\n/brain observe lines a.txt shares the latest verified count.\n/brain run count lines in a.txt reads a project file without a model.\n/brain explain count lines in a.txt reviews the choice.\n/brain undo N reverts the learned record only.\nEnd each request with --consent. No automatic fallback.";
 
 impl Store {
     /// Intercept local composer commands only. Never interpret messages received from a provider.
@@ -164,10 +168,12 @@ impl Store {
                     Ok(report(&action, &data))
                 });
                 result.unwrap_or_else(|e| {
-                    format!("pbrain · {e}\nReview /brain history --consent. No provider fallback.")
+                    format!("actionshellengine · {e}\nReview /brain history --consent. No provider fallback.")
                 })
             }
-            _ => "pbrain · Check /brain help and add --consent. Nothing was sent.".into(),
+            _ => {
+                "actionshellengine · Check /brain help and add --consent. Nothing was sent.".into()
+            }
         })
     }
 }
@@ -216,7 +222,7 @@ fn report(action: &Brain, data: &Value) -> String {
         .take(4096)
         .collect();
     format!(
-        "pbrain · {}\n{summary}\nReview with /brain history --consent",
+        "actionshellengine · {}\n{summary}\nReview with /brain history --consent",
         action.op()
     )
 }

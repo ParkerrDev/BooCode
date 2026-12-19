@@ -8,7 +8,7 @@ impl Profile {
                 self.command.as_str(),
                 "codex" | "claude" | "opencode" | "bs"
             ),
-            "Model overrides require a Codex, Claude, Brainshell or OpenCode profile",
+            "Model overrides require a Codex, Claude, ActionShell or OpenCode profile",
         )?;
         check(
             model.len() <= 192
@@ -24,7 +24,7 @@ impl Profile {
                 model
                     .split_once('/')
                     .is_some_and(|(provider, name)| !provider.is_empty() && !name.is_empty()),
-                "Use provider/model for OpenCode or Brainshell",
+                "Use provider/model for OpenCode or ActionShell",
             )?;
         }
         check(

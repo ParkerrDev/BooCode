@@ -13,14 +13,14 @@ subprocess.run(['shasum','-a','256','-c','SHA256SUMS'], check=True)
 
 
 def exercise(home):
-    os.environ.pop('PBRAINCODE_HOME', None)
+    os.environ.pop('BOOCODE_HOME', None)
     os.environ.update(HOME=str(home), OMARCHYCODE_HOME=str(home/'workspace'), TMPDIR='/tmp')
     assert Path.home().resolve() == home.resolve()
     installer = runpy.run_path(str(root/'apple-install'))
     assert installer['HOME'] == home
     command = home/'.local/bin/omarchycode'
-    new_command = command.with_name('pbraincode')
-    app = home/'Applications/pBrainCode.app'
+    new_command = command.with_name('boocode')
+    app = home/'Applications/BooCode.app'
     legacy = app.with_name('OmarchyCode.app')
     versions = home/'Library/Application Support/OmarchyCode/Backups'
     cli = installer['run']

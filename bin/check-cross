@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 if __file__!='/test.py':
-    binaries={'pbraincode':sys.argv[1],'bs':shutil.which('bs'),'pbrain':shutil.which('pbrain')}
+    binaries={'boocode':sys.argv[1],'bs':shutil.which('bs'),'actionshellengine':shutil.which('actionshellengine')}
     files=[]
     for name,source in binaries.items():
         files.extend(['--ro-bind',str(Path(source).resolve(strict=True)),'/local/'+name])
@@ -17,7 +17,7 @@ if __file__!='/test.py':
         '--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib','/lib64',
         '--proc','/proc','--tmpfs','/tmp','--dir','/test','--dir','/project','--chdir','/project',
         '--clearenv','--setenv','PATH','/local:/usr/bin','--setenv','HOME','/test',
-        '--setenv','PBRAIN_HOME','/test/knowledge',*files,'--ro-bind',str(Path(__file__).resolve()),'/test.py',
+        '--setenv','ACTIONSHELLENGINE_HOME','/test/knowledge',*files,'--ro-bind',str(Path(__file__).resolve()),'/test.py',
         '/usr/bin/python3','-u','/test.py'
     ])
 
@@ -29,7 +29,7 @@ def call(*args):
 
 
 def host(*args):
-    return call('pbraincode',*args)
+    return call('boocode',*args)
 
 
 def shared(op,*args):
@@ -60,7 +60,7 @@ for name,size in [('c.txt',4),('d.txt',7),('c.txt',5)]:
 print('PASS: shell reused the host action on two unseen paths and a changed file')
 for name in ['a.txt','b.txt']:
     words=len(Path(name).read_text().split())
-    call('bs','pbrain','observe','words',name,str(words),'--consent')
+    call('bs','actionshellengine','observe','words',name,str(words),'--consent')
 for name in ['d.txt','c.txt']:
     answer=shared('run','count words in '+name)
     assert answer['inference']==answer['tokens']==0 and int(answer['text'])==len(Path(name).read_text().split())

@@ -46,7 +46,7 @@ fn invite(store: &Store, args: &[OsString]) -> Result<()> {
     };
     link.validate(true)?;
     let raw = format!(
-        "pbraincode://pair#1~{}~{}~{}~{}~{}",
+        "boocode://pair#1~{}~{}~{}~{}~{}",
         link.scope.name(),
         link.workspace,
         link.secret,

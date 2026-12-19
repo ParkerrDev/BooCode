@@ -1,0 +1,14 @@
+[Unit]
+Description=BooCode GitHub Actions failure alerts
+ConditionFileIsExecutable=%h/.local/bin/boocode
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/boocode alerts watch
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

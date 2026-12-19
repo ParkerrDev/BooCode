@@ -179,7 +179,7 @@ def routing():
     other=cli('new',1,'Echo')
     cli('send',agent,'first commit',raw=True)
     committed=git('rev-parse','HEAD')
-    assert 'pbraincode/' in git('reflog','-1','--format=%gs')
+    assert 'boocode/' in git('reflog','-1','--format=%gs')
     alert('link',reviewer,repo,'pr:17')
     alert('link',other,repo,'pr:17',fail=True)
     alert('link',other,repo,'pr:18')

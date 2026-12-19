@@ -14,7 +14,7 @@ items = [('pull', 15293), ('issues', 15316)]
 
 
 def measure(folder):
-    env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder)
+    env = dict(os.environ, BOOCODE_HOME=folder, OMARCHYCODE_HOME=folder)
 
     def run(*args):
         return subprocess.check_output([app, *args], env=env, cwd=folder, timeout=35)

@@ -18,7 +18,7 @@ impl Studio {
             .px(6.)
             .child(brand(20., c.accent))
             .child(
-                text("pBrainCode")
+                text("BooCode")
                     .font(TextStyle::new(15., 610.))
                     .color(c.text),
             )

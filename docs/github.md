@@ -1,4 +1,4 @@
-# GitHub in pBrainCode
+# GitHub in BooCode
 
 Open **GitHub** beside Changes or press Ctrl+J (Cmd+J on Mac). Select a
 working folder first if a project contains several repositories. The
@@ -49,11 +49,11 @@ If GitHub confirmed creation but the link failed, link the URL manually.
 In the terminal, run `/github links`. CLI examples for thread 12 follow.
 
 ```sh
-pbraincode github link 12 https://github.com/OWNER/REPO/pull/17
-pbraincode github link 12 https://github.com/OWNER/REPO/issues/42
-pbraincode github links 12
-pbraincode github linked 12 https://github.com/OWNER/REPO/pull/17
-pbraincode github unlink 12 https://github.com/OWNER/REPO/issues/42
+boocode github link 12 https://github.com/OWNER/REPO/pull/17
+boocode github link 12 https://github.com/OWNER/REPO/issues/42
+boocode github links 12
+boocode github linked 12 https://github.com/OWNER/REPO/pull/17
+boocode github unlink 12 https://github.com/OWNER/REPO/issues/42
 ```
 
 ## Terminal
@@ -64,17 +64,17 @@ The composer intercepts these read-only commands locally. Invalid queries
 also stay local. Use the CLI to get JSON or specify an exact root.
 
 ```sh
-pbraincode github 1 pulls open
-pbraincode github 1 issues all 2
-pbraincode github 1 issue 42
-pbraincode github 1 pr 17 --folder "$PWD"
-pbraincode github 1 files 17
-pbraincode github 1 commits 17
-pbraincode github 1 reviews 17
-pbraincode github 1 inline 17
-pbraincode github 1 comments 17
-pbraincode github 1 checks 17
-pbraincode github 1 worktree OWNER/REPO 17 HEAD_SHA
+boocode github 1 pulls open
+boocode github 1 issues all 2
+boocode github 1 issue 42
+boocode github 1 pr 17 --folder "$PWD"
+boocode github 1 files 17
+boocode github 1 commits 17
+boocode github 1 reviews 17
+boocode github 1 inline 17
+boocode github 1 comments 17
+boocode github 1 checks 17
+boocode github 1 worktree OWNER/REPO 17 HEAD_SHA
 ```
 
 Replace the project, numbers, repository and full head hash. For a
@@ -92,7 +92,7 @@ also pass the SHA to GitHub. A lost response may mean the operation
 already succeeded. Inspect GitHub before trying again.
 
 The CLI accepts exactly one action as JSON on stdin through
-`pbraincode github PROJECT publish OWNER/REPO --confirm`. It sends no
+`boocode github PROJECT publish OWNER/REPO --confirm`. It sends no
 automatic retries. To link a new issue or PR to a specific thread, add
 `--thread ID` after `--confirm` and before any `--folder PATH`. Check the
 `linked` field on the returned receipt. These are example inputs. Replace HEAD_SHA with the

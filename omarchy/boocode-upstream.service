@@ -1,11 +1,11 @@
 [Unit]
-Description=pBrainCode upstream commit reviews
-ConditionFileIsExecutable=%h/.local/bin/pbraincode
+Description=BooCode upstream commit reviews
+ConditionFileIsExecutable=%h/.local/bin/boocode
 
 [Service]
 Type=exec
 Environment=PATH=%h/.cargo/bin:/usr/bin:/usr/share/omarchy/bin:%h/.local/bin
-ExecStart=%h/.local/bin/pbraincode upstream watch
+ExecStart=%h/.local/bin/boocode upstream watch
 NoNewPrivileges=yes
 UMask=0077
 Restart=on-failure

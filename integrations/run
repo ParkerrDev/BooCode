@@ -20,7 +20,7 @@ case "$name" in
     printf '%s\n' 'sync      status | apply' 'lazy      --name SERVER -- COMMAND ...' \
       'browser   install BROWSER | snapshot | click LINK_ID | up | down | top | bottom | mcp' \
       'workspace help' 'shared    install | uninstall' 'chat      ask | turn | CHATGPT-AGENT-ARGS' \
-      'elevate   mcp | doctor | help' 'openair   mcp | status | devices' 'brainshell --help' ;;
+      'elevate   mcp | doctor | help' 'openair   mcp | status | devices' 'actionshell --help' ;;
   sync)
     if [ -x "$here/bin/mcp-lazy" ]; then export OMARCHYCODE_LAZY="$here/bin/mcp-lazy"; fi
     case "${1:-status}" in
@@ -55,6 +55,6 @@ case "$name" in
       status|devices) external openair "${1:-status}" ;;
       *) fail 'choose openair mcp, status or devices' ;;
     esac ;;
-  brainshell) external brainshell "$@" ;;
+  actionshell) external actionshell "$@" ;;
   *) fail 'unknown integration. Run omarchycode tool list' ;;
 esac

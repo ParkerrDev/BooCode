@@ -27,7 +27,7 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
         }
         [op] if op == "open" => {
             return Err(Command::new(sibling("omarchycode-desktop")?)
-                .env("PBRAINCODE_UPSTREAM", "1")
+                .env("BOOCODE_UPSTREAM", "1")
                 .exec())
             .context("Could not open upstream reviews");
         }
@@ -75,7 +75,7 @@ fn watch(store: &Store) -> Result<()> {
 fn notify(message: &str) {
     if let Ok(app) = std::env::current_exe() {
         let _status = Command::new("omarchy-notification-send")
-            .args(["--app-name", "pBrainCode", "pBrainCode", message, "--exec"])
+            .args(["--app-name", "BooCode", "BooCode", message, "--exec"])
             .arg(app)
             .args(["upstream", "open"])
             .status();

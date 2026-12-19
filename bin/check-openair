@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as directory:
     home = Path(directory)
     env = dict(os.environ, HOME=directory)
     for key in list(env):
-        if key.startswith(('XDG_', 'OMARCHYCODE_', 'PBRAINCODE_')):
+        if key.startswith(('XDG_', 'OMARCHYCODE_', 'BOOCODE_')):
             del env[key]
     (home / '.local/bin').mkdir(parents=True)
     (home / '.local/bin/omarchycode').symlink_to(cli)

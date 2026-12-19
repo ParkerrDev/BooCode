@@ -480,7 +480,7 @@ impl Desk {
             && self.picker.is_none()
         {
             &permission_hint(request, w).unwrap_or_else(|| {
-                " Alt+N deny   Review the full request with pbraincode permission THREAD".into()
+                " Alt+N deny   Review the full request with boocode permission THREAD".into()
             })
         } else if !self.notice.is_empty() {
             &self.notice

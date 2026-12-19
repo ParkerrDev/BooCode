@@ -1,6 +1,6 @@
 {
-  "schemaVersion":1, "id":"parkerrdev.omarchycode", "name":"pBrainCode",
+  "schemaVersion":1, "id":"parkerrdev.omarchycode", "name":"BooCode",
   "version":"0.1.0", "author":"ParkerrDev", "description":"View usage and resets for enabled agents.",
   "kinds":["bar-widget"], "entryPoints":{"barWidget":"BarWidget.qml"},
-  "barWidget":{"displayName":"pBrainCode","description":"View agent usage and open pBrainCode.","category":"AI","allowMultiple":false,"defaultSection":"right"}
+  "barWidget":{"displayName":"BooCode","description":"View agent usage and open BooCode.","category":"AI","allowMultiple":false,"defaultSection":"right"}
 }

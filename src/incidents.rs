@@ -122,17 +122,17 @@ impl Store {
         let name = label(file);
         let source = if matches!(
             file,
-            "pbraincode"
+            "boocode"
                 | "omarchycode"
                 | "omarchycode-desktop"
-                | "pbraincode-desktop"
+                | "boocode-desktop"
                 | "omarchycode-remote"
-                | "pbraincode-remote"
+                | "boocode-remote"
                 | "omarchycode-browser"
                 | "omarchycode-chat"
                 | "mcp-lazy"
         ) {
-            "pBrainCode"
+            "BooCode"
         } else if executable.starts_with("/usr/bin/omarchy-")
             || executable.starts_with("/usr/share/omarchy/")
         {
@@ -161,7 +161,7 @@ impl Store {
         )?;
         let source = match destination {
             Destination::Omarchy => "Omarchy",
-            Destination::Code => "pBrainCode",
+            Destination::Code => "BooCode",
         };
         self.write(|db| record(db, source, &label(component), "Suspected bug", (None, None)))
     }
@@ -178,7 +178,7 @@ impl Store {
         self.write(|db| {
             record(
                 db,
-                "pBrainCode",
+                "BooCode",
                 &label(component),
                 &label(symptom),
                 (None, thread),
@@ -278,7 +278,7 @@ pub fn watch_panics(component: &'static str) {
 }
 
 fn home() -> Option<std::path::PathBuf> {
-    std::env::var_os("PBRAINCODE_HOME")
+    std::env::var_os("BOOCODE_HOME")
         .or_else(|| std::env::var_os("OMARCHYCODE_HOME"))
         .map(Into::into)
         .or_else(|| {

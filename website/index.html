@@ -8,11 +8,11 @@
   <meta name="theme-color" content="#000000">
   <meta property="og:title" content="BooCode · Code with agents. Repeat what works.">
   <meta property="og:description" content="A coding workspace for Omarchy, Mac and iPhone. Teach an Action to one agent and reuse it across your project.">
-  <meta property="og:image" content="https://pbraincode.netlify.app/images/boocode.png">
+  <meta property="og:image" content="https://boocode.netlify.app/images/boocode.png">
   <meta property="og:image:alt" content="BooCode and Boo, a green lilac-crowned Amazon against black">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:url" content="https://pbraincode.netlify.app/">
+  <meta property="og:url" content="https://boocode.netlify.app/">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="images/icon.svg">
@@ -138,7 +138,7 @@
         </div>
       </div>
       <div class="learn-foot">
-        <span id="loop-caption" aria-live="polite">When the script changes, pBrain tests it against the original.</span>
+        <span id="loop-caption" aria-live="polite">When the script changes, Action Shell Engine tests it against the original.</span>
         <a href="docs.html#example" class="text-link">Try the example <svg class="icon" aria-hidden="true"><use href="icons.svg#diagonal"/></svg></a>
       </div>
       <div class="name-studio" data-switch>
@@ -258,7 +258,7 @@
             <span><img src="images/providers/claudeAgent.svg" width="26" height="26" alt="">Claude Code</span>
             <span><img src="images/providers/opencode.svg" width="26" height="26" alt="">OpenCode</span>
             <span><img src="images/providers/codex.svg" width="26" height="26" alt="">ChatGPT</span>
-            <span><svg class="icon" aria-hidden="true"><use href="icons.svg#terminal"/></svg>pBrainShell</span>
+            <span><svg class="icon" aria-hidden="true"><use href="icons.svg#terminal"/></svg>ActionShell</span>
           </div>
           <h3>Connect another command-line agent</h3>
           <div class="marks">
@@ -317,7 +317,7 @@
           </div>
           <p class="caption" id="route-caption">The selector sees the request and a few command names. Here, 2 runs the tests locally. A reply of 0 hands the job to the agent.</p>
         </div>
-        <div class="scope">Optional pBrainShell selector · <a href="#replay" data-chart="selector">See the BooCode test</a></div>
+        <div class="scope">Optional ActionShell selector · <a href="#replay" data-chart="selector">See the BooCode test</a></div>
       </div>
     </section>
 
@@ -325,7 +325,7 @@
       <div>
         <div class="eyebrow">Context window</div>
         <h2>1,000 more Actions.<br><em>Zero extra tokens.</em></h2>
-        <p>In our pBrainShell test, the agent’s opening prompt stayed at 704 tokens. All 15 selector prompts stayed identical.</p>
+        <p>In our ActionShell test, the agent’s opening prompt stayed at 704 tokens. All 15 selector prompts stayed identical.</p>
       </div>
       <div class="window-test" data-switch>
         <div class="switch" role="group" aria-label="Learned Actions in the test"><button aria-pressed="false" aria-controls="empty">0 Actions</button><button aria-pressed="true" aria-controls="full">1,000 Actions</button></div>
@@ -475,7 +475,7 @@
         <span>Panes and terminal <strong>Herdr</strong></span>
         <span>Self-written skills <strong>Hermes Agent</strong></span>
         <span>Provider range <strong>OpenCode</strong></span>
-        <span>Shared Actions <strong>pBrain</strong></span>
+        <span>Shared Actions <strong>Action Shell Engine</strong></span>
       </div>
     </section>
     <div class="bench" id="benchmarks">
@@ -499,7 +499,7 @@
           <div class="rival"><h3><a href="#harness" data-chart="archive">hax<svg class="icon" aria-hidden="true"><use href="icons.svg#down"/></svg></a><small>Coding agent</small></h3>
             <div class="score"><b>72%</b>fewer tokens</div><div class="score"><b>1.5×</b>faster suite</div><div class="score lost"><b>2.8×</b>the memory of hax</div></div>
         </div>
-        <p class="scope">OpenCode, Pi, minion and hax ran against the optional pBrainShell agent with the same local model. The hax run used less memory. <a href="measurements.json" download>Download all trials</a></p>
+        <p class="scope">OpenCode, Pi, minion and hax ran against the optional ActionShell agent with the same local model. The hax run used less memory. <a href="measurements.json" download>Download all trials</a></p>
       </section>
       <section class="wrap chapter versus" id="versus">
         <div class="eyebrow">Four agents, one laptop</div><h2>BooCode, Hermes Agent, <em>OpenCode and T3 Code.</em></h2>
@@ -546,7 +546,7 @@
       </section>
       <section class="wrap chapter outcomes" id="replay" data-switch>
         <div class="eyebrow">Action benchmarks</div><h2>419 tasks skipped <em>the model.</em></h2>
-        <p>All 419 local replays passed. Across 720 file requests, pBrain used <strong>46% fewer tokens</strong> than Qwen alone. The slowest 5% of requests took longer.</p>
+        <p>All 419 local replays passed. Across 720 file requests, Action Shell Engine used <strong>46% fewer tokens</strong> than Qwen alone. The slowest 5% of requests took longer.</p>
         <div class="switch" role="group" aria-label="Action benchmark">
           <button aria-controls="quality" aria-pressed="true">Outcomes</button>
           <button aria-controls="latency" aria-pressed="false">Latency</button>
@@ -560,21 +560,21 @@
           <div class="plots">
             <div class="plot">
               <h3>Model calls</h3>
-              <div class="series"><span>pBrain + Qwen</span><b>301</b><progress aria-label="pBrain + Qwen, Model calls" max="720.0" value="301.0"></progress></div>
+              <div class="series"><span>Action Shell Engine + Qwen</span><b>301</b><progress aria-label="Action Shell Engine + Qwen, Model calls" max="720.0" value="301.0"></progress></div>
               <div class="series"><span>Qwen alone</span><b>720</b><progress aria-label="Qwen alone, Model calls" max="720.0" value="720.0"></progress></div>
               <div class="series"><span>With memory</span><b>720</b><progress aria-label="With memory, Model calls" max="720.0" value="720.0"></progress></div>
               <div class="series"><span>Memory + skill</span><b>720</b><progress aria-label="Memory + skill, Model calls" max="720.0" value="720.0"></progress></div>
             </div>
             <div class="plot">
               <h3>Total tokens</h3>
-              <div class="series"><span>pBrain + Qwen</span><b>31,854</b><progress aria-label="pBrain + Qwen, Total tokens" max="77028.0" value="31854.0"></progress></div>
+              <div class="series"><span>Action Shell Engine + Qwen</span><b>31,854</b><progress aria-label="Action Shell Engine + Qwen, Total tokens" max="77028.0" value="31854.0"></progress></div>
               <div class="series"><span>Qwen alone</span><b>58,914</b><progress aria-label="Qwen alone, Total tokens" max="77028.0" value="58914.0"></progress></div>
               <div class="series"><span>With memory</span><b>67,869</b><progress aria-label="With memory, Total tokens" max="77028.0" value="67869.0"></progress></div>
               <div class="series"><span>Memory + skill</span><b>77,028</b><progress aria-label="Memory + skill, Total tokens" max="77028.0" value="77028.0"></progress></div>
             </div>
             <div class="plot">
               <h3>Verified outcomes</h3>
-              <div class="series"><span>pBrain + Qwen</span><b>443 / 720</b><progress aria-label="pBrain + Qwen, Verified outcomes" max="720" value="443.0"></progress></div>
+              <div class="series"><span>Action Shell Engine + Qwen</span><b>443 / 720</b><progress aria-label="Action Shell Engine + Qwen, Verified outcomes" max="720" value="443.0"></progress></div>
               <div class="series"><span>Qwen alone</span><b>394 / 720</b><progress aria-label="Qwen alone, Verified outcomes" max="720" value="394.0"></progress></div>
               <div class="series"><span>With memory</span><b>147 / 720</b><progress aria-label="With memory, Verified outcomes" max="720" value="147.0"></progress></div>
               <div class="series"><span>Memory + skill</span><b>140 / 720</b><progress aria-label="Memory + skill, Verified outcomes" max="720" value="140.0"></progress></div>
@@ -586,21 +586,21 @@
           <div class="plots">
             <div class="plot">
               <h3>Median request</h3>
-              <div class="series"><span>pBrain + Qwen</span><b>2.26 ms</b><progress aria-label="pBrain + Qwen, Median request" max="615.862" value="2.25909"></progress></div>
+              <div class="series"><span>Action Shell Engine + Qwen</span><b>2.26 ms</b><progress aria-label="Action Shell Engine + Qwen, Median request" max="615.862" value="2.25909"></progress></div>
               <div class="series"><span>Qwen alone</span><b>415.99 ms</b><progress aria-label="Qwen alone, Median request" max="615.862" value="415.994"></progress></div>
               <div class="series"><span>With memory</span><b>569.83 ms</b><progress aria-label="With memory, Median request" max="615.862" value="569.828"></progress></div>
               <div class="series"><span>Memory + skill</span><b>615.86 ms</b><progress aria-label="Memory + skill, Median request" max="615.862" value="615.862"></progress></div>
             </div>
             <div class="plot">
               <h3>95th percentile</h3>
-              <div class="series"><span>pBrain + Qwen</span><b>856.8 ms</b><progress aria-label="pBrain + Qwen, 95th percentile" max="856.811" value="856.811"></progress></div>
+              <div class="series"><span>Action Shell Engine + Qwen</span><b>856.8 ms</b><progress aria-label="Action Shell Engine + Qwen, 95th percentile" max="856.811" value="856.811"></progress></div>
               <div class="series"><span>Qwen alone</span><b>651.8 ms</b><progress aria-label="Qwen alone, 95th percentile" max="856.811" value="651.81"></progress></div>
               <div class="series"><span>With memory</span><b>705.6 ms</b><progress aria-label="With memory, 95th percentile" max="856.811" value="705.649"></progress></div>
               <div class="series"><span>Memory + skill</span><b>786.9 ms</b><progress aria-label="Memory + skill, 95th percentile" max="856.811" value="786.939"></progress></div>
             </div>
             <div class="plot">
               <h3>Time for 240 requests</h3>
-              <div class="series"><span>pBrain + Qwen</span><b>63.0 s</b><progress aria-label="pBrain + Qwen, Time for 240 requests" max="150.233" value="62.9989"></progress></div>
+              <div class="series"><span>Action Shell Engine + Qwen</span><b>63.0 s</b><progress aria-label="Action Shell Engine + Qwen, Time for 240 requests" max="150.233" value="62.9989"></progress></div>
               <div class="series"><span>Qwen alone</span><b>108.2 s</b><progress aria-label="Qwen alone, Time for 240 requests" max="150.233" value="108.161"></progress></div>
               <div class="series"><span>With memory</span><b>135.7 s</b><progress aria-label="With memory, Time for 240 requests" max="150.233" value="135.713"></progress></div>
               <div class="series"><span>Memory + skill</span><b>150.2 s</b><progress aria-label="Memory + skill, Time for 240 requests" max="150.233" value="150.233"></progress></div>
@@ -612,27 +612,27 @@
           <div class="plots">
             <div class="plot">
               <h3>Median request</h3>
-              <div class="series"><span>pBrain + tools</span><b>0.32 ms</b><progress aria-label="pBrain + tools, Median request" max="3.35412" value="0.31583"></progress></div>
+              <div class="series"><span>Action Shell Engine + tools</span><b>0.32 ms</b><progress aria-label="Action Shell Engine + tools, Median request" max="3.35412" value="0.31583"></progress></div>
               <div class="series"><span>Tools alone</span><b>2.35 ms</b><progress aria-label="Tools alone, Median request" max="3.35412" value="2.3484"></progress></div>
               <div class="series"><span>With memory</span><b>3.07 ms</b><progress aria-label="With memory, Median request" max="3.35412" value="3.07044"></progress></div>
               <div class="series"><span>Memory + skill</span><b>3.35 ms</b><progress aria-label="Memory + skill, Median request" max="3.35412" value="3.35412"></progress></div>
             </div>
             <div class="plot">
               <h3>95th percentile</h3>
-              <div class="series"><span>pBrain + tools</span><b>4.67 ms</b><progress aria-label="pBrain + tools, 95th percentile" max="14.7784" value="4.67268"></progress></div>
+              <div class="series"><span>Action Shell Engine + tools</span><b>4.67 ms</b><progress aria-label="Action Shell Engine + tools, 95th percentile" max="14.7784" value="4.67268"></progress></div>
               <div class="series"><span>Tools alone</span><b>5.33 ms</b><progress aria-label="Tools alone, 95th percentile" max="14.7784" value="5.33407"></progress></div>
               <div class="series"><span>With memory</span><b>14.78 ms</b><progress aria-label="With memory, 95th percentile" max="14.7784" value="14.7784"></progress></div>
               <div class="series"><span>Memory + skill</span><b>11.10 ms</b><progress aria-label="Memory + skill, 95th percentile" max="14.7784" value="11.1044"></progress></div>
             </div>
             <div class="plot">
               <h3>Tool calls</h3>
-              <div class="series"><span>pBrain + tools</span><b>174</b><progress aria-label="pBrain + tools, Tool calls" max="720" value="174"></progress></div>
+              <div class="series"><span>Action Shell Engine + tools</span><b>174</b><progress aria-label="Action Shell Engine + tools, Tool calls" max="720" value="174"></progress></div>
               <div class="series"><span>Tools alone</span><b>720</b><progress aria-label="Tools alone, Tool calls" max="720" value="720"></progress></div>
               <div class="series"><span>With memory</span><b>720</b><progress aria-label="With memory, Tool calls" max="720" value="720"></progress></div>
               <div class="series"><span>Memory + skill</span><b>720</b><progress aria-label="Memory + skill, Tool calls" max="720" value="720"></progress></div>
             </div>
           </div>
-          <p class="finding">With local wc and grep utilities, pBrain ran <strong>546 of 720</strong> requests from saved Actions. All four setups passed every check. The test supplied the operation and used no model.</p>
+          <p class="finding">With local wc and grep utilities, Action Shell Engine ran <strong>546 of 720</strong> requests from saved Actions. All four setups passed every check. The test supplied the operation and used no model.</p>
         </div>
         <div id="selector" hidden>
           <div class="plots">
@@ -718,7 +718,7 @@
           <p>Latency figures use the median of the three trial values. Other builds were active. The separate offline run uses the same synthetic tasks with fixed operations and no model.</p>
           <p>In a separate BooCode test, the same local Qwen model chose from verified counts for 32 new requests in both formats. Half needed a skip. Each pair used the same files and alternated which format went first. Timing covers the model request. Totals include input and output. The server reported two output tokens for each single digit. The checker rejected wrong choices before execution.</p>
           <p>The 40-question charts show the first run on seven learned counts. The model alone received a menu with the files and filter already filled in. The two local methods had to extract those inputs. A separate check compared the full command and verified the result before giving credit. Only the correct command could run. On the repeat, the model alone skipped 4 of 20 unsupported requests. Its choices varied even at temperature zero.</p>
-          <p>The separate pBrainShell prompt test compared empty and populated stores. Adding 1,000 Actions and 50 alternate phrasings changed none of the 15 selector prompts. A requested script or tool result can still take up context.</p>
+          <p>The separate ActionShell prompt test compared empty and populated stores. Adding 1,000 Actions and 50 alternate phrasings changed none of the 15 selector prompts. A requested script or tool result can still take up context.</p>
           <a href="measurements.json" download>Download earlier measurements ↓</a>
         </details>
       </section>
@@ -1289,7 +1289,7 @@
           <p>E3 Code at b572d1ce and BooCode ran in fresh, offline homes in the same 132 × 38 terminal. The first launch in each pair alternated. We pressed Ctrl+K, typed “ocprobe” and appended λ. Timings include terminal emulation. E3’s time and memory include T3 Code 0.1.16. A running server could change the result. For both apps we sampled idle CPU for one second, starting 250 ms after the last character.</p>
           <a href="e3-original.jsonl" download>Download E3 runs before the update ↓</a>
           <p>In the earlier Nightly and Herdr tests, the clocks stopped at a visible heading or terminal prompt.</p>
-          <p>December 12, 2026 · Intel Core i9-14900HX · Linux 7.3.6. BooCode (tested under its previous name, pBrainCode), T3 Code Nightly 0.1.9-nightly.20261110.4491 and Herdr 0.9.5. Ten alternating warm starts per app, isolated profiles after setup, empty workspaces and no agent requests. Other work ran on the host.</p>
+          <p>December 12, 2026 · Intel Core i9-14900HX · Linux 7.3.6. BooCode (tested under its previous name, BooCode), T3 Code Nightly 0.1.9-nightly.20261110.4491 and Herdr 0.9.5. Ten alternating warm starts per app, isolated profiles after setup, empty workspaces and no agent requests. Other work ran on the host.</p>
           <p>The Nightly test includes the isolated launcher. We polled for a mapped window, then checked screenshots for each app’s workspace heading at 1580 × 980. This includes capture overhead. One warmup per app. T3 Code launched from its mounted AppImage.</p>
           <p>Herdr timing starts before sandbox launch and ends at the first pane header or Bash prompt. We timed one additional character after typing seven. The 132 × 38 pseudo-terminal did not answer capability queries, so Herdr’s startup includes its wait. Two warmups per app. These endpoints differ from desktop rendering and model speed.</p>
           <p>The T1 Code 0.0.24 comparison ran separately on December 11. We timed how long it took to see a Ctrl+K query in the terminal from launch and from typing the query. Idle CPU was below the one-second sample’s resolution for BooCode.</p>
@@ -1300,57 +1300,57 @@
 
       <section class="wrap chapter harness" id="harness" data-switch>
         <div class="eyebrow">Coding benchmarks</div><h2>Same model. <em>Different harnesses.</em></h2>
-        <p>Ten tasks in five languages. We tested pBrainShell and four other harnesses on the same local Qwen model.</p>
+        <p>Ten tasks in five languages. We tested ActionShell and four other harnesses on the same local Qwen model.</p>
         <div class="switch" role="group" aria-label="Compare OpenCode or Pi, minion &amp; hax"><button aria-controls="fresh" aria-pressed="true">OpenCode</button><button aria-controls="archive" aria-pressed="false">Pi, minion &amp; hax</button></div>
         <div id="fresh">
           <div class="plots">
             <div class="plot">
               <h3>Tokens per solve</h3>
-              <div class="series"><span>pBrainShell</span><b>1,760</b><progress aria-label="pBrainShell, Tokens per solve" max="5044.6" value="1760.4"></progress></div>
+              <div class="series"><span>ActionShell</span><b>1,760</b><progress aria-label="ActionShell, Tokens per solve" max="5044.6" value="1760.4"></progress></div>
               <div class="series"><span>OpenCode</span><b>5,045</b><progress aria-label="OpenCode, Tokens per solve" max="5044.6" value="5044.6"></progress></div>
             </div>
             <div class="plot">
               <h3>Time for 10 tasks</h3>
-              <div class="series"><span>pBrainShell</span><b>110.4 s</b><progress aria-label="pBrainShell, Time for 10 tasks" max="161.1" value="110.4"></progress></div>
+              <div class="series"><span>ActionShell</span><b>110.4 s</b><progress aria-label="ActionShell, Time for 10 tasks" max="161.1" value="110.4"></progress></div>
               <div class="series"><span>OpenCode</span><b>161.1 s</b><progress aria-label="OpenCode, Time for 10 tasks" max="161.1" value="161.1"></progress></div>
             </div>
             <div class="plot">
               <h3>Peak memory</h3>
-              <div class="series"><span>pBrainShell</span><b>11.3 MiB</b><progress aria-label="pBrainShell, Peak memory" max="88.4375" value="11.25391"></progress></div>
+              <div class="series"><span>ActionShell</span><b>11.3 MiB</b><progress aria-label="ActionShell, Peak memory" max="88.4375" value="11.25391"></progress></div>
               <div class="series"><span>OpenCode</span><b>88.4 MiB</b><progress aria-label="OpenCode, Peak memory" max="88.4375" value="88.4375"></progress></div>
             </div>
           </div>
-          <p class="finding"><strong>Both solved 10/10.</strong> pBrainShell used 65% fewer uncached tokens in this run.</p>
+          <p class="finding"><strong>Both solved 10/10.</strong> ActionShell used 65% fewer uncached tokens in this run.</p>
         </div>
         <div id="archive" hidden>
           <div class="plots">
             <div class="plot">
               <h3>Tokens per solve</h3>
-              <div class="series"><span>pBrainShell</span><b>1,818</b><progress aria-label="pBrainShell, Tokens per solve" max="6583.4" value="1818.1"></progress></div>
+              <div class="series"><span>ActionShell</span><b>1,818</b><progress aria-label="ActionShell, Tokens per solve" max="6583.4" value="1818.1"></progress></div>
               <div class="series"><span>Pi</span><b>3,149</b><progress aria-label="Pi, Tokens per solve" max="6583.4" value="3149.1"></progress></div>
               <div class="series"><span>minion</span><b>4,083</b><progress aria-label="minion, Tokens per solve" max="6583.4" value="4082.6"></progress></div>
               <div class="series"><span>hax</span><b>6,583</b><progress aria-label="hax, Tokens per solve" max="6583.4" value="6583.4"></progress></div>
             </div>
             <div class="plot">
               <h3>Time for 10 tasks</h3>
-              <div class="series"><span>pBrainShell</span><b>97.6 s</b><progress aria-label="pBrainShell, Time for 10 tasks" max="258.4" value="97.6"></progress></div>
+              <div class="series"><span>ActionShell</span><b>97.6 s</b><progress aria-label="ActionShell, Time for 10 tasks" max="258.4" value="97.6"></progress></div>
               <div class="series"><span>Pi</span><b>108.2 s</b><progress aria-label="Pi, Time for 10 tasks" max="258.4" value="108.2"></progress></div>
               <div class="series"><span>minion</span><b>258.4 s</b><progress aria-label="minion, Time for 10 tasks" max="258.4" value="258.4"></progress></div>
               <div class="series"><span>hax</span><b>150.5 s</b><progress aria-label="hax, Time for 10 tasks" max="258.4" value="150.5"></progress></div>
             </div>
             <div class="plot">
               <h3>Peak memory</h3>
-              <div class="series"><span>pBrainShell</span><b>30.5 MiB</b><progress aria-label="pBrainShell, Peak memory" max="130.44922" value="30.48438"></progress></div>
+              <div class="series"><span>ActionShell</span><b>30.5 MiB</b><progress aria-label="ActionShell, Peak memory" max="130.44922" value="30.48438"></progress></div>
               <div class="series"><span>Pi</span><b>130.4 MiB</b><progress aria-label="Pi, Peak memory" max="130.44922" value="130.44922"></progress></div>
               <div class="series"><span>minion</span><b>75.2 MiB</b><progress aria-label="minion, Peak memory" max="130.44922" value="75.16016"></progress></div>
               <div class="series"><span>hax</span><b>10.9 MiB</b><progress aria-label="hax, Peak memory" max="130.44922" value="10.87109"></progress></div>
             </div>
           </div>
-          <p class="finding"><strong>Three runs.</strong> pBrainShell, minion and hax solved 30/30. Pi solved 29/30.</p>
+          <p class="finding"><strong>Three runs.</strong> ActionShell, minion and hax solved 30/30. Pi solved 29/30.</p>
         </div>
         <details class="method"><summary>What the harness numbers include</summary>
-          <p>These tests measure the optional pBrainShell coding agent with learning off. The tasks cover C, JavaScript, Python, Rust and shell. Each task starts with a fresh copy and has a scripted check. The server ran Qwen4-35B-A3B Geode Q4I locally.</p>
-          <p>On December 12, OpenCode 2.5.1 ran the suite once, then pBrainShell ran it once. The second comparison uses the median of three earlier runs per harness. Cache reuse and machine load can vary. Compare within each group.</p>
+          <p>These tests measure the optional ActionShell coding agent with learning off. The tasks cover C, JavaScript, Python, Rust and shell. Each task starts with a fresh copy and has a scripted check. The server ran Qwen4-35B-A3B Geode Q4I locally.</p>
+          <p>On December 12, OpenCode 2.5.1 ran the suite once, then ActionShell ran it once. The second comparison uses the median of three earlier runs per harness. Cache reuse and machine load can vary. Compare within each group.</p>
           <p>Tokens per solve counts uncached input plus generated output across all attempts, divided by passed tasks. Time covers the full suite. Memory is peak harness RSS, excluding the model server. Lower values are better for all three measures.</p>
           <a href="measurements.json" download>Download earlier measurements ↓</a>
         </details>
@@ -1721,8 +1721,8 @@
       <div class="eyebrow">FAQ</div>
       <div class="questions">
         <details><summary>Why BooCode?</summary><p>I named it after Boo, my lilac-crowned Amazon. The parrot connection goes a little further. Once an agent works out the steps, you can “parrot” them by running the same script with new inputs.</p></details>
-        <details><summary>What can an Action do today?</summary><p>BooCode can learn word, line and byte counts on project text files, plus naming rules for branches, files and release titles. The optional pBrainShell supports editable scripts with shell and MCP steps, inputs and checks.</p></details>
-        <details><summary>When does the model read a script?</summary><p>An agent can request a specific Action to inspect or repair it. That uses context. The rest of the library stays local. In pBrainShell, learned scripts match by their own phrases and stay out of the selector’s candidate list.</p></details>
+        <details><summary>What can an Action do today?</summary><p>BooCode can learn word, line and byte counts on project text files, plus naming rules for branches, files and release titles. The optional ActionShell supports editable scripts with shell and MCP steps, inputs and checks.</p></details>
+        <details><summary>When does the model read a script?</summary><p>An agent can request a specific Action to inspect or repair it. That uses context. The rest of the library stays local. In ActionShell, learned scripts match by their own phrases and stay out of the selector’s candidate list.</p></details>
         <details><summary>Who controls what runs?</summary><p>You approve observations and runs in BooCode. A saved Action grants no new permissions. You can <a href="docs.html#controls">inspect or undo a revision</a>.</p></details>
         <details><summary>How does it compare with Hermes Agent?</summary><p>Both can reuse skills. BooCode also shares verified Actions across agents in one project. The <a href="#tuning" data-chart="hermes">Hermes replay</a> tests how an instruction improved. A head-to-head coding benchmark is still open.</p></details>
         <details><summary>Can I use Hermes Agent or another CLI?</summary><p>Add a custom profile with the executable and its arguments. The command needs to accept a prompt and return a reply without opening an interactive session. Install and sign in to that CLI first.</p></details>

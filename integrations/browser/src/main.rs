@@ -47,7 +47,7 @@ fn install(browser: &str, home: &Path) -> Result<()> {
     fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{HOST}.json"));
     let record = json!({
-        "name": HOST, "description":"pBrainCode tab sharing", "type":"stdio",
+        "name": HOST, "description":"BooCode tab sharing", "type":"stdio",
         "path":exe,"allowed_origins":[ORIGIN]
     });
     let mut manifest = NamedTempFile::new_in(&dir)?;

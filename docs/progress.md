@@ -1,4 +1,4 @@
-# pBrainCode verification record
+# BooCode verification record
 
 The [goal](goal.md) is active on master. The initial checkout is `9e51313`.
 Checks refer to strixy on December 11, 2026 unless otherwise stated. This
@@ -21,13 +21,13 @@ They make no claim about provider availability or a real account's usage.
   including 34 desktop tests, 24 integration Rust tests, browser and
   service fixtures, both Bend proofs and the GitHub Actions routing check.
   The two Rust tests that require external programs passed separately.
-  `bin/check-agents ~/.local/bin/pbraincode --desktop --history` used
+  `bin/check-agents ~/.local/bin/boocode --desktop --history` used
   four installed Codex processes against a loopback fixture and four
   4,096-message histories. It checked focus, scrolling, resize, zoom,
   account routing, cancellation and draft retention.
-  `bin/check-brainshell ~/.local/bin/pbraincode --desktop --analysis`
+  `bin/check-actionshell ~/.local/bin/boocode --desktop --analysis`
   selected Qwen4 Low through Artificial Analysis and exercised live
-  Brainshell progress, tool reads, denial, cancellation and recovery.
+  ActionShell progress, tool reads, denial, cancellation and recovery.
 - `bin/install` on strixy and the Apple Silicon package from
   `bin/mac-build` passed. The paired Mac verified checksums, performed
   two isolated upgrades, migration and rollback with `bin/check-mac`,
@@ -63,11 +63,11 @@ existing shared preferences path.
 
 ## Shared integration
 
-The owner of pBrainCode handles all changes, compatibility, packaging,
+The owner of BooCode handles all changes, compatibility, packaging,
 installation, CI and master publication here. The coordinating project
-owns pbrain, pbrainshell, the protocol and cross-app evaluation. The
+owns actionshellengine, actionshell, the protocol and cross-app evaluation. The
 repository was renamed in place from ParkerrDev/omarchycode to
-ParkerrDev/pBrainCode. Its GitHub ID 1493441243, private visibility,
+ParkerrDev/BooCode. Its GitHub ID 1493441243, private visibility,
 master branch and published head `6142e40` were unchanged at cutover.
 The local checkout, state directories, current installations and all
 existing history stay usable. Earlier evidence uses the original name.
@@ -92,7 +92,7 @@ existing history stay usable. Earlier evidence uses the original name.
 ### Integration checks on strixy and the paired Mac
 
 - Shared runtime report, December 12. The runtime owner reports that
-  pbrain `177492b` passed 106 tests on each platform and was installed on
+  actionshellengine `177492b` passed 106 tests on each platform and was installed on
   Mac, with the strixy rollout following a benchmark. A replaced project
   directory now invalidates long-lived sessions. The reported Qwen run
   used 127 training tokens and nine network-disabled, zero-inference
@@ -108,15 +108,15 @@ existing history stay usable. Earlier evidence uses the original name.
   extra events and nonzero exit after a result. The final reply wins over
   different streamed text. Denial, cancellation and stale or repeated
   approval left the test file absent. An exact approval created it.
-- I2 live. `bin/check-brainshell ~/.local/bin/pbraincode --desktop --analysis`
+- I2 live. `bin/check-actionshell ~/.local/bin/boocode --desktop --analysis`
   used the installed shell, a disposable home and loopback Qwen4. A denied
   edit produced a failed tool event and no file. Cancellation after a read,
   two new files, persisted usage, PTY and Rune all passed. The initial probe
   of the legacy executable was interpreted as a task and attempted a local
   command lookup. No files changed. The host now reads the two exact command
   names in help first and only then asks for the JSON capabilities.
-- V1. `python3 tests/brain.py ~/.local/bin/pbraincode --live` passed with
-  pbrain `42c587f`, then `031c9df`. Separate 3 and 2 line files yielded
+- V1. `python3 tests/brain.py ~/.local/bin/boocode --live` passed with
+  actionshellengine `42c587f`, then `031c9df`. Separate 3 and 2 line files yielded
   candidate and active revisions. The counter executable was removed.
   Revision 2 returned 4 on a third file with two total provider starts,
   zero inference and zero tokens. Undo disabled replay. The coordinating
@@ -147,18 +147,18 @@ existing history stay usable. Earlier evidence uses the original name.
   workspace and gateway tests passed. After `bin/install` all three commands
   in `~/.local/bin` matched their release binaries byte for byte. The original
   names and state directory remain usable. No hosted CI workflow was present.
-- Migration. `bin/check-migration ~/.t3/userdata/statev2.sqlite ~/.local/bin/pbraincode`
+- Migration. `bin/check-migration ~/.t3/userdata/statev2.sqlite ~/.local/bin/boocode`
   imported 17,661 messages, 127,477 events and 404 worktrees on a disposable
   snapshot. All 50 attachments matched by hash. Integrity, foreign keys and
   root mapping passed. The next import added zero messages or events.
-- I1 and I3. With pbrain `6a882f7`, `bin/check-knowledge ~/.local/bin/pbraincode`
+- I1 and I3. With actionshellengine `6a882f7`, `bin/check-knowledge ~/.local/bin/boocode`
   rejected a symlink, an altered file and a revised answer even after undo.
   The four recording and learning switches blocked new facts when set to
   off, no, false or 0. Cancelled, failed and unknown feedback left verified
   reuse intact. Nine paired trials and ten edge cases kept revision 2
   active in this run. No optimization speedup was assumed.
-- V1. `bin/check-cross ~/.local/bin/pbraincode` ran the installed shell,
-  pbrain and host in an isolated Linux network namespace. A non-shell
+- V1. `bin/check-cross ~/.local/bin/boocode` ran the installed shell,
+  actionshellengine and host in an isolated Linux network namespace. A non-shell
   provider solved two line counts, then its executable was removed. Separate
   `bs do` invocations answered a new wording on two new paths and saw a
   changed file. In the opposite direction, the shell observed word counts
@@ -169,7 +169,7 @@ existing history stay usable. Earlier evidence uses the original name.
   initial shell build. The shell owner fixed precedence in `4fffbf0`.
   The final check passed both literal and held-out wording on all three
   reads with LLVM still on PATH.
-- I4. `bin/check-knowledge ~/.local/bin/pbraincode --clients OUTPUT` used
+- I4. `bin/check-knowledge ~/.local/bin/boocode --clients OUTPUT` used
   two real panes in Rune and foot on disposable agent desks with the
   provider executable removed. Reviewed the screenshots. The displayed
   counts were 4 and 11 with revision 2, zero model tokens and the history
@@ -191,25 +191,25 @@ existing history stay usable. Earlier evidence uses the original name.
 - P3. The installed Elevate MCP status and audit endpoints responded.
   `integrations/check` exercised the broker modes with a fixture, rejected
   direct commands and extra arguments. `tests/brain.py` confirmed that a
-  mock account key and broker token do not reach pbrain. No real privileged
+  mock account key and broker token do not reach actionshellengine. No real privileged
   action was issued. The broker authorization and cancellation row is open.
 - Apple. `bin/apple-stage mac` verified both archives. `python3 check-mac`
   passed the new install, simulated legacy migration, settings, CLI pair,
   injected failure rollback, 10 browser host tests and protocol fixtures.
   `python3 apple-install mac-local` installed an ad hoc signed app with a
   backup. The legacy app link and registered Brave host resolved into
-  `pBrainCode.app`. Metal on Apple M2 rendered both themes. The installed
-  OpenAir plugin runner, live pbrain, native import and Xcode unsigned
+  `BooCode.app`. Metal on Apple M2 rendered both themes. The installed
+  OpenAir plugin runner, live actionshellengine, native import and Xcode unsigned
   device check passed. See [Apple checks](apple.md) for the commands.
 - D4. `bin/check-lan mac` passed a paired SSH tunnel run with offline
   changes, both conflict choices, stale and fresh stop IDs, edited prompt
   reuse, older message undo and key revocation. This does not prove WAN
-  access or deliver pbrain records through settings sync.
+  access or deliver actionshellengine records through settings sync.
 - V5. Pushed `6142e40..4a7beff` on master and verified remote head
   `4a7beffb38404645618e446c9d93da87ef6e5bb0` using `git ls-remote`.
   The GitHub API still reported private repository 1493441243 with master
   as the default branch. The installed code is unchanged from `3399fda`.
-- I3 and V1. Retested the installed clients with pbrain `af6205b` on both
+- I3 and V1. Retested the installed clients with actionshellengine `af6205b` on both
   hosts. Verified the native Mac SHA-256
   `213a91d5a368ee93762266870a1e1142e4e44b3b4ad5f5a5157366b29934c65d`.
   Repeated `bin/check-knowledge APP`, `python3 tests/brain.py APP --live`
@@ -222,16 +222,16 @@ existing history stay usable. Earlier evidence uses the original name.
   above, both directions of the paired OpenAir transfer and the isolated
   cross-app test. All passed with the installed clients. Both devices kept
   revision 2, with two provider starts and zero inference and tokens on
-  the held-out replay. SHA-256 of the installed pbrain executables was
+  the held-out replay. SHA-256 of the installed actionshellengine executables was
   `5f70febd77fa82b0fb1c7342276f14e7a4bb3f16b4e942ff78a16598a8372d13`
   on strixy and
   `3de159ada2205e600e5606c155917ab39aba01dc423a7094531f7bc6d6dd3bcd`
   on the Mac.
-- V5, `d259369`. An inherited `PBRAINCODE_HOME` could redirect a check
+- V5, `d259369`. An inherited `BOOCODE_HOME` could redirect a check
   that specified only `OMARCHYCODE_HOME`. The new variable was unset
   in the original run. Reproduced with an inaccessible path in
   `tests/analysis.py`. After the fix, ran
-  `PBRAINCODE_HOME=/dev/null/never-use OMARCHYCODE_HOME=/dev/null/never-use bin/test`.
+  `BOOCODE_HOME=/dev/null/never-use OMARCHYCODE_HOME=/dev/null/never-use bin/test`.
   All local checks passed, including the two distinct theme databases in
   `tests/shell.sh`. Repeated the guard with the installed migration, LAN,
   folder terminal, OpenAir package and staged Mac installation checks.
@@ -239,10 +239,10 @@ existing history stay usable. Earlier evidence uses the original name.
   worktrees, verified all 50 files and added zero events and messages on
   repeat. The Mac recovered after the injected installation failure.
   The simulator was off for this follow-up.
-- F3, `b04e366`. The [loaded run](startup.md#published-pbraincode-under-host-load)
+- F3, `b04e366`. The [loaded run](startup.md#published-boocode-under-host-load)
   recorded both warmup failures, all 14 measured misses and the IDs of
   successful trials. Recomputed medians, p95 and population deviations
-  from each sample array. The default three-trial pBrainCode check passed.
+  from each sample array. The default three-trial BooCode check passed.
 
 - B1-loaded, `cd89d8b`. `bin/check-agents target/debug/omarchycode --history`
   passed with and without `--desktop`. Each of four installed Codex CLIs
@@ -258,7 +258,7 @@ existing history stay usable. Earlier evidence uses the original name.
 The [setup instructions](../README.md#github-actions-alerts) apply to
 `bc2d2fe`. This is an additional A1 notification workflow. Full A1 remains
 open. On strixy, project 1 matched the verified root and origin.
-`pbraincode alerts enable 1 ParkerrDev/pBrainCode`, `alerts check` and
+`boocode alerts enable 1 ParkerrDev/BooCode`, `alerts check` and
 `alerts list 1` succeeded. This repository had zero workflow runs.
 No GitHub settings, comments, jobs or workflow definitions changed.
 
@@ -297,15 +297,15 @@ No GitHub settings, comments, jobs or workflow definitions changed.
   Rune layout and legacy link checks. Both installed copies passed
   `bin/check-knowledge`. Installed `bin/check-cross` passed in an isolated
   network namespace with two total provider launches.
-- Separate Rune gates. `bin/check-agents ~/.local/bin/pbraincode --desktop --history`
+- Separate Rune gates. `bin/check-agents ~/.local/bin/boocode --desktop --history`
   passed four Codex processes with 4,096 prior messages each. In the live
   shell test, Qwen finished a terminal turn without a permission prompt,
   and a separate CLI run missed the requested tool call. With `2c26ecc`,
   all three checks ask explicitly for the edit tool. The terminal check
   also reports early completion immediately. The full installed
-  `bin/check-brainshell ~/.local/bin/pbraincode --desktop` passed real
+  `bin/check-actionshell ~/.local/bin/boocode --desktop` passed real
   denial in all three clients, cancellation, fresh file reads and usage.
-- Background polling, `6baad00`. Verified the [user unit](../omarchy/pbraincode-alerts.service)
+- Background polling, `6baad00`. Verified the [user unit](../omarchy/boocode-alerts.service)
   with `systemd-analyze --user verify`. Enabled it on strixy for the
   existing subscription. The next poll moved forward with zero failed
   polls. Repeating `bin/install` restarted the running service on the
@@ -313,7 +313,7 @@ No GitHub settings, comments, jobs or workflow definitions changed.
   No system service or account configuration changed.
 - Limits. Live steering is specific to the standard Codex profile and its
   accounts. Other adapters receive queued alerts on the next turn.
-  Programs outside pBrainCode need an explicit link. Remote receipts
+  Programs outside BooCode need an explicit link. Remote receipts
   suppress repeats after sync. Disconnected simultaneous deliveries
   remain possible. Polling has a bounded history window and requires
   a running client or watcher. Extend live delivery only where a provider
@@ -333,14 +333,14 @@ A1 and C3. Both rows remain partial.
   GH11 and H1 through H7, including issue workflows, saved views, watches,
   review guides, scheduling, messaging, skill curation and context controls.
 - GH1, GH3 and GH4 live. On both installed desktops in an isolated
-  `PBRAINCODE_HOME`, create a Git repository with an HTTPS origin for
+  `BOOCODE_HOME`, create a Git repository with an HTTPS origin for
   `cli/cli`. Use [these read commands](github.md#terminal) with the project
   ID, PR [15293](https://github.com/cli/cli/pull/15293) and issue
   [15316](https://github.com/cli/cli/issues/15316). Both returned 20 pulls,
   five issues on the first page, an issue and PR overview, 16 checks, one
   changed file, two reviews, one inline comment, no conversation comments
   and two commits. These counts are time dependent.
-- GH5 and GH6. `python3 tests/github.py ~/.local/bin/pbraincode` passed on
+- GH5 and GH6. `python3 tests/github.py ~/.local/bin/boocode` passed on
   strixy and the Mac with an isolated Git repo, a recording GitHub CLI
   fixture and real jq filters. Verified the issue, PR, comment, inline
   review and squash requests. Rejected an unconfirmed action, unknown
@@ -376,9 +376,9 @@ A1 and C3. Both rows remain partial.
   PTY, GitHub, delegation, integrations, plugin and both Bend checks.
   `bin/check-actions` passed on the Linux release, including real Codex
   steering against the local model fixture. The installed release passed
-  `bin/check-agents ~/.local/bin/pbraincode --desktop --history` with
+  `bin/check-agents ~/.local/bin/boocode --desktop --history` with
   four 4,096-message histories, independent cancellation and resizing.
-  The other opt-in test, `bin/check-brainshell ~/.local/bin/pbraincode
+  The other opt-in test, `bin/check-actionshell ~/.local/bin/boocode
   --desktop`, passed the installed shell and loopback Qwen4 in CLI,
   terminal and Rune, including tool denial, cancellation and recovery.
 - Installation. `bin/install` on strixy produced three programs matching
@@ -394,7 +394,7 @@ A1 and C3. Both rows remain partial.
 - Paired checks. `bin/check-lan mac` suppressed a duplicate Actions
   alert on the receiving device and passed remote control, conflict
   resolution and revocation. Both installed CLIs passed `bin/check-knowledge`.
-  `bin/check-cross ~/.local/bin/pbraincode` passed both directions with
+  `bin/check-cross ~/.local/bin/boocode` passed both directions with
   two provider processes and network access disabled.
 
 ### GH7 linked items, December 12
@@ -408,7 +408,7 @@ A1 and C3. Both rows remain partial.
 - Rebuilt the application from its Git archive. `bin/test` passed 112
   Rust tests and all other default checks. Both release builds and the
   isolated Mac upgrade and rollback passed. On the installed copies,
-  `python3 tests/github.py ~/.local/bin/pbraincode` verified duplicate,
+  `python3 tests/github.py ~/.local/bin/boocode` verified duplicate,
   shared and removed links, cross-project refusal before a write, offline
   unlink and independent alert ownership. The test fixture recorded
   automatic association after issue and PR creation. Rune opened an
@@ -422,7 +422,7 @@ A1 and C3. Both rows remain partial.
   on the Mac. The original commands remain installed.
 - [Live check](../bin/check-github-links) on both machines linked,
   reopened and unlinked the same two public items. It left the
-  transcript empty. Run `bin/check-github-links ~/.local/bin/pbraincode`
+  transcript empty. Run `bin/check-github-links ~/.local/bin/boocode`
   with authenticated gh. [Samples](github-links-samples.json) cover
   30 local CLI launches reading two links including JSON parsing,
   after the network requests. Median and nearest-rank p95 were 2.38
@@ -467,10 +467,10 @@ new workflows remain partial wherever a device or real action is outstanding.
 
 ### Installation and integration
 
-- **A3-package, I2, V1.** Both installers include pBrain
-  `7f7e2027b2916fa15fdc3aa10f433dbfba9fa474` as `pbraincode-engine`.
-  A preexisting pbrain command is preserved. The app prefers its packaged
-  copy. With pBrainShell and standalone pbrain absent from the test PATH,
+- **A3-package, I2, V1.** Both installers include Action Shell Engine
+  `7f7e2027b2916fa15fdc3aa10f433dbfba9fa474` as `boocode-engine`.
+  A preexisting actionshellengine command is preserved. The app prefers its packaged
+  copy. With ActionShell and standalone actionshellengine absent from the test PATH,
   `python3 tests/brain.py APP --live --bundled` passed on both platforms.
   Two observations produced a four-line result on an unseen file, two
   provider processes in total, zero inference on reuse and working undo.
@@ -502,7 +502,7 @@ new workflows remain partial wherever a device or real action is outstanding.
   contained it. No GitHub notification settings changed. Two opt-in Rune
   tests skipped by ordinary cargo test passed separately. Run
   `bin/check-agents APP --desktop --history` for four concurrent Codex
-  profiles with 4,096 messages each and `bin/check-brainshell APP --desktop
+  profiles with 4,096 messages each and `bin/check-actionshell APP --desktop
   --analysis` for the live local Qwen4 model selected from Artificial
   Analysis. Both were offscreen. This leaves authenticated multi-provider
   display trials open.
@@ -536,7 +536,7 @@ new workflows remain partial wherever a device or real action is outstanding.
   and [pairing checks](../remote/pairing-review.md). The copy includes
   stored attachments. Files remain shared. Tool side effects, safe file
   rollback and independent filesystem snapshots remain open.
-- **B3-measure.** `bin/bench-branches ~/.local/bin/pbraincode` launched
+- **B3-measure.** `bin/bench-branches ~/.local/bin/boocode` launched
   30 fresh CLI processes per run against a warm private store. Each forked
   a 1,000-message thread with 256 bytes per message. All 31 histories
   retained 1,000 rows and the catalog retained 500 prompts. On strixy
@@ -548,7 +548,7 @@ new workflows remain partial wherever a device or real action is outstanding.
 - **C4-source**, `722dedb`. The connector omitted the index version. A
   response-only capture of the [public leaderboard](https://artificialanalysis.ai/leaderboards/models)
   was inspected with REA. The evaluation link named Intelligence Index
-  v5.0.2. At 10:09 UTC a fresh `pbraincode models` displayed the missing
+  v5.0.2. At 10:09 UTC a fresh `boocode models` displayed the missing
   connector version separately from that website label. Tests reject
   ambiguous, malformed and unrelated text. The fallback has a fixed URL,
   time and size bounds. It sends no model query to the page. The live Rune
@@ -617,7 +617,7 @@ checks below describe the parts that do work.
   `74dc84d7b1d027aa4a5b4a52cb7647d5f38d91f950297693938d3c4050200151`
   and on Apple Silicon it was
   `b10ab5d252b0d250ef7f83cbe5ea5b3754fde57610d6007ce03f4605d19edeb7`.
-- `node omarchy/check-accounts.mjs ~/.local/bin/pbraincode` exercises the
+- `node omarchy/check-accounts.mjs ~/.local/bin/boocode` exercises the
   CLI and the exact parser used in the bar. The fixture has two IDs in
   one file. A third profile has no binding. It checked the badge after
   disable and re-enable, free reset expiry, offline, stale, missing and
@@ -640,7 +640,7 @@ checks below describe the parts that do work.
   displayed Offline. Both desks closed after capture.
 - The built-in `omarchy.agents` plugin uses its own visibility settings,
   collector identities and account grouping. The checks above cover
-  pBrainCode's button and clients. Matching that separate panel and
+  BooCode's button and clients. Matching that separate panel and
   verifying all live account types, including issued reset credits, remain
   open. Older builds reject the new optional `usage_account` field if present.
 
@@ -781,8 +781,8 @@ checks below describe the parts that do work.
   local Responses fixtures. Verified resize, zoom, stop, restore and close
   during overlapping turns, peer replies and draft recovery after restart.
   This exercises Rune input handlers without opening a Wayland window.
-- C5-B-local, `131df49`. [Brainshell check](../bin/check-brainshell)
-  passed against Brainshell 0.1.0 and local `qwen4-35b-a3b-geode-q4i` on
+- C5-B-local, `131df49`. [ActionShell check](../bin/check-actionshell)
+  passed against ActionShell 0.1.0 and local `qwen4-35b-a3b-geode-q4i` on
   port 8082. The test stopped a turn, ran two more on the same thread,
   checked the temporary tool trace for each fresh file token, then matched
   the answers against saved history. Test account setup and per-pane model
@@ -814,7 +814,7 @@ checks below describe the parts that do work.
   conversation. The original remains searchable and the old thread receives
   no extra turns. See B3-pages for longer histories.
 - D1 and D2-release, same changes. `bin/test`, both four-process checks,
-  live Brainshell and both desktop installs passed. Ran the [Apple procedure](apple.md)
+  live ActionShell and both desktop installs passed. Ran the [Apple procedure](apple.md)
   again, including ad hoc signature verification, PTY, CLI, gateway and
   Rune layout on the M2. Offscreen Metal and Vulkan and the private OpenAir
   package library passed on their respective hosts. The new ARM64 IPA passed
@@ -822,12 +822,12 @@ checks below describe the parts that do work.
   and uninstalled. No new signing request was made.
 
 - C5-B, `ed49116`, verified on strixy. Run `bin/install` and
-  `bin/check-brainshell ~/.local/bin/omarchycode --desktop`. The local
-  Brainshell 0.1.0 binary (SHA-256 `639126f11d9d6926066e2db82f5cbd340172c6396daf46bd1a3bff10dfda79df`)
+  `bin/check-actionshell ~/.local/bin/omarchycode --desktop`. The local
+  ActionShell 0.1.0 binary (SHA-256 `639126f11d9d6926066e2db82f5cbd340172c6396daf46bd1a3bff10dfda79df`)
   used the Qwen model above. Stopped the live process after a read, checked
   retained activity, resumed the same thread and verified two fresh reads,
   then checked tool progress and result delivery in the PTY and Rune.
-  [Decoder checks](../src/provider/brainshell.rs) cover both observed timing
+  [Decoder checks](../src/provider/actionshell.rs) cover both observed timing
   formats, failed tools and split chunks. Tool names and status are saved
   separately from the response to keep provider diagnostics out of future
   context. This result covers the local CLI and model on strixy.
@@ -844,7 +844,7 @@ checks below describe the parts that do work.
   still depends on the existing helper. The subsequent real M2 installation
   passed PTY, Metal, gateway, layout, plugin and offline turn checks.
   The unsigned Xcode package check, Linux CI, installed four-agent tests,
-  live Brainshell and updated Mac and strixy LAN checks passed.
+  live ActionShell and updated Mac and strixy LAN checks passed.
 
 - F1-proof, `1f18a7b`. Bend 2.0.40 checked all 13 [abstract laws](../proofs/README.md).
   `bin/test`, `cargo test --locked --release -p omarchycode --test workspace`,
@@ -869,7 +869,7 @@ checks below describe the parts that do work.
   project approvals and refusal during live work. Checks occur at use time.
   They cannot prevent a mount changing during an operation or detect reuse
   of the same device and inode numbers. Older roots are learned on first use.
-  Repeated `bin/test`, `bin/install`, both four-process tests, live Brainshell,
+  Repeated `bin/test`, `bin/install`, both four-process tests, live ActionShell,
   Mac recovery and installation, Vulkan and Metal checks, both private
   OpenAir package suites, the unsigned Xcode check and `bin/check-lan mac`.
 
@@ -890,7 +890,7 @@ checks below describe the parts that do work.
   a turn. The phone's physical installation still depends on D2-sign.
 - D1 and D2 release checks, `75de3b4`. Passed `bin/test`, the release
   workspace and remote suites, `bin/install`, both installed B4 checks,
-  the four-process checks, live Brainshell, LAN and both desktop OpenAir
+  the four-process checks, live ActionShell, LAN and both desktop OpenAir
   package suites. Rehearsed Mac recovery and installed the verified ad hoc
   build. Checked both GPU backends offscreen. The updated unsigned device
   archive passed ZIP checks and Xcode's byte-for-byte executable comparison.
@@ -908,13 +908,13 @@ checks below describe the parts that do work.
   physical phone result is implied.
 - C4-routing, `3875aeb`. [Model scores](../desktop/src/models.rs) binds an
   exact variant to an explicit model ID on one configured account. Run
-  `bin/check-brainshell ~/.local/bin/omarchycode --desktop --analysis` on
+  `bin/check-actionshell ~/.local/bin/omarchycode --desktop --analysis` on
   strixy with the local Qwen4 35B A3B geode Q4I endpoint at port 8082
   and the uv installation of the public MCP. The [live Rune test](../desktop/src/tests.rs)
   retrieved Qwen4 35B A3B (Low) from the [public board](https://artificialanalysis.ai/leaderboards/models),
   checked ID `4151e667-9456-4c94-907f-2526f9dc88af`, applied `local/measured`
   with the default model unavailable, and got a new random file value via
-  a Brainshell tool read. This verifies routing. It does not equate the
+  a ActionShell tool read. This verifies routing. It does not equate the
   local quantized model's performance with published scores. The public
   result provided performance v3, retrieval time, source and both prices.
   Index version was unavailable and displayed as `n/a`. Fixture coverage
@@ -973,7 +973,7 @@ the disposable workspace. Counts change as the source evolves.
 | C2 | Partial | [Installed meter checks](../omarchy/check-installed.mjs) and [subscription tests](../omarchy/check-accounts.mjs) passed. Reconcile the native Agents panel and check real reset credits. |
 | C3 | Partial | [Parallel children](../tests/delegation.py) and Rune draft return passed. Test authenticated accounts and host recovery. |
 | C4 | Verified | [Comparison](../src/analysis.rs), C4-routing and C4-offline passed with explicit provider mappings. |
-| C5-B | Verified | [Live Brainshell test](../bin/check-brainshell) passed through CLI, PTY and Rune. |
+| C5-B | Verified | [Live ActionShell test](../bin/check-actionshell) passed through CLI, PTY and Rune. |
 | C5-E | Partial | Verify allowed, denied and cancelled Elevate requests through the broker. |
 | D1-L | Partial | [Activation](../bin/activate) and [shell tests](../tests/shell.sh). Recheck install, upgrade, undo and crash action on clean Omarchy. |
 | D1-M | Partial | [Mac build](../bin/mac-build) installed and upgraded. Rollback and Metal offscreen paint passed. Check native window activation and the physical display. |
@@ -1016,7 +1016,7 @@ use, sample counts and raw observations. Track unmeasurable workloads.
 | --- | --- | --- |
 | F2-1 | Original T3 | Untested |
 | F2-2 | E3-Code | Untested |
-| F2-3 | T1 Code | Partial, [command search](startup.md) with [first trials](terminal-samples.jsonl), [resource trials](terminal-resources.jsonl), [repeat](terminal-repeat.jsonl) and [incomplete searches under load](pbraincode-terminal-loaded.jsonl) |
+| F2-3 | T1 Code | Partial, [command search](startup.md) with [first trials](terminal-samples.jsonl), [resource trials](terminal-resources.jsonl), [repeat](terminal-repeat.jsonl) and [incomplete searches under load](boocode-terminal-loaded.jsonl) |
 | F2-4 | T3.5 Code | Untested |
 | F2-5 | T3Libre | Untested |
 | F2-6 | T3Kanban | Untested |
@@ -1036,7 +1036,7 @@ separate loaded and cold comparisons before making a general speed claim.
 
 Both desktops have the `cc75d99` executable revision and the old entry
 points. Inspect `git status -sb` before working around the separate branding
-changes. Check that `pbraincode upstream list` still advances. A port needs
+changes. Check that `boocode upstream list` still advances. A port needs
 the user's combined approval for its exact source revision. Continue A1
 with saved views, review watches and the open
 [GitHub checks](github.md#parity-checks). Continue B3 with recovery of

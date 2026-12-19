@@ -83,7 +83,7 @@ fn scanned_links_require_a_tap_and_cannot_replace_an_active_session() -> Result<
     );
     let make = |scope: &str, origin: &str| {
         format!(
-            "pbraincode://pair#1~{scope}~{}~{}~{origin}~https://remote.test",
+            "boocode://pair#1~{scope}~{}~{}~{origin}~https://remote.test",
             "0".repeat(32),
             "a".repeat(64)
         )
@@ -115,7 +115,7 @@ fn scanned_links_require_a_tap_and_cannot_replace_an_active_session() -> Result<
 #[test]
 fn qr_failed_first_read_keeps_both_routes_and_the_redeemed_grant() -> Result<()> {
     let url = format!(
-        "pbraincode://pair#1~view~{}~{}~https://desk.local~https://remote.test",
+        "boocode://pair#1~view~{}~{}~https://desk.local~https://remote.test",
         "0".repeat(32),
         "a".repeat(64)
     );

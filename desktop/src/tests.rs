@@ -669,18 +669,18 @@ fn user_revisions_are_searchable_after_restart_and_insert_without_sending() -> R
 }
 
 #[test]
-#[ignore = "bin/check-brainshell --desktop supplies the isolated model and project"]
-fn live_brainshell_in_rune() -> Result<()> {
+#[ignore = "bin/check-actionshell --desktop supplies the isolated model and project"]
+fn live_actionshell_in_rune() -> Result<()> {
     use std::path::Path;
     anyhow::ensure!(
         std::env::current_exe()? == Path::new("/desktop-test")
             && Path::new("/exercise.py").is_file(),
-        "Use bin/check-brainshell with --desktop"
+        "Use bin/check-actionshell with --desktop"
     );
     let store = Store::open()?;
     let analysis = std::env::var_os("OC_TEST_ANALYSIS").is_some();
     let model = (!analysis).then_some("local/check");
-    let id = store.thread_with_model(1, "Brainshell", None, model)?;
+    let id = store.thread_with_model(1, "ActionShell", None, model)?;
     store.save_layout(&[id])?;
     let state = Studio::open(Ok(store.clone()), String::new());
     let mut rt = Runtime::new(state, Studio::view, (1120., 780.), rune::Env::new(true, 1.));
@@ -933,7 +933,7 @@ fn project_knowledge_stays_in_its_pane_and_out_of_provider_context() -> Result<(
             .get(&1)
             .is_some_and(|r| r.contains("Nothing was sent"))
     })?;
-    assert!(rt.find("pbrain-1").is_some());
+    assert!(rt.find("actionshellengine-1").is_some());
     assert!(store.messages(1)?.is_empty());
     assert_eq!(store.prompts("private")?, Vec::<String>::new());
     assert_eq!(
@@ -1161,7 +1161,7 @@ fn lost_delivery(root: &std::path::Path, store: &Store) -> Result<()> {
     assert!(retry.approve(store).is_err());
     assert_eq!(
         std::fs::read_to_string(root.join("posts"))?,
-        "repos/omacom/omarchy/issues\nrepos/ParkerrDev/pBrainCode/issues\n"
+        "repos/omacom/omarchy/issues\nrepos/ParkerrDev/BooCode/issues\n"
     );
     Ok(())
 }

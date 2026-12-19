@@ -32,7 +32,7 @@ def cli(home, *args, data='', ok=True):
 
 
 def environment(home):
-    return dict(HOME=str(home), PBRAINCODE_HOME=str(home), PATH='/usr/bin:/bin')
+    return dict(HOME=str(home), BOOCODE_HOME=str(home), PATH='/usr/bin:/bin')
 
 
 def request(url, token, path, body=None):
@@ -71,7 +71,7 @@ def exercise(root):
         svg = home / (secrets.token_hex(8) + '.svg')
         run = cli(home, 'remote', 'invite', key, scope, first, svg, *extra)
         raw = decode(svg)
-        assert raw.startswith('pbraincode://pair#1~' + scope + '~')
+        assert raw.startswith('boocode://pair#1~' + scope + '~')
         assert key.read_text() not in raw and raw.split('~')[3] not in run.stdout
         return raw
 

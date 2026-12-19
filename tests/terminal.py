@@ -20,7 +20,7 @@ binary = Path(sys.argv[1]).resolve(strict=True)
 def exercise(folder, keys, rows=40, columns=132, threads=()):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', rows, columns, 0, 0))
-    env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder, TERM='xterm-256color')
+    env = dict(os.environ, BOOCODE_HOME=folder, OMARCHYCODE_HOME=folder, TERM='xterm-256color')
     job = subprocess.Popen([binary, 'tui', *map(str, threads)], stdin=slave, stdout=slave,
                            stderr=slave, env=env)
     os.close(slave)
@@ -140,7 +140,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert db.execute('select body from messages where id=4205').fetchone() == ('shared 000',)
         assert db.execute("select count(*) from messages").fetchone() == (4705,)
     body = 'λ' * 1048576
-    env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder)
+    env = dict(os.environ, BOOCODE_HOME=folder, OMARCHYCODE_HOME=folder)
     subprocess.run([binary, 'edit', '4205', '-'], input=body, text=True, check=True, env=env, stdout=subprocess.DEVNULL)
     with sqlite3.connect(Path(folder, 'state.db')) as db:
         assert db.execute('select body from messages where id=4205').fetchone() == (body,)
@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory() as folder:
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder).resolve()
     (root / 'providers.json').write_text(json.dumps([{'name':'Echo', 'command':'cat'}]))
-    env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder)
+    env = dict(os.environ, BOOCODE_HOME=folder, OMARCHYCODE_HOME=folder)
     other = root / 'secondary-checkout'
     other.mkdir()
     subprocess.run([binary, 'root', '1', other], check=True, env=env, stdout=subprocess.DEVNULL)
@@ -162,7 +162,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert json.loads(subprocess.check_output([binary, 'folder', '1'], env=env)) is None
 
 with tempfile.TemporaryDirectory() as folder:
-    env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder)
+    env = dict(os.environ, BOOCODE_HOME=folder, OMARCHYCODE_HOME=folder)
     subprocess.run([binary, 'new', '1', 'Codex'], check=True, env=env, stdout=subprocess.DEVNULL)
     with sqlite3.connect(Path(folder, 'state.db')) as db:
         db.create_function('reusable', 1, lambda body: 1)
@@ -219,7 +219,7 @@ with tempfile.TemporaryDirectory() as folder:
              rows=3, columns=40)
     assert json.loads(session.read_text())['drafts']['2']['draft'] == 'parked'
 
-    env = dict(os.environ, PBRAINCODE_HOME=folder, OMARCHYCODE_HOME=folder)
+    env = dict(os.environ, BOOCODE_HOME=folder, OMARCHYCODE_HOME=folder)
     failed = subprocess.run([binary, 'tui', '1'], env=env, stdin=subprocess.DEVNULL,
                             capture_output=True, start_new_session=True, timeout=4)
     assert failed.returncode != 0

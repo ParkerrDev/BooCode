@@ -18,7 +18,7 @@ def serve():
     arguments = params['arguments']
     assert arguments['text'] == 'fixture' and arguments['order'] == 'desc'
     assert arguments['sort_by'] == 'evaluations.artificial_analysis_intelligence_index'
-    directory = Path(os.environ['PBRAINCODE_HOME'])
+    directory = Path(os.environ['BOOCODE_HOME'])
     with (directory / 'calls').open('a') as log:
         log.write('query\n')
     if (directory / 'backoff').exists():
@@ -34,7 +34,7 @@ def serve():
 
 
 def exercise(binary, home):
-    env = dict(os.environ, PBRAINCODE_HOME=str(home), OMARCHYCODE_HOME=str(home), PATH=str(home))
+    env = dict(os.environ, BOOCODE_HOME=str(home), OMARCHYCODE_HOME=str(home), PATH=str(home))
 
     def lookup(query='fixture', ok=True):
         run = subprocess.run([binary, 'models', query], timeout=8, env=env,

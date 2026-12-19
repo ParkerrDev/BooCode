@@ -13,10 +13,10 @@ fi
 export MACOSX_DEPLOYMENT_TARGET=13.0
 cargo build --locked --release --target "$target" --workspace --exclude omarchycode-phone
 out="${CARGO_TARGET_DIR:-target}/$target/release"
-app="$out/pBrainCode.app/Contents"
+app="$out/BooCode.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
-bin/build-pbrain "$app/MacOS/pbraincode-engine" "$target"
-bin/mac-icon "$app/Resources/pBrainCode.icns"
+bin/build-actionshellengine "$app/MacOS/boocode-engine" "$target"
+bin/mac-icon "$app/Resources/BooCode.icns"
 cp "$out"/omarchycode{,-desktop,-remote} "$app/MacOS"
 cp assets/Info.plist "$app"
 cp "$out/mac-launch" "$app/MacOS/"

@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 HOME = Path.home()
-APP = 'pBrainCode.app'
+APP = 'BooCode.app'
 PHONE = 'dev.parkerr.OmarchyCode.Rune'
 
 
@@ -74,7 +74,7 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
     elif legacy.exists():
         require(not dst.exists(), 'Found two app installations')
     current = legacy if legacy.exists() and not legacy.is_symlink() else dst
-    command = HOME / '.local/bin/pbraincode'
+    command = HOME / '.local/bin/boocode'
     commands = (command, command.with_name('omarchycode'))
     exe = dst / 'Contents/MacOS/omarchycode'
     for link in commands:
@@ -96,10 +96,10 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
         app.rename(dst)
         verify(dst, bundle)
         command.parent.mkdir(parents=True, exist_ok=True)
-        engine = exe.with_name('pbraincode-engine')
+        engine = exe.with_name('boocode-engine')
         run(engine, 'protocol')
         links = [(legacy, dst), *[(link, exe) for link in commands]]
-        brain = command.with_name('pbrain')
+        brain = command.with_name('actionshellengine')
         if not (brain.exists() or brain.is_symlink()):
             links.append((brain, engine))
         for link, target in links:
@@ -176,10 +176,10 @@ def provision(udid, signers):
 
 
 def xcode(stage, settings):
-    project = stage / 'pBrainCode.xcodeproj'
+    project = stage / 'BooCode.xcodeproj'
     project.mkdir()
     shutil.copyfile(ROOT / 'ios-release.pbxproj', project / 'project.pbxproj')
-    args = ['xcodebuild', '-quiet', '-project', project, '-scheme', 'pBrainCode',
+    args = ['xcodebuild', '-quiet', '-project', project, '-scheme', 'BooCode',
             '-configuration', 'Release', '-destination', 'generic/platform=iOS',
             '-derivedDataPath', stage / 'Build', *settings, 'build']
     import signal

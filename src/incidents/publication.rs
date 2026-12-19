@@ -13,7 +13,7 @@ impl Destination {
     pub const fn repo(self) -> &'static str {
         match self {
             Self::Omarchy => "omacom/omarchy",
-            Self::Code => "ParkerrDev/pBrainCode",
+            Self::Code => "ParkerrDev/BooCode",
         }
     }
 }
@@ -178,7 +178,7 @@ fn visible(value: &str) -> bool {
 
 fn system() -> String {
     let mut details = format!(
-        "{} {} · pBrainCode {}",
+        "{} {} · BooCode {}",
         std::env::consts::OS,
         std::env::consts::ARCH,
         env!("CARGO_PKG_VERSION")

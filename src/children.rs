@@ -84,7 +84,7 @@ fn background(store: &Store, child: i64, prompt: &str) -> Result<()> {
         .arg("send")
         .arg(child.to_string())
         .arg("-")
-        .env("PBRAINCODE_HOME", store.directory())
+        .env("BOOCODE_HOME", store.directory())
         .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

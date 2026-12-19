@@ -100,7 +100,12 @@ fn count(root: &str, kind: &str, file: &str) -> Result<String> {
     Ok(value.to_string())
 }
 
-const POLICY: [&str; 4] = ["PBRAIN_RECORD", "BS_RECORD", "PBRAIN_LEARN", "BS_LEARN"];
+const POLICY: [&str; 4] = [
+    "ACTIONSHELLENGINE_RECORD",
+    "BS_RECORD",
+    "ACTIONSHELLENGINE_LEARN",
+    "BS_LEARN",
+];
 
 fn policy(action: &Brain) -> Result<()> {
     if matches!(
@@ -129,11 +134,11 @@ fn policy(action: &Brain) -> Result<()> {
 fn command(root: &str) -> Result<Command> {
     let engine = std::env::current_exe()?
         .canonicalize()?
-        .with_file_name("pbraincode-engine");
+        .with_file_name("boocode-engine");
     let mut cmd = if engine.try_exists()? {
         Command::new(engine)
     } else {
-        Command::new("pbrain")
+        Command::new("actionshellengine")
     };
     cmd.current_dir(root).env_clear();
     for key in [
@@ -145,9 +150,9 @@ fn command(root: &str) -> Result<Command> {
         "XDG_STATE_HOME",
         "XDG_CONFIG_HOME",
         "XDG_CACHE_HOME",
-        "PBRAIN_HOME",
-        "PBRAIN_STATE",
-        "PBRAIN_DB",
+        "ACTIONSHELLENGINE_HOME",
+        "ACTIONSHELLENGINE_STATE",
+        "ACTIONSHELLENGINE_DB",
     ]
     .into_iter()
     .chain(POLICY)
@@ -196,11 +201,11 @@ impl Store {
                  AND q.thread=a.thread AND e.root=?2 AND e.provider=?3
                  AND NOT EXISTS(SELECT 1 FROM message_versions WHERE message IN (q.id,a.id))",
                 params![scope.thread,scope.root,scope.provider], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
-            ).map_err(|_|invalid("Use a new, unedited count from a non-BrainShell provider in this folder"))?;
+            ).map_err(|_|invalid("Use a new, unedited count from a non-ActionShell provider in this folder"))?;
             check(ask==text && reply.trim()==answer,"The request or provider answer did not match the file")?;
             let n=db.execute("UPDATE count_evidence SET request=? WHERE message=? AND request IS NULL",
                 params![scope.id,message])?;
-            check(n==1,"Example already submitted. Review pbrain history before trying a new turn")?;
+            check(n==1,"Example already submitted. Review actionshellengine history before trying a new turn")?;
             Ok(json!({"source":scope.provider,"text":text,"answer":answer,"steps":[{"op":kind,"path":file}]}))
         })
     }
@@ -227,7 +232,7 @@ impl Store {
         Ok(body)
     }
 
-    /// Explicitly share a typed request with the installed project-local pbrain CLI.
+    /// Explicitly share a typed request with the installed project-local actionshellengine CLI.
     /// # Errors
     /// Rejects absent consent, incompatible servers, stale evidence or unverified results.
     pub fn brain(&self, thread: i64, action: &Brain, consent: bool) -> Result<Value> {
@@ -250,12 +255,12 @@ impl Store {
             let mut response = rpc::event(output.trim(), &scope.id)?;
             check(
                 string(&response, "type")? == "result",
-                "Missing terminal pbrain result",
+                "Missing terminal actionshellengine result",
             )?;
             let data = response
                 .get_mut("data")
                 .filter(|v| v.is_object())
-                .ok_or_else(|| invalid("Missing pbrain data"))?
+                .ok_or_else(|| invalid("Missing actionshellengine data"))?
                 .take();
             validate_result(action, &data)?;
             Ok(data)

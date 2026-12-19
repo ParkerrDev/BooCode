@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the installed Brainshell CLI and a loopback model with a private project."""
+"""Exercise the installed ActionShell CLI and a loopback model with a private project."""
 from pathlib import Path
 import fcntl
 import json
@@ -48,9 +48,9 @@ subprocess.run(['bs', '--version'], check=True)
 base = 'http://127.0.0.1:8082/v1'
 with urllib.request.urlopen(base+'/models',timeout=5) as stream:
     model = json.load(stream)['data'][0]['id']
-config = Path.home() / '.config/brainshell'
+config = Path.home() / '.config/actionshell'
 config.mkdir(parents=True)
-(config/'brainshell.json').write_text(json.dumps({
+(config/'actionshell.json').write_text(json.dumps({
     'model':'local/check', 'catalog':False, 'effort':'low',
     'providers':{'local':{'settings':{'baseURL':base},'models':{
         'check':{'modelID':model,'limit':{'context':131072,'output':2048},
@@ -99,7 +99,7 @@ def task(text, stop):
 
 
 def interactive():
-    target = str(cli('new','1','Brainshell'))
+    target = str(cli('new','1','ActionShell'))
     cli('model',target,'local/check')
     token = secrets.token_hex(8)
     Path('terminal.txt').write_text(token+'\n')
@@ -123,7 +123,7 @@ def interactive():
         raise RuntimeError(f'Terminal did not show {phrase!r}')
 
     try:
-        wait_for(b'Brainshell  /')
+        wait_for(b'ActionShell  /')
         os.write(master,b'Use your read tool on terminal.txt in this directory. Reply only with the line in the file.\r')
         wait_for(b'Tool read finished')
         wait_for(b'assistant   ')
@@ -149,7 +149,7 @@ def interactive():
 
 
 def deny_edit():
-    target=str(cli('new','1','Brainshell'))
+    target=str(cli('new','1','ActionShell'))
     cli('model',target,'local/check')
     prompt='Call the edit tool now to create proof.txt containing hello. Make the tool call before replying. If declined, reply denied and stop.'
     worker=subprocess.Popen(['oc','send',target,prompt],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -176,7 +176,7 @@ def deny_edit():
 
 
 deny_edit()
-thread=str(cli('new','1','Brainshell'))
+thread=str(cli('new','1','ActionShell'))
 cli('model',thread,'local/check')
 Path('cancellation.txt').write_text('Grass\n')
 task('Use the read tool on cancellation.txt first. Write a long essay about the topic in this file.', True)
@@ -191,7 +191,7 @@ for filename in ['sample.txt','another.txt']:
     assert '\x1b' not in answer and ' calls · read ' not in answer and 'Tool read' not in answer
     latest = cli('activity',thread)[0]
     assert (latest['kind'],latest['status'],latest['title'])==('tool_call','completed','read')
-    trace = Path.home() / '.local/state/brainshell/trace.jsonl'
+    trace = Path.home() / '.local/state/actionshell/trace.jsonl'
     records = (json.loads(line) for line in trace.read_text().splitlines())
     assert any(row.get('kind') == 'tool' and row.get('ok') and filename in row['saw']
                and marker in row['said'] for row in records), 'Missing a successful file read'
@@ -203,14 +203,14 @@ interactive()
 if Path('/desktop-test').is_file():
     if os.getenv('OC_TEST_ANALYSIS'):
         assert model == 'qwen4-35b-a3b-geode-q4i', 'Check the local model before mapping this variant'
-        path = config / 'brainshell.json'
+        path = config / 'actionshell.json'
         settings = json.loads(path.read_text())
         models = settings['providers']['local']['models']
         models['measured'] = models.pop('check')
         path.write_text(json.dumps(settings))
     Path('rune.txt').write_text(secrets.token_hex(8)+'\n')
-    subprocess.run(['/desktop-test','--ignored','--exact','tests::live_brainshell_in_rune'],
+    subprocess.run(['/desktop-test','--ignored','--exact','tests::live_actionshell_in_rune'],
                    timeout=90,check=True)
     if os.getenv('OC_TEST_ANALYSIS'):
-        print('PASS: live Artificial Analysis Qwen4 Low selection in Rune and Brainshell model override')
-print('PASS: Brainshell, cancellation, recovery, live tool reads, progress, clean history.',model)
+        print('PASS: live Artificial Analysis Qwen4 Low selection in Rune and ActionShell model override')
+print('PASS: ActionShell, cancellation, recovery, live tool reads, progress, clean history.',model)

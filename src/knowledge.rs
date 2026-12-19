@@ -45,7 +45,7 @@ fn send(device: &str, data: &Value) -> Result<Value> {
         "Choose a paired device"
     );
     let file = tempfile::Builder::new()
-        .prefix("pbrain-")
+        .prefix("actionshellengine-")
         .suffix(".json")
         .tempfile()?;
     serde_json::to_writer(file.as_file(), data)?;

@@ -4,9 +4,9 @@ pub fn brand(size: f32, accent: Color) -> El {
     static MARK: std::sync::LazyLock<Option<rune::OwnedIcon>> = std::sync::LazyLock::new(|| {
         let fill = LOGO.split_once("fill=\"")?.1.split_once('"')?.0;
         let mask = LOGO.replacen(fill, "currentColor", 1);
-        rune::Icon::from_restricted_svg("pBrainCode", &mask).ok()
+        rune::Icon::from_restricted_svg("BooCode", &mask).ok()
     });
-    static ORIGINAL: rune::Icon = rune::Icon::svg("pBrainCode", LOGO);
+    static ORIGINAL: rune::Icon = rune::Icon::svg("BooCode", LOGO);
     if let Some(mark) = MARK.as_ref() {
         icon(mark, size).color(accent)
     } else {

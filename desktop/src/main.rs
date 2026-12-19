@@ -181,7 +181,7 @@ fn main() -> anyhow::Result<()> {
         poll: Some(Studio::poll),
         on_key: Some(Studio::key),
         families: ("Inter", "ui-monospace"),
-        ..AppSpec::new("pBrainCode", (1220., 790.), Studio::init, Studio::view)
+        ..AppSpec::new("BooCode", (1220., 790.), Studio::init, Studio::view)
     };
     App::new(spec)
         .chrome(Chrome {
@@ -210,9 +210,9 @@ impl Studio {
             s.monitor_actions();
         }
         let mut app = Self::open(store, initial);
-        if std::env::var_os("PBRAINCODE_UPSTREAM").is_some() {
+        if std::env::var_os("BOOCODE_UPSTREAM").is_some() {
             app.panel = Some(Panel::Upstream);
-        } else if let Ok(id) = std::env::var("PBRAINCODE_INBOX") {
+        } else if let Ok(id) = std::env::var("BOOCODE_INBOX") {
             app.panel = Some(Panel::Inbox);
             app.inbox.launch = id.parse().ok();
         }

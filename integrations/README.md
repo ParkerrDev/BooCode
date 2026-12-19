@@ -1,4 +1,4 @@
-# pBrainCode integrations
+# BooCode integrations
 
 From the repository root, run `integrations/build` to compile locally or
 `integrations/build "$HOME/.local/share/omarchycode/integrations"` to install
@@ -26,13 +26,13 @@ a simulated native browser port and an offline chat adapter.
 | `omarchycode tool shared install` | Enable shared Hyprland workspace layout and keybindings. Undo with `shared uninstall`. |
 | `omarchycode tool elevate mcp` | Start the owner's provisioned Elevate MCP broker with its existing policy. |
 | `omarchycode tool openair mcp` | Start the installed OpenAir MCP service. Inventory commands are `status` and `devices`. |
-| `omarchycode tool brainshell --help` | Inspect the installed Brainshell interface. |
+| `omarchycode tool actionshell --help` | Inspect the installed ActionShell interface. |
 
 ## Browser
 
 Install the bundle in its final location before registering its host. In the
 browser's Extensions page, enable developer mode, choose **Load unpacked** and
-select the printed folder. Click pBrainCode on an HTTP or HTTPS page to
+select the printed folder. Click BooCode on an HTTP or HTTPS page to
 share that document. The ON badge indicates a grant. Click again, navigate
 or close the tab to revoke. Only one grant is active on the machine.
 

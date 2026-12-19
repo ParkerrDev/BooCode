@@ -74,7 +74,7 @@
         "omarchycode": "9f4c0ca4feddbde7897074460bb2da6e5b6c3a10edc56b320a81ed803d6bc78b",
         "omarchycode-desktop": "18e2faa6ab0c1c1c079a5ba6e550984b8845fde0b2ce075fcdf2a79f9854ba35",
         "omarchycode-remote": "5d88045eacd772bb54cc757ac2a74579c291fd1b8008f9ae6a7d0862644d7454",
-        "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+        "boocode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
       }
     },
     "mac": {
@@ -148,7 +148,7 @@
         "omarchycode": "692bd43a6179b4b0f7aef65af9b49a4e85e461706ce635f4bf0f28a48bcca386",
         "omarchycode-desktop": "794e1ff4b755bb96c35776ac1011fa610680f5d041464014afd61f6cebf4bbd3",
         "omarchycode-remote": "78c167ca3aa7ad97652ac066ab04508d8eb41d2961a66bf3bb1651f59b36bf2c",
-        "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+        "boocode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
       }
     }
   }

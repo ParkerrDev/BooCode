@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check installed pbrain with isolated project scopes, a counted provider and a file transport fixture."""
+"""Check installed actionshellengine with isolated project scopes, a counted provider and a file transport fixture."""
 import json
 import os
 from pathlib import Path
@@ -22,7 +22,7 @@ class Project:
     def __init__(self, home):
         self.root=home/'project'
         self.root.mkdir(parents=True)
-        self.env=dict(HOME=str(home), XDG_STATE_HOME=str(home/'xdg'), PBRAIN_HOME=str(home/'knowledge'), PBRAINCODE_HOME=str(home/'state'),
+        self.env=dict(HOME=str(home), XDG_STATE_HOME=str(home/'xdg'), ACTIONSHELLENGINE_HOME=str(home/'knowledge'), BOOCODE_HOME=str(home/'state'),
                       PATH=str(home)+os.pathsep+os.environ['PATH'], LANG='C.UTF-8')
         program(home/'counter','''from pathlib import Path
 import sys
@@ -153,7 +153,7 @@ def reject_untrusted(project):
             project.cli('edit',last,'0')
             project.cli('undo',last)
             assert 'unedited' in observe(filename)
-    for key in ['PBRAIN_RECORD','BS_RECORD','PBRAIN_LEARN','BS_LEARN']:
+    for key in ['ACTIONSHELLENGINE_RECORD','BS_RECORD','ACTIONSHELLENGINE_LEARN','BS_LEARN']:
         for value in ['off','0','false','no']:
             project.env[key]=value
             assert key in project.brain('learn','fact','private','not shared',fail=True)
@@ -172,7 +172,7 @@ def clients(project, capture):
     (project.root.parent/'counter').unlink()
     project.cli('settings','black')
     second=project.cli('new','1','Count')
-    with sqlite3.connect(Path(project.env['PBRAINCODE_HOME'])/'state.db') as db:
+    with sqlite3.connect(Path(project.env['BOOCODE_HOME'])/'state.db') as db:
         db.executemany('INSERT INTO panes(position,thread) VALUES(?,?)',[(0,project.tid),(1,second)])
     db.close()
     for name,command in [('rune',[str(app)+'-desktop']),('foot',['foot','--config=/dev/null','--',str(app),'tui',project.tid,second])]:
@@ -221,6 +221,6 @@ with tempfile.TemporaryDirectory() as tmp:
         reject_untrusted(Project(root/'invalid'))
         transfer(a,b)
         learn(a,b)
-        caps=json.loads(subprocess.check_output(['pbrain','protocol'],env=a.env))['capabilities']
+        caps=json.loads(subprocess.check_output(['actionshellengine','protocol'],env=a.env))['capabilities']
         if {'feedback','optimize'}.issubset(caps):
             optimize(Project(root/'measurement'))

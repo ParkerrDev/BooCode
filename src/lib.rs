@@ -1,4 +1,4 @@
-//! Shared local state and provider execution for `pBrainCode`.
+//! Shared local state and provider execution for `BooCode`.
 mod accounts;
 pub mod alerts;
 mod brain;

@@ -26,7 +26,7 @@ os.umask(0o077)
 origin = 'http://127.0.0.1:' + sys.argv[1]
 app = Path.home()/'.local/bin/omarchycode'
 with tempfile.TemporaryDirectory() as tmp:
-    os.environ.update(PBRAINCODE_HOME=tmp, OMARCHYCODE_HOME=tmp)
+    os.environ.update(BOOCODE_HOME=tmp, OMARCHYCODE_HOME=tmp)
     os.chdir(tmp)
     Path('gh').write_text(GH)
     Path('gh').chmod(0o700)
@@ -150,7 +150,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 def check(home, host):
     app = Path.home() / '.local/bin/omarchycode'
-    env = dict(os.environ, PBRAINCODE_HOME=str(home), OMARCHYCODE_HOME=str(home))
+    env = dict(os.environ, BOOCODE_HOME=str(home), OMARCHYCODE_HOME=str(home))
     (home/'gh').write_text(GH)
     (home/'gh').chmod(0o700)
     env['PATH'] = str(home) + ':' + env['PATH']

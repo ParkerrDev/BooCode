@@ -16,7 +16,7 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-const HELP: &str = "pBrainCode
+const HELP: &str = "BooCode
   open [DRAFT]                  Desktop
   tui [THREAD...]               Terminal panes
   project NAME FOLDER...        Create a project
@@ -86,7 +86,7 @@ const HELP: &str = "pBrainCode
   export-file ID NEW_PATH       Save one archived file
   tool list                     List integrations
   remote KEY_FILE [OPTIONS]     Start the paired client gateway
-  inbox suggest omarchy|pbraincode COMPONENT   Queue a suspected bug locally
+  inbox suggest omarchy|boocode COMPONENT   Queue a suspected bug locally
   inbox list [--all] | show ID | draft ID | open [ID] | dismiss ID COUNT
   inbox capture PID EXE SIGNAL   Record a crash locally
   diagnose PID                  Open a crash report for review";
@@ -210,7 +210,7 @@ fn alerts(store: &Store, args: &[String]) -> Result<()> {
             }
             return Ok(());
         }
-        _ => bail!("Run pbraincode help for alerts commands"),
+        _ => bail!("Run boocode help for alerts commands"),
     };
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
@@ -218,7 +218,7 @@ fn alerts(store: &Store, args: &[String]) -> Result<()> {
 fn arg(args: &[String], index: usize) -> Result<&str> {
     args.get(index)
         .map(String::as_str)
-        .context("Missing argument. Run pbraincode help")
+        .context("Missing argument. Run boocode help")
 }
 fn tail(args: &[String], start: usize, limit: usize) -> Result<String> {
     let text = args.get(start..).context("Missing text")?.join(" ");
@@ -290,7 +290,7 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
             add(store, cmd, args)?;
             json!(store.providers()?)
         }
-        _ => bail!("Unknown command. Run pbraincode help"),
+        _ => bail!("Unknown command. Run boocode help"),
     };
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
@@ -321,7 +321,7 @@ fn branch(store: &Store, cmd: &str, id: i64, args: &[String]) -> Result<()> {
             }
             json!(start.thread)
         }
-        _ => bail!("Run pbraincode help for branch commands"),
+        _ => bail!("Run boocode help for branch commands"),
     };
     writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
     Ok(())
@@ -497,6 +497,6 @@ fn shell_control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
             store.decide(id, arg(args, 1)?, cmd == "approve")?;
             Ok(Value::Null)
         }
-        _ => bail!("Check pbraincode help"),
+        _ => bail!("Check boocode help"),
     }
 }

@@ -181,8 +181,12 @@ pub(super) async fn communicate(
     let out = child.stdout.take().ok_or_else(super::missing)?;
     let mut lines = BufReader::new(out.take(33_554_433)).lines();
     let mut state = Session::default();
-    send(&mut stdin,json!({"id":1,"method":"initialize","params":{
-        "clientInfo":{"name":"pbraincode","title":"pBrainCode","version":env!("CARGO_PKG_VERSION")}}})).await?;
+    send(
+        &mut stdin,
+        json!({"id":1,"method":"initialize","params":{
+        "clientInfo":{"name":"boocode","title":"BooCode","version":env!("CARGO_PKG_VERSION")}}}),
+    )
+    .await?;
     let mut timer = tokio::time::interval(Duration::from_millis(500));
     for _ in 0..262_144 {
         let line = tokio::select! {

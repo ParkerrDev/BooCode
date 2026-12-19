@@ -1,14 +1,14 @@
 # Upstream reviews
 
 Open **Upstream reviews** in the sidebar, press **Ctrl I** or run
-`pbraincode upstream open` on the review host. Select a commit to see
+`boocode upstream open` on the review host. Select a commit to see
 the source link, model, recommendation, reasoning, risks, implementation
 plan and tests. **Copy link** gives you the complete commit on GitHub.
 **Latest** reloads the local list. Use **Older reviews** to page back.
 
 **Approve port and push** is one decision for the displayed upstream
 commit. It authorizes a coding agent to write a port, run checks and
-publish the checked commit directly to `ParkerrDev/pBrainCode` on
+publish the checked commit directly to `ParkerrDev/BooCode` on
 `master`. No second confirmation follows. Choose **Decline** to close
 the review without starting a job. Closing the view leaves it undecided.
 A recommendation alone cannot authorize changes.
@@ -44,24 +44,24 @@ and proof kernel used by this repository's local CI.
 ```sh
 bin/install
 systemctl --user daemon-reload
-systemctl --user enable --now pbraincode-upstream.service
-pbraincode upstream list
-journalctl --user -u pbraincode-upstream.service -n 20
+systemctl --user enable --now boocode-upstream.service
+boocode upstream list
+journalctl --user -u boocode-upstream.service -n 20
 ```
 
-Use `pbraincode upstream list BEFORE_ID` for older items. To queue a specific
-commit from either repository, run `pbraincode upstream include REPO SHA`
+Use `boocode upstream list BEFORE_ID` for older items. To queue a specific
+commit from either repository, run `boocode upstream include REPO SHA`
 with its full hash. This leaves the live checkpoint and prior decisions
 intact. The foreground
-alternatives are `pbraincode upstream watch` and a single read and review
-pass with `pbraincode upstream check`. To pause automation, first let any
+alternatives are `boocode upstream watch` and a single read and review
+pass with `boocode upstream check`. To pause automation, first let any
 active job finish, then run
-`systemctl --user disable --now pbraincode-upstream.service`.
+`systemctl --user disable --now boocode-upstream.service`.
 
 ## After approval
 
 The worker clones the fork's published master into a separate directory
-under `ports/ID/source` in the pBrainCode state directory. It supplies the
+under `ports/ID/source` in the BooCode state directory. It supplies the
 review and commit sample to a workspace-scoped coding agent. The agent may
 use your configured account allowance. Uncommitted work in your ordinary
 checkout stays untouched. The worker checks paths, stages changes, runs

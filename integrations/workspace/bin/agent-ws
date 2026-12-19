@@ -175,7 +175,7 @@ agents_tsv() {
     cwd=${cwd/#$HOME/\~}
     case $parent in
       t3code) parent="T3 Code" ;;
-      omarchycode) parent="pBrainCode" ;;
+      omarchycode) parent="BooCode" ;;
       bash|zsh|fish|sh) parent="terminal" ;;
     esac
     printf '%s\t%s\t%s\t%s\t%s\n' "$comm" "$pid" "$etimes" "$cwd" "$parent"

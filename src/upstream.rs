@@ -212,7 +212,7 @@ impl Store {
         let (state, note) = match execute(&job) {
             Ok(hash) if crate::alerts::sha(&hash) => (
                 "published",
-                format!("https://github.com/ParkerrDev/pBrainCode/commit/{hash}"),
+                format!("https://github.com/ParkerrDev/BooCode/commit/{hash}"),
             ),
             Ok(_) => (
                 "interrupted",

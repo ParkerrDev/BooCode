@@ -70,7 +70,7 @@ subprocess.run(['jq','-c',query],input=json.dumps(data),text=True,check=True)
 
 def exercise(app,root):
     env=dict(PATH=str(root)+os.pathsep+os.environ['PATH'],HOME=str(root),
-             PBRAINCODE_HOME=str(root/'data'))
+             BOOCODE_HOME=str(root/'data'))
     stub=root/'gh'
     stub.write_text(f'#!{sys.executable}\n'+STUB)
     stub.chmod(0o700)

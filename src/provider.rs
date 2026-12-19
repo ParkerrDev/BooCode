@@ -1,4 +1,4 @@
-mod brainshell;
+mod actionshell;
 mod codex;
 mod structured;
 use crate::{Error, Output, Result, check, run::Request};
@@ -32,10 +32,10 @@ fn restrict_environment(cmd: &mut Command, req: &Request) {
         "XDG_DATA_HOME",
         "XDG_CONFIG_HOME",
         "XDG_CACHE_HOME",
-        "PBRAINCODE_HOME",
+        "BOOCODE_HOME",
         "OMARCHYCODE_HOME",
-        "PBRAIN_RECORD",
-        "PBRAIN_LEARN",
+        "ACTIONSHELLENGINE_RECORD",
+        "ACTIONSHELLENGINE_LEARN",
         "BS_LEARN",
         "BS_RECORD",
     ] {
@@ -89,7 +89,7 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
     restrict_environment(&mut cmd, req);
     let cwd = req.roots.first().ok_or_else(missing)?;
     if let Some(inbox) = req.watch.as_ref().and_then(|w| w.inbox.as_ref()) {
-        cmd.env("GIT_REFLOG_ACTION", format!("pbraincode/{}", inbox.tag));
+        cmd.env("GIT_REFLOG_ACTION", format!("boocode/{}", inbox.tag));
     }
     if req.watch.is_some() {
         cmd.env("OMARCHYCODE_THREAD", req.thread.to_string());
@@ -128,7 +128,7 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
     if profile.command == "bs" && !rpc {
         check(
             input.len() < 120_000,
-            "Brainshell prompt exceeds the argument limit",
+            "ActionShell prompt exceeds the argument limit",
         )?;
         cmd.arg(format!("Task: {input}"));
         input.clear();
@@ -200,7 +200,7 @@ fn missing() -> Error {
 async fn communicate(
     child: &mut Child,
     input: String,
-    brainshell: bool,
+    actionshell: bool,
     emit: impl FnMut(Output<'_>),
 ) -> Result<String> {
     let mut stdin = child.stdin.take().ok_or_else(missing)?;
@@ -217,7 +217,7 @@ async fn communicate(
             drop(stdin);
             Ok::<(), Error>(())
         },
-        decode(stdout, brainshell, emit),
+        decode(stdout, actionshell, emit),
         async {
             let n = stderr.read_to_end(&mut diagnostic).await?;
             check(n <= 8_388_608, "Provider diagnostics exceeded 8 MiB")
@@ -240,13 +240,13 @@ async fn communicate(
 
 async fn decode(
     pipe: ChildStdout,
-    brainshell: bool,
+    actionshell: bool,
     mut emit: impl FnMut(Output<'_>),
 ) -> Result<String> {
-    if !brainshell {
+    if !actionshell {
         return stream(pipe, |text| emit(Output::Text(text))).await;
     }
-    let mut decoder = brainshell::Decoder::default();
+    let mut decoder = actionshell::Decoder::default();
     stream(pipe, |chunk| decoder.push(chunk, &mut emit)).await?;
     Ok(decoder.finish(&mut emit))
 }

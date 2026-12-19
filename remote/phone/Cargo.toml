@@ -6,13 +6,13 @@ publish = false
 
 [package.metadata.ios]
 bundle-id = "dev.parkerr.OmarchyCode.Rune"
-display-name = "pBrainCode"
+display-name = "BooCode"
 [package.metadata.ios.info-plist]
 CADisableMinimumFrameDurationOnPhone = true
-NSLocalNetworkUsageDescription = "Connect to your pBrainCode computer."
+NSLocalNetworkUsageDescription = "Connect to your BooCode computer."
 [[package.metadata.ios.info-plist.CFBundleURLTypes]]
-CFBundleURLName = "dev.parkerr.pBrainCode.pair"
-CFBundleURLSchemes = ["pbraincode"]
+CFBundleURLName = "dev.parkerr.BooCode.pair"
+CFBundleURLSchemes = ["boocode"]
 [package.metadata.ios.info-plist.UIApplicationSceneManifest]
 UIApplicationSupportsMultipleScenes = false
 [[package.metadata.ios.info-plist.UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication]]

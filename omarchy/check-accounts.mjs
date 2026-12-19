@@ -10,7 +10,7 @@ const source = readFileSync(new URL('./parkerrdev.omarchycode/Usage.js', import.
 const {panel, highest, refreshAfter} = runInNewContext(source + '\n;({panel, highest, refreshAfter})')
 const home = mkdtempSync(join(tmpdir(), 'provider-check-'))
 const state = join(home, 'state')
-const env = {HOME:home, PATH:process.env.PATH, XDG_STATE_HOME:state, PBRAINCODE_HOME:home, OMARCHYCODE_HOME:home}
+const env = {HOME:home, PATH:process.env.PATH, XDG_STATE_HOME:state, BOOCODE_HOME:home, OMARCHYCODE_HOME:home}
 const invoke = (...args) => execFileSync(app,args,{env, cwd:home, encoding:'utf8', timeout:8000})
 const directory = join(state, 'omarchy/agents/usage')
 const usage = join(directory, 'codex.json')

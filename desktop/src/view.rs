@@ -587,9 +587,11 @@ impl Studio {
 
     fn knowledge_report(&self, id: i64, report: &str) -> El {
         let c = self.data.colors;
-        let (title, body) = report.split_once('\n').unwrap_or(("pbrain", report));
+        let (title, body) = report
+            .split_once('\n')
+            .unwrap_or(("actionshellengine", report));
         col()
-            .key(format!("pbrain-{id}"))
+            .key(format!("actionshellengine-{id}"))
             .max_w(self.column_width())
             .w_full()
             .gap(4.)
