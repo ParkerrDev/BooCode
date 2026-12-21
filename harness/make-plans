@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Write the harness plans: TAB separated spawn specs, one step a line.
+Usage: make-plans HARNESS_DIR WORKTREE APP_DIR KIND
+KIND is gate (the full Metal gate) or baseline (the black-box suite only)."""
+import sys
+from pathlib import Path
+
+h, w, pkg, kind = sys.argv[1:5]
+app = f'{pkg}/boocode'
+engine = str(Path.home() / '.local/bin/pbraincode-engine')
+pristine = f'{h}/pristine'
+
+def step(name, secs, argv, cwd=None, env=()):
+    fields = [name, str(secs), *argv]
+    if env or cwd:
+        fields += [''] + list(env)
+    if cwd:
+        fields += ['', cwd]
+    assert not any('\t' in f or '\n' in f for f in fields), fields
+    return '\t'.join(fields)
+
+def sh(name, secs, script, cwd=None):
+    return step(name, secs, ['/bin/bash', '-c', script], cwd)
+
+steps = []
+if kind == 'gate':
+    steps += [
+        step('integrity: pinned tests, references and Rust oracle unchanged', 600,
+             ['/usr/bin/sha256sum', '--quiet', '-c', f'{h}/pinned.sha256'], w),
+        step('integrity: harness files unchanged', 600,
+             ['/usr/bin/sha256sum', '--quiet', '-c', f'{h}/self.sha256'], h),
+        sh('metal build: kern/package builds BooCode with no Rust toolchain', 14400,
+           f'rm -rf {pkg} && test -x kern/package && kern/package {pkg}', w),
+        sh('package: boocode, boocode-desktop and boocode-remote exist', 60,
+           f'for f in boocode boocode-desktop boocode-remote; do test -f {pkg}/$f -a -x {pkg}/$f || {{ echo "missing $f"; exit 1; }}; done'),
+        sh('purity: every packaged program is a Metal ELF, no scripts, no Rust', 900,
+           f'find {pkg} -type f -print0 | {h}/harness purity'),
+        sh('parity: boocode help equals the Rust help byte for byte', 120,
+           f'diff <({app} help 2>&1) {h}/reference/help.txt'),
+        sh('parity: no preview or unavailable markers in the CLI', 120,
+           f'! {app} help 2>&1 | grep -iE "preview|unavailable|not yet|offline subset"'),
+        step('kern/check: every Metal slice check passes', 14400, [f'{w}/kern/check'], w),
+    ]
+tests = [
+    ('terminal rewind', ['python3', 'tests/terminal.py', app, '--rewind-only']),
+    ('terminal queued files', ['python3', 'tests/terminal.py', app, '--queue-files']),
+    ('terminal grok', ['python3', '-B', 'tests/terminal.py', app, '--grok-only']),
+    ('terminal full', ['python3', '-B', 'tests/terminal.py', app]),
+    ('phone delivery', ['python3', '-B', 'tests/phone_delivery.py', app]),
+    ('analysis', ['python3', 'tests/analysis.py', app]),
+    ('brain', ['python3', 'tests/brain.py', app]),
+    ('branch actions', ['python3', '-B', 'tests/branch_actions.py', app]),
+    ('action choices', ['python3', '-B', 'tests/action_choices.py', app]),
+    ('action failures', ['python3', '-B', 'tests/action_failures.py', app]),
+    ('project skills', ['python3', '-B', 'tests/project_skills.py', app]),
+    ('skill outputs', ['python3', '-B', 'tests/skill_outputs.py', app]),
+    ('action learning', ['python3', 'tests/action_learning.py', app, '--engine', engine]),
+    ('action naming', ['python3', '-B', 'tests/action_naming.py', app, '--engine', engine]),
+    ('handoff', ['python3', 'tests/handoff.py', app]),
+    ('structured', ['python3', 'tests/structured.py', app]),
+    ('phone review', ['python3', 'tests/phone_review.py', app]),
+    ('phone grok', ['python3', '-B', 'tests/phone_grok.py', app]),
+    ('delegation', ['python3', 'tests/delegation.py', app]),
+    ('github', ['python3', 'tests/github.py', app]),
+    ('created', ['python3', 'tests/created.py', app]),
+    ('first request', ['python3', 'tests/first_request.py', app]),
+    ('watches', ['python3', 'tests/watches.py', app]),
+    ('claude notices', ['python3', '-B', 'tests/claude_notices.py', app]),
+    ('incidents', ['python3', 'tests/incidents.py', app]),
+    ('upstream', ['python3', 'tests/upstream.py', app]),
+    ('reset credit', ['python3', 'tests/reset_credit.py', app]),
+    ('pairing', ['python3', 'tests/pairing.py', app]),
+    ('shell', ['bash', 'tests/shell.sh', app]),
+    ('watchers', ['python3', '-B', 'tests/watchers.py', 'bin/refresh-watchers', app]),
+    ('accounts plugin', ['node', 'omarchy/check-accounts.mjs', app]),
+    ('desktop check-ui', [f'{pkg}/boocode-desktop', '--check-ui']),
+]
+for label, argv in tests:
+    steps.append(step('black-box: ' + label, 3600, ['/usr/bin/env', *argv], pristine))
+print(f'STEPS\t{len(steps)}')
+print('\n'.join(steps))
