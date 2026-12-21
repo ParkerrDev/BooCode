@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Write the harness plans: TAB separated spawn specs, one step a line.
 Usage: make-plans HARNESS_DIR WORKTREE APP_DIR KIND
-KIND is gate (the full Metal gate) or baseline (the black-box suite only)."""
+KIND is gate (the full Metal gate), baseline (the black-box suite only),
+agent-step (one sandboxed model turn) or gate-step (the sandboxed gate).
+APP_DIR is the state directory for the two step kinds."""
 import sys
 from pathlib import Path
 
@@ -21,6 +23,48 @@ def step(name, secs, argv, cwd=None, env=()):
 
 def sh(name, secs, script, cwd=None):
     return step(name, secs, ['/bin/bash', '-c', script], cwd)
+
+home = str(Path.home())
+if kind in ('agent-step', 'gate-step'):
+    state = pkg
+    base = ['/usr/bin/bwrap', '--die-with-parent', '--unshare-pid', '--unshare-ipc',
+            '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
+            '--tmpfs', '/tmp', '--tmpfs', '/var/tmp']
+    if kind == 'agent-step':
+        argv = base + ['--bind', w, w]
+        for d in ('.local/share/opencode', '.cache/opencode', '.local/state/opencode', '.config/opencode'):
+            argv += ['--bind-try', f'{home}/{d}', f'{home}/{d}']
+        argv += ['--setenv', 'TMPDIR', '/tmp', '--chdir', w, '--',
+                 '/usr/bin/opencode', 'run', '--standalone', '--archived', '--auto',
+                 '-m', 'local/qwen4-35b-a3b', '--title', 'boocode metal port',
+                 '-f', f'{h}/goal.md', '-f', f'{state}/report.txt',
+                 'Continue the BooCode Metal port. Read the attached goal and the last gate report, fix the first failing gate step, commit, and keep going.']
+        line = step('agent turn', 10800, argv)
+    else:
+        argv = base[:1] + ['--unshare-net'] + base[1:] + [
+            '--overlay-src', home, '--tmp-overlay', home]
+        for tool in ('cargo', 'rustc', 'rustup', 'rustdoc', 'rust-gdb', 'rust-lldb'):
+            if Path('/usr/bin', tool).exists():
+                argv += ['--ro-bind', f'{h}/deny', f'/usr/bin/{tool}']
+        for name in ('omarchycode', 'omarchycode-desktop', 'omarchycode-remote'):
+            if Path(home, '.local/bin', name).exists():
+                argv += ['--ro-bind', f'{h}/deny', f'{home}/.local/bin/{name}']
+        hidden = [f'{home}/.cargo', f'{home}/.rustup', f'{h}/rust',
+                  f'{home}/.local/share/omarchycode/backups',
+                  f'{home}/.local/share/boocode-metal',
+                  f'{home}/.t3/projects/omarchycode/target',
+                  f'{home}/.t3/projects/omarchycode-boocode-release/target',
+                  f'{w}/target']
+        for d in hidden:
+            if Path(d).is_dir():
+                argv += ['--tmpfs', d]
+        argv += ['--bind', f'{state}/gate', f'{state}/gate',
+                 '--setenv', 'TMPDIR', '/tmp', '--chdir', w, '--',
+                 f'{h}/harness', 'gate', f'{h}/gate.plan', f'{state}/gate/gate.log']
+        line = step('gate', 172800, argv)
+    print('STEPS\t1')
+    print(line)
+    sys.exit(0)
 
 steps = []
 if kind == 'gate':
