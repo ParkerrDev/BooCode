@@ -1,12 +1,11 @@
 <a id="pbraincode-verification-record"></a>
 
-# P3 Code verification record
+# BooCode verification record
 
 Earlier entries use the product and command names from the tested builds.
-[Slop](../kern/README.md) was called Kern. The private port keeps the
-`kern-port` branch and `kern/` directory.
-
-The [goal](goal.md) targets master. The initial checkout is `9e51313`.
+The [Rust goal](goal.md) continues on `rust-branch`. The [Slop port](../kern/README.md)
+has a separate owner and branch, `slop-branch`. Both start at `ab312aa`
+on the private remote. The original checkout was `9e51313`.
 The [completion rule](goal.md#completion-rule) targets 100% with a minimum
 of 99.5% overall and in each category. Completion is currently unknown
 while the workflow inventory is being reconciled.
@@ -17,6 +16,91 @@ As of December 14 the tables below list 42 top-level checks. After
 checking the recorded inputs, `bin/goal` counts four verified, 37 partial
 and one stale. The tables group many workflows together. They do not
 measure a percentage of effort.
+
+## C1. Account response limits, December 16
+
+Rust revision `473b5ad` checks each account command pipe as soon as it
+reaches byte 65,537. Either stream can now trigger the response limit
+and the existing process group cleanup. The previous code waited for
+both reads before checking the sizes. A writer that kept the other
+pipe open caused the status request to time out after 15 seconds.
+
+Run `bin/build-quiet provider-test`. On strixy the new fixture reproduced
+the timeout with the cached library from `bb7d338`. The fixed version
+accepted a valid status padded to 65,536 bytes alongside 65,536 bytes
+of diagnostics. Sending one extra byte on either stream returned the
+response limit error while the other pipe was still open. Normal sign-in
+and sign-out then passed. The test uses a temporary home, a cleared
+environment and a search path containing only the fixtures and Python.
+
+All five provider session tests passed. The cached quiet run took 0.63 s
+for Cargo and 3.06 s for the tests. Clippy with warnings denied, workspace
+formatting, ShellCheck and the file inventory passed. Live provider and
+Mac checks remain open. The separate port's `claude_status_flood` case
+records the earlier timeout and needs a new comparison before integration.
+
+## G13-statistics. Model charts and period totals, December 16
+
+On strixy, Rust revision `863f4c3` adds an hourly or daily chart inside
+each expanded model. Switching between Cost and Tokens keeps the same
+model open when its position changes. An unpriced model shows processed
+tokens. Cost charts leave gaps where activity has no price, and a reported
+zero stays visible. Hover shows the period and the selected model's value.
+
+The Day and Hour tables show cost and tokens together on both tabs.
+Each period lists the active providers below the total. Previously only
+the first six providers contributed to that total. The report reads the
+provider and model series in one database snapshot. A partial cost counts
+only priced reports.
+
+Run `bin/build-quiet usage-test` on Omarchy. All eight checks passed.
+The store fixture covers four ranges, seven active providers, two models
+in one reply, identical names across providers, a missing report, an
+unpriced day, a reported zero and a future reply. Offscreen Rune clicks
+at 680 and 1420 pixels verified model selection through a change in order,
+separate hover targets and the cost column on Tokens. A separate SQLite
+check used one token per model per day for 257 models over 90 days.
+All 256 displayed models had 90 points and each provider total included
+all 257 tokens for its day.
+
+Clippy with warnings denied passed for the core library and desktop test
+target. Workspace formatting and the file inventory passed. The job used
+idle scheduling, half a CPU, a 6 GiB memory limit and no swap. No installed
+apps, public files or live accounts changed. The full suite and native Mac
+checks remain open. Price estimates, cache savings, imported history and
+live provider comparisons still need evidence. D4-C stays stale.
+
+## Rust desktop Usage and the website, December 15
+
+The desktop in `d375bc6` switches between Cost, Tokens and Limits with
+C, T and L. On Cost and Tokens, Ctrl+Shift+1 through 4 change the period.
+Use Command on Mac. The private window session saves only the chosen
+metric and period for Usage. Older sessions default to Limits and 30 days.
+The page reads the report again when opened.
+
+`bin/build-quiet usage-test` passed five focused tests, including switching
+periods in a split workspace, retaining the draft and selection through
+a restart, and leaving search and reset confirmation alone. Verified the
+running job's idle scheduler, half-CPU quota, 5 GiB memory pressure
+threshold, 6 GiB hard cap and zero swap allowance. The Rust checks were
+offscreen. Native Mac keyboard dispatch remains to be verified. The
+installed Mac build predates the shortcut update.
+
+The [sample Usage report](https://pbraincode.netlify.app/#usage) and
+[guide](https://pbraincode.netlify.app/docs#usage) at `89efdc1` use
+illustrative data. The offline website check exercised all three tabs,
+arrow navigation, both links and the guide at 320, 390, 768 and 1280
+pixels. Reviewed 90 static files and checked the release on the existing
+Netlify site. The published pages matched after accounting for Netlify's
+link rewriting and host additions. The stylesheet, script and selected
+images matched byte for byte.
+
+Separately, the installed Mac build and its backup passed
+`bin/check-preferences --models --parallel` on loopback with disposable
+profiles. Both gateway roles retained the theme, merged favorites and
+parallel edits, deletion and Undo. This leaves D4-C open for interrupted
+sync between two physical hosts. G13-statistics still needs per-model
+charts, price coverage and daily cost details.
 
 ## Rust Rune and BooCode on Apple Silicon, December 15
 

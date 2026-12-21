@@ -831,3 +831,30 @@ progress::-moz-progress-bar{background:var(--bar);border-radius:5px}
 .vs .none b{font:400 13px/1.4 Geist,Arial,sans-serif;color:#8d8a95;letter-spacing:0}
 @media (max-width:900px){.vs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.vs{grid-template-columns:minmax(0,1fr)}}
+
+/* Interactive sample from Settings > Usage. */
+#usage{display:grid;grid-template-columns:1fr 1.12fr;gap:7%;align-items:center}
+.usage-copy .text-link{margin-top:14px;gap:8px}
+.usage-example{min-width:0;padding:clamp(20px,3vw,36px);border-radius:22px;background:#0d0d0f;border:1px solid #ffffff20;font-variant-numeric:tabular-nums}
+.usage-top,.usage-example h3{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.usage-top .switch{margin:0}
+.usage-example small,.usage-example h3 span{font-size:14px;letter-spacing:0;color:#b7b5bf;font-weight:420}
+.usage-example h3{margin:28px 0 2px;padding-bottom:16px;border-bottom:1px solid #ffffff20}
+.usage-line{display:grid;grid-template-columns:1fr auto;align-content:start;gap:8px 12px;min-height:96px;padding-top:20px}
+.usage-line strong{font-weight:520}
+.usage-line span{color:#ff93b3}
+.usage-line small,.usage-line meter{grid-column:1/-1}
+.usage-line meter{appearance:none;width:100%;height:7px;border:0;border-radius:5px;background:#29292d;overflow:hidden}
+.usage-line meter::-webkit-meter-bar{border:0;border-radius:5px;background:#29292d}
+.usage-line meter::-webkit-meter-optimum-value{border-radius:5px;background:#ff80a5}
+.usage-line meter::-moz-meter-bar{border-radius:5px;background:#ff80a5}
+@media(max-width:900px){
+  #usage{grid-template-columns:minmax(0,1fr);max-width:620px;gap:24px}
+  .usage-copy br{display:none}
+}
+@media(max-width:500px){
+  .usage-top .switch{display:grid;grid-template-columns:repeat(3,1fr);width:100%}
+  .usage-top .switch button{padding-inline:4px}
+  .usage-example h3{margin-top:20px}
+  .usage-line small{font-size:13px}
+}

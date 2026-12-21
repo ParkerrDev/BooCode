@@ -1,15 +1,33 @@
 <a id="finish-pbraincode"></a>
 
-# Finish P3 Code
+# Finish BooCode in Rust and Rune
 
-P3 Code replaces the names Tasto, pBrainCode and OmarchyCode. The original scope below, all
-compatibility requirements and the checks in [progress](progress.md)
-remain active. Include the consent-based pbrain and pbrainshell integration
-checks recorded there. If this thread already has the paused P3 Code goal,
-send `/goal resume` to continue it. The existing goal reads this file.
+BooCode is the current name for P3 Code. Keep all the original workflows,
+compatibility requirements and [verification checks](progress.md), including
+consent for pBrain and pBrainShell. Earlier names identify the versions
+used in those checks.
+
+Use the private `rust-branch` for the Rust application and Rust Rune UI.
+The separate Slop effort owns `slop-branch`. Leave ongoing work on
+`kern-port` with its owner. Keep both implementations private. Publish
+only reviewed website files with authorization. Preserve the original
+release target and verification thresholds.
+
+Keep the desktop responsive. Use `bin/build-quiet` on Omarchy, one
+low-priority job at a time, and run tests focused on the changed behavior.
+Reuse the local cache. Keep temporary output in the ignored target directory
+on disk. Defer heavy work when another measurement is running.
 
 From the checkout, run `bin/goal` for the current evidence inventory or
 `bin/goal --open` for outstanding rows and changed upstream files.
+For changes to the Rust desktop Usage report, run `bin/build-quiet usage-test`.
+This exercises the store and Rune together with disposable profiles.
+
+Some reproduction commands below refer to [retired test scripts](progress.md#g13-tests-test-purge-and-build-guard-december-13).
+Check the current tree before running them. The historical scripts are
+available at `20ef2c9`. A missing runner leaves its evidence stale until a
+current check covers the same behavior.
+
 `bin/goal --benchmarks` checks desktop input, [repeated edits and resource use](composer-benchmarks.md), terminal search,
 [Rewind timings under load and paired build checks](rewind-latency.md),
 including [160 timed branches on the skill update](skill-output-rewind.json)
@@ -125,7 +143,7 @@ matching an upstream method name. For a new thread with no unfinished
 goal, `bin/goal --command` prints the following command.
 
 ```text
-/goal Finish P3 Code on master against docs/goal.md, both December briefs and the December 13 requests (diagnose straight into a draft, T3's usage window with reset credits for every linked ChatGPT account and easy account management, T3's usage statistics, first-request context per reply, harness default versus P3 Code lean launch). Aim for 100% completion. Keep implementing, testing, measuring and fixing until reproducible evidence supports at least 99.5% completion overall and in every category, with every required outcome verified. Cover Rust/Rune desktop, terminal, iPhone, browser, Omarchy, Mac, sync, providers, Actions, learning, Boo, the site, integrations, migrations and proofs. Close the T3, Herdr, Hermes and OpenCode workflow gaps. Benchmark every category on matched workloads and improve until leading on comparable metrics. Report losses and missing evidence. Preserve data, licenses and originals through verified recovery. Keep approval gates for upstream ports and external submissions. Continue independent work through blockers. Keep docs/progress.md current with evidence, remaining gaps and next actions. Never round up, drop a requirement or declare success from a test count alone. Follow the subsequent December 13 and 14 instructions while completing this checklist. Continue the full P3 Code rewrite in Kern on the existing kern-port integration branch, keeping the Rust product as the working reference until verified, with master as the final target. Finish and extend Rune, fix missing Kern capabilities as encountered, use Kern-native data and tables, and coordinate the five existing workstreams against the shared checkout. Keep the machines responsive and leave local-model work until last.
+/goal Finish BooCode in Rust and Rune on the private rust-branch against docs/goal.md, both December briefs and the December 13 requests (diagnose straight into a draft, T3's usage window with reset credits for every linked ChatGPT account and easy account management, T3's usage statistics, first-request context per reply, harness default versus P3 Code lean launch). Aim for 100% completion. Keep implementing, testing, measuring and fixing until reproducible evidence supports at least 99.5% completion overall and in every category, with every required outcome verified. Cover Rust/Rune desktop, terminal, iPhone, browser, Omarchy, Mac, sync, providers, Actions, learning, Boo, the site, integrations, migrations and proofs. Close the T3, Herdr, Hermes and OpenCode workflow gaps. Benchmark every category on matched workloads and improve until leading on comparable metrics. Report losses and missing evidence. Preserve data, licenses and originals through verified recovery. Keep approval gates for upstream ports and external submissions. Continue independent work through blockers. Keep docs/progress.md current with evidence, remaining gaps and next actions. Never round up, drop a requirement or declare success from a test count alone. Follow the subsequent December 13 and 14 instructions while completing this checklist. Keep the Slop rewrite with its separate owner on slop-branch. Preserve concurrent edits and keep application sources private. Use a single low-priority job, focused checks and the quiet build limits. Protect desktop responsiveness and leave local-model work until last.
 ```
 
 ## Establish the baseline
@@ -428,7 +446,7 @@ stable IDs and count like every other outcome.
   a loop.
 - **G13-t3-parity.** T3 Code's message buttons, new project sources and
   context handoff row, measured against the upstream source.
-- **G13-name.** BooCode and ParrotCode are the name candidates. Parker picks.
+- **G13-name.** BooCode was selected. Preserve the older command names for upgrades.
 - **G13-tests.** Every test in the suite gives a clear signal. A build or test
   run can never starve the desktop: `bin/test` runs under `bin/guard`, and
   the agents' slice has a memory ceiling well under the machine's memory.
@@ -440,7 +458,7 @@ stable IDs and count like every other outcome.
   are gray, because red reads as a warning.
 
 Standing rules for all of the above: no em dashes or their stand-ins, lowercase
-commit messages authored as ParkerrDev on master, no assistant attribution,
+commit messages authored as ParkerrDev on rust-branch, no assistant attribution,
 commit or push only when asked, root only through elevate, nothing under
 `/usr/share/omarchy` edited, agent windows only on the agents' workspace,
 Power of Ten Rust, private data never sent to outside services, multiple

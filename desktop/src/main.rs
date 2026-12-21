@@ -522,11 +522,15 @@ impl Studio {
         due
     }
 
-    fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.citation_key(event, tx)
+    fn local_shortcut(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        self.citation_key(event, tx)
+            || self.usage_shortcut(event, tx)
             || self.picker_shortcut(event, tx)
             || self.resize_key(event, tx)
-        {
+    }
+
+    fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.local_shortcut(event, tx) {
             return true;
         }
         let action = match event.key {

@@ -20,6 +20,10 @@ struct Workspace {
     #[serde(default)]
     display: crate::settings::Display,
     #[serde(default)]
+    usage_metric: crate::statistics::Metric,
+    #[serde(default)]
+    usage_range: omarchycode::statistics::Range,
+    #[serde(default)]
     speech: crate::speech::Preferences,
     #[serde(default)]
     cite_key: bool,
@@ -162,6 +166,8 @@ impl Workspace {
     fn apply(self, app: &mut Studio, shared: Vec<i64>, primary: bool) {
         app.sidebar = self.sidebar;
         app.display = self.display;
+        app.accounts.statistics.metric = self.usage_metric;
+        app.accounts.statistics.range = self.usage_range;
         app.speech.prefs = self.speech;
         app.citing.shortcut = self.cite_key;
         app.speech.dictation.prefs = self.dictation;
@@ -323,6 +329,8 @@ impl Studio {
             zoom: self.expanded,
             sidebar: self.sidebar,
             display: self.display,
+            usage_metric: self.accounts.statistics.metric,
+            usage_range: self.accounts.statistics.range,
             speech: self.speech.prefs.clone(),
             cite_key: self.citing.shortcut,
             dictation: self.speech.dictation.prefs,

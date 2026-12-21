@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 /// T3 Code's usage periods: the past 24 hours by hour, or the last 7, 30 or 90 days by day.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub enum Range {
     Day,
     Week,
@@ -39,11 +39,33 @@ impl Range {
     }
 }
 
-/// One period of one provider's chart line.
+/// One period of a provider or model. A reported zero counts as priced.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct Point {
     pub tokens: u64,
     pub cost_usd: f64,
+    pub priced: u64,
+    pub unpriced: u64,
+}
+
+impl Point {
+    #[must_use]
+    pub const fn active(self) -> bool {
+        self.priced > 0 || self.unpriced > 0
+    }
+
+    /// A quiet period contributes zero. Activity without a price leaves a gap.
+    #[must_use]
+    pub fn cost(self) -> Option<f64> {
+        (self.priced > 0 || self.unpriced == 0).then_some(self.cost_usd)
+    }
+
+    pub fn add(&mut self, point: Self) {
+        self.tokens = self.tokens.saturating_add(point.tokens);
+        self.cost_usd += point.cost_usd;
+        self.priced = self.priced.saturating_add(point.priced);
+        self.unpriced = self.unpriced.saturating_add(point.unpriced);
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -71,6 +93,8 @@ pub struct ModelTotals {
     pub tokens: Tokens,
     pub cost_usd: Option<f64>,
     pub unpriced: u64,
+    /// Aligned with [`Statistics::periods`].
+    pub series: Vec<Point>,
 }
 
 /// First-request sizes in the range, for one launch (the harness's own or lean).
@@ -94,6 +118,18 @@ pub struct Statistics {
 }
 
 impl Statistics {
+    /// The full period, including providers outside the visible columns.
+    #[must_use]
+    pub fn period_total(&self, index: usize) -> Point {
+        let mut total = Point::default();
+        for p in self.providers.iter().take(64) {
+            if let Some(point) = p.series.get(index) {
+                total.add(*point);
+            }
+        }
+        total
+    }
+
     #[must_use]
     pub fn tokens(&self) -> Tokens {
         let mut total = Tokens::default();
@@ -182,7 +218,7 @@ fn providers(db: &Connection, scope: (i64, bool, i64)) -> Result<Vec<ProviderTot
           COUNT(DISTINCT CASE WHEN input IS NULL THEN message END),
           SUM(input),SUM(cached),SUM(cache_write),SUM(output),SUM(reasoning),
           SUM(cost_micros),SUM(input IS NOT NULL AND cost_micros IS NULL)
-         FROM scope GROUP BY harness LIMIT 64"
+         FROM scope GROUP BY harness ORDER BY harness LIMIT 64"
     ))?;
     let rows = stmt.query_map(params![scope.0, scope.1, scope.2], |r| {
         Ok(ProviderTotals {
@@ -199,38 +235,49 @@ fn providers(db: &Connection, scope: (i64, bool, i64)) -> Result<Vec<ProviderTot
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-fn series(
+/// Provider and model queries stay separate so the model limit cannot
+/// discard activity from a provider's totals. Both use the same snapshot.
+fn series<'a>(
     db: &Connection,
     scope: (i64, bool, i64),
     periods: &[String],
-    providers: &mut [ProviderTotals],
+    by_model: bool,
+    groups: impl Iterator<Item = ((&'a str, &'a str), &'a mut Vec<Point>)>,
 ) -> Result<()> {
-    let index: BTreeMap<&str, usize> = periods
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.as_str(), i))
-        .collect();
-    for p in providers.iter_mut() {
-        p.series = vec![Point::default(); periods.len()];
+    let mut lines = BTreeMap::new();
+    for (key, line) in groups.take(256) {
+        line.resize(periods.len(), Point::default());
+        lines.insert((key.0.to_owned(), key.1.to_owned()), line);
     }
+    if lines.is_empty() {
+        return Ok(());
+    }
+    // Order by the same keys as the bounded group queries. At most 256
+    // models times 90 days, even when a period has many replies.
     let mut stmt = db.prepare(&format!(
-        "{SCOPE} SELECT harness,period,
+        "{SCOPE} SELECT harness,CASE WHEN ?4 THEN model ELSE '' END,period,
           SUM(COALESCE(input,0)+COALESCE(cached,0)+COALESCE(cache_write,0)+COALESCE(output,0)),
-          SUM(cost_micros)
-         FROM scope GROUP BY harness,period LIMIT 16384"
+          SUM(cost_micros),COUNT(cost_micros),SUM(input IS NOT NULL AND cost_micros IS NULL)
+         FROM scope WHERE NOT ?4 OR input IS NOT NULL
+         GROUP BY 1,2,3 ORDER BY 1,2,3 LIMIT 23040"
     ))?;
-    let mut rows = stmt.query(params![scope.0, scope.1, scope.2])?;
-    for _ in 0..16_384 {
+    let mut rows = stmt.query(params![scope.0, scope.1, scope.2, by_model])?;
+    for _ in 0..23_040 {
         let Some(row) = rows.next()? else { break };
-        let (harness, period): (String, String) = (row.get(0)?, row.get(1)?);
-        let slot = providers
-            .iter_mut()
-            .find(|p| p.harness == harness)
-            .zip(index.get(period.as_str()))
-            .and_then(|(p, i)| p.series.get_mut(*i));
-        if let Some(point) = slot {
-            point.tokens = whole(row.get(2)?);
-            point.cost_usd = usd(row.get(3)?).unwrap_or_default();
+        let harness: String = row.get(0)?;
+        let model: String = row.get(1)?;
+        let period: String = row.get(2)?;
+        let Ok(i) = periods.binary_search(&period) else {
+            continue;
+        };
+        let key = (harness, model);
+        if let Some(point) = lines.get_mut(&key).and_then(|line| line.get_mut(i)) {
+            *point = Point {
+                tokens: whole(row.get(3)?),
+                cost_usd: usd(row.get(4)?).unwrap_or_default(),
+                priced: whole(row.get(5)?),
+                unpriced: whole(row.get(6)?),
+            };
         }
     }
     Ok(())
@@ -241,7 +288,7 @@ fn models(db: &Connection, scope: (i64, bool, i64)) -> Result<Vec<ModelTotals>> 
         "{SCOPE} SELECT harness,model,COUNT(DISTINCT message),
           SUM(input),SUM(cached),SUM(cache_write),SUM(output),SUM(reasoning),
           SUM(cost_micros),SUM(cost_micros IS NULL)
-         FROM scope WHERE input IS NOT NULL GROUP BY harness,model LIMIT 256"
+         FROM scope WHERE input IS NOT NULL GROUP BY harness,model ORDER BY harness,model LIMIT 256"
     ))?;
     let rows = stmt.query_map(params![scope.0, scope.1, scope.2], |r| {
         let model: String = r.get(1)?;
@@ -252,6 +299,7 @@ fn models(db: &Connection, scope: (i64, bool, i64)) -> Result<Vec<ModelTotals>> 
             tokens: tokens(r, 3)?,
             cost_usd: usd(r.get(8)?),
             unpriced: whole(r.get(9)?),
+            series: Vec::new(),
         })
     })?;
     let mut list = rows.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -286,21 +334,35 @@ impl Store {
     /// # Errors
     /// Returns storage errors.
     pub fn usage_statistics(&self, range: Range, now: i64) -> Result<Statistics> {
-        let db = self.db()?;
+        let mut connection = self.db()?;
+        let db = connection.transaction()?;
         let (periods, since) = periods(&db, range, now)?;
         let scope = (now, range.hourly(), since);
         let mut providers = providers(&db, scope)?;
-        series(&db, scope, &periods, &mut providers)?;
+        let mut models = models(&db, scope)?;
+        let by_provider = providers
+            .iter_mut()
+            .map(|p| ((p.harness.as_str(), ""), &mut p.series));
+        series(&db, scope, &periods, false, by_provider)?;
+        let by_model = models.iter_mut().map(|m| {
+            (
+                (m.harness.as_str(), m.model.as_deref().unwrap_or_default()),
+                &mut m.series,
+            )
+        });
+        series(&db, scope, &periods, true, by_model)?;
         providers.sort_by_key(|p| std::cmp::Reverse(p.tokens.processed()));
         let (threads, replies): (Option<i64>, Option<i64>) = db.query_row(
             &format!("{SCOPE} SELECT COUNT(DISTINCT thread),COUNT(DISTINCT message) FROM scope"),
             params![scope.0, scope.1, scope.2],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        let first = first(&db, scope)?;
+        db.commit()?;
         Ok(Statistics {
             range,
-            models: models(&db, scope)?,
-            first: first(&db, scope)?,
+            models,
+            first,
             threads: whole(threads),
             replies: whole(replies),
             providers,

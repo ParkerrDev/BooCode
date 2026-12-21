@@ -1,7 +1,10 @@
 //! A model's details, opened in place under its row as T3's model dialog
 //! shows them: cost, tokens, cost per million tokens, cache hits and the
 //! tokens by type. Only numbers the provider reported appear.
-use super::{SMALL, float, percent, plural, provider_label, share, tokens, type_bar, usd};
+use super::{
+    HEADING, SMALL, chart, chart_title, float, percent, plural, provider_color, provider_label,
+    share, tables::model_name, tokens, type_bar, usd,
+};
 use crate::{Studio, theme::Colors};
 use omarchycode::statistics::{ModelTotals, Statistics};
 use rune::{El, TextStyle, col, row, text};
@@ -45,6 +48,28 @@ fn caveat(m: &ModelTotals) -> Option<String> {
     })
 }
 
+fn model_chart(c: Colors, m: &ModelTotals, s: &Statistics, show_cost: bool) -> El {
+    let cost = show_cost && m.cost_usd.is_some();
+    let title = chart_title(s.range.hourly(), cost);
+    let name = model_name(m);
+    let label = format!("{title} for {name}");
+    let series = [chart::Series {
+        name,
+        color: provider_color(c, &m.harness),
+        points: &m.series,
+    }];
+    col()
+        .gap(8.)
+        .child(text(title).font(HEADING).color(c.text))
+        .child(chart::chart(
+            c,
+            (&series, &s.periods),
+            cost,
+            "usage-model-chart",
+            label,
+        ))
+}
+
 impl Studio {
     pub(super) fn model_details(
         &self,
@@ -54,6 +79,7 @@ impl Studio {
         narrow: bool,
     ) -> El {
         let c = self.data.colors;
+        let show_cost = self.accounts.statistics.metric == super::Metric::Cost;
         let mut line = vec![
             provider_label(&m.harness),
             plural(m.replies, "reply", "replies"),
@@ -89,5 +115,6 @@ impl Studio {
             .child(stats)
             .children(type_bar(c, &m.tokens, &format!("usage-model-types-{i}")))
             .children(note)
+            .child(model_chart(c, m, s, show_cost))
     }
 }

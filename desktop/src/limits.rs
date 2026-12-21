@@ -96,6 +96,10 @@ pub fn sample_accounts() -> Vec<UsageAccount> {
 }
 
 impl State {
+    pub fn reviewing(&self) -> bool {
+        self.review.is_some()
+    }
+
     /// The confirmation as it looks once the live offer has arrived.
     pub fn sample_review(&mut self, name: &str) {
         self.focus = None;

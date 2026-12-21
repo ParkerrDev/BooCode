@@ -556,10 +556,21 @@ count what BooCode's replies used in the past 24 hours or the last 7, 30
 or 90 days, by this computer's local hour or day. The page gives the total
 and each provider's share, a daily or hourly chart, totals for processed,
 cached and uncached input, output and cache savings, the tokens by type
-and a breakdown by model or by day. Hover the chart for each provider's
-value on that day. Click a model for its cost per million tokens, cache hit
-rate and tokens by type. The page reads the store again each time it opens
-and when you press refresh.
+and a breakdown by model or period. Hover the chart to see which providers
+were active in that hour or day. Open a model to see its own chart, cost per
+million tokens, cache hit rate and tokens by type. If the model has no
+reported cost, its chart shows processed tokens.
+
+Choose **Day** or **Hour** on either tab to see cost and tokens together.
+Each row lists the providers that contributed to its total. **Partial**
+means the total includes only the reports with a known price. A gap in a
+cost line means the provider reported usage without a price. The page
+reads the store again each time it opens and when you press refresh.
+
+On the Usage page, press C for Cost, T for Tokens or L for Limits.
+On Cost or Tokens, Ctrl+Shift+1 through 4 select 24 hours, 7 days, 30 days
+or 90 days. Use Command instead of Ctrl on Mac. Each window saves its tab
+and period with the desktop session. Reports are read again on demand.
 
 Every number is one a provider reported when its reply finished. Codex,
 Claude Code and OpenCode report tokens with their bundled arguments.
@@ -840,9 +851,12 @@ other build directories alone. The first build compiles dependencies. Later
 builds reuse them. A changed crate recompiles in full because this profile
 disables incremental compilation and strips debug symbols.
 
-The command uses one Cargo job, idle disk priority and a systemd user scope
-with one CPU's worth of time, a 5 GiB memory pressure threshold, a 6 GiB
-ceiling and no swap. A cold build takes longer. For a quick local check
+The command uses one Cargo job, idle CPU and disk scheduling and a systemd
+user scope limited to half a logical CPU, a 5 GiB memory pressure threshold,
+a 6 GiB ceiling and no swap. Use `bin/build-quiet usage-test` for desktop
+statistics or `bin/build-quiet provider-test` for provider sessions with
+local test accounts. Both reuse the same cache. A cold build takes longer.
+For a quick local check
 after changing the interface, run the two commands below.
 
 ```sh

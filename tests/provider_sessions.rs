@@ -119,6 +119,24 @@ fn alternate_models(store: &Store) -> Result<()> {
     Ok(())
 }
 
+fn account_output_limits(root: &Path, profile: &Profile) -> Result<()> {
+    let case = root.join("account-output");
+    let status = || profile.account(Op::Status, &AtomicBool::new(false), |_| {});
+    fs::write(&case, "exact")?;
+    assert_eq!(status()?, Status::SignedOut);
+    for stream in ["stdout", "stderr"] {
+        fs::write(&case, stream)?;
+        let error = status().err().context("oversized response accepted")?;
+        assert_eq!(
+            error.to_string(),
+            "Provider exceeded the sign-in response limit",
+            "{stream}"
+        );
+    }
+    fs::remove_file(case)?;
+    Ok(())
+}
+
 fn exercise(root: &Path) -> Result<()> {
     let store = Store::at(root)?;
     inspect_actions(&store, root)?;
@@ -130,6 +148,7 @@ fn exercise(root: &Path) -> Result<()> {
     codex.home = Some(root.into());
     let mut claude = codex.clone();
     claude.command = "claude".into();
+    account_output_limits(root, &claude)?;
     for op in [Op::SignIn, Op::SignOut] {
         let value = claude.account(op, &AtomicBool::new(false), |_| {})?;
         assert_eq!(matches!(value, Status::Connected(_)), op == Op::SignIn);

@@ -154,15 +154,19 @@ impl Studio {
         self.settings_filter.clear();
     }
 
+    pub fn visible_section(&self, query: &str) -> Option<Page> {
+        if self.section.matches(query) {
+            Some(self.section)
+        } else {
+            Page::ALL.into_iter().find(|p| p.matches(query))
+        }
+    }
+
     pub fn settings_view(&self, width: f32, frame: Frame) -> El {
         let c = self.data.colors;
         let narrow = width < 760.;
         let query = self.settings_filter.text.trim().to_lowercase();
-        let current = if self.section.matches(&query) {
-            Some(self.section)
-        } else {
-            Page::ALL.into_iter().find(|p| p.matches(&query))
-        };
+        let current = self.visible_section(&query);
         let nav = self.settings_nav(current, &query, narrow, frame);
         let mut page = col()
             .grow(1.)

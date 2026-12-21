@@ -74,6 +74,20 @@ fn status(success: bool, out: &[u8]) -> Result<AccountStatus> {
     }
 }
 
+// Check each pipe before waiting for its peer. A blocked writer may
+// otherwise hold the other pipe open for the entire sign-in timeout.
+async fn account_stream(stream: impl AsyncReadExt + Unpin) -> Result<Vec<u8>> {
+    const LIMIT: u64 = 65_536;
+    let mut reader = stream.take(LIMIT + 1);
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).await?;
+    check(
+        reader.limit() > 0,
+        "Provider exceeded the sign-in response limit",
+    )?;
+    Ok(bytes)
+}
+
 async fn invoke(
     p: &Profile,
     op: AccountRequest,
@@ -95,10 +109,8 @@ async fn invoke(
     let mut child = cmd
         .spawn()
         .map_err(|_| invalid("Provider CLI unavailable. Check the installation and PATH."))?;
-    let mut stdout = child.stdout.take().ok_or_else(missing)?.take(65_537);
-    let mut stderr = child.stderr.take().ok_or_else(missing)?.take(65_537);
-    let mut out = vec![];
-    let mut err = vec![];
+    let stdout = child.stdout.take().ok_or_else(missing)?;
+    let stderr = child.stderr.take().ok_or_else(missing)?;
     let seconds = if op == AccountRequest::SignIn {
         300
     } else {
@@ -106,8 +118,7 @@ async fn invoke(
     };
     let outcome = tokio::select! {
         result=async{
-            tokio::try_join!(stdout.read_to_end(&mut out),stderr.read_to_end(&mut err))?;
-            check(out.len()<=65_536 && err.len()<=65_536,"Provider exceeded the sign-in response limit")?;
+            let (out, _) = tokio::try_join!(account_stream(stdout), account_stream(stderr))?;
             let success=child.wait().await?.success();
             if op==AccountRequest::Status{
                 if p.command == "opencode" {

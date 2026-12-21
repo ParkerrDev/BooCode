@@ -2,6 +2,7 @@
 //! zero, on four evenly spaced ticks with nice values.
 use crate::theme::Colors;
 use num_traits::ToPrimitive;
+use omarchycode::statistics::Point;
 use rune::{Color, El, LineCap, Shape, TextStyle, canvas_with, col, el, row, text};
 
 const HEIGHT: f32 = 224.;
@@ -12,10 +13,10 @@ const TINY: TextStyle = TextStyle::new(10., 450.);
 /// The most periods a range has: 90 days.
 const MAX_PERIODS: usize = 90;
 
-pub struct Series {
+pub struct Series<'a> {
     pub name: String,
     pub color: Color,
-    pub values: Vec<f64>,
+    pub points: &'a [Point],
 }
 
 /// The highest tick and the tick values, or `None` when there is nothing to scale.
@@ -43,31 +44,47 @@ fn y_at(value: f64, top: f64, height: f32) -> f32 {
     TOP + (1. - share) * (height - TOP)
 }
 
-fn plot(c: Colors, series: &[Series], top: f64, ticks: Vec<f64>) -> El {
+fn draw_run(mut shape: Shape, run: &[[f32; 2]], bottom: f32, color: Color) -> Shape {
+    match run {
+        [] => (),
+        [[x, y]] => {
+            shape = shape.line([*x - 2., *y], [*x + 2., *y], 4., LineCap::Butt, color);
+        }
+        [first, .., last] => {
+            let line = super::curve::smooth(run);
+            let mut area = line.clone();
+            area.push([last[0], bottom]);
+            area.push([first[0], bottom]);
+            shape = shape.fill(area, color.alpha(0.12)).stroke(line, 2., color);
+        }
+    }
+    shape
+}
+
+type Line = (Color, Vec<Option<f64>>);
+
+fn plot(c: Colors, mut lines: Vec<Line>, top: f64, ticks: Vec<f64>) -> El {
     let grid = c.line.alpha(0.6);
-    // Larger lines first, as T3 draws them, so a small provider stays on top.
-    let mut lines: Vec<(Color, Vec<f64>)> =
-        series.iter().map(|s| (s.color, s.values.clone())).collect();
     lines.sort_by(|a, b| sum(&b.1).total_cmp(&sum(&a.1)));
     canvas_with(move |[w, h], _| {
         let mut shape = Shape::new();
-        for tick in &ticks {
+        for tick in ticks.iter().take(9) {
             let y = y_at(*tick, top, h);
             shape = shape.line([0., y], [w, y], 1., LineCap::Butt, grid);
         }
-        for (color, values) in &lines {
+        for (color, values) in lines.iter().take(64) {
             let count = values.len().saturating_sub(1).max(1);
             let step = w / count.to_f32().unwrap_or(1.);
-            let points: Vec<[f32; 2]> = values
-                .iter()
-                .enumerate()
-                .map(|(i, v)| [i.to_f32().unwrap_or(0.) * step, y_at(*v, top, h)])
-                .collect();
-            let line = super::curve::smooth(&points);
-            let mut area = line.clone();
-            area.push([w, h]);
-            area.push([0., h]);
-            shape = shape.fill(area, color.alpha(0.12)).stroke(line, 2., *color);
+            let mut run = Vec::with_capacity(values.len());
+            for (i, v) in values.iter().take(MAX_PERIODS).enumerate() {
+                if let Some(v) = v {
+                    run.push([i.to_f32().unwrap_or(0.) * step, y_at(*v, top, h)]);
+                } else {
+                    shape = draw_run(shape, &run, h, *color);
+                    run.clear();
+                }
+            }
+            shape = draw_run(shape, &run, h, *color);
         }
         shape
     })
@@ -76,22 +93,34 @@ fn plot(c: Colors, series: &[Series], top: f64, ticks: Vec<f64>) -> El {
     .h(HEIGHT)
 }
 
-/// What one period's hover shows, as T3's chart tooltip: each provider's
-/// value, then the total.
-fn readout(series: &[Series], i: usize, period: &str, format: fn(f64) -> String) -> String {
-    let mut parts = vec![super::period_title(period)];
-    let mut total = 0.;
-    for s in series {
-        let value = s.values.get(i).copied().unwrap_or_default();
-        total += value;
-        parts.push(format!("{} {}", s.name, format(value)));
+fn figure(p: Point, cost: bool) -> String {
+    if cost {
+        super::price(p)
+    } else {
+        super::tokens(p.tokens)
     }
-    parts.push(format!("Total {}", format(total)));
+}
+
+fn readout(series: &[Series<'_>], i: usize, period: &str, cost: bool) -> String {
+    let mut parts = vec![super::period_title(period)];
+    let mut total = Point::default();
+    for s in series.iter().take(64) {
+        let Some(&point) = s.points.get(i) else {
+            continue;
+        };
+        total.add(point);
+        if point.active() || series.len() == 1 {
+            parts.push(format!("{} {}", s.name, figure(point, cost)));
+        }
+    }
+    if series.len() > 1 {
+        parts.push(format!("Total {}", figure(total, cost)));
+    }
     parts.join(" · ")
 }
 
 /// One hover zone per period, centred on its point, over the plot.
-fn zones(c: Colors, series: &[Series], periods: &[String], format: fn(f64) -> String) -> El {
+fn zones(c: Colors, series: &[Series<'_>], periods: &[String], cost: bool, key: &str) -> El {
     let last = periods.len().saturating_sub(1);
     let mut strip = row().h(HEIGHT);
     for (i, period) in periods.iter().enumerate().take(MAX_PERIODS) {
@@ -100,9 +129,9 @@ fn zones(c: Colors, series: &[Series], periods: &[String], format: fn(f64) -> St
         } else {
             1.
         };
-        let note = readout(series, i, period, format);
+        let note = readout(series, i, period, cost);
         strip = strip.child(
-            el().key(format!("usage-chart-{i}"))
+            el().key(format!("{key}-{i}"))
                 .grow(weight)
                 .min_w(0.)
                 .h(HEIGHT)
@@ -133,16 +162,40 @@ fn axis(c: Colors, top: f64, ticks: &[f64], format: fn(f64) -> String) -> El {
     labels
 }
 
+fn chart_lines(series: &[Series<'_>], cost: bool) -> Vec<Line> {
+    series
+        .iter()
+        .take(64)
+        .filter(|s| !cost || s.points.iter().take(MAX_PERIODS).any(|p| p.priced > 0))
+        .map(|s| {
+            let values = s
+                .points
+                .iter()
+                .take(MAX_PERIODS)
+                .map(|p| if cost { p.cost() } else { p.tokens.to_f64() })
+                .collect();
+            (s.color, values)
+        })
+        .collect()
+}
+
 /// The chart and its axes. `periods` label the bottom edge: first, middle, last.
 pub fn chart(
     c: Colors,
-    (series, periods): (Vec<Series>, &[String]),
-    (format, min_step): (fn(f64) -> String, f64),
+    (series, periods): (&[Series<'_>], &[String]),
+    cost: bool,
+    key: &'static str,
     label: String,
 ) -> El {
-    let peak = series
+    let (format, min_step): (fn(f64) -> String, f64) = if cost {
+        (super::usd, 0.01)
+    } else {
+        (|v| super::tokens(v.round().to_u64().unwrap_or(0)), 1.)
+    };
+    let lines = chart_lines(series, cost);
+    let peak = lines
         .iter()
-        .flat_map(|s| s.values.iter().copied())
+        .flat_map(|(_, values)| values.iter().flatten().copied())
         .fold(0., f64::max);
     let (top, ticks, labeled) = scale(peak, min_step).map_or_else(
         || (TICKS, vec![0., 1., 2., 3., 4.], false),
@@ -164,10 +217,10 @@ pub fn chart(
         .grow(1.)
         .min_w(0.)
         .h(HEIGHT)
-        .child(plot(c, &series, top, ticks))
-        .child(zones(c, &series, periods, format).pin(Some(0.), Some(0.), Some(0.), Some(0.)));
+        .child(plot(c, lines, top, ticks))
+        .child(zones(c, series, periods, cost, key).pin(Some(0.), Some(0.), Some(0.), Some(0.)));
     col()
-        .key("usage-chart")
+        .key(key)
         .role("img")
         .label(label)
         .gap(4.)
@@ -183,12 +236,65 @@ pub fn chart(
         )
 }
 
-fn sum(values: &[f64]) -> f64 {
-    values.iter().sum()
+fn sum(values: &[Option<f64>]) -> f64 {
+    values.iter().flatten().sum()
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn unpriced_activity_breaks_the_cost_line_but_keeps_tokens() -> anyhow::Result<()> {
+        let missing = Point {
+            tokens: 15,
+            unpriced: 1,
+            ..Point::default()
+        };
+        let zero = Point {
+            tokens: 2,
+            priced: 1,
+            ..Point::default()
+        };
+        let paid = Point {
+            cost_usd: 1.25,
+            ..zero
+        };
+        let samples = [missing, paid, missing, zero, Point::default()];
+        let series = [Series {
+            name: "A".into(),
+            color: Color::srgb(0),
+            points: &samples,
+        }];
+        let lines = chart_lines(&series, true);
+        let (_, values) = lines
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("missing line"))?;
+        assert_eq!(values, &[None, Some(1.25), None, Some(0.), Some(0.)]);
+        let at = |i, cost| readout(&series, i, "2026-12-15", cost);
+        assert_eq!(at(0, true), "Dec 15 · A Unpriced");
+        assert_eq!(at(0, false), "Dec 15 · A 15");
+        assert_eq!(at(3, true), "Dec 15 · A $0.00");
+        let other = Series {
+            name: "B".into(),
+            color: Color::srgb(0),
+            points: &[missing],
+        };
+        let both = [
+            Series {
+                name: "A".into(),
+                color: Color::srgb(0),
+                points: &[paid],
+            },
+            other,
+        ];
+        assert_eq!(
+            readout(&both, 0, "2026-12-15", true),
+            "Dec 15 · A $1.25 · B Unpriced · Total $1.25 partial"
+        );
+        Ok(())
+    }
+
     #[test]
     fn ticks_are_nice_and_cover_the_peak() {
         assert_eq!(super::scale(0., 1.), None);

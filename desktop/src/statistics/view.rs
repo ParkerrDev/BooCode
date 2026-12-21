@@ -78,6 +78,15 @@ fn plural(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+fn chart_title(hourly: bool, cost: bool) -> &'static str {
+    match (hourly, cost) {
+        (true, false) => "Hourly processed tokens",
+        (true, true) => "Hourly cost",
+        (false, false) => "Daily processed tokens",
+        (false, true) => "Daily cost",
+    }
+}
+
 impl Studio {
     /// T3's metric tabs and the refresh button, which refreshes limits on
     /// the Limits tab and statistics on the others.
@@ -183,12 +192,7 @@ impl Studio {
         for p in ranked(s, cost).iter().take(16) {
             left = left.child(self.provider_row(s, p, cost));
         }
-        let title = match (s.range.hourly(), cost) {
-            (true, false) => "Hourly processed tokens",
-            (true, true) => "Hourly cost",
-            (false, false) => "Daily processed tokens",
-            (false, true) => "Daily cost",
-        };
+        let title = chart_title(s.range.hourly(), cost);
         let right = col()
             .gap(12.)
             .grow(1.)
@@ -211,7 +215,11 @@ impl Studio {
         };
         let mut line = vec![plural(s.threads, "thread", "threads")];
         if cost {
-            line.push("Reported by providers".into());
+            line.push(if s.unpriced() > 0 && s.cost_usd().is_some() {
+                "Partial cost".into()
+            } else {
+                "Reported by providers".into()
+            });
         }
         let mut sub = row()
             .gap(4.)
@@ -228,7 +236,7 @@ impl Studio {
         if cost && unpriced > 0 {
             notes.push(format!(
                 "Excludes {} with no reported cost.",
-                plural(unpriced, "reply", "replies")
+                plural(unpriced, "model report", "model reports")
             ));
         }
         if !notes.is_empty() {
@@ -308,35 +316,28 @@ impl Studio {
 
     fn usage_chart(&self, s: &Statistics, cost: bool, title: &str) -> El {
         let c = self.data.colors;
-        let series = s
+        if cost && s.cost_usd().is_none() {
+            return text("No reported cost in this period.")
+                .font(BODY)
+                .color(c.muted)
+                .wrap();
+        }
+        let series: Vec<_> = s
             .providers
             .iter()
-            .filter(|p| {
-                if cost {
-                    p.cost_usd.is_some()
-                } else {
-                    p.tokens.processed() > 0
-                }
-            })
+            .take(64)
+            .filter(|p| p.tokens.processed() > 0 || p.cost_usd.is_some() || p.unpriced > 0)
             .map(|p| chart::Series {
                 name: provider_label(&p.harness),
                 color: provider_color(c, &p.harness),
-                values: p
-                    .series
-                    .iter()
-                    .map(|v| if cost { v.cost_usd } else { float(v.tokens) })
-                    .collect(),
+                points: &p.series,
             })
             .collect();
-        let scale: (fn(f64) -> String, f64) = if cost {
-            (usd, 0.01)
-        } else {
-            (|v| tokens(v.round().to_u64().unwrap_or(0)), 1.)
-        };
         chart::chart(
             c,
-            (series, &s.periods),
-            scale,
+            (&series, &s.periods),
+            cost,
+            "usage-chart",
             format!("{title} by provider"),
         )
     }
@@ -405,7 +406,7 @@ impl Studio {
             ));
         let table = match state.breakdown {
             Breakdown::Model => self.model_table(s, narrow),
-            Breakdown::Time => self.time_table(s, time),
+            Breakdown::Time => tables::time_table(c, s, time),
         };
         col().gap(12.).child(head).child(table)
     }
