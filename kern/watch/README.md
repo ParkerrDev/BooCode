@@ -9,7 +9,7 @@ discovery, automatic launch on startup or automatic retry.
 The AArch64 replay uses `bin/guard kern/watch/check --arm` with the
 cross compiler and `qemu-aarch64-static`. It builds the store, preview
 decoder, watcher, provider runner and receipt reducer for Linux AArch64.
-The fixtures and the test driver run on the host. The cross compiler must support the store file operations and native JSON records.
+The fixtures and the test driver run on the host.
 
 ## Run the offline comparison
 
@@ -18,7 +18,7 @@ export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=
 bin/guard kern/watch/check
 ```
 
-The check builds five native programs in a disposable directory, installs
+The check builds four native programs in a disposable directory, installs
 a synthetic project identity in a copy of the imported Rust tables and
 runs fake Claude, Codex, Grok and OpenCode children. No personal data
 or credentials are needed. [The comparison](compare.py) checks the actual prompt, work
@@ -86,7 +86,7 @@ authorize a file release, and a file ticket cannot fall back to text.
 
 Use `bound-files` in place of `bound` and append the absolute staging
 directory after any preview and review options. The
-[terminal adapter](../terminal/transport.py) owns a fresh mode 0700
+[terminal adapter](../terminal/staging.kn) owns a fresh mode 0700
 directory under `/var/tmp` with prefix `p3-files-`. It removes the
 directory after the watcher exits. The watcher calls
 `store DIR watch-files THREAD PROVIDER DIRECTORY`. This requires a
@@ -146,14 +146,18 @@ as a standalone list. Both groups count toward the 100-file and
 `store DIR pick-root THREAD PROJECT SLOT WORKSPACE` returns the
 working folder for relative paths. `pick-files` uses the same scope
 and reads the previous private KTB1 image and a change on stdin.
-The [POSIX adapter](../terminal/terminal.py) opens only a regular
-file on an explicit selection, checks the descriptor against the
-path and reads a bounded snapshot. It syncs and replaces the resulting
-private table while the session holds the slot. The [native
-store](../send/picked.kn) constructs and verifies the table, derives
-MIME types from bytes and returns the metadata for the review.
+The offline editor calls `store DIR pick-local THREAD PROJECT SLOT WORKSPACE PRIVATE`
+while holding the private slot. The input is a little-endian u32 operation,
+the 64-byte digest and either a UTF-8 path, a 96-byte retry receipt or an
+empty body. Relative paths use the same project and thread checks as
+`pick-root`. The [native store](../send/picked.kn) opens only regular
+files, compares the path and descriptor before and after reading and
+checks the prior selection again before publication. It writes a
+private temporary file, syncs it, renames it and syncs the directory.
+The result contains only review metadata. The private directory must
+be owner-only and outside the workspace. Use a trusted parent.
 
-The request starts with three little-endian u32 fields for the old
+The `pick-files` request starts with three little-endian u32 fields for the old
 image length, basename length and operation. The previously displayed
 64-byte digest follows, then the old image. An empty selection uses
 zero bytes for the image and 64 NUL bytes for the digest.
@@ -184,45 +188,142 @@ checks it again after the read and uses the same list response as
 flag. The terminal can still show the additions for removal. The
 [queue reader](#review-queued-files) rejects retry additions and exclusions.
 
-`send-picked THREAD PROVIDER` reads one slot byte, the reviewed
-digest and the private table. For a queued prompt use
-`send-picked THREAD PROVIDER PROJECT COUNT` with the same body.
-Both forms check the watched provider. The queued form also checks
-the expected project and file count under the same store lock, so the
-terminal can validate the selection and resolve its destination in one
-call at enqueue and again at release. The new route binds the provider,
-thread, project, slot and exact ordered selection. The terminal
-repeats that check at release. The watcher uses `bound-picked` with
+### Stage a reviewed selection
+
+`store DIR pick-dispatch THREAD PROVIDER PROJECT COUNT PRIVATE WORKSPACE STAGE`
+takes the slot byte and 64 lowercase selection digest bytes on stdin.
+A count of zero selects the direct draft, including retry choices. A
+positive count selects the queued copy with that digest and must match
+its file count. The store validates scope, provider, contents, retry
+state and prior publication while resolving the route and predecessor.
+
+For the initial check, pass `-` for STAGE. At release pass the fresh
+watcher directory. The store creates `picked.ktb` there exclusively
+with mode 0600 using the same image it reviewed. It checks the source
+identity again after writing. The adapter discards the directory on
+a failed check or refused queue transition. A forced exit can leave
+the temporary copy on disk.
+
+The reply is the route and predecessor from `send-picked`. When staging
+a direct draft, 64 lowercase hex bytes precede that reply. They cover
+the complete table, including retry metadata. The fingerprint hashes
+the little-endian 64-bit table length followed by the hex BLAKE3 digest
+of each successive 128 KiB piece, including a final short piece.
+
+Only after an active acknowledgement does the terminal pass that
+fingerprint to `store DIR pick-consume THREAD PROJECT SLOT WORKSPACE PRIVATE`
+on stdin. The store checks the fingerprint and rechecks file identity
+and bytes before unlinking. A newer selection stays in place. The
+fingerprint lives only in the active adapter. A restarted adapter
+keeps the draft when it has no acknowledgement for this release.
+
+The in-memory commands `send-picked THREAD PROVIDER` and
+`send-picked THREAD PROVIDER PROJECT COUNT` still accept the slot byte,
+selection digest and full table on stdin for direct and queued callers.
+
+The watcher uses `bound-picked` with
 the same private staging directory argument as `bound-files`.
 `watch-picked` checks the staged `picked.ktb` under the store lock
 against the ticket, workspace, scope and published source tokens.
-It removes the staging table before launch. The transaction then
+Metal checks the private file against the opened descriptor before and
+after reading. Immediately before removal it rechecks the file identity
+and bytes. A detected replacement stops the transaction and leaves the
+replacement in place. The final check and unlink are separate operations
+inside the private watcher directory. The transaction then
 stores the individual copies alongside the prompt and ticket as
 described above. A text ticket, archived retry ticket or second
 release cannot authorize this path. The private editor file remains
 separate until the terminal verifies acceptance.
 
+### Send a selection from a desktop pane
+
+`desktop-pick-local THREAD PROJECT SLOT WORKSPACE PRIVATE PANE` uses
+the `pick-local` header and metadata reply. An addition supplies up to
+100 absolute UTF-8 paths separated by NUL bytes with no trailing NUL.
+The store installs the batch in one replacement after all files pass
+validation. Desktop selections use a separate `.desktop.` filename.
+`PANE` is the one-based order shown by `desktop-target`.
+
+`desktop-pick-dispatch THREAD PROVIDER PROJECT COUNT PRIVATE WORKSPACE STAGE PANE`
+takes the slot byte and the 64-byte selection digest. A positive count
+must match the reviewed files. Zero checks just the digest for the file
+list. Set `STAGE` to `-` for the route and predecessor line alone
+(69 or 134 bytes). Staging adds a 64-byte fingerprint before the line.
+The route binds both the visible order and saved pane position. The
+watcher checks them again when accepting a desktop ticket through
+`host-picked desktop STAGE` or `bound-picked desktop STAGE`.
+
+After acceptance pass the fingerprint to
+`desktop-pick-consume THREAD PROJECT SLOT WORKSPACE PRIVATE PANE` on
+stdin. A changed draft survives a delayed acknowledgement. The offline
+[desktop send check](../send/desktop_pick_test.py) exercises these commands
+with the durable controller, watcher and a local echo provider.
+
 ### Review queued files
 
-`store DIR pick-review THREAD PROJECT SLOT WORKSPACE` takes one private
-KTB1 image on stdin, up to 16 MiB. The [terminal](../terminal/terminal.py)
-passes the open file directly to Slop. It checks the owner, mode, link
-count and file identity before review, then verifies the read length,
-timestamps and current path before using the result.
+The [renderer](../terminal/picked_io.kn) runs
+`store DIR pick-queue-view THREAD PROJECT SLOT WORKSPACE PRIVATE`.
+It writes the selected digest as 64 lowercase hex bytes followed by
+one count byte on stdin. The store checks the claim before deriving
+the filename in the private directory. It verifies owner, permissions,
+link count and file identity while reading at most 16 MiB.
 
-The store checks the same scope, file types and publication state as a
-`pick-files` list request. Only the list header and metadata return to
-the host. The terminal requires an unpublished selection with the exact
-queued digest and file count. If any check fails, it hides the list.
-Review cannot publish a ticket. Release checks the files again.
+The store rejects mismatched workspace, thread, project, slot, digest
+or count, retry additions and files already published. Only the list
+header and metadata go back to the renderer. The renderer checks the
+digest and compares the path identity before launch and after successful
+child exit. A missing or changed file hides the list. Review cannot
+publish a ticket. Release checks the files again.
+
+The older `store DIR pick-review THREAD PROJECT SLOT WORKSPACE [CLAIM_FD]`
+takes a private KTB1 image on stdin. Older renderers use the Python
+adapter to supply the open image and a separate claim pipe. The form
+without a claim remains available for independent inspection.
+
+### Transfer queued files
+
+The terminal holds the editor slot across the transfer. Slop opens the
+private directory once per command and derives both names from the
+workspace, slot, thread and selection. File contents stay in the store
+process during enqueue, withdrawal, recovery and retirement.
+
+`store DIR pick-enqueue THREAD PROVIDER PROJECT COUNT PRIVATE WORKSPACE`
+takes the slot byte and 64 lowercase digest bytes on stdin. It verifies
+the draft and destination, saves the queued copy and returns the same
+route and predecessor as `send-picked`. The controller can then save
+the queue reference.
+
+`store DIR pick-queue THREAD PROJECT SLOT WORKSPACE PRIVATE ACTION`
+uses the following actions. Only `scan` and `withdraw` return data.
+
+| Action | Input | Effect |
+| --- | --- | --- |
+| `restore` | Digest and one count byte | Create a draft only if absent, before withdrawal. |
+| `withdraw` | Digest and one count byte | Return `occupied` for an existing draft or `ready` after restoring and syncing the queued copy. |
+| `draft`, `queue` | Digest | Keep the named owner after the checkpoint decision. Remove the other copy only if both agree. |
+| `recover` | Up to nine concatenated digests | Keep the queued copy if the recovered queue or job owns the draft digest. Otherwise keep the draft. |
+| `scan` | Up to nine owned digests | Return at most eight unowned digests from the first 4,096 directory entries. |
+| `retire` | Digest | Verify the accepted turn before deleting the queued copy. |
+
+The terminal changes the queue checkpoint only after receiving `ready`.
+Metal checks the draft name relative to the open private directory.
+An occupied withdrawal or recovery without a draft can return before
+taking the workspace lock. All changes still require the locked scope
+and selection checks.
+
+The scan skips dot entries, filters names by workspace, slot and thread,
+and omits digests held by the queue or current job. It returns the
+remaining 64-byte digests concatenated without delimiters. Listing runs
+without the workspace lock and cannot authorize deletion. Each retirement
+independently verifies the saved turn under the lock.
 
 ### Interrupted queue cleanup
 
 `store DIR pick-saved THREAD PROJECT SLOT WORKSPACE` reads one private
 KTB1 image from stdin. On success it returns only the 64-byte lowercase
-selection digest. The host compares it with the digest in the queued
-filename and rereads the private bytes before removing the copy. A
-refusal leaves the copy alone. The store never removes a file here.
+selection digest. This diagnostic command leaves all files alone.
+The terminal uses `pick-queue` with `retire` to check the same evidence,
+match the filename digest and recheck the private file before removal.
 
 Under a shared lock the [native reader](../send/picked.kn) checks every
 source token, filename, media type, size and byte in order against one
@@ -332,9 +433,9 @@ preview looks complete. A provider can replace a draft, fail after writing
 it or stop without a reply. Never send a preview to the editor, recovery,
 queue or receipt reducer. Leaving out the option restores ordinary delivery.
 
-The worker runs `watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS bound preview`
+The worker runs `watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS host preview`
 with a fresh, private, nonblocking pipe on stderr. Keep stdin and stdout
-exactly as for `bound`. The watcher writes `P3P1` followed by the same 32
+exactly as for `host`. The watcher writes `P3P1` followed by the same 32
 ASCII bytes of TURN it announced on stdout. Only the native runner then
 inherits this pipe. The provider executable has separate stderr handling.
 The runner writes records of two little-endian u32 fields (contiguous byte
@@ -343,11 +444,13 @@ Only assistant text deltas qualify. No labels, synthetic tool separators,
 review messages or final answers are copied into this stream.
 
 The first unwritable poll or write error ends the prefix. Each record
-fits in one atomic pipe write. The cap is 65536 text bytes or 512 records,
+fits in one atomic pipe write. P3P1 and P3P2 allow 65536 text bytes or 512 records,
 whichever comes first. The [reader](../desktop/delivery_preview.py) reads
-at most 16 KiB per poll. The decoder buffers partial records. The reader drops the channel on
-wrong binding, malformed data or EOF. No preview acknowledgement, replay
-or retry exists. If pipe creation fails, the worker uses ordinary bound
+at most 16 KiB per poll. The [native decoder](preview.kn) buffers partial
+records and checks the binding, UTF-8, frame offsets and limits. A wrong
+binding, malformed data, EOF or decoder failure stops further input on
+that preview. The provider receives no acknowledgement or retry.
+The desktop can replay previously validated data locally. If pipe creation fails, the worker uses ordinary bound
 delivery. Run `bin/guard kern/provider/check` for trace and limit comparisons
 and `bin/guard kern/desktop/check` for the offline two-pane, split UTF-8,
 closed reader, pipe pressure, stop and failure cases.
@@ -360,7 +463,7 @@ with the preview. The decoder only uses standard input and output.
 A request consists of a little-endian u32 chunk size, u32 mode, 32 ASCII
 turn bytes and the chunk. Modes 0 and 1 serve
 direct delivery callers, 2 and 3 serve the terminal, and 8 and 9 serve
-compact renderer packets. Mode 11 accepts the larger P3P3 packets in decoder tests. Adding 16 to a renderer mode requests a full
+the compact renderer. Mode 11 selects the P3P3 desktop stream. Adding 16 to a renderer mode requests a full
 replay and permits a zero-byte chunk. A turn or base mode change
 retires the decoder even if the first watcher header is incomplete.
 
@@ -376,7 +479,7 @@ after the tool byte limit.
 
 Renderer modes use the first word as a stop flag. The remaining words
 give batch length, cumulative text bytes and cumulative text frames.
-A nonempty batch holds activity records, text and three little-endian u32 values for the activity offset, text offset and activity length.
+A nonempty batch is the body of [event 106](../desktop/README.md#in-progress-assistant-text).
 It contains only new data unless replay was requested. A malformed poll
 closes the input reader and preserves the last valid snapshot in the
 decoder. Only empty replay requests remain valid in that state. Closing
@@ -388,7 +491,7 @@ batches, decoder loss, [request modes](mode.spec.kn) and [extent laws](extent.la
 A poll can leave at most 4,095 bytes of a partial record. No complete
 record from a malformed poll reaches the host.
 
-The optional `host desktop` channel carries larger previews. The watcher writes `P3P3` and
+The desktop requests `host desktop`. The watcher writes `P3P3` and
 the turn, then uses the same frame layout as P3P2 with offset 2097152
 reserved for tools. The [desktop bounds](desktop.laws.kn) allow 2 MiB
 of text even when every byte arrives separately. Offset 65536 can

@@ -1,7 +1,1085 @@
-  # The part of rune-kit's Markdown the messages use, written here until
-  # Rune's toolkit has one: paragraphs with **strong** and `code` runs, and
-  # fenced code blocks, spaced by collapsed margins (paragraph 0 above, 12
-  # below; code 12 above, 24 below). Any other syntax shows as plain text.
+  # Rune scans the blocks. P3 owns inline styles, spacing and layout.
+
+  proc default_padding() {
+    table_pad_next[0] = i64(to_bits(f32(10)));
+    table_pad_next[1] = i64(to_bits(f32(6)));
+    table_pad_next[2] = table_pad_next[0];
+    table_pad_next[3] = table_pad_next[1];
+    return 0;
+  }
+
+  proc update_padding() {
+    # A pair of insets must fit the signed 1/128-point paint extent.
+    # Validate all four values before changing the current layout.
+    var k = 0;
+    while k < 4 {
+      table_pad_next[k] = md_table_pts(table_pad_next[k]);
+      if table_pad_next[k] >= i64(to_bits(f32(8388608))) { return -1; }
+      k = k+1;
+    }
+    var changed_ = 0;
+    k = 0;
+    while k < 4 {
+      let bits_ = table_pad_next[k];
+      if table_pad_bits[k] != bits_ { changed_ = 1; }
+      table_pad_bits[k] = bits_;
+      table_pad[k] = from_bits32(u64(bits_));
+      k = k+1;
+    }
+    return changed_;
+  }
+
+  proc estimated_body(rows_) {
+    if windowed_rows==1 && preview_tables==1 && table_body_fill==0 && stream_motion==1 &&
+       table_text_milli>0 && markdown_flags>=4096 { return md_table_windowed(rows_); }
+    return 0;
+  }
+
+  proc table_pool(rows_,height_) {
+    if table_leading==f32(112)/f32(5) && table_pad[1]==f32(6) { return md_mount_count(rows_,height_); }
+    let total_ = i64(floor64(f64(table_pad[1])*f64(128)));
+    let line_=font_round(f64(table_leading)*f64(64));
+    return md_mount_line(rows_,height_,total_,line_);
+  }
+
+  proc invalidate_prose() {
+    # Keep old row positions until history_window settles its anchor.
+    var r=0;
+    while r<tb_rows[st_panes] {
+      history_width[r]=f32(-1);
+      history_dirty[r]=0;
+      r=r+1;
+    }
+    return 0;
+  }
+
+  # The zero mask is Rune's default. Bits select literal HTML, hard
+  # breaks, disabled prose URLs, inline code URLs and math suffixes.
+  # Bits 5 and 6 select the missing image mode. Bit 7 affects previews only.
+  proc set_dialect(packet_flags,rgba_,hover_,fade_,text_,measure_,wide_:f32,pad_:f32,scale_:f32,weight_:f32) {
+    if valid_inline_font(scale_,weight_)==0 { return 0; }
+    # Bit 8 disables tabular figures. Bits 9 and 10 select widest first and full width.
+    # Omit preview-only bit 7 in history.
+    # Bit 11 enables the paint-only RGBA value in the second argument.
+    # Bits 12 and 13 flush column zero and ignore alignment markers.
+    # Bit 15 is reserved. Bits 16 and 17 carry auto, LTR or RTL.
+    # Bit 18 permits emergency breaks. Bit 19 wraps ordinary code fences.
+    if packet_flags<0 || packet_flags>=33554432 || packet_flags/65536%4==3 { return 0; }
+    let anywhere_ = packet_flags/262144%2;
+    # Bit 20 leaves shortcuts as ordinary inline code.
+    let plain_=packet_flags/1048576%2;
+    # Bit 21 opts out of motion on live replies. It never changes
+    # the completed Markdown layout stored in history.
+    let motion_=1-packet_flags/2097152%2;
+    let growth_=packet_flags/4194304%2;
+    let cards_=packet_flags/8388608%2;
+    let rows_mode_=packet_flags/16777216;
+    let wrap_code_=packet_flags/524288%2;
+    let tentative_ = packet_flags/65536%4;
+    let flags = packet_flags%65536;
+    if flags>=32768 || flags%128>95 { return 0; }
+    if flags/2048%2==0 && rgba_!=0 { return 0; }
+    if measure_<0 || measure_>131008001 || measure_==1 { return 0; }
+    if text_<0 || text_>65504000 { return 0; }
+    if flags<16384 && (fade_!=0 || text_!=0) { return 0; }
+    var inset_=pad_;
+    if !isfinite(inset_) || inset_<=f32(0) { inset_=f32(0); }
+    if inset_>f32(65504) { return 0; }
+    var code_=wide_;
+    if !isfinite(code_) || code_<=f32(0) { code_=f32(0); }
+    if fade_>4192257 { return 0; }
+    var fade64_ = 1536;
+    if fade_>0 { fade64_ = fade_-1; }
+    let rule_ = (flags/2048%2)*(rgba_+1);
+    let saved_ = flags%128+128*(flags/256%8)+1024*(flags/4096);
+    let live_ = flags/128%2;
+    let changed_ = update_padding();
+    if changed_ < 0 { return 0; }
+    let font_changed_=scale_!=inline_scale || weight_!=inline_weight;
+    let same_ = rows_mode_==windowed_rows && cards_==windowed_cards && !font_changed_ && inset_==inline_pad && plain_==plain_shortcuts && wrap_code_==markdown_wrap_code && anywhere_==markdown_anywhere && tentative_==tentative_dir && saved_==markdown_flags && changed_==0 && table_text_milli==text_ && prose_style==measure_;
+    prose_style=measure_;
+    prose_width=f32(measure_/2)/f32(1000);
+    prose_center=measure_%2;
+    table_text_milli=text_;
+    if same_ && live_==stream_tables && motion_==stream_motion && growth_==table_growth && rule_==table_rule && hover_==table_hover && fade64_==table_fade64 && code_==code_fade { return 2; }
+    code_fade=code_;
+    table_fade64=fade64_;
+    table_hover=hover_;
+    table_rule=rule_;
+    stream_tables=live_;
+    stream_motion=motion_;
+    table_growth=growth_;
+    windowed_cards=cards_;
+    windowed_rows=rows_mode_;
+    if same_ { return 1; }
+    if font_changed_ {
+      inline_scale=scale_;
+      inline_weight=weight_;
+      # Invalidate only private Markdown code runs, including tabular variants.
+      var slot_=0;
+      while slot_<len(run_count) {
+        if markdown_code_face(run_style[slot_])==1 || markdown_code_face(run_style[slot_]-16)==1 {
+          run_count[slot_]=0;
+        }
+        slot_=slot_+1;
+      }
+    }
+    inline_pad=inset_;
+    plain_shortcuts=plain_;
+    markdown_wrap_code=wrap_code_;
+    markdown_anywhere=anywhere_;
+    tentative_dir=tentative_;
+    markdown_flags=saved_;
+    md_html_as_text=flags%2;
+    md_hard_breaks=flags/2%2;
+    invalidate_prose();
+    return 1;
+  }
+
+  proc dialect_bit(t,n) {
+    let bit_=int_cell(t,0,column(t,n));
+    if bit_<0 || bit_>1 { fail("invalid Markdown dialect"); }
+    return bit_;
+  }
+
+  proc scene_padding(t,n) {
+    let amount_ = int_cell(t,0,column(t,n));
+    return i64(to_bits(f32(amount_)/f32(1000)));
+  }
+
+  # Event 123 supplies eleven optional pairs in 64ths of a point.
+  # Unspecified pairs revert to the neutral style. H3 also sets H4
+  # unless H4 is present in the same request.
+  proc set_margins(mask_) {
+    if mask_<0 || mask_>=2048 { return 0; }
+    var bits_=mask_;
+    var enabled_=0;
+    if mask_!=0 { enabled_=1; }
+    var changed_=0;
+    if enabled_!=margins_custom { changed_=1; }
+    var k=0;
+    while k<22 {
+      var v=md_margin_default(k);
+      if bits_%2==1 { v=load32(out,k*4); }
+      else { if k/2==4 && mask_/8%2==1 { v=load32(out,(k-2)*4); } }
+      if v>65536 { return 0; }
+      if v!=block_margins[k] { changed_=1; }
+      store32(out,k*4,v);
+      if k%2==1 { bits_=bits_/2; }
+      k=k+1;
+    }
+    if changed_==0 { return 2; }
+    k=0;
+    margins_custom=enabled_;
+    while k<22 {
+      block_margins[k]=load32(out,k*4);
+      k=k+1;
+    }
+    invalidate_prose();
+    return 1;
+  }
+
+  proc margin_scene() {
+    let t=find_table(put(name,0,"markdown_margins"));
+    var mask_=0;
+    if t>=0 {
+      if tb_cols[t]!=3 || tb_rows[t]>11 { fail("invalid Markdown margins"); }
+      var row_=0;
+      while row_<tb_rows[t] {
+        let kind_=int_cell(t,row_,column(t,put(name,0,"kind")));
+        let a=int_cell(t,row_,column(t,put(name,0,"top")));
+        let b=int_cell(t,row_,column(t,put(name,0,"bottom")));
+        if kind_<1 || kind_>11 || a<0 || b<0 || a>65536 || b>65536 { fail("invalid Markdown margin"); }
+        var bit_=1;
+        var i=1;
+        while i<kind_ { bit_=bit_*2; i=i+1; }
+        if mask_/bit_%2==1 { fail("duplicate Markdown margin"); }
+        mask_=mask_+bit_;
+        store32(out,(kind_-1)*8,a);
+        store32(out,(kind_-1)*8+4,b);
+        row_=row_+1;
+      }
+    }
+    if set_margins(mask_)==0 { fail("invalid Markdown margins"); }
+    return 0;
+  }
+
+  proc code_frame_input(x_,y_,r_) {
+    if x_<0 || y_<0 || r_<0 || x_>65536 || y_>65536 || r_>65536 { return 0; }
+    if x_==card_x && y_==card_y && r_==card_radius { return 2; }
+    if x_!=card_x || y_!=card_y { invalidate_prose(); }
+    card_x=x_;
+    card_y=y_;
+    card_radius=r_;
+    return 1;
+  }
+
+  proc card_colors_input(fill_,border_) {
+    if fill_<0 || fill_>4294967296 || border_<0 || border_>4294967296 { return 0; }
+    if fill_==card_fill && border_==card_border { return 2; }
+    card_fill=fill_;
+    card_border=border_;
+    return 1;
+  }
+
+  proc apply_diff(high_) {
+    if high_<0 || high_>1 { return 0; }
+    var status_=2;
+    if high_!=diff_high { status_=1; }
+    var i=0;
+    while i<6 {
+      if pending_diff[i]<0 || pending_diff[i]>4294967296 { return 0; }
+      if pending_diff[i]!=diff_style[i] { status_=1; }
+      i=i+1;
+    }
+    diff_high=high_;
+    i=0;
+    while i<6 { diff_style[i]=pending_diff[i]; i=i+1; }
+    return status_;
+  }
+
+  proc diff_packet(bits_) {
+    var flags_=bits_;
+    var i=0;
+    while i<6 {
+      let value_=load32(out,4*i);
+      if flags_%2==0 && value_!=0 { return 0; }
+      pending_diff[i]=value_+flags_%2;
+      flags_=flags_/2;
+      i=i+1;
+    }
+    return apply_diff(flags_);
+  }
+
+  proc diff_scene() {
+    let t=find_table(put(name,0,"markdown_diff"));
+    if t<0 {
+      var i=0;
+      while i<6 { diff_style[i]=0; i=i+1; }
+      diff_high=0;
+      return 0;
+    }
+    if tb_rows[t]!=1 || tb_cols[t]!=7 { fail("invalid diff style"); }
+    pending_diff[0]=int_cell(t,0,column(t,put(name,0,"text")))+1;
+    pending_diff[1]=int_cell(t,0,column(t,put(name,0,"hunk")))+1;
+    pending_diff[2]=int_cell(t,0,column(t,put(name,0,"added_text")))+1;
+    pending_diff[3]=int_cell(t,0,column(t,put(name,0,"removed_text")))+1;
+    pending_diff[4]=int_cell(t,0,column(t,put(name,0,"added")))+1;
+    pending_diff[5]=int_cell(t,0,column(t,put(name,0,"removed")))+1;
+    if apply_diff(int_cell(t,0,column(t,put(name,0,"increased"))))==0 { fail("invalid diff style"); }
+    return 0;
+  }
+
+  proc valid_strong(weight_:f32) {
+    if isfinite(weight_) && weight_>=f32(1) && weight_<=f32(1000) { return 1; }
+    return 0;
+  }
+
+  proc invalidate_header() {
+    var slot_=0;
+    while slot_<len(run_count) {
+      # The tabular variant adds 16 to the private face.
+      if run_style[slot_]==40 || run_style[slot_]==56 { run_count[slot_]=0; }
+      slot_=slot_+1;
+    }
+    return 0;
+  }
+
+  proc apply_header(weight_:f32) {
+    if weight_!=f32(0) && valid_strong(weight_)==0 { return 0; }
+    if weight_==table_head_weight { return 2; }
+    let before_=header_weight();
+    table_head_weight=weight_;
+    if before_!=header_weight() {
+      invalidate_header();
+      invalidate_prose();
+    }
+    return 1;
+  }
+
+  proc apply_table_colors() {
+    var status_=2;
+    var i=0;
+    while i<len(table_colors) {
+      let value_=pending_table_colors[i];
+      if value_<0 || value_>4294967296 { return 0; }
+      if value_!=table_colors[i] { status_=1; }
+      i=i+1;
+    }
+    i=0;
+    while i<len(table_colors) {
+      table_colors[i]=pending_table_colors[i];
+      i=i+1;
+    }
+    return status_;
+  }
+
+  proc table_colors_packet(flags_) {
+    var bits_=flags_;
+    if bits_>=16 { return 0; }
+    var i=0;
+    while i<len(table_colors) {
+      let value_=load32(out,4*i);
+      if bits_%2==0 && value_!=0 { return 0; }
+      pending_table_colors[i]=value_+bits_%2;
+      i=i+1;
+      bits_=bits_/2;
+    }
+    return apply_table_colors();
+  }
+
+  proc valid_table_font(size_:f32,weight_:f32,leading_:f32) {
+    if !isfinite(size_) || size_<f32(1) || size_>f32(256) { return 0; }
+    if !isfinite(leading_) || leading_<f32(1) || leading_>f32(1024) { return 0; }
+    return valid_strong(weight_);
+  }
+
+  proc valid_table_tracking(value_:f32) {
+    if isfinite(value_) && value_>=-f32(16) && value_<=f32(16) { return 1; }
+    return 0;
+  }
+
+  proc apply_table_font(size_:f32,weight_:f32,leading_:f32,tracking_:f32) {
+    if valid_table_font(size_,weight_,leading_)==0 || valid_table_tracking(tracking_)==0 { return 0; }
+    let same_=table_size==size_ && table_weight==weight_ && table_leading==leading_;
+    if same_ && table_tracking==tracking_ { return 2; }
+    table_tracking=tracking_;
+    invalidate_prose();
+    if same_ { return 1; }
+    table_size=size_;
+    table_weight=weight_;
+    table_leading=leading_;
+    var slot_=0;
+    while slot_<len(run_count) {
+      let style_=run_style[slot_];
+      if (style_>=40 && style_<=43) || (style_>=56 && style_<=59) { run_count[slot_]=0; }
+      slot_=slot_+1;
+    }
+    return 1;
+  }
+
+  proc table_font_scene() {
+    table_tracking=f32(0);
+    table_size=f32(14);
+    table_weight=f32(400);
+    table_leading=f32(112)/f32(5);
+    let t=find_table(put(name,0,"markdown_table_font"));
+    if t<0 { return 0; }
+    if tb_rows[t]!=1 || (tb_cols[t]!=3 && tb_cols[t]!=4) { fail("invalid table font"); }
+    if tb_cols[t]==4 {
+      table_tracking=f32(int_cell(t,0,column(t,put(name,0,"tracking"))))/f32(1000);
+      if valid_table_tracking(table_tracking)==0 { fail("invalid table tracking"); }
+    }
+    table_size=f32(int_cell(t,0,column(t,put(name,0,"size"))))/f32(1000);
+    table_weight=f32(int_cell(t,0,column(t,put(name,0,"weight"))));
+    table_leading=f32(int_cell(t,0,column(t,put(name,0,"line_height"))))/f32(1000);
+    if valid_table_font(table_size,table_weight,table_leading)==0 { fail("invalid table font"); }
+    return 0;
+  }
+
+  proc apply_table_minimum(points_:f32) {
+    var cap_=points_;
+    if !isfinite(cap_) || cap_<=f32(0) { cap_=f32(0); }
+    if cap_==table_min_column { return 2; }
+    table_min_column=cap_;
+    invalidate_prose();
+    return 1;
+  }
+
+  proc table_minimum_scene() {
+    table_min_column=f32(120);
+    let t=find_table(put(name,0,"markdown_table_min_column"));
+    if t<0 { return 0; }
+    if tb_rows[t]!=1 || tb_cols[t]!=1 { fail("invalid table minimum"); }
+    let points_=int_cell(t,0,column(t,put(name,0,"millipoints")));
+    table_min_column=fmax(f32(0),f32(points_)/f32(1000));
+    return 0;
+  }
+
+  proc outlined() {
+    if table_frame_fill==0 && table_outline<0 { return 0; }
+    return 1;
+  }
+
+  # Validate every layer before replacing the current style. Only the
+  # presence of the body changes row metrics.
+  proc apply_table_body(enabled_,count_) {
+    if enabled_<0 || enabled_>1 || count_<0 || count_>8 { return 0; }
+    let fill_=load32(out,0);
+    let radius_=from_bits32(u64(load32(out,4)));
+    if !isfinite(radius_) || radius_<f32(0) || radius_>f32(1024) { return 0; }
+    if enabled_==0 && (count_!=0 || fill_!=0 || load32(out,4)!=0) { return 0; }
+    var changed_=0;
+    if table_body_fill!=fill_+enabled_ || table_body_radius!=radius_ || table_shadow_count!=count_ { changed_=1; }
+    var i=0;
+    while i<count_*6 {
+      let word_=load32(out,8+i*4);
+      if i%6<4 {
+        let v_=from_bits32(u64(word_));
+        if !isfinite(v_) || v_<-f32(128) || v_>f32(128) || (i%6==2 && v_<f32(0)) { return 0; }
+      }
+      if i%6==5 && word_>1 { return 0; }
+      if word_!=table_shadows[i] { changed_=1; }
+      i=i+1;
+    }
+    if changed_==0 { return 2; }
+    if (table_body_fill==0)!=(enabled_==0) { invalidate_prose(); }
+    table_body_fill=fill_+enabled_;
+    table_body_radius=radius_;
+    table_shadow_count=count_;
+    i=0;
+    while i<count_*6 {
+      table_shadows[i]=load32(out,8+i*4);
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc body_shadow_value(t,i,field_) {
+    let v_=int_cell(t,i,column(t,field_));
+    if v_<-128000 || v_>128000 { fail("invalid shadow length"); }
+    return i64(to_bits(f32(v_)/f32(1000)));
+  }
+
+  proc scene_shadows(layers_,offset_) {
+    var count_=0;
+    if layers_>=0 {
+      if tb_rows[layers_]>8 || tb_cols[layers_]!=6 { fail("invalid table shadows"); }
+      count_=tb_rows[layers_];
+    }
+    var i=0;
+    while i<count_ {
+      let at_=offset_+24*i;
+      store32(out,at_,body_shadow_value(layers_,i,put(name,0,"x")));
+      store32(out,at_+4,body_shadow_value(layers_,i,put(name,0,"y")));
+      store32(out,at_+8,body_shadow_value(layers_,i,put(name,0,"blur")));
+      store32(out,at_+12,body_shadow_value(layers_,i,put(name,0,"spread")));
+      let color_=int_cell(layers_,i,column(layers_,put(name,0,"color")));
+      let inset_=int_cell(layers_,i,column(layers_,put(name,0,"inset")));
+      if color_<0 || color_>4294967295 || inset_<0 || inset_>1 { fail("invalid shadow values"); }
+      store32(out,at_+16,color_);
+      store32(out,at_+20,inset_);
+      i=i+1;
+    }
+    return count_;
+  }
+
+  proc table_body_scene() {
+    table_body_fill=0;
+    table_body_radius=f32(0);
+    table_shadow_count=0;
+    let t=find_table(put(name,0,"markdown_table_body"));
+    let layers_=find_table(put(name,0,"markdown_table_shadows"));
+    if t<0 {
+      if layers_>=0 { fail("table shadows require a body"); }
+      return 0;
+    }
+    if tb_rows[t]!=1 || tb_cols[t]!=2 { fail("invalid table body"); }
+    let fill_=int_cell(t,0,column(t,put(name,0,"fill")));
+    let radius_=int_cell(t,0,column(t,put(name,0,"radius")));
+    if fill_<0 || fill_>4294967295 || radius_<0 || radius_>1024000 { fail("invalid table body values"); }
+    store32(out,0,fill_);
+    store32(out,4,i64(to_bits(f32(radius_)/f32(1000))));
+    let count_=scene_shadows(layers_,8);
+    if apply_table_body(1,count_)==0 { fail("invalid table body style"); }
+    return 0;
+  }
+
+  proc clear_table_frame() {
+    table_frame_fill=0;
+    table_frame_ring=0;
+    table_frame_pad=f32(0);
+    return 0;
+  }
+
+  proc apply_table_frame(fill_,ring_,pad_:f32) {
+    if !isfinite(pad_) || pad_<f32(0) || pad_>f32(1024) { return 0; }
+    let inset_=fmax(pad_,f32(1)/f32(2));
+    if table_frame_pad==inset_ && table_frame_fill==fill_+1 && table_frame_ring==ring_+1 { return 2; }
+    if table_frame_pad!=inset_ { invalidate_prose(); }
+    table_frame_fill=fill_+1;
+    table_frame_ring=ring_+1;
+    table_frame_pad=inset_;
+    return 1;
+  }
+
+  proc table_frame_scene(t) {
+    if tb_rows[t]!=1 || tb_cols[t]!=3 { fail("invalid table frame"); }
+    let fill_=int_cell(t,0,column(t,put(name,0,"fill")));
+    let ring_=int_cell(t,0,column(t,put(name,0,"ring")));
+    let pad_=int_cell(t,0,column(t,put(name,0,"pad")));
+    if fill_<0 || fill_>4294967295 || ring_<0 || ring_>4294967295 || pad_<0 || pad_>1024000 {
+      fail("invalid table frame values");
+    }
+    table_frame_fill=fill_+1;
+    table_frame_ring=ring_+1;
+    table_frame_pad=fmax(f32(pad_)/f32(1000),f32(1)/f32(2));
+    return 0;
+  }
+
+  proc apply_outline(mode_,rgba_) {
+    if mode_>2 || (mode_!=2 && rgba_!=0) { return 0; }
+    var next_=0;
+    if mode_==1 { next_=-1; }
+    if mode_==2 { next_=rgba_+1; }
+    if table_outline==next_ && table_frame_fill==0 { return 2; }
+    let before_=outlined();
+    table_outline=next_;
+    if before_!=outlined() || table_frame_fill>0 { invalidate_prose(); }
+    clear_table_frame();
+    return 1;
+  }
+
+  proc outline_scene() {
+    table_outline=0;
+    clear_table_frame();
+    let frame_=find_table(put(name,0,"markdown_table_frame"));
+    let t=find_table(put(name,0,"markdown_table_outline"));
+    if frame_>=0 {
+      if t>=0 { fail("conflicting table frame and outline"); }
+      return table_frame_scene(frame_);
+    }
+    if t<0 { return 0; }
+    if tb_rows[t]!=1 || tb_cols[t]!=1 { fail("invalid table outline"); }
+    let color_=int_cell(t,0,column(t,put(name,0,"color")));
+    if color_<-1 || color_>4294967295 { fail("invalid table outline color"); }
+    if color_<0 { table_outline=-1; }
+    else { table_outline=color_+1; }
+    return 0;
+  }
+
+  proc preset_padding(x_:f32,y_:f32,head_:f32) {
+    table_pad_next[0]=i64(to_bits(x_));
+    table_pad_next[1]=i64(to_bits(y_));
+    table_pad_next[2]=table_pad_next[0];
+    table_pad_next[3]=i64(to_bits(head_));
+    return update_padding();
+  }
+
+  proc preset_colors(rule_,ink_) {
+    if table_colors[0]==rule_+1 && table_colors[3]==ink_+1 { return 2; }
+    table_colors[0]=rule_+1;
+    table_colors[3]=ink_+1;
+    return 1;
+  }
+
+  # Resolve the body first. Its layer validator must succeed before any
+  # of the independent header, frame or paragraph settings can change.
+  proc apply_custom_card(count_) {
+    if count_<0 || count_>8 { return 0; }
+    let layer_=load32(out,0);
+    let border_=load32(out,4);
+    let base_=load32(out,8);
+    let faint_=load32(out,12);
+    let size_=from_bits32(u64(load32(out,16)));
+    let leading_=from_bits32(u64(load32(out,20)));
+    if valid_table_font(size_,f32(440),leading_)==0 { return 0; }
+    store32(out,0,base_);
+    store32(out,4,i64(to_bits(f32(4))));
+    var i=0;
+    while i<24*count_ {
+      store32(out,8+i,load32(out,24+i));
+      i=i+4;
+    }
+    var status_=apply_table_body(1,count_);
+    if status_==0 { return 0; }
+    if apply_table_frame(layer_,border_,f32(2))==1 { status_=1; }
+    if preset_colors(border_,faint_)==1 { status_=1; }
+    if apply_header(f32(500))==1 { status_=1; }
+    if apply_table_font(size_,f32(440),leading_,-f32(1)/f32(25))==1 { status_=1; }
+    let flags_=md_card_flags(markdown_flags);
+    let padded_=preset_padding(f32(12),f32(10),f32(8));
+    if padded_==1 || flags_!=markdown_flags || margins_custom==0 ||
+       block_margins[14]!=1024 || block_margins[15]!=1024 {
+      markdown_flags=flags_;
+      margins_custom=1;
+      block_margins[14]=1024;
+      block_margins[15]=1024;
+      invalidate_prose();
+      status_=1;
+    }
+    return status_;
+  }
+
+  # Neutral Kit::shadow_layers paints the contact ring before the drop.
+  proc apply_table_card(dark_) {
+    var i=0;
+    while i<4 {
+      store32(out,4*i,md_card_token(dark_,i));
+      i=i+1;
+    }
+    store32(out,16,i64(to_bits(f32(13))));
+    store32(out,20,i64(to_bits(f32(16))));
+    i=24;
+    while i<72 { store32(out,i,0); i=i+4; }
+    store32(out,36,i64(to_bits(f32(1)/f32(2))));
+    store32(out,40,md_card_token(dark_,4));
+    store32(out,52,i64(to_bits(f32(1))));
+    store32(out,56,i64(to_bits(f32(2))));
+    store32(out,64,md_card_token(dark_,5));
+    return apply_custom_card(2);
+  }
+
+  proc apply_table_like() {
+    let size_=from_bits32(u64(load32(out,0)));
+    let weight_=from_bits32(u64(load32(out,4)));
+    let leading_=from_bits32(u64(load32(out,8)));
+    let tracking_=from_bits32(u64(load32(out,12)));
+    let cell_=from_bits32(u64(load32(out,16)));
+    let row_=from_bits32(u64(load32(out,20)));
+    let rule_=load32(out,24);
+    let ink_=load32(out,28);
+    if !isfinite(cell_) || cell_<f32(0) || cell_>f32(1024) { return 0; }
+    if !isfinite(row_) || row_<f32(0) || row_>f32(1024) { return 0; }
+    var status_=apply_table_font(size_,weight_,leading_,tracking_);
+    if status_==0 { return 0; }
+    let pad_=fmax(f32(0),(row_-leading_)/f32(2));
+    let padded_=preset_padding(cell_,pad_,pad_);
+    if padded_==1 || table_frame_fill>0 || table_body_fill>0 {
+      clear_table_frame();
+      table_body_fill=0;
+      table_body_radius=f32(0);
+      table_shadow_count=0;
+      invalidate_prose();
+      status_=1;
+    }
+    let outline_=md_like_outline(table_outline,rule_);
+    if outline_!=table_outline { table_outline=outline_; status_=1; }
+    if preset_colors(rule_,ink_)==1 { status_=1; }
+    return status_;
+  }
+
+  proc preset_color(t,field_) {
+    let value_=int_cell(t,0,column(t,field_));
+    if value_<0 || value_>4294967295 { fail("invalid table preset color"); }
+    return value_;
+  }
+
+  proc apply_bar(enabled_,thumb_,hot_) {
+    if enabled_>1 || (enabled_==0 && (thumb_!=0 || hot_!=0)) { return 0; }
+    if bar_thumb==thumb_+enabled_ && bar_hot==hot_+enabled_ { return 2; }
+    bar_thumb=thumb_+enabled_;
+    bar_hot=hot_+enabled_;
+    if enabled_==0 {
+      var slot_=0;
+      while slot_<len(wide_sizes) { bar_clear(slot_); slot_=slot_+1; }
+    }
+    return 1;
+  }
+
+  proc bar_scene() {
+    let t=find_table(put(name,0,"markdown_table_scroll_bar"));
+    if t<0 { return 0; }
+    if tb_cols[t]!=2 || tb_rows[t]!=1 { fail("invalid table scroll bar"); }
+    let thumb_=preset_color(t,put(name,0,"thumb"));
+    let hot_=preset_color(t,put(name,0,"thumb_hover"));
+    if apply_bar(1,thumb_,hot_)==0 { fail("invalid table thumb"); }
+    return 0;
+  }
+
+  # Saved presets compose in the same order as the two builder calls.
+  proc table_preset_scene() {
+    bar_scene();
+    let card_=find_table(put(name,0,"markdown_table_card"));
+    let layers_=find_table(put(name,0,"markdown_table_card_shadows"));
+    if layers_>=0 && (card_<0 || tb_cols[card_]!=6) { fail("card shadows require a custom kit"); }
+    if card_>=0 {
+      if tb_rows[card_]!=1 { fail("invalid table card"); }
+      if tb_cols[card_]==1 {
+        if apply_table_card(dialect_bit(card_,put(name,0,"dark")))==0 { fail("invalid table card theme"); }
+      } else {
+        if tb_cols[card_]!=6 { fail("invalid table kit"); }
+        store32(out,0,preset_color(card_,put(name,0,"layer")));
+        store32(out,4,preset_color(card_,put(name,0,"border")));
+        store32(out,8,preset_color(card_,put(name,0,"base")));
+        store32(out,12,preset_color(card_,put(name,0,"faint")));
+        store32(out,16,scene_padding(card_,put(name,0,"size")));
+        store32(out,20,scene_padding(card_,put(name,0,"line_height")));
+        if apply_custom_card(scene_shadows(layers_,24))==0 { fail("invalid table kit values"); }
+      }
+    }
+    let t=find_table(put(name,0,"markdown_table_like"));
+    if t<0 { return 0; }
+    if tb_rows[t]!=1 || tb_cols[t]!=8 { fail("invalid data table style"); }
+    store32(out,0,scene_padding(t,put(name,0,"size")));
+    store32(out,4,i64(to_bits(f32(int_cell(t,0,column(t,put(name,0,"weight")))))));
+    store32(out,8,scene_padding(t,put(name,0,"line_height")));
+    store32(out,12,scene_padding(t,put(name,0,"tracking")));
+    store32(out,16,scene_padding(t,put(name,0,"cell_pad")));
+    store32(out,20,scene_padding(t,put(name,0,"row_height")));
+    store32(out,24,preset_color(t,put(name,0,"rule")));
+    store32(out,28,preset_color(t,put(name,0,"header_text")));
+    if apply_table_like()==0 { fail("invalid data table metrics"); }
+    return 0;
+  }
+
+  proc table_colors_scene() {
+    let t=find_table(put(name,0,"markdown_table_colors"));
+    if t<0 {
+      var i=0;
+      while i<len(table_colors) { table_colors[i]=0; i=i+1; }
+      return 0;
+    }
+    if tb_rows[t]!=1 || tb_cols[t]!=4 { fail("invalid table colors"); }
+    pending_table_colors[0]=int_cell(t,0,column(t,put(name,0,"rules")))+1;
+    pending_table_colors[1]=int_cell(t,0,column(t,put(name,0,"header_rule")))+1;
+    pending_table_colors[2]=int_cell(t,0,column(t,put(name,0,"header_fill")))+1;
+    pending_table_colors[3]=int_cell(t,0,column(t,put(name,0,"header_text")))+1;
+    if apply_table_colors()==0 { fail("invalid table colors"); }
+    return 0;
+  }
+
+  proc header_scene() {
+    let t=find_table(put(name,0,"markdown_table_header"));
+    table_head_weight=f32(0);
+    if t<0 { return 0; }
+    if tb_rows[t]!=1 || tb_cols[t]!=1 { fail("invalid table header style"); }
+    let weight_=int_cell(t,0,column(t,put(name,0,"weight")));
+    if weight_<1 || weight_>1000 { fail("invalid table header weight"); }
+    table_head_weight=f32(weight_);
+    return 0;
+  }
+
+  proc apply_strong(weight_:f32,color_) {
+    if valid_strong(weight_)==0 || color_<0 || color_>4294967296 { return 0; }
+    if weight_==strong_weight && color_==strong_color { return 2; }
+    strong_color=color_;
+    if weight_!=strong_weight {
+      strong_weight=weight_;
+      if table_head_weight==f32(0) { invalidate_header(); }
+      var slot_=0;
+      while slot_<len(run_count) {
+        let f=run_style[slot_];
+        if strong_face(f)==1 || strong_face(f-16)==1 { run_count[slot_]=0; }
+        slot_=slot_+1;
+      }
+      invalidate_prose();
+    }
+    return 1;
+  }
+
+  proc strong_scene() {
+    let t=find_table(put(name,0,"markdown_strong"));
+    if t<0 { strong_weight=f32(670); strong_color=0; return 0; }
+    if tb_rows[t]!=1 || tb_cols[t]!=2 { fail("invalid strong style"); }
+    let weight_=int_cell(t,0,column(t,put(name,0,"weight")));
+    let color_=int_cell(t,0,column(t,put(name,0,"color")));
+    if apply_strong(f32(weight_),color_+1)==0 { fail("invalid strong style"); }
+    return 0;
+  }
+
+  proc apply_code_inks(forced_) {
+    var i=0;
+    var status_=2;
+    while i<len(code_inks) {
+      if pending_inks[i]<0 || pending_inks[i]>4294967296 { return 0; }
+      if i>2 && i<5 && (pending_inks[i]==0)!=(pending_inks[2]==0) { return 0; }
+      if pending_inks[i]!=code_inks[i] { status_=1; }
+      i=i+1;
+    }
+    if forced_!=shortcut_border { status_=1; }
+    shortcut_border=forced_;
+    i=0;
+    while i<len(code_inks) {
+      code_inks[i]=pending_inks[i];
+      i=i+1;
+    }
+    return status_;
+  }
+
+  proc code_inks_packet(bits_,size_) {
+    var flags_=bits_;
+    if flags_>=64 || (size_==20 && flags_>=8) { return 0; }
+    var i=0;
+    while i<len(code_inks) {
+      var value_=0;
+      if i*4<size_ { value_=load32(out,4*i); }
+      let present_=flags_%2;
+      if present_==0 && value_!=0 { return 0; }
+      pending_inks[i]=value_+present_;
+      if i<2 || i>=4 { flags_=flags_/2; }
+      i=i+1;
+    }
+    return apply_code_inks(flags_);
+  }
+
+  proc code_inks_scene() {
+    let t=find_table(put(name,0,"markdown_code_inks"));
+    if t<0 {
+      var i=0;
+      shortcut_border=0;
+      while i<len(code_inks) { code_inks[i]=0; i=i+1; }
+      return 0;
+    }
+    if tb_rows[t]!=1 || (tb_cols[t]!=5 && tb_cols[t]!=7 && tb_cols[t]!=8) { fail("invalid code inks"); }
+    pending_inks[0]=int_cell(t,0,column(t,put(name,0,"text")))+1;
+    pending_inks[1]=int_cell(t,0,column(t,put(name,0,"plain")))+1;
+    pending_inks[2]=int_cell(t,0,column(t,put(name,0,"shell_fill")))+1;
+    pending_inks[3]=int_cell(t,0,column(t,put(name,0,"shell_border")))+1;
+    pending_inks[4]=int_cell(t,0,column(t,put(name,0,"shell_text")))+1;
+    pending_inks[5]=0;
+    pending_inks[6]=0;
+    if tb_cols[t]>=7 {
+      pending_inks[5]=int_cell(t,0,column(t,put(name,0,"inline_text")))+1;
+      pending_inks[6]=int_cell(t,0,column(t,put(name,0,"inline_bg")))+1;
+    }
+    var forced_=0;
+    if tb_cols[t]==8 { forced_=dialect_bit(t,put(name,0,"forced_colors")); }
+    if apply_code_inks(forced_)==0 { fail("invalid code inks"); }
+    return 0;
+  }
+
+  proc card_colors_scene() {
+    let t=find_table(put(name,0,"markdown_code_colors"));
+    if t<0 { card_fill=0; card_border=0; return 0; }
+    if tb_rows[t]!=1 || tb_cols[t]!=2 { fail("invalid code colors"); }
+    let fill_=int_cell(t,0,column(t,put(name,0,"fill")));
+    let border_=int_cell(t,0,column(t,put(name,0,"border")));
+    if fill_< -1 || fill_>4294967295 || border_< -1 || border_>4294967295 ||
+       card_colors_input(fill_+1,border_+1)==0 { fail("invalid code colors"); }
+    return 0;
+  }
+
+  proc code_frame_scene() {
+    let t=find_table(put(name,0,"markdown_code_frame"));
+    if t<0 { card_x=768; card_y=768; card_radius=384; return 0; }
+    if tb_rows[t]!=1 || tb_cols[t]!=3 { fail("invalid code frame"); }
+    let x_=int_cell(t,0,column(t,put(name,0,"x")));
+    let y_=int_cell(t,0,column(t,put(name,0,"y")));
+    let r_=int_cell(t,0,column(t,put(name,0,"radius")));
+    if code_frame_input(x_,y_,r_)==0 { fail("invalid code frame"); }
+    return 0;
+  }
+
+  proc quote_style_input(width_,pad_,rule_,text_) {
+    if width_<0 || width_>65536 || pad_<0 || pad_>65536 ||
+       rule_<0 || rule_>4294967296 || text_<0 || text_>4294967296 { return 0; }
+    if width_==quote_width && pad_==quote_pad && rule_==quote_rule && text_==quote_text { return 2; }
+    if width_+pad_!=quote_width+quote_pad {
+      invalidate_prose();
+    }
+    quote_width=width_;
+    quote_pad=pad_;
+    quote_rule=rule_;
+    quote_text=text_;
+    return 1;
+  }
+
+  proc quote_scene() {
+    quote_width=128;
+    quote_pad=768;
+    let t=find_table(put(name,0,"markdown_quote"));
+    if t<0 { return 0; }
+    if tb_rows[t]!=1 || tb_cols[t]!=4 { fail("invalid quote style"); }
+    let width_=int_cell(t,0,column(t,put(name,0,"width")));
+    let pad_=int_cell(t,0,column(t,put(name,0,"pad")));
+    let rule_=int_cell(t,0,column(t,put(name,0,"rule")));
+    let text_=int_cell(t,0,column(t,put(name,0,"text")));
+    if rule_< -1 || rule_>4294967295 || text_< -1 || text_>4294967295 ||
+       quote_style_input(width_,pad_,rule_+1,text_+1)==0 { fail("invalid quote style"); }
+    return 0;
+  }
+
+  proc task_defaults() {
+    task_style[0]=1024;
+    task_style[3]=2048;
+    task_style[4]=2048;
+    task_style[5]=2048;
+    task_style[6]=256;
+    task_style[7]=256;
+    return 0;
+  }
+
+  proc task_style_input(options_) {
+    let colors_=options_%2;
+    let outside_=options_/2;
+    if outside_>1 { return 0; }
+    var changed_=0;
+    if colors_!=task_colors { changed_=1; }
+    var layout_=0;
+    if outside_!=markers_outside { changed_=1; layout_=1; }
+    var k=0;
+    while k<16 {
+      let v=load32(out,4*k);
+      if k<8 && v>65536 { return 0; }
+      if k==8 && v>2 { return 0; }
+      if k>8 && colors_==0 && v!=0 { return 0; }
+      if v!=task_style[k] {
+        changed_=1;
+        if k<7 { layout_=1; }
+      }
+      k=k+1;
+    }
+    if changed_==0 { return 2; }
+    task_colors=colors_;
+    markers_outside=outside_;
+    k=0;
+    while k<16 {
+      task_style[k]=load32(out,4*k);
+      k=k+1;
+    }
+    if layout_==1 {
+      invalidate_prose();
+    }
+    return 1;
+  }
+
+  proc task_field(t,k,n) {
+    var v=int_cell(t,0,column(t,n));
+    if k==1 || k==2 {
+      if v< -1 || v>=65536 { fail("invalid task offset"); }
+      v=v+1;
+    }
+    if v<0 || v>4294967295 { fail("invalid task field"); }
+    store32(out,k*4,v);
+    return 0;
+  }
+
+  proc task_scene() {
+    let t=find_table(put(name,0,"markdown_tasks"));
+    if t<0 { return 0; }
+    let fields_=tb_cols[t];
+    if tb_rows[t]!=1 || (fields_!=9 && fields_!=10 && fields_!=16 && fields_!=17) { fail("invalid task style"); }
+    task_field(t,0,put(name,0,"size"));
+    task_field(t,1,put(name,0,"left"));
+    task_field(t,2,put(name,0,"top"));
+    task_field(t,3,put(name,0,"indent"));
+    task_field(t,4,put(name,0,"bullets"));
+    task_field(t,5,put(name,0,"numbers"));
+    task_field(t,6,put(name,0,"gap"));
+    task_field(t,7,put(name,0,"radius"));
+    task_field(t,8,put(name,0,"active"));
+    var colors_=0;
+    if fields_>=16 {
+      colors_=1;
+      task_field(t,9,put(name,0,"fill_on"));
+      task_field(t,10,put(name,0,"mark"));
+      task_field(t,11,put(name,0,"fill_off"));
+      task_field(t,12,put(name,0,"border_off"));
+      task_field(t,13,put(name,0,"active_ink"));
+      task_field(t,14,put(name,0,"active_fill"));
+      task_field(t,15,put(name,0,"active_border"));
+    } else {
+      var k=9;
+      while k<16 { store32(out,k*4,0); k=k+1; }
+    }
+    if fields_==10 || fields_==17 { colors_=colors_+2*dialect_bit(t,put(name,0,"outside")); }
+    if task_style_input(colors_)==0 { fail("invalid task style"); }
+    return 0;
+  }
+
+  proc markdown_dialect() {
+    task_defaults();
+    task_scene();
+    quote_scene();
+    code_frame_scene();
+    card_colors_scene();
+    code_inks_scene();
+    strong_scene();
+    header_scene();
+    table_colors_scene();
+    outline_scene();
+    table_body_scene();
+    table_minimum_scene();
+    table_font_scene();
+    diff_scene();
+    margin_scene();
+    default_padding();
+    let t=find_table(put(name,0,"markdown_dialect"));
+    if t<0 {
+      if set_dialect(0,0,0,0,0,0,f32(12),f32(7)/f32(2),f32(9)/f32(10),f32(400))==0 { fail("invalid Markdown defaults"); }
+      return table_preset_scene();
+    }
+    let fields_ = tb_cols[t];
+    if tb_rows[t]!=1 || (fields_!=2 && (fields_<5 || fields_>13) && fields_!=15 && fields_!=31 && fields_!=32 && fields_!=33 && fields_!=34 && fields_!=35 && (fields_<17 || fields_>29)) {
+      fail("invalid Markdown dialect");
+    }
+    let html=dialect_bit(t,put(name,0,"html_as_text"));
+    let hard=dialect_bit(t,put(name,0,"hard_breaks"));
+    var flags=html+2*hard;
+    if tb_cols[t]>=5 {
+      let prose=dialect_bit(t,put(name,0,"autolink"));
+      let code_=dialect_bit(t,put(name,0,"autolink_code"));
+      let suffix=dialect_bit(t,put(name,0,"math_allow_suffix"));
+      flags=flags+4*(1-prose)+8*code_+16*suffix;
+    }
+    if tb_cols[t]>=6 {
+      let mode=int_cell(t,0,column(t,put(name,0,"missing_image")));
+      if mode<0 || mode>2 { fail("invalid missing image mode"); }
+      flags=flags+32*mode;
+    }
+    if tb_cols[t]>=7 { flags=flags+128*dialect_bit(t,put(name,0,"stream_tables")); }
+    if tb_cols[t]>=8 { flags=flags+256*(1-dialect_bit(t,put(name,0,"table_tabular_figures"))); }
+    if tb_cols[t]>=9 { flags=flags+512*dialect_bit(t,put(name,0,"table_widest_first")); }
+    if tb_cols[t]>=10 { flags=flags+1024*dialect_bit(t,put(name,0,"table_full_width")); }
+    var rgba_=0;
+    if tb_cols[t]>=11 {
+      let color_=int_cell(t,0,column(t,put(name,0,"table_column_rules")));
+      if color_<-1 || color_>4294967295 { fail("invalid table rule color"); }
+      if color_>=0 { flags=flags+2048; rgba_=color_; }
+    }
+    if tb_cols[t]>=12 { flags=flags+4096*dialect_bit(t,put(name,0,"table_flush_left")); }
+    if tb_cols[t]>=13 { flags=flags+8192*(1-dialect_bit(t,put(name,0,"table_column_align"))); }
+    if tb_cols[t]>=15 {
+      table_pad_next[0]=scene_padding(t,put(name,0,"table_pad_x"));
+      table_pad_next[1]=scene_padding(t,put(name,0,"table_pad_y"));
+      table_pad_next[2]=table_pad_next[0];
+      table_pad_next[3]=table_pad_next[1];
+    }
+    if tb_cols[t]>=17 {
+      table_pad_next[2]=scene_padding(t,put(name,0,"table_head_pad_x"));
+      table_pad_next[3]=scene_padding(t,put(name,0,"table_head_pad_y"));
+    }
+    var hover_ = 0;
+    if fields_>=18 {
+      let color_ = int_cell(t,0,column(t,put(name,0,"table_row_hover")));
+      if color_<-1 || color_>4294967295 { fail("invalid table hover color"); }
+      hover_ = color_+1;
+    }
+    if fields_>=19 { flags=flags+16384*dialect_bit(t,put(name,0,"scroll_wide")); }
+    var fade_ = 0;
+    if fields_>=20 {
+      let amount_ = int_cell(t,0,column(t,put(name,0,"table_fade")));
+      if amount_ < 0 || amount_ > 65504000 { fail("invalid table fade"); }
+      fade_ = 1+(amount_*64+500)/1000;
+    }
+    var text_ = 0;
+    if fields_>=21 { text_ = int_cell(t,0,column(t,put(name,0,"table_text_width"))); }
+    var measure_ = 0;
+    if fields_>=22 {
+      let width_ = int_cell(t,0,column(t,put(name,0,"prose_width")));
+      if width_>65504000 { fail("invalid prose width"); }
+      if width_>0 { measure_ = width_*2; }
+    }
+    if fields_>=23 {
+      let center_ = dialect_bit(t,put(name,0,"prose_center"));
+      if measure_>0 { measure_=measure_+center_; }
+    }
+    if fields_>=24 {
+      let dir_ = int_cell(t,0,column(t,put(name,0,"dir_tentative")));
+      if dir_<0 || dir_>2 { fail("invalid tentative direction"); }
+      flags=flags+65536*dir_;
+    }
+    if fields_>=25 { flags=flags+262144*dialect_bit(t,put(name,0,"wrap_anywhere")); }
+    if fields_>=26 { flags=flags+524288*dialect_bit(t,put(name,0,"wrap_code")); }
+    var wide_=f32(12);
+    if fields_>=27 { wide_=f32(int_cell(t,0,column(t,put(name,0,"wide_fade"))))/f32(1000); }
+    if fields_>=28 { flags=flags+1048576*(1-dialect_bit(t,put(name,0,"shortcut_keycaps"))); }
+    var pad_=f32(7)/f32(2);
+    if fields_>=29 { pad_=f32(int_cell(t,0,column(t,put(name,0,"inline_code_pad"))))/f32(1000); }
+    var scale_=f32(9)/f32(10);
+    var weight_=f32(400);
+    if fields_==35 { flags=flags+16777216*dialect_bit(t,put(name,0,"windowed_rows")); }
+    if fields_>=34 { flags=flags+8388608*dialect_bit(t,put(name,0,"windowed_cards")); }
+    if fields_>=33 { flags=flags+4194304*dialect_bit(t,put(name,0,"table_growth")); }
+    if fields_>=32 { flags=flags+2097152*(1-dialect_bit(t,put(name,0,"streaming_motion"))); }
+    if fields_>=31 {
+      scale_=f32(int_cell(t,0,column(t,put(name,0,"inline_code_scale"))))/f32(1000);
+      weight_=f32(int_cell(t,0,column(t,put(name,0,"inline_code_weight"))));
+    }
+    if set_dialect(flags,rgba_,hover_,fade_,text_,measure_,wide_,pad_,scale_,weight_)==0 { fail("invalid Markdown dialect"); }
+    return table_preset_scene();
+  }
 
   # find::formatted: whether prose renders ar[s, s+n) as markdown at all.
   proc formatted(s, n) {
@@ -11,31 +1089,13 @@
     var p = s;
     while p < s + n {
       let c = ar[p];
+      if md_hard_breaks == 1 && (c == 10 || c == 13) { return 1; }
       if c == 42 || c == 35 || c == 96 || c == 91 || c == 95 || c == 126 || c == 62 || c == 45 || c == 124 {
         return 1;
       }
       p = p + 1;
     }
     return 0;
-  }
-
-  # Whether the line at p (ending at e) opens or closes a code fence.
-  proc fence(p, e) {
-    if e - p >= 3 && ar[p] == 96 && ar[p + 1] == 96 && ar[p + 2] == 96 {
-      return 1;
-    }
-    return 0;
-  }
-
-  proc blank_line(p, e) {
-    var q = p;
-    while q < e {
-      if ar[q] != 32 && ar[q] != 9 && ar[q] != 10 && ar[q] != 13 {
-        return 0;
-      }
-      q = q + 1;
-    }
-    return 1;
   }
 
   # Appends ar[s, s+n) to the arena in face f.
@@ -55,7 +1115,7 @@
 
   # The two narrow no-break spaces (U+202F) rune-kit sets each side of
   # inline code.
-  proc code_pad() {
+  proc code_pad(strike) {
     if ap + 6 > len(rf) {
       fail("the text arena is full");
     }
@@ -64,172 +1124,1633 @@
       ar[ap] = 226;
       ar[ap + 1] = 128;
       ar[ap + 2] = 175;
-      rf[ap] = 15;
-      rf[ap + 1] = 15;
-      rf[ap + 2] = 15;
+      rf[ap] = 15+strike;
+      rf[ap + 1] = 15+strike;
+      rf[ap + 2] = 15+strike;
       ap = ap + 3;
       i = i + 1;
     }
     return 0;
   }
 
-  # The inline runs of a paragraph's source ar[s, e) as display text at ap:
-  # strong runs in face 7, code in face 8 between pads, line breaks as
-  # spaces, the rest in the body face.
-  proc inline_runs(s, e) {
-    var strong = 0;
-    var p = s;
+  proc code_opportunity(strike) {
+    if ap+3 > len(rf) { fail("the text arena is full"); }
+    ar[ap] = 226;
+    ar[ap+1] = 128;
+    ar[ap+2] = 139;
+    rf[ap] = 15+strike;
+    rf[ap+1] = 15+strike;
+    rf[ap+2] = 15+strike;
+    ap = ap+3;
+    return 0;
+  }
+
+  proc inline_scalar(p) {
+    if decode(p) <= p { fail("invalid Markdown scalar"); }
+    return cp;
+  }
+
+  proc inline_last(start, end) {
+    var p = end-1;
+    while p > start && ar[p] >= 128 && ar[p] < 192 { p = p-1; }
+    return inline_scalar(p);
+  }
+
+  # A positive thread id tells the host to check the workspace before
+  # reusing the pane-switch path. Ordinary targets are clipboard text.
+  proc linked_thread(s,e) {
+    if e-s<50 || e-s>68 { return 0; }
+    let n=put(name,0,"p3code://thread/");
+    if cmpbytes(md_urls,s,name,0,n)!=0 || md_urls[s+48]!=47 || md_urls[s+49]==48 { return 0; }
+    var q=s+16;
+    while q<s+48 {
+      let c=md_urls[q];
+      if (c<48 || c>57) && (c<97 || c>102) { return 0; }
+      q=q+1;
+    }
+    q=s+49;
+    while q<e {
+      if md_urls[q]<48 || md_urls[q]>57 { return 0; }
+      q=q+1;
+    }
+    try let id=parse64(md_urls,s+49,e-s-49) else { return 0; }
+    return id;
+  }
+
+  proc display_link(i,a,b) {
+    if a==b { return 0; }
+    let s=md_links[i].url;
+    let e=md_links[i].limit;
+    let n=e-s;
+    if link_used+20+n>len(link_data) { fail("the Markdown link buffer is full"); }
+    store32(link_data,link_used,a);
+    store32(link_data,link_used+4,b);
+    store32(link_data,link_used+8,n);
+    store64(link_data,link_used+12,u64(linked_thread(s,e)));
+    copybytes(link_data,link_used+20,md_urls,s,n);
+    link_used=link_used+20+n;
+    return 0;
+  }
+
+  proc scan_links(start,first,end,code_) {
+    var p=first;
+    while p<end {
+      var a=end;
+      if code_==1 { a=md_code_url(first,p,end); }
+      else { a=md_bare(start,p,end); }
+      if a==end { return 0; }
+      let b=md_bare_end;
+      let n=b-a+md_www*7;
+      if link_used+20+n>len(link_data) { fail("the Markdown link buffer is full"); }
+      store32(link_data,link_used,a-start);
+      store32(link_data,link_used+4,b-start);
+      store32(link_data,link_used+8,n);
+      store64(link_data,link_used+12,u64(0));
+      link_used=link_used+20;
+      if md_www==1 { link_used=put(link_data,link_used,"http://"); }
+      copybytes(link_data,link_used,ar,a,b-a);
+      link_used=link_used+b-a;
+      p=b;
+    }
+    return 0;
+  }
+
+  proc bare_links(start,first,end) {
+    if markdown_flags/4%2==1 { return 0; }
+    return scan_links(start,first,end,0);
+  }
+
+  # An enclosing link owns the underline and ink. Keep the inner LRI
+  # and PDI in the label, without pill spaces or break opportunities.
+  proc linked_code(first,end,effects) {
+    let body=ap+3;
+    let stop=md_literal(first,end,body);
+    if stop+3>len(rf) { fail("the text arena is full"); }
+    ar[ap]=226;
+    ar[ap+1]=129;
+    ar[ap+2]=166;
+    ar[stop]=226;
+    ar[stop+1]=129;
+    ar[stop+2]=169;
+    while ap<stop+3 {
+      rf[ap]=128+10+effects;
+      ap=ap+1;
+    }
+    return 0;
+  }
+
+  # Leave room for the optional U+200B and the two opening pads.
+  # Normalize first so the edge tests see the displayed scalars.
+  proc inline_code(start, first, end, effects, allow_urls) {
+    let strike = effects/32*32;
+    var p = ap+9;
+    let stop = md_literal(first, end, p);
+    if ap > start && md_before_code(inline_last(start,ap),inline_scalar(p)) == 1 {
+      code_opportunity(strike);
+    }
+    code_pad(strike);
+    let body = ap;
+    while p < stop {
+      ar[ap] = ar[p];
+      rf[ap] = 8+effects;
+      ap = ap+1;
+      p = p+1;
+    }
+    if allow_urls==1 && markdown_flags/8%2==1 { scan_links(start,body,ap,1); }
+    let last = inline_last(body,ap);
+    code_pad(strike);
+    # Preserve authored bytes including the pads for selection and copy.
+    # Face 9 is one isolated box, including both six-byte pads.
+    if plain_shortcuts==0 && allow_urls==1 && md_shortcut(body,ap-6)>0 {
+      var k_=body-6;
+      # Alternate the otherwise unused italic bit for touching spans.
+      var tag_=137+strike;
+      if k_>start && rf[k_-1]%32==9 { tag_=tag_+16; }
+      while k_<ap { rf[k_]=tag_; k_=k_+1; }
+    }
+    return last;
+  }
+
+  proc html_bytes(s,e,columns,block,face) {
+    let stop = md_html_copy(s,e,ap,columns,block);
+    if stop > len(rf) { fail("the text arena is full"); }
+    while ap < stop { rf[ap] = face; ap = ap+1; }
+    return 0;
+  }
+
+  # Append display bytes while keeping the original message for Reply.
+  proc inline_slice(s, first_, e, link_, columns) {
+    let first_link = link_used;
+    var link = link_;
+    var images = 0;
+    var label = 0;
+    var plain_from = ap;
+    var in_link = 0;
+    let start = ap;
+    var last_code = -1;
+    var line = first_;
+    var p = first_;
     while p < e {
       let c = ar[p];
+      var cq_at_=ap; let cq_pos_=p;
+      if md_image_at[p-s] > 0 {
+        if images == 0 && in_link == 0 { bare_links(start,plain_from,ap); }
+        images = images+1;
+        plain_from = ap;
+      }
+      if md_image_at[p-s] < 0 {
+        images = images-1;
+        plain_from = ap;
+      }
       var done = 0;
-      if c == 42 && p + 1 < e && ar[p + 1] == 42 {
-        strong = 1 - strong;
-        p = p + 2;
+      let decoration = md_style[p-s]%16;
+      let strike = decoration/8*32;
+      let effects = strike + decoration/2%2*16;
+      let face = 1 + 6*(decoration%2) + effects;
+      if link < md_link_count && p == md_links[link].start {
+        if images == 0 { bare_links(start,plain_from,ap); }
+        in_link = 1;
+        label = ap-start;
+        if c == 60 {
+          let end = md_links[link].close;
+          rich_copy(p+1, end-p-1, face);
+          last_code = -1;
+          p = end;
+        } else { p = p+1; }
         done = 1;
       }
-      if done == 0 && c == 96 {
-        let shut = findbyte(ar, p + 1, e - p - 1, 96);
-        if shut < e {
-          code_pad();
-          rich_copy(p + 1, shut - p - 1, 8);
-          code_pad();
-          p = shut + 1;
+      if link < md_link_count && p == md_links[link].close {
+        display_link(link,label,ap-start);
+        in_link = 0;
+        plain_from = ap;
+        p = md_links[link].stop;
+        link = link+1;
+        done = 1;
+      }
+      if done == 0 && md_math_active == 1 && md_brackets[p-s] > p {
+        let stop = md_brackets[p-s];
+        if images == 0 && in_link == 0 { bare_links(start,plain_from,ap); }
+        if last_code >= 0 && md_after_code(last_code,c) == 1 { code_opportunity(strike); }
+        rich_copy(p,stop-p,face+128);
+        plain_from = ap;
+        last_code = -1;
+        # An explicit link outside the equation keeps its label. Links
+        # whose entire syntax was TeX must not become clickable.
+        while link < md_link_count && md_links[link].start >= p && md_links[link].stop <= stop {
+          link = link+1;
+        }
+        p = stop;
+        done = 1;
+      }
+      if done == 0 && md_style[p-s] >= 16 {
+        if last_code >= 0 && md_after_code(last_code,c) == 1 { code_opportunity(strike); }
+        let raw_start = p;
+        while p < e && md_style[p-s] >= 16 { p = p+1; }
+        html_bytes(raw_start,p,columns,0,face);
+        last_code = -1;
+        line = p;
+        done = 1;
+      }
+      if done == 0 && decoration == 4 {
+        p = p + 1;
+        done = 1;
+      }
+      if done == 0 && c == 38 {
+        let consumed_ = md_entity(p,e);
+        if consumed_ > 0 {
+          if ap+md_expansion_n+3 > len(rf) { fail("the text arena is full"); }
+          copybytes(ar,ap,md_expansion,0,md_expansion_n);
+          if last_code >= 0 && md_after_code(last_code,inline_scalar(ap)) == 1 {
+            code_opportunity(strike);
+            copybytes(ar,ap,md_expansion,0,md_expansion_n);
+          }
+          var j = 0;
+          while j < md_expansion_n { rf[ap+j] = face; j = j+1; }
+          ap = ap+md_expansion_n;
+          p = p+consumed_;
+          last_code = -1;
           done = 1;
         }
       }
-      if done == 0 && c == 10 {
-        let at = ap;
-        ap = put(ar, ap, " ");
-        rf[at] = 1;
-        p = p + 1;
+      if done == 0 && c == 96 {
+        let ticks = md_run(p, e, 96);
+        let shut = md_closer(s, p, e);
+        if shut < e {
+          var allow_urls = 0;
+          if in_link == 0 && images == 0 {
+            bare_links(start,plain_from,ap);
+            allow_urls = 1;
+          }
+          if in_link==1 {
+            linked_code(p+ticks,shut,effects);
+            last_code = -1;
+          } else {
+            last_code = inline_code(start, p + ticks, shut, effects, allow_urls);
+          }
+          plain_from = ap;
+          p = shut + ticks;
+        } else {
+          rich_copy(p, ticks, face);
+          last_code = -1;
+          p = p + ticks;
+        }
+        done = 1;
+      }
+      if done == 0 && (c == 13 || c == 10) {
+        let first = md_break_start(line,p);
+        # Each discarded blank or unmatched backslash was copied once.
+        ap = ap - (p-first);
+        cq_at_=ap;
+        if ap < start || ap >= len(rf) { fail("invalid Markdown break"); }
+        var br = md_line_byte(first,p);
+        if md_hard_breaks == 1 { br = 10; }
+        if ap > start || br == 10 || first_ == s {
+          ar[ap] = br;
+          rf[ap] = face;
+          ap = ap+1;
+        }
+        p = md_break_next(p,e);
+        line = p;
+        last_code = -1;
         done = 1;
       }
       if done == 0 {
-        rich_copy(p, 1, 1 + strong * 6);
+        if md_escape(p,e) == 1 { p = p+1; }
+        if last_code >= 0 && md_after_code(last_code,inline_scalar(p)) == 1 {
+          code_opportunity(strike);
+        }
+        last_code = -1;
+        rich_copy(p, 1, face);
         p = p + 1;
       }
+      if cq_scan>0 { cq_map(cq_at_,ap,cq_pos_,p); }
+    }
+    bare_links(start,plain_from,ap);
+    inline_dir = md_direction(start,ap,first_link,link_used);
+    return link;
+  }
+
+include "rune/markdown/block_keys.kn"
+include "rune/markdown/code_wrap.kn"
+include "rune/markdown/reveal.kn"
+
+  # A batch replaces the renderer's key maps. Keep it beyond styled
+  # text and plain reply storage so that rebuilding never moves IDs.
+  proc block_maps_input(size_) {
+    if size_<4 || size_>524288 { fail("invalid block key batch size"); }
+    let count_=load32(out,0);
+    if count_>64 { fail("too many block key maps"); }
+    let base_=9437184;
+    var p_=4;
+    var i_=1;
+    var entries_=0;
+    while i_<=count_ {
+      if p_+8>size_ { fail("short block key map"); }
+      let name_=load32(out,p_);
+      var pairs_=load32(out,p_+4);
+      entries_=entries_+pairs_;
+      if name_<1 || name_>64 || p_+8+name_>size_ || entries_>8192 { fail("invalid block key map"); }
+      block_map_at[i_]=base_+p_;
+      p_=p_+8+name_;
+      while pairs_>0 {
+        if p_+8>size_ { fail("short block key record"); }
+        let n_=load32(out,p_+4);
+        p_=p_+8;
+        if n_>256 || p_+n_>size_ || utf8(out,p_,n_)!=p_+n_ ||
+           (n_==1 && out[p_]==126) { fail("invalid block key"); }
+        let end_=p_+n_;
+        while p_<end_ {
+          if out[p_]<32 || out[p_]==127 { fail("invalid block key byte"); }
+          p_=p_+1;
+        }
+        pairs_=pairs_-1;
+      }
+      block_map_end[i_]=base_+p_;
+      i_=i_+1;
+    }
+    if p_!=size_ { fail("trailing block key bytes"); }
+    copybytes(ar,base_,out,0,size_);
+    block_map_count=count_;
+    return 0;
+  }
+
+  proc block_owner(n_) {
+    var i_=1;
+    while i_<=block_map_count {
+      let p_=block_map_at[i_];
+      let len_=load32(ar,p_);
+      if nkey_n[n_]==len_ && cmpbytes(ar,nkey_s[n_],ar,p_+8,len_)==0 { return i_; }
+      i_=i_+1;
     }
     return 0;
   }
 
-  # A block keyed b<i>, spaced from the one before by the larger of its
-  # top margin and that one's bottom margin; returns its bottom margin.
-  proc block_key(i, top, prev) {
+  # Rune anchors to the previous LF, preserving indentation and byte
+  # positions. Run one monotone cursor over the original source.
+  proc keyed_step() {
+    var at_=md_source;
+    if md_ref_step(0)==0 { return 0; }
+    if block_owner_id==0 || md_keep>0 { return 1; }
+    if md_depth==0 && (md_kind==1 || md_kind==3) { at_=md_start; }
+    else {
+      while at_<md_source && (ar[at_]==32 || ar[at_]==9 || ar[at_]==10 || ar[at_]==13) { at_=at_+1; }
+    }
+    while block_scan<at_ {
+      if ar[block_scan]==10 { block_line=block_scan+1; }
+      block_scan=block_scan+1;
+    }
+    return 1;
+  }
+
+  proc resolve_block_keys(root_) {
+    let map_=block_owner_id;
+    let start_=block_map_at[map_];
+    let pairs_=start_+8+load32(ar,start_);
+    let end_=block_map_end[map_];
+    md_id_index(pairs_,end_,0);
+    var n_=nfirst[root_];
+    while n_>=0 {
+      let p_=md_id_reserve(block_offset[n_]);
+      nkey_n[n_]=0;
+      if p_>0 {
+        nkey_s[n_]=p_+4;
+        nkey_n[n_]=load32(ar,p_);
+      }
+      n_=nnext[n_];
+    }
+    var ordinal_=0;
+    n_=nfirst[root_];
+    while n_>=0 {
+      if nkey_n[n_]==0 {
+        let dest_=9437184+524288+8*n_;
+        nkey_s[n_]=dest_;
+        nkey_n[n_]=md_id_default(ordinal_,dest_);
+      }
+      ordinal_=ordinal_+1;
+      n_=nnext[n_];
+    }
+    md_id_reset();
+    return md_id_index(pairs_,end_,1);
+  }
+
+  proc block_key(i,kind_) {
+    if block_owner_id>0 && np[cur]==document_root { block_offset[cur]=block_line-task_source_start; }
     keyed(cur, putnum(ar, put(ar, ap, "b"), i));
-    if i > 0 {
-      nmt[cur] = fmax(f32(top), f32(prev));
-    }
+    margin_kind[cur]=kind_;
     return 0;
   }
 
-  # A paragraph block from source ar[s, e).
-  proc paragraph(i, s, e, prev) {
+  # The tree is emitted parent first. During document_flow each child
+  # already has its final edges when its parent visits the sibling run.
+  # Classes 12 to 15 are nested list, item row, item body and document.
+  proc collapse_margins(n) {
+    let kind_=margin_kind[n];
+    if kind_==0 { return 0; }
+    var top_=0;
+    var bottom_=0;
+    if kind_<=11 {
+      top_=block_margins[2*kind_-2];
+      bottom_=block_margins[2*kind_-1];
+    }
+    if kind_==12 { top_=256; bottom_=256; }
+    let is_list_=kind_==9 || kind_==12;
+    if is_list_ { bottom_=md_margin_max(bottom_,task_style[6]); }
+    if is_list_ || kind_==10 || kind_>=13 {
+      var child_=nfirst[n];
+      var prior_=0;
+      var below_=0;
+      while child_>=0 {
+        let next_=margin_kind[child_];
+        if next_!=0 {
+          var above_=margin_top[child_];
+          var after_=margin_bottom[child_];
+          if (kind_==13 || kind_==14) && next_==1 {
+            above_=0;
+            after_=0;
+            if prior_!=0 { above_=512; after_=768; }
+          }
+          if prior_==0 { top_=md_margin_max(top_,above_); }
+          var gap_=md_sibling_gap(prior_,next_,below_,above_);
+          if is_list_ && prior_!=0 { gap_=md_margin_max(gap_,task_style[6]); }
+          nmt[child_]=f32(gap_)/f32(64);
+          prior_=next_;
+          below_=after_;
+        }
+        child_=nnext[child_];
+      }
+      bottom_=md_margin_max(bottom_,below_);
+    }
+    margin_top[n]=top_;
+    margin_bottom[n]=bottom_;
+    return 0;
+  }
+
+  proc picture_block(at_,slot_,k_) {
+    let key_size_=picture_key_size[slot_];
+    image_room=image_room-md_picture_nodes(key_size_);
+    if image_room<0 { return 0; }
+    let index_=nkids[cur];
+    let count_=ap-at_;
+    if key_size_>0 {
+      col();
+      block_key(index_,6);
+      paint_kind[cur]=39;
+      full_w(cur);
+      node(8);
+      nkey_s[cur]=len(ar)-16384+(slot_-1)*256;
+      nkey_n[cur]=key_size_;
+    } else {
+      node(8);
+      block_key(index_,6);
+    }
+    paint_kind[cur]=38;
+    picture_slot[cur]=slot_;
+    let title_=md_images[k_].limit;
+    let size_=md_images[k_].title_end-title_;
+    picture_title_at[cur]=picture_title_used;
+    picture_title_size[cur]=0;
+    if size_>0 && size_<=len(picture_titles)-picture_title_used {
+      copybytes(picture_titles,picture_title_used,md_urls,title_,size_);
+      picture_title_size[cur]=size_;
+      picture_title_used=picture_title_used+size_;
+    }
+    full_w(cur);
+    nmaxw[cur]=f32(picture_width[slot_]);
+    art_s[cur]=at_;
+    art_n[cur]=count_;
+    if key_size_>0 { up(); }
+    return up();
+  }
+
+  # Rune's default image resolver has no picture. The alt is plain body
+  # text. Keep the source in the original message for quotations.
+  proc missing_image(at) {
+    let i = nkids[cur];
+    let amount = ap-at;
+    let image_nodes = md_missing_nodes(markdown_flags/32%4,amount);
+    if image_nodes < 1 { fail("invalid missing image layout"); }
+    image_room = image_room-image_nodes;
+    if image_room < 0 { return 0; }
+    row();
+    block_key(i,6);
+    full_w(cur);
+    if image_nodes == 1 { height(cur,0); }
+    else {
+      nrole[cur] = 8;
+      if image_nodes == 3 {
+        gap(cur,6);
+        draw_icon(16);
+        art_s[made] = ap;
+        ap = put(ar,ap,"missing");
+        art_n[made] = 7;
+      }
+      text_at(3,at,amount);
+      if prose_style>0 || margins_custom==1 { nline[made] = f32(md_table_text64(1))/f32(64); }
+      shrink(made);
+      min_w0(made);
+      nwrap[made] = 1;
+    }
+    up();
+    return 0;
+  }
+
+  proc image_prose(at, links) {
+    if at == ap { return 0; }
+    image_room = image_room-1;
+    if image_room < 0 { return 0; }
+    let amount = ap-at;
+    let i = nkids[cur];
     node(2);
-    block_key(i, 0, prev);
-    let at = ap;
-    inline_runs(s, e);
+    block_key(i,1);
     ntext_s[cur] = at;
-    ntext_n[cur] = ap - at;
+    ntext_n[cur] = amount;
+    link_at[cur] = links;
+    link_bytes[cur] = link_used-links;
+    reading_dir[cur] = inline_dir;
     nface[cur] = -1;
     nline[cur] = f32(22);
     nwrap[cur] = 1;
     nhit[cur] = 1;
     up();
-    return 12;
+    return 0;
   }
 
-  # A fenced code block (role code) holding source ar[s, e). Its 0.5
-  # border takes room inside the 12.5 padding: 13 a side.
-  proc code_block(i, s, e, prev) {
+  # Reuse the original emphasis and link indexes for every fragment.
+  # Never rescan the suffix for each image in a long paragraph.
+  proc image_paragraph(s,e,columns) {
+    var p = s;
+    var first = s;
+    var link = 0;
+    while p < e {
+      let k = md_image_at[p-s]-1;
+      if k >= 0 && md_images[k].lift == 1 {
+        let start = ap;
+        let links = link_used;
+        var stop = p;
+        while stop > first && (ar[stop-1] == 32 || ar[stop-1] == 9 ||
+                               ar[stop-1] == 10 || ar[stop-1] == 13) { stop = stop-1; }
+        link = inline_slice(s,first,stop,link,columns);
+        image_prose(start,links);
+        if image_room < 0 { return 0; }
+        let alt = ap;
+        let restore = link_used;
+        first = md_images[k].stop;
+        link = inline_slice(s,p,first,link,columns);
+        link_used = restore;
+        let slot_=md_picture_find(md_images[k].url,md_images[k].limit);
+        if slot_>0 { picture_block(alt,slot_,k); }
+        else { missing_image(alt); }
+        if image_room < 0 { return 0; }
+        p = first;
+      } else { p = p+1; }
+    }
+    let start = ap;
+    let links = link_used;
+    if inline_slice(s,first,e,link,columns) != md_link_count { fail("incomplete Markdown link range"); }
+    return image_prose(start,links);
+  }
+
+  # A paragraph block from source ar[s, e).
+  proc paragraph(i, s, e, level, active_task, columns) {
+    md_math(s,e,active_task,markdown_flags/16%2);
+    if level == 0 {
+      var k = 0;
+      while k < md_image_count {
+        if md_images[k].lift == 1 {
+          # An ordinary paragraph gives its reserved leaf back. In a list
+          # that leaf pays for the column containing the split item.
+          if paint_kind[cur] != 18 {
+            image_room = image_room+1;
+            return image_paragraph(s,e,columns);
+          }
+          col();
+          full_w(cur);
+          margin_kind[cur]=14;
+          image_paragraph(s,e,columns);
+          up();
+          return 0;
+        }
+        k = k+1;
+      }
+    }
+    let revealing_=level==0 && reveal_bits>=0 && remaining_leaves==0;
+    if revealing_ {
+      col();
+      block_key(i,1);
+      full_w(cur);
+      nmaxh[cur]=md_reveal_height(reveal_bits);
+      nclip[cur]=1;
+      paint_kind[cur]=40;
+      if md_reveal_fade(reveal_bits)>0 { paint_kind[cur]=41; }
+    }
+    node(2);
+    if !revealing_ { block_key(i,1+md_min(level,4)); }
+    let at = ap;
+    link_at[cur] = link_used;
+    cq_paragraph(s,e);
+    if inline_slice(s,s,e,0,columns) != md_link_count { fail("incomplete Markdown link range"); }
+    cq_scan=0;
+    link_bytes[cur] = link_used-link_at[cur];
+    reading_dir[cur] = inline_dir;
+    ntext_s[cur] = at;
+    ntext_n[cur] = ap - at;
+    nface[cur] = -1;
+    nline[cur] = f32(22);
+    if level > 0 {
+      # Preserve the semantic level even where typography is shared.
+      paint_kind[cur] = 10 + level;
+      nface[cur] = 10 + md_min(level, 3);
+      nline[cur] = f32(md_line(level));
+    }
+    nwrap[cur] = 1;
+    nhit[cur] = 1;
+    up();
+    if revealing_ { up(); }
+    return 0;
+  }
+
+  # Raw blocks are ordinary multiline paragraphs without inline parsing.
+  proc html_paragraph(i,s,e,columns,indent) {
+    node(2);
+    block_key(i,1);
+    let at = ap;
+    if ap+indent > len(rf) { fail("the text arena is full"); }
+    while ap-at < indent { ar[ap] = 32; rf[ap] = 1; ap = ap+1; }
+    html_bytes(s,e,columns,1,1);
+    while ap > at && md_space_char(inline_last(at,ap)) == 1 {
+      ap = ap-1;
+      while ap > at && ar[ap] >= 128 && ar[ap] < 192 { ap = ap-1; }
+    }
+    link_at[cur] = link_used;
+    bare_links(at,at,ap);
+    reading_dir[cur] = md_direction(at,ap,link_at[cur],link_used);
+    link_bytes[cur] = link_used-link_at[cur];
+    ntext_s[cur] = at;
+    ntext_n[cur] = ap-at;
+    nface[cur] = -1;
+    nline[cur] = f32(22);
+    nwrap[cur] = 1;
+    nhit[cur] = 1;
+    up();
+    return 0;
+  }
+
+  proc markdown_rule(i) {
+    node(0);
+    block_key(i,11);
+    full_w(cur);
+    nh[cur] = f32(1) / f32(2);
+    paint_kind[cur] = 10;
+    up();
+    return 0;
+  }
+
+  proc code_children(opener,s,e) {
+    if md_fence_info(opener,s,e)==1 { return 2*md_diff_rows(s,e); }
+    return 1+2*(markdown_flags/4096);
+  }
+
+  # Each change spans the card width. Keep indentation within the text
+  # and put the horizontal padding on the row, including empty lines.
+  proc diff_rows(start,stop) {
+    var p=start;
+    while p<=stop {
+      let lf=findbyte(ar,p,stop-p,10);
+      let end=md_end(p,lf);
+      let kind=md_diff_line(p,end);
+      let index=nkids[cur];
+      row();
+      keyed(cur,putnum(ar,put(ar,ap,"l"),index));
+      full_w(cur);
+      npl[cur]=f32(card_x)/f32(64);
+      npr[cur]=npl[cur];
+      paint_kind[cur]=30+kind;
+      if p==end { text(6,put(ar,ap," ")); }
+      else { text_at(6,p,end-p); }
+      if kind==1 { paint_kind[made]=31; }
+      full_w(made);
+      min_w0(made);
+      nwrap[made]=1;
+      nhit[made]=1;
+      up();
+      p=lf+1;
+    }
+    return 0;
+  }
+
+  proc code_lexer() {
+    if code_loaded!=0 { return code_loaded; }
+    code_loaded=0-1;
+    let path_size=arg(0,path);
+    try let fd=open(path,put(path,path_size,".lex")) else { return code_loaded; }
+    var p=0;
+    while p<len(hl_table) {
+      let n=read(fd,hl_table,p,len(hl_table)-p);
+      if n==0 { close(fd); return code_loaded; }
+      p=p+n;
+    }
+    close(fd);
+    if hl_checked()==1 { code_loaded=1; }
+    return code_loaded;
+  }
+
+  proc code_syntax(start,stop,ended) {
+    if md_language_n==0 || start==stop || code_lexer()!=1 { return 0; }
+    let lang=au_language();
+    if lang==0 { return 0; }
+    var e=stop;
+    if md_closed==0 && ended==0 {
+      while e>start && ar[e-1]!=10 { e=e-1; }
+      if e>start { e=e-1; }
+    }
+    if e-start>=131072 {
+      e=start+131071;
+      while e>start && ar[e-1]!=10 { e=e-1; }
+    }
+    let n=e-start;
+    if n==0 { return 0; }
+    if hl_prepare(lang,start,n)==0 { return 0; }
+    return hl_syntax(start,n);
+  }
+
+  # Match the decoded fence word, independently of lexer availability.
+  proc code_tag(n) {
+    if md_language_n!=n { return 0; }
+    var i=0;
+    while i<n {
+      var c=md_language[i];
+      if c>=65 && c<=90 { c=c+32; }
+      if c!=name[i] { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc code_family() {
+    if code_inks[1]>0 && (md_language_n==0 || code_tag(put(name,0,"text"))==1 ||
+       code_tag(put(name,0,"txt"))==1 || code_tag(put(name,0,"plain"))==1 ||
+       code_tag(put(name,0,"plaintext"))==1) { return 1; }
+    if code_inks[2]>0 && (code_tag(put(name,0,"bash"))==1 || code_tag(put(name,0,"sh"))==1 ||
+       code_tag(put(name,0,"shell"))==1 || code_tag(put(name,0,"zsh"))==1 ||
+       code_tag(put(name,0,"fish"))==1 || code_tag(put(name,0,"console"))==1 ||
+       code_tag(put(name,0,"terminal"))==1) { return 2; }
+    return 0;
+  }
+
+  proc code_block(i, s, e, base_indent, extra, opener) {
+    var columns = base_indent+md_min(extra,4);
+    if base_indent == 0 { columns = md_indent; }
+    let kind = md_fence_info(opener,s,e);
     col();
     nrole[cur] = 7;
-    block_key(i, 12, prev);
+    card_family[cur]=0;
+    block_key(i,7);
     full_w(cur);
-    pad(cur, 13, 13, 13, 13);
-    var n = e - s;
-    if n > 0 && ar[e - 1] == 10 {
-      n = n - 1;
+    # Rune's border consumes one point per side at scale one.
+    npl[cur]=f32(64+card_x)/f32(64);
+    npr[cur]=npl[cur];
+    npt[cur]=f32(64+card_y)/f32(64);
+    npb[cur]=npt[cur];
+    if kind!=1 { nclip[cur]=1; }
+    # Remove up to the opening indent and normalize CRLF in the display
+    # copy. Selection and reply actions keep the original message bytes.
+    let at = ap;
+    var p = s;
+    while p < e {
+      let lf = findbyte(ar,p,e-p,10);
+      let stop = md_end(p, lf);
+      var q = p;
+      var spaces = 0;
+      if extra >= 5 && p == s { spaces = extra-5; }
+      else {
+        q = md_strip_columns(p,stop,0,columns);
+        if md_scanned_columns > columns { spaces = md_scanned_columns-columns; }
+      }
+      if ap+spaces > len(rf) { fail("the text arena is full"); }
+      while spaces > 0 {
+        ar[ap] = 32;
+        rf[ap] = 6;
+        ap = ap+1;
+        spaces = spaces-1;
+      }
+      rich_copy(q, stop - q, 6);
+      if lf + 1 < e { rich_copy(lf, 1, 6); }
+      p = lf + 1;
     }
-    text_at(6, s, n);
-    full_w(made);
+    if kind == 1 {
+      padx(cur,1);
+      paint_kind[cur] = 34+md_closed;
+      diff_rows(at,ap);
+    } else {
+      var ended=0;
+      if e>s && ar[e-1]==10 { ended=1; }
+      card_family[cur]=code_family();
+      var syntax_count=0;
+      if card_family[cur]!=2 { syntax_count=code_syntax(at,ap,ended); }
+      let body_size=ap-at;
+      let wrapped_=md_wrap_next(kind,at,body_size,markdown_wrap_code);
+      if markdown_flags>=4096 {
+        # The code border stays fixed. Its padding scrolls with the text.
+        padx(cur,1);
+        npt[cur]=f32(1);
+        npb[cur]=f32(1);
+        col();
+        keyed(cur,put(ar,ap,"scroll"));
+        paint_kind[cur]=37;
+        nclip[cur]=1-wrapped_;
+        full_w(cur);
+        col();
+        if wrapped_==1 { full_w(cur); }
+        table_document[cur]=document_root;
+        npl[cur]=f32(card_x)/f32(64);
+        npr[cur]=npl[cur];
+        npt[cur]=f32(card_y)/f32(64);
+        npb[cur]=npt[cur];
+      }
+      text_at(6, at, body_size);
+      if syntax_count>0 { paint_kind[made]=36; }
+      full_w(made);
+      nwrap[made]=md_wrap_mode(markdown_anywhere,markdown_flags/4096,1,wrapped_);
+      nhit[made] = 1;
+      if markdown_flags>=4096 { up(); up(); }
+    }
+    up();
+    return 0;
+  }
+
+  # The last ordinal determines the width of a group's marker column.
+  # Reserve a measured body space on both sides of a centered number.
+  proc marker_width(group) {
+    let last = md_items[group].last;
+    let ordinal = md_items[last].number;
+    var base_=task_style[3];
+    if md_items[group].parent>=0 || md_floor>0 {
+      base_=task_style[4];
+      if ordinal>=0 { base_=task_style[5]; }
+    }
+    if ordinal < 0 { return base_; }
+    let e = put(ar, putnum(ar, ap, ordinal), ".");
+    let w = text_max(ap, e - ap, 16);
+    let sp = put(ar, ap, "x x");
+    let spaced = text_max(ap, sp - ap, 1);
+    let tight = put(ar, ap, "xx");
+    let gap_ = fmax(f32(0), spaced - text_max(ap, tight - ap, 1));
+    marker_space=snap(gap_);
+    let needed_=64*i64(-floor64(-f64(w+gap_*f32(2-markers_outside))));
+    if needed_>base_ { return needed_; }
+    return base_;
+  }
+
+  proc item_marker(k, gutter) {
+    let state_ = md_items[k].state;
+    if state_ > 0 {
+      # Keep the marker column separate from the square. The box sits
+      # on the first 22.4 point line even when the task wraps.
+      col();
+      let side_=task_style[0];
+      let lead_=md_task_lead(task_style[3],gutter,side_,task_style[1]);
+      let gap_=md_task_gap(task_style[3],side_,task_style[1]);
+      nw[cur]=f32(lead_+side_+gap_)/f32(64);
+      # Snap the row contribution independently from the inner mark.
+      let top_=md_task_top(side_,task_style[2]);
+      nh[cur]=f32(side_+(top_+5)/10)/f32(64);
+      npl[cur]=f32(lead_)/f32(64);
+      npr[cur]=f32(gap_)/f32(64);
+      row();
+      keyed(cur,put(ar,ap,"control"));
+      nw[cur]=f32(side_)/f32(64);
+      nh[cur]=nw[cur];
+      nmt[cur]=f32(top_)/f32(640);
+      center(cur);
+      node(0);
+      if state_ == 3 {
+        keyed(cur,put(ar,ap,"active"));
+        let dot_=md_task_side(side_,task_style[8]);
+        size(cur,dot_,dot_);
+        if task_style[8]==1 { height(cur,2); }
+      } else {
+        keyed(cur,put(ar,ap,"mark"));
+        nw[cur]=f32(side_*5)/f32(512);
+        nh[cur]=nw[cur];
+      }
+      up();
+      up();
+      up();
+    } else {
+      let ordinal = md_items[k].number;
+      if ordinal < 0 {
+        if markers_outside==1 { leaf(0); }
+        else { text(3, put(ar, ap, "•")); }
+      } else {
+        text(3, put(ar, putnum(ar, ap, ordinal), "."));
+      }
+      nw[made]=f32(gutter)/f32(64);
+      nline[made]=f32(1434)/f32(64);
+      if nrole[made]==0 { nh[made]=nline[made]; }
+    }
+    paint_kind[made] = 19 + state_;
+    return 0;
+  }
+
+  # Unescape table pipes before scanning inline code, including pipes
+  # inside a code span. Never write into the source or quote projection.
+  proc table_cell(k,j,pool_,virtual_) {
+    let s = md_cell_start[k];
+    let e = md_cell_stop[k];
+    var first = s;
+    if findbyte(ar, s, e - s, 92) < e {
+      first = ap;
+      var p = s;
+      while p < e {
+        if ar[p] == 92 && p + 1 < e && ar[p + 1] == 124 { p = p + 1; }
+        ar[ap] = ar[p];
+        ap = ap + 1;
+        p = p + 1;
+      }
+    }
+    var stop = e;
+    if first != s { stop = ap; }
+    var at = ap;
+    var links = link_used;
+    md_math(first,stop,0,markdown_flags/16%2);
+    if inline_slice(first,first,stop,0,0) != md_link_count { fail("incomplete Markdown link range"); }
+    if table_strong == 0 { table_strong = inline_dir; }
+    if j > md_sample_head && j <= md_sample_rows {
+      md_sample_cell(j-1,k,ap-at);
+    }
+    if j > 0 && virtual_ > 0 {
+      vt_dir[vt_used] = inline_dir;
+      vt_start[vt_used] = at;
+      vt_len[vt_used] = ap-at;
+      vt_link[vt_used] = links;
+      vt_bytes[vt_used] = link_used-links;
+      vt_used = vt_used+1;
+      if j > pool_ { return 0; }
+      at = ap;
+      links = link_used;
+    }
+    col();
+    var base_ = 0;
+    if j == 0 { base_ = 2; }
+    npl[cur] = table_pad[base_];
+    npr[cur] = table_pad[base_];
+    npt[cur] = table_pad[base_+1];
+    npb[cur] = table_pad[base_+1];
+    # An unsampled cell can contain a word wider than its column.
+    nclip[cur] = 1;
+    shrink(cur);
+    text_at(3, at, ap - at);
+    link_at[made] = links;
+    link_bytes[made] = link_used-links;
+    nface[made] = -1;
+    nline[made] = table_text_height(1);
     nwrap[made] = 1;
     nhit[made] = 1;
-    up();
-    return 24;
+    reading_dir[made] = inline_dir;
+    paint_kind[made] = 27 + md_table_align(md_align(k),1-markdown_flags/2048%2);
+    return up();
   }
 
-  # The markdown document of ar[s, s+n): a column of blocks.
-  # Count the same blocks before writing any of them. The document
-  # column replaces the plain label reserved by build_tree.
-  proc document(s, n, emit_) {
-    var used = 0;
-    if emit_ == 1 { col(); full_w(cur); }
-    let end = s + n;
-    var i = 0;
-    var prev = 0;
-    var para = -1;
-    var code = -1;
-    var p = s;
-    while p < end {
-      let e = findbyte(ar, p, end - p, 10);
-      let next = e + 1;
-      if code >= 0 {
-        if fence(p, e) == 1 {
-          used = used + 2;
-          if emit_ == 1 { prev = code_block(i, code, p, prev); }
-          i = i + 1;
-          code = -1;
-        }
-      } else {
-        if fence(p, e) == 1 || blank_line(p, e) == 1 {
-          if para >= 0 {
-            used = used + 1;
-            if emit_ == 1 { prev = paragraph(i, para, p - 1, prev); }
-            i = i + 1;
-            para = -1;
-          }
-          if fence(p, e) == 1 {
-            code = next;
-          }
-        } else {
-          if para < 0 {
-            para = p;
-          }
+  # Only a document child can widen beyond the prose column. A nested
+  # table shares its container's measure less quote pads and list gutters.
+  proc table_inset(owner_):f32 {
+    if owner_==document_root { return f32(-1); }
+    var amount_ = f32(0);
+    var p = owner_;
+    while p>document_root {
+      if paint_kind[p]==23 { amount_=amount_+f32(quote_width+quote_pad)/f32(64); }
+      if paint_kind[p]==18 {
+        amount_ = amount_+npl[p]+npr[p];
+        let marker_ = nfirst[p];
+        if marker_>=0 && paint_kind[marker_]>=19 && paint_kind[marker_]<=22 {
+          amount_ = amount_+nw[marker_];
         }
       }
-      p = next;
+      p = np[p];
     }
-    if para >= 0 {
-      used = used + 1;
-      if emit_ == 1 { prev = paragraph(i, para, end, prev); }
-    }
-    if code >= 0 && code <= end {
-      used = used + 2;
-      if emit_ == 1 { prev = code_block(i, code, end, prev); }
-    }
-    if emit_ == 1 { up(); }
-    return used;
+    return amount_;
   }
 
+  proc table_block(i, start, stop) {
+    let indent_ = table_inset(cur);
+    col();
+    block_key(i,8);
+    if markdown_flags>=4096 {
+      # An unconstrained scroll viewport already has a key in Rune.
+      # Preserve the full-width block that owns its position in the flow.
+      if table_text_milli==0 {
+        full_w(cur);
+        col();
+        keyed(cur,put(ar,ap,"scroll"));
+      }
+      paint_kind[cur] = 37;
+      full_w(cur);
+      nclip[cur] = 1;
+      col();
+    }
+    paint_kind[cur] = 24;
+    live_table[cur]=preview_tables;
+    table_indent[cur] = indent_;
+    table_document[cur] = document_root;
+    table_strong = 0;
+    let inset = f32(1)/f32(2);
+    let edge_ = fmax(table_frame_pad,inset*f32(outlined()));
+    npl[cur] = edge_;
+    npr[cur] = edge_;
+    npt[cur] = edge_;
+    # Without a border the trailing rule occupies the bottom half point.
+    npb[cur] = fmax(inset,table_frame_pad);
+    ngap[cur] = inset;
+    if table_body_fill>0 {
+      npb[cur]=edge_;
+      ngap[cur]=f32(0);
+    }
+    nclip[cur] = 1;
+    var unfinished = 0;
+    if preview_tables == 1 { unfinished = md_table_open(stop); }
+    md_sample_begin(md_rows-1,md_columns,preview_tables,unfinished);
+    let pool_ = table_pool(md_rows-1,win(put(name,0,"height")));
+    vt_base[cur] = vt_used;
+    vt_count[cur] = 0;
+    if pool_ < md_rows-1 || estimated_body(md_rows-1)==1 { vt_count[cur] = md_rows-1; }
+    let virtual_ = vt_count[cur];
+    var p = start;
+    var j = 0;
+    while j < md_rows {
+      if md_kind == 7 { p = md_row(p); }
+      else { p = md_row_range(p,start,stop); }
+      if j <= pool_ {
+        row();
+        paint_kind[cur] = 26;
+        if table_body_fill>0 && j>0 { card_padding(cur,j-1,md_rows-1); }
+        if j == 0 {
+          paint_kind[cur] = 25;
+          if table_frame_fill>0 || table_body_fill>0 { nclip[cur]=1; }
+        }
+      }
+      var k = 0;
+      while k < md_columns {
+        table_cell(k,j,pool_,virtual_);
+        k = k + 1;
+      }
+      if j <= pool_ { up(); }
+      j = j + 1;
+    }
+    reading_dir[cur] = table_strong;
+    if md_sample_head < md_sample_rows { md_sample_end(); }
+    j = 0;
+    while j < virtual_ {
+      vt_selected[vt_base[cur]+j*md_columns] = md_selected[j];
+      j = j+1;
+    }
+    var line_ = nfirst[cur];
+    let keep_ = md_table_start(0,markdown_flags/1024%2,1);
+    j = 0;
+    while line_ >= 0 {
+      # The first strong character may occur after the header.
+      if keep_ == 0 {
+        if table_strong == 2 { npr[nfirst[line_]] = f32(0); }
+        else { npl[nfirst[line_]] = f32(0); }
+      }
+      table_measure[line_] = 1;
+      if j > 0 {
+        table_measure[line_] = md_selected[j-1];
+        if virtual_ > 0 { table_measure[line_] = 0; }
+      }
+      j = j+1;
+      line_ = nnext[line_];
+    }
+    up();
+    if markdown_flags>=4096 {
+      if table_strong == 2 { nself[cur] = 3; }
+      if table_text_milli==0 {
+        if indent_<f32(0) && prose_center==1 { nself[cur] = 2; }
+        up();
+      }
+      up();
+    }
+    return 0;
+  }
+
+  # Keep consecutive blocks in one marker row. Reserve a body column
+  # when a nested list will follow the initial run of blocks.
+  proc item_column(k,end) {
+    if prose_style>0 || reveal_bits>=0 { return 1; }
+    if end>k+1 { return 1; }
+    if end<md_count && md_items[end].parent==k { return 1; }
+    return 0;
+  }
+
+  proc item_end(k) {
+    let owner = md_owner(k);
+    var next = k+1;
+    while next < md_count && md_owner(next) == owner { next = next+1; }
+    return next;
+  }
+
+  # Rune keeps the rule and the padded content column as siblings.
+  proc open_quote(i) {
+    row();
+    block_key(i,10);
+    full_w(cur);
+    paint_kind[cur]=23;
+    leaf(0);
+    nw[made]=f32(quote_width)/f32(64);
+    col();
+    grow(cur);
+    shrink(cur);
+    min_w0(cur);
+    npl[cur]=f32(quote_pad)/f32(64);
+    margin_kind[cur]=16;
+    return 0;
+  }
+
+  proc close_quote() {
+    up();
+    return up();
+  }
+
+  proc visible_block() {
+    if md_kind == 0 || (md_kind == 8 && md_html_as_text == 0) { return 0; }
+    return 1;
+  }
+
+  proc table_cost() {
+    let pool_ = table_pool(md_rows-1,win(put(name,0,"height")));
+    if pool_ < md_rows-1 || estimated_body(md_rows-1)==1 {
+      vt_reserved = vt_reserved+(md_rows-1)*md_columns;
+      if vt_reserved > len(vt_start) { return len(np)+1; }
+    }
+    var extra_ = markdown_flags/4096;
+    if extra_==1 && table_text_milli==0 { extra_ = 2; }
+    return (pool_+1)*(1+2*md_columns)+extra_;
+  }
+
+  proc row_nodes() {
+    var k = md_floor;
+    var count = md_count-md_floor;
+    while k < md_count {
+      let end = item_end(k);
+      count = count+1;
+      if md_items[k].marker != 0 {
+        count = count+1;
+        if md_items[k].state > 0 { count = count+2; }
+      }
+      count = count+item_column(k,end);
+      if md_items[k].marker!=0 && md_items[k].parent>=0 && md_items[k].group==k { count=count+1; }
+      while k < end {
+        if md_items[k].block!=10 && (md_items[k].block!=11 || md_html_as_text!=0) {
+          remaining_leaves=remaining_leaves+1;
+        }
+        if md_items[k].block == 7 {
+          count = count+code_children(md_item_opener[k],md_items[k].start,md_items[k].stop);
+        }
+        if md_items[k].block == 11 && md_html_as_text == 0 { count = count-1; }
+        if md_items[k].block == 9 {
+          md_item_table(k);
+          count = count + table_cost();
+        }
+        k = k+1;
+      }
+    }
+    return count;
+  }
+
+  proc quote_keep(k) {
+    if md_items[k].extra == 0 { return 0; }
+    return md_min(md_item_depth[k-1],md_item_depth[k]);
+  }
+
+  proc item_nodes() {
+    # Even omitted HTML parts occupy scanner slots.
+    if md_count > len(list_body) { return len(np)+1; }
+    let outer = md_count;
+    var count = row_nodes();
+    var k = 0;
+    while k < outer {
+      if md_items[k].block == 10 {
+        # Each quote replaces a reserved leaf with frames and children.
+        count = count-1+3*(md_item_depth[k]-quote_keep(k));
+        md_walk_begin(k);
+        var event = md_walk_next(0);
+        while event != 0 {
+          if event == 1 {
+            if visible_block() == 1 { count = count+1; remaining_leaves=remaining_leaves+1; }
+            if md_kind == 2 { count = count+code_children(md_opener,md_start,md_stop); }
+            if md_kind == 7 { count = count+table_cost(); }
+          }
+          if event == 2 {
+            if md_count > len(list_body) { md_walk_done(); return len(np)+1; }
+            count = count+1+row_nodes();
+          }
+          if event == 5 {
+            let j = md_walk_row[md_walk_level];
+            count = count-1+3*(md_item_depth[j]-quote_keep(j));
+          }
+          event = md_walk_next(0);
+        }
+        md_walk_done();
+      }
+      k = k+1;
+    }
+    return count;
+  }
+
+  proc item_leaf(k,i) {
+    remaining_leaves=remaining_leaves-1;
+    let start = md_items[k].start;
+    let stop = md_items[k].stop;
+    let kind = md_items[k].block;
+    if kind == 9 {
+      md_item_table(k);
+      return table_block(i,start,stop);
+    }
+    if kind == 11 { return html_paragraph(i,start,stop,md_items[k].column,md_items[k].extra); }
+    if kind == 8 { return markdown_rule(i); }
+    if kind == 7 { return code_block(i,start,stop,md_items[k].column,md_items[k].extra,md_item_opener[k]); }
+    if md_items[k].state>0 && start==stop {
+      col();
+      up();
+      return 0;
+    }
+    var active_task = 0;
+    if md_items[k].state == 3 { active_task = 1; }
+    return paragraph(i,start,md_trim_right(start,stop),kind,active_task,md_items[k].column);
+  }
+
+  proc begin_list(i) {
+    col();
+    block_key(i,9);
+    full_w(cur);
+    paint_kind[cur] = 17;
+    return 0;
+  }
+
+  proc begin_item(k,end) {
+    let group = md_items[k].group;
+    if group == k { list_column[k] = marker_width(k); }
+    let gutter = list_column[group];
+    let parent = md_items[k].parent;
+    if parent >= 0 {
+      cur = list_body[parent];
+      if md_items[k].marker!=0 {
+        if group==k {
+          let part_ = nkids[cur];
+          col();
+          block_key(part_,12);
+          full_w(cur);
+          list_group[group] = cur;
+        } else { cur = list_group[group]; }
+      }
+    }
+    let index_ = nkids[cur];
+    row();
+    keyed(cur, putnum(ar, put(ar, ap, "i"), index_));
+    full_w(cur);
+    paint_kind[cur] = 18;
+    margin_kind[cur]=13;
+    task_block[cur] = 0;
+    if md_items[k].state>0 {
+      let at_ = md_task_source(md_items[k].bracket);
+      let top_ = nlast[document_root];
+      if at_>=task_source_start && at_<md_end_source && ar[at_]==91 {
+        task_block[cur] = top_;
+        task_offset[cur] = at_-task_source_start;
+      }
+    }
+    if md_items[k].marker != 0 {
+      item_marker(k,gutter);
+    }
+    if item_column(k,end)==1 {
+      col();
+      full_w(cur);
+      margin_kind[cur]=14;
+      list_body[k]=cur;
+    }
+    return 0;
+  }
+
+  proc end_item(k,end) {
+    if item_column(k,end)==1 { up(); }
+    else { if md_items[k].block == 11 && md_html_as_text == 0 { return up(); } }
+    shrink(made);
+    min_w0(made);
+    if md_items[k].state>0 || margin_kind[made]==7 || (margin_kind[made]>=2 && margin_kind[made]<=5) { nself[made]=1; }
+    if prose_style>0 { grow(made); }
+    return up();
+  }
+
+  proc inner_child(i) {
+    remaining_leaves=remaining_leaves-1;
+    if md_kind == 8 {
+      let indent = md_columns_before(md_html_line_start,md_start);
+      return html_paragraph(i,md_start,md_stop,0,indent);
+    }
+    if md_kind == 1 || md_kind == 3 {
+      return paragraph(i, md_start, md_trim_right(md_start,md_stop), md_level, 0, 0);
+    }
+    if md_kind == 2 { return code_block(i, md_start, md_stop, 0, 0, md_opener); }
+    if md_kind == 4 { return markdown_rule(i); }
+    if md_kind == 7 { return table_block(i, md_start, md_stop); }
+    return 0;
+  }
+
+  proc start_row(level,k) {
+    row_root[level] = cur;
+    row_first[level] = k;
+    row_stop[level] = item_end(k);
+    row_depth[level] = 0;
+    return begin_item(k,row_stop[level]);
+  }
+
+  proc row_quotes(level,retained) {
+    while row_depth[level] > retained {
+      close_quote();
+      row_depth[level] = row_depth[level]-1;
+    }
+    return 0;
+  }
+
+  proc enter_segment(level,k) {
+    row_quotes(level,quote_keep(k));
+    while row_depth[level] < md_item_depth[k] {
+      var ix=nkids[cur];
+      if paint_kind[cur]==18 { ix=0; }
+      open_quote(ix);
+      row_depth[level] = row_depth[level]+1;
+    }
+    return 0;
+  }
+
+  proc finish_part(level,k) {
+    if k+1 == row_stop[level] {
+      row_quotes(level,0);
+      end_item(row_first[level],k+1);
+      cur = row_root[level];
+      if k+1 < md_count && image_room >= 0 { start_row(level,k+1); }
+    }
+    return 0;
+  }
+
+  proc render_part(level,k) {
+    row_quotes(level,0);
+    if md_items[k].block!=11 || md_html_as_text!=0 { item_leaf(k,k-row_first[level]); }
+    return finish_part(level,k);
+  }
+
+  # Each suspended list row retains its spacing and quote frames.
+  proc quote_content(k) {
+    let root = cur;
+    md_walk_begin(k);
+    var event = md_walk_next(0);
+    while event != 0 && image_room >= 0 {
+      let level = md_walk_level+1;
+      if event == 1 && visible_block() == 1 {
+        inner_child(nkids[cur]);
+      }
+      if event == 2 {
+        begin_list(nkids[cur]);
+        start_row(level,md_floor);
+      }
+      if event == 3 { up(); }
+      if event == 4 { render_part(level,md_walk_index[level-1]-1); }
+      if event == 5 {
+        enter_segment(level-1,md_walk_row[level-1]);
+      }
+      if event == 6 {
+        finish_part(level,md_walk_index[level-1]-1);
+      }
+      event = md_walk_next(0);
+    }
+    if image_room < 0 { cur = root; }
+    md_walk_done();
+    return 0;
+  }
+
+  proc list_block(i) {
+    begin_list(i);
+    let root = cur;
+    var k = 0;
+    start_row(0,k);
+    while k < md_count && image_room >= 0 {
+      if md_items[k].block == 10 {
+        enter_segment(0,k);
+        quote_content(k);
+        finish_part(0,k);
+      } else { render_part(0,k); }
+      k = k+1;
+    }
+    if image_room < 0 { cur = root; }
+    up();
+    return 0;
+  }
+
+  # Reserve the tree before emitting nodes. During replay the scanner
+  # reuses the same scratch interval below all display text and node keys.
+  proc fits_document(s, end, room, space_) {
+    vt_reserved = vt_used;
+    if end - s > len(rf) - ap && findbyte(ar, s, end - s, 62) < end { return 0; }
+    let remaining = len(link_data) - link_used - 6 * (end - s);
+    if remaining < 0 { return 0; }
+    md_refs_begin(md_min(262144, remaining));
+    md_begin(s, end, ap);
+    # Count rendered leaves during the existing reservation pass. Definitions
+    # omitted after the final paragraph must not consume its reveal.
+    remaining_leaves=0;
+    var used = 0;
+    if reveal_bits>=0 { used=1; }
+    while md_ref_step(1) == 1 {
+      used = used + 3*(md_depth - md_keep);
+      if visible_block() == 1 {
+        used = used + 1;
+        if md_kind!=5 { remaining_leaves=remaining_leaves+1; }
+      }
+      if md_kind == 2 { used = used + code_children(md_opener,md_start,md_stop); }
+      if md_kind == 5 { used = used + item_nodes(); }
+      if md_kind == 7 { used = used + table_cost(); }
+      if used > room { return 0; }
+    }
+    # Keep the ordinary tree and display bytes even when a later
+    # reference turns out to name an image. Each extra node reserves
+    # sixteen bytes for its key or artwork name.
+    let n = end-s;
+    var needed = n;
+    if findbyte(ar,s,n,96) < end { needed = 6*n; }
+    else {
+      # At most three display spaces can replace a single tab.
+      var tab_pos = findbyte(ar,s,n,9);
+      while tab_pos < end {
+        needed = needed+2;
+        tab_pos = findbyte(ar,tab_pos+1,end-tab_pos-1,9);
+      }
+      if findbyte(ar,s,n,38) < end { needed = needed+n; }
+      if findbyte(ar,s,n,92) < end { needed = needed+n; }
+    }
+    image_room = markdown_room(room,used,space_-(md_dest-ap),needed);
+    if image_room < 0 { return 0; }
+    return 1;
+  }
+
+  proc markdown_child(i) {
+    if md_kind == 5 { return list_block(i); }
+    return inner_child(i);
+  }
+
+  # Reduce nested blocks to their first strong child. A neutral table
+  # inherits the preceding strong sibling or its container's direction.
+  proc document_flow(root_) {
+    var i = nodes-1;
+    while i >= root_ {
+      collapse_margins(i);
+      # Carry the same wrapping policy through layout and paint.
+      if nwrap[i]==1 { nwrap[i]=md_wrap_mode(markdown_anywhere,markdown_flags/4096,0,0); }
+      if paint_kind[i] != 24 && reading_dir[i] == 0 {
+        var child = nfirst[i];
+        while child >= 0 && reading_dir[i] == 0 {
+          reading_dir[i] = reading_dir[child];
+          child = nnext[child];
+        }
+      }
+      i = i-1;
+    }
+    reading_dir[root_] = md_inherit(reading_dir[root_],md_inherit(tentative_dir,1));
+    i = root_;
+    while i < nodes {
+      # Code reads LTR without directing the next prose sibling.
+      if nrole[i]==7 { reading_dir[i]=1; }
+      var dir_ = reading_dir[i];
+      if i==root_ { dir_ = md_inherit(tentative_dir,dir_); }
+      if paint_kind[i]==24 && np[i]==root_ && reading_dir[root_]==2 && markdown_flags/512%2==0 { nself[i]=3; }
+      if dir_==2 && paint_kind[i]>=20 && paint_kind[i]<=22 {
+        let inset_ = npl[i];
+        npl[i] = npr[i];
+        npr[i] = inset_;
+      }
+      if list_row(i)==1 && nlast[i]!=nfirst[i] { grow(nlast[i]); }
+      if prose_style>0 || list_row(i)==1 || margin_kind[i]==16 {
+        if (margin_kind[i]==16 || paint_kind[i]==18) && dir_==2 {
+          npr[i] = npl[i];
+          npl[i] = f32(0);
+        }
+        if paint_kind[i]==37 && paint_kind[nfirst[i]]==24 && table_text_milli>0 {
+          nself[i] = 1;
+          if reading_dir[np[i]]==2 { nself[i] = 3; }
+        }
+      }
+      var child = nfirst[i];
+      # A neutral cell inherits directly from its table at paint time.
+      if paint_kind[i] == 25 || paint_kind[i] == 26 { child = -1; }
+      while child >= 0 {
+        if reading_dir[child] == 0 { reading_dir[child] = dir_; }
+        else { dir_ = reading_dir[child]; }
+        child = nnext[child];
+      }
+      i = i+1;
+    }
+    return 0;
+  }
+
+  proc cap_document(root_) {
+    var child_ = nfirst[root_];
+    while child_>=0 {
+      let kind_ = paint_kind[child_];
+      let table_ = kind_==24 || kind_==37 || (kind_==0 && nrole[child_]!=7 && nfirst[child_]>=0 && paint_kind[nfirst[child_]]==37);
+      let prose_ = nrole[child_]==2 || kind_==40 || kind_==41 || kind_==17 || kind_==23;
+      if !table_ && (prose_ || prose_center==1) {
+        nmaxw[child_] = prose_width;
+        full_w(child_);
+        if reading_dir[root_]==2 { nself[child_] = 3; }
+      }
+      if prose_center==1 {
+        if kind_==24 && markdown_flags/512%2==1 { full_w(child_); }
+        nself[child_] = 2;
+      }
+      child_ = nnext[child_];
+    }
+    return 0;
+  }
+
+  proc document(s, n) {
+    md_wrap_begin(nkey_s[cur],nkey_n[cur]);
+    col();
+    document_root = cur;
+    margin_kind[cur]=15;
+    task_source_start = s;
+    full_w(cur);
+    let end = s + n;
+    let scratch = ap;
+    ap = md_dest;
+    md_begin(s, end, scratch);
+    var depth = 0;
+    block_scan=s;
+    block_line=s;
+    while image_room >= 0 && keyed_step() == 1 {
+      while depth > md_keep {
+        close_quote();
+        depth = depth - 1;
+      }
+      while depth < md_depth {
+        open_quote(nkids[cur]);
+        depth = depth + 1;
+      }
+      if visible_block() == 1 {
+        markdown_child(nkids[cur]);
+      }
+    }
+    while depth > 0 {
+      close_quote();
+      depth = depth - 1;
+    }
+    if image_room >= 0 {
+      if block_owner_id>0 { resolve_block_keys(cur); }
+      document_flow(cur);
+      if prose_style>0 { cap_document(cur); }
+    }
+    return up();
+  }
+
+  # Saved and live replies share the same trigger and block parser.
+  # A projected document replaces one plain leaf with a column and its
+  # contents. Only the children count toward the extra node budget.
   proc prose_body(s,n) {
-    if formatted(s,n) == 1 {
+    reveal_bits=md_reveal_lookup(nkey_s[cur],nkey_n[cur]);
+    block_owner_id=block_owner(cur);
+    if formatted(s,n) == 1 || ((reveal_bits>=0 || block_owner_id>0 || markdown_anywhere==1 || tentative_dir>0 || prose_style>0 || margins_custom==1) && n>0 && n<=65536) {
       if prose_plan > 0 { prose_plan = 2; }
       else {
-        # Two backticks can expand to twelve bytes of inline padding.
-        # Each block key fits within the sixteen bytes reserved per node.
-        var needed = n;
-        if findbyte(ar,s,n,96) < s+n { needed = 6*n; }
-        let used = document(s,n,0);
-        if markdown_room(prose_nodes,used,prose_bytes,needed) >= 0 {
-          let saved = ap;
-          if document(s,n,1) != used { fail("inconsistent Markdown block count"); }
-          prose_nodes = prose_nodes - used;
-          prose_bytes = prose_bytes - (ap-saved);
-          return 0;
+        let start = nodes;
+        let saved = ap;
+        if prose_nodes >= 0 && prose_bytes >= 0 &&
+           fits_document(s,s+n,prose_nodes,prose_bytes) == 1 {
+          let links = link_used;
+          let cells_ = vt_used;
+          let titles_ = picture_title_used;
+          let prior = nlast[cur];
+          document(s,n);
+          if image_room >= 0 {
+            prose_nodes = prose_nodes - (nodes-start-1);
+            prose_bytes = prose_bytes - (ap-saved);
+            return 0;
+          }
+          # Replace the tentative child in the same slot. text_at below
+          # reconnects the first child or previous sibling at index start.
+          nodes = start;
+          nlast[cur] = prior;
+          nkids[cur] = nkids[cur]-1;
+          ap = saved;
+          link_used = links;
+          vt_used = cells_;
+          picture_title_used = titles_;
         }
       }
     }
     text_at(3,s,n);
+    if n>0 { plain_reply[made]=1; cq_owner[made]=cq_message; }
+    if prose_style>0 {
+      nmaxw[made] = prose_width;
+      full_w(made);
+      if prose_center==1 { nself[made] = 2; }
+    }
     nwrap[made] = 1;
     nhit[made] = 1;
     return 0;

@@ -1,0 +1,23 @@
+  # A named reference in a restored draft is stored as Markdown. Only
+  # labelled local links participate in atomic motion and deletion.
+  proc chip_edge(r_,edge_,other_,mode_) {
+    if chip_available()==0 { return edge_; }
+    let cell_=draft_cell(r_);
+    let size_=cb[cell_];
+    if edge_<=0 || edge_>=size_ || size_<54 || size_>len(chip_inp) { return edge_; }
+    let s_=ca[cell_];
+    if findbyte(ar,s_,size_,91)==s_+size_ { return edge_; }
+    copybytes(chip_inp,0,ar,s_,size_);
+    if chip_live(r_,size_,0)==0 { return edge_; }
+    var i_=0;
+    while i_<chip_nlinks {
+      let start_=chip_lstart[i_];
+      let stop_=chip_lend[i_];
+      if start_<edge_ && edge_<stop_ && chip_llab[i_]>=0 &&
+         cmpbytes(chip_inp,chip_lhex[i_],project_identity,0,32)==0 {
+        return field_pill(size_,edge_,other_,start_,stop_,mode_);
+      }
+      i_=i_+1;
+    }
+    return edge_;
+  }

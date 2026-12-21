@@ -10,6 +10,9 @@
   var local_title;
   var local_title_n;
   var local_count;
+  var local_editor;
+  var project_receipt;
+  var project_proposed;
   var local_store;
   var local_store_n;
 
@@ -153,7 +156,7 @@
   proc local_recheck() {
     var i=0;
     while i<local_count { local_inspect(i,1); i=i+1; }
-    return 0;
+    return init_private();
   }
 
   proc local_pane(id) {
@@ -167,14 +170,33 @@
     while i<count {
       let thread=number_arg(3+i);
       if thread<=0 || integer_at(panes,1,i)!=thread { fail("Workspace changed. Reload before opening a project."); }
+      if local_editor==1 {
+        scene_positions[i]=integer_at(panes,0,i);
+        if parked_slots%8!=scene_positions[i]+1 { fail("Workspace changed. Reload before opening a project."); }
+        parked_slots=parked_slots/8;
+      }
       picks[i]=thread;
       i=i+1;
     }
     let n=put(source_key,0,"Codex");
     if init_count==0 && enabled_provider(n)==0 { fail("Choose an enabled provider first."); }
-    picks[count]=plan_thread(t,id,0,n,0);
+    # Fill the first gap without moving another editor to a new slot.
+    var at=count;
+    if local_editor==1 {
+      if parked_slots!=0 { fail("Workspace changed. Reload before opening a project."); }
+      at=0;
+      while at<count && scene_positions[at]==at { at=at+1; }
+      var j=count;
+      while j>at {
+        picks[j]=picks[j-1];
+        scene_positions[j]=scene_positions[j-1];
+        j=j-1;
+      }
+      scene_positions[at]=at;
+    }
+    picks[at]=plan_thread(t,id,0,n,0);
     plan_layout(panes,count+1);
-    return picks[count];
+    return picks[at];
   }
 
   # The plan is computed twice. No process holds a store lock while the
@@ -248,16 +270,28 @@
   # 0 creates only a project, 1 opens in a saved layout, 2 initializes DIR.
   proc project_create(preview,form_commit) {
     local_request(preview);
+    if blank_mode==3 { blank_provider(); }
     if preview==2 {
       init_parent=init_walk();
+      init_private();
       init_schemas();
       if init_count!=len(init_name) { fail("Incomplete workspace schemas."); }
     } else {
-      if form_commit>=0 && format_file(put(path,dir_n,"/lock"))==0 {
+      if (form_commit>=0 || local_editor==1) && format_file(put(path,dir_n,"/lock"))==0 {
         format_tables(1);
         fail("Reopen the workspace first.");
       }
-      lock_store(1,1);
+      if project_receipt==1 { format_retain=1; format_tables(1); }
+      else { lock_store(1,1); }
+      if local_editor==1 {
+        pane_identity();
+        if project_receipt==1 { project_key(); }
+        parked_read();
+      }
+      if blank_mode==3 {
+        blank_packet();
+        if project_receipt==1 { project_scope(); }
+      }
       log_load();
       check_log_tail();
     }
@@ -282,7 +316,8 @@
     arena_used=put(arena,marker,"folder_identities");
     let n=arena_used-marker;
     var focus=0;
-    if preview!=0 { focus=local_pane(id); } else { tx_begin(); }
+    if blank_mode==3 { blank_plan(projects,id); }
+    else { if preview!=0 && blank_mode!=1 { focus=local_pane(id); } else { tx_begin(); } }
     tx_row(put(want,0,"projects"),4,id);
     tx_text(local_title,local_title_n);
     tx_text(marker,n);
@@ -305,12 +340,21 @@
     let size=arena_used-off;
     tx_frame(off,size,1);
     if form_commit>=0 { return form_plan(preview,id,focus,off,size,form_commit); }
+    # Render the exact restart scene without creating a synthetic thread.
+    if blank_mode==1 { blank_base(); }
     scene_render(1,focus);
+    if project_receipt==1 {
+      store64(head,0,bitcast_u64(id));
+      write(1,head,0,8);
+    }
     store32(head,0,out_n);
     write(1,head,0,4);
     flush();
-    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Project creation cancelled."); }
+    if read(0,head,0,1)!=1 { fail("Project creation cancelled."); }
+    if local_editor==1 && head[0]==0 { return 0; }
+    if head[0]!=1 { fail("Project creation cancelled."); }
     local_recheck();
+    if project_receipt==1 { return project_publish(id,off,size); }
     if preview==2 { return init_publish(off,size); }
     return publish_frame(off,size);
   }

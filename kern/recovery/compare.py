@@ -288,6 +288,95 @@ def desktop_batches():
     print("ok   four native recovery editors, exact 256 KiB and one excess live byte")
 
 
+def desktop_claims():
+    scope = (A, "desktop", 1)
+    save = b"checkpoint-view3 0 1 1056964608 1056964608 266000 1 2 3 4 0\nTest"
+    draft = "a界".encode()
+    rows = b"3 0 17 1 4 1 4\n" + draft + b"3 11 0 4 0 1 1\nx"
+    pending = b"pending-view3\n"
+    digest = b" " + b"0123456789abcdef" * 4
+
+    for action in ("abort", "bind", "files", "project", "cancel"):
+        path = ROOT / ("claim-" + action)
+        success(run(path, save + rows, *scope), b"ready 1 0 0\nok 1 2\n")
+        project = action in ("project", "cancel")
+        suffix = digest if action == "files" else b""
+        request = b"claim-view3 1 1 3 17" + suffix + b"\n"
+        if project:
+            saved = image(path).read_bytes()
+            request = b"claim-project 1 1 4 3\nNew"
+            success(run(path, request.replace(b"4 3", b"5 3"), *scope), b"ready 1 1 2\nconflict 1 2\n")
+            assert image(path).read_bytes() == saved
+        result = run(path, request, *scope)
+        fields = result.stdout.split()
+        assert len(fields) == (8 if suffix else 7), (result.returncode, result.stderr, result.stdout)
+        token = fields[6]
+        assert len(token) == 32 and all(c in b"0123456789abcdef" for c in token)
+        report = b"claimed 2 " + token + suffix + b"\n"
+        success(result, b"ready 1 1 2\n" + (b"claimed 2 " + token + b"\n" if project else report))
+        if project:
+            report = b"project 2 1 4 3 " + token + b"\nNew"
+        verb = {"abort": b"abort-view3 2 ", "bind": b"bind-view3 2 1 3 17 21 ",
+                "files": b"bind-view3 2 1 3 17 21 ", "project": b"bind-project 2 1 4 ",
+                "cancel": b"abort-project 2 "}[action]
+        finish = verb + token + suffix + b"\n"
+        wrong = (b"0" if token[:1] != b"0" else b"1") + token[1:]
+        refused = [verb + wrong + suffix + b"\n", b"replace 2 0\n", request]
+        if suffix:
+            refused.append(verb + token + b" " + b"0" * 64 + b"\n")
+        saved = image(path).read_bytes()
+        success(run(path, b"".join(refused) + pending, *scope),
+                b"ready 1 2 2\n" + b"conflict 2 2\n" * len(refused) + report)
+        assert image(path).read_bytes() == saved
+        command = [*args(path, *scope), "panes"]
+        thread = 21 if action in ("files", "bind") else 0
+        key = f"3 {thread} 17 1".encode()
+        first = pack("<3q4I", 3, thread, 17, 1, 4, 1, 4) + draft
+        if action == "project":
+            key, first = b"4 0 0 1", b""
+        recovered = first + pack("<3q4I", 3, 11, 0, 4, 0, 1, 1) + b"x"
+        request = b"inspect-view\n" + pending + finish + b"open-view 2\n" + key + b" 0 0 0\n3 11 0 4 0 0 0\n"
+        result = subprocess.run(command, input=request, capture_output=True, timeout=15)
+        success(result, b"reserved 1\nreading\nchecked\n" + report + b"ok 3 2\neditors 3 "
+                + str(len(recovered)).encode() + b"\n" + recovered)
+        after = b"cleanup 2 " + token + suffix + b"\n" if suffix else b"none 3 0\n"
+        success(run(path, finish + pending, *scope), b"ready 1 3 2\nok 3 2\n" + after)
+        if suffix:
+            retire = b"retire-view3 3 " + token + suffix + b"\n"
+            success(run(path, retire.replace(token, wrong, 1) + retire * 2 + pending, *scope),
+                    b"ready 1 3 2\nconflict 3 2\nok 4 2\nok 4 2\nnone 4 0\n")
+        if action == "project":
+            success(run(path, b"list\n", *scope), b"ready 1 3 2\nrows 3 2\n" + rows)
+    print("ok   desktop v3 claims, exact next project, parked draft, abort, token and file cleanup retries")
+
+
+def desktop_view_limits():
+    scope = (A, "desktop", 1)
+    save = b"checkpoint-view3 0 1 1056964608 1056964608 266000 1 4 1 0 0 0 0\n"
+    opening = b"open-view 4\n" + b"".join(f"1 0 0 {i} 0 0 0\n".encode() for i in range(1, 5))
+    for name, sizes in (("four", [65536] * 4), ("one", [262144, 0, 0, 0])):
+        path = ROOT / ("view-" + name)
+        block = rows = b""
+        for i, n in enumerate(sizes, 1):
+            text = bytes([64 + i]) * n
+            rows += f"1 0 0 {i} {n} 0 {n}\n".encode() + text
+            if n:
+                block += pack("<3q4I", 1, 0, 0, i, n, 0, n) + text
+        assert len(block) == (262304 if name == "four" else 262184)
+        count = sum(n > 0 for n in sizes)
+        success(run(path, save + rows, *scope), f"ready 1 0 0\nok 1 {count}\n".encode())
+        command = [*args(path, *scope), "panes"]
+        result = subprocess.run(command, input=opening, capture_output=True, timeout=15)
+        success(result, b"reserved 1\neditors 1 " + str(len(block)).encode() + b"\n" + block)
+        live = sizes[-1] + 1
+        extra = opening.replace(b"1 0 0 4 0 0 0\n", f"1 0 0 4 0 0 {live}\n".encode() + b"x" * live)
+        original = image(path).read_bytes()
+        failure(subprocess.run(command, input=extra, capture_output=True, timeout=15),
+                b"desktop text limit", b"reserved 1\n")
+        assert image(path).read_bytes() == original
+    print("ok   desktop v3 maximum 262304-byte editor block, single large draft, aggregate overflow refusal")
+
+
 def live_staging():
     path = ROOT / "live-staging"
     scope = (A, "desktop", 1)
@@ -734,6 +823,8 @@ if __name__ == "__main__":
     autosave()
     opening()
     desktop_batches()
+    desktop_claims()
+    desktop_view_limits()
     desktop_offer()
     live_staging()
     terminal_sources()

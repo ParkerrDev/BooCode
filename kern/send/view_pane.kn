@@ -1,0 +1,182 @@
+  # Private window v3 routing. A visible row and physical slot can
+  # differ when another pane is blank or the layout contains gaps.
+  buf view_transport[4009];
+  buf view_rows[336];
+  var view_n;
+  var view_row;
+  var view_order;
+  var view_parent;
+
+  proc view_hex(b) {
+    if b>=48 && b<=57 { return b-48; }
+    if b>=97 && b<=102 { return b-87; }
+    fail("files: invalid private view encoding");
+  }
+
+  # A session has a header and zero or more editor rows. The first
+  # column is a repeated format version, not a unique table key.
+  proc view_header(t,n) {
+    var c=0;
+    var i=0;
+    while i<n {
+      let end=findbyte(query,i,n-i,32);
+      let k=tab_first[t]+c;
+      if c>=tab_width[t] || col_name_n[k]!=end-i ||
+         cmpbytes(query,i,arena,col_name[k],end-i)!=0 || col_tag[k]!=column_kind(c,2041,0) {
+        fail("files: invalid private columns");
+      }
+      c=c+1;
+      i=end+1;
+    }
+    if c!=tab_width[t] { fail("files: invalid private width"); }
+    var r=1;
+    while r<tab_rows[t] {
+      if integer_at(t,0,r)!=3 || same_text(cell(t,1,0),cell(t,1,r))==0 ||
+         same_text(cell(t,2,0),cell(t,2,r))==0 || integer_at(t,3,r)!=integer_at(t,3,0) ||
+         integer_at(t,4,r)!=integer_at(t,4,0) { fail("files: inconsistent private snapshot"); }
+      r=r+1;
+    }
+    return t;
+  }
+
+  proc view_decode(t,window_) {
+    let ws=cell(t,1,0);
+    if tab_rows[t]<1 || tab_rows[t]>69 || integer_at(t,0,0)!=3 || cl[ws]!=32 ||
+       cmpbytes(arena,cv[ws],arena,send_workspace,32)!=0 || matches(cell(t,2,0),put(want,0,"desktop"))==0 ||
+       integer_at(t,3,0)!=window_ || integer_at(t,4,0)<1 { fail("files: wrong private view"); }
+    let a=cell(t,11,0);
+    let state=integer_at(t,10,0);
+    if state<0 || state>9 || state==1 || state==4 || state==5 || state==7 { fail("files: unresolved promotion"); }
+    var n=cl[a];
+    if state!=0 { n=n-32; }
+    if state==6 { n=n-64; }
+    if n<192 || n>7473 { fail("files: invalid private layout"); }
+    send_hex(cv[a]+n,cl[a]-n);
+    # Parked labels never participate in authorization. Require complete
+    # records after the original visible map and before any receipt.
+    let split=findbyte(arena,cv[a],n,126)-cv[a];
+    if split<n {
+      if n-split<101 || n-split>6801 || (n-split-1)%100!=0 { fail("files: invalid parked profiles"); }
+      send_hex(cv[a]+split+1,n-split-1);
+      var p_=cv[a]+split+1;
+      var last_=0;
+      while p_<cv[a]+n {
+        let r_=bit(16*view_hex(arena[p_])+view_hex(arena[p_+1]),127);
+        let length_=16*view_hex(arena[p_+2])+view_hex(arena[p_+3]);
+        if r_<=last_ || r_>=tab_rows[t] || integer_at(t,6,r_)!=0 || length_>48 {
+          fail("files: invalid parked profile owner");
+        }
+        last_=r_; p_=p_+100;
+      }
+      n=split;
+    }
+    if n<192 || n>672 || (n-32)%160!=0 { fail("files: invalid private layout"); }
+    var i=0;
+    while i<n {
+      let p=cv[a]+i;
+      view_rows[i/2]=16*view_hex(arena[p])+view_hex(arena[p+1]);
+      i=i+2;
+    }
+    let count=load32(view_rows,0);
+    var primary=0;
+    if window_==1 { primary=1; }
+    if count!=(n-32)/160 || load32(view_rows,4)!=primary || bitcast_i64(load64(view_rows,8))<1 ||
+       view_row<1 || view_row>count { fail("files: wrong private pane"); }
+    return count;
+  }
+
+  proc view_validate(t,window_,thread) {
+    let count=view_decode(t,window_);
+    let threads=write_threads();
+    var panes= -1;
+    if window_==1 { panes=panes_table(); check_panes(panes,threads); }
+    var i=0;
+    var last=0;
+    var real=0;
+    var focus=0;
+    while i<count {
+      let at=16+i*80;
+      let id=bitcast_i64(load64(view_rows,at+8));
+      let project=bitcast_i64(load64(view_rows,at));
+      let parent=bitcast_i64(load64(view_rows,at+16));
+      let width_=load32(view_rows,at+24);
+      let position=load32(view_rows,at+28);
+      if id<0 || project<1 || parent<0 || position<=last || position>4 || width_>48 ||
+         (id>0 && width_!=0) { fail("files: invalid private pane"); }
+      last=position;
+      if position==integer_at(t,5,0) { focus=1; }
+      if id>0 {
+        let r=lookup(threads,id);
+        if r<0 || integer_at(threads,1,r)!=project || (parent==0 && cl[cell(threads,2,r)]>=0) ||
+           (parent>0 && integer_at(threads,2,r)!=parent) { fail("files: private thread changed"); }
+        var j=0;
+        while j<i {
+          if load64(view_rows,24+80*j)==u64(id) { fail("files: duplicate private pane"); }
+          j=j+1;
+        }
+        if window_==1 && (real>=tab_rows[panes] || integer_at(panes,0,real)!=position-1 ||
+           integer_at(panes,1,real)!=id) { fail("files: primary layout changed"); }
+        real=real+1;
+      }
+      if i+1==view_row {
+        if id!=thread || id<1 { fail("files: private pane changed"); }
+        view_order=i*4+position-1;
+        view_parent=parent;
+      }
+      i=i+1;
+    }
+    if focus==0 || (window_==1 && real!=tab_rows[panes]) { fail("files: stale private view"); }
+    return 0;
+  }
+
+  # Read through an open private directory. Preserve any picked table's
+  # inode witness and byte range for the later staged-copy check.
+  proc view_load(window_,thread) {
+    if window_<1 || window_>16 || view_n<2 || view_n>4000 || view_transport[9]!=47 ||
+       view_transport[8+view_n]==47 || findbyte(view_transport,9,view_n,0)!=9+view_n {
+      fail("files: invalid view path");
+    }
+    copybytes(pick_path,0,view_transport,9,view_n);
+    try let fd=dir(pick_path,view_n,0) else { fail("files: private view unavailable"); }
+    try let owner=realuid() else { fail("files: missing owner"); }
+    try fdmark(fd,pick_after) else { fail("files: cannot inspect view directory"); }
+    if pick_after[0]!=16832 || pick_after[2]!=owner { fail("files: unsafe view directory"); }
+    pick_owner=owner;
+    let base=putnum(pick_path,put(pick_path,0,"/proc/self/fd/"),fd);
+    pick_path[base]=47;
+    copybytes(pick_path,base+1,arena,send_workspace,32);
+    let at=putnum(pick_path,put(pick_path,base+33,".desktop."),window_);
+    let start=arena_used;
+    var i=0;
+    while i<12 { queue_stamp[i]=pick_original[i]; i=i+1; }
+    let n=local_read(put(pick_path,at,".ktb"),1,16777216);
+    close(fd);
+    i=0;
+    while i<12 { pick_original[i]=queue_stamp[i]; i=i+1; }
+    let t=parse(start,n);
+    if tab_rows[t]<1 || tab_rows[t]>69 { fail("files: invalid snapshot size"); }
+    let cols=put(query,0,"version workspace client window revision project thread parent pane anchor caret draft");
+    return view_validate(view_header(t,cols),window_,thread);
+  }
+
+  proc view_arg(window_,thread,row,index_) {
+    view_row=row;
+    let n=arg(index_,pick_path);
+    if row<1 || row>4 || n<2 || n>4000 { fail("files: invalid view parameters"); }
+    view_n=n;
+    let at=put(view_transport,0,"DVP3");
+    view_transport[at]=row;
+    store32(view_transport,5,n);
+    copybytes(view_transport,9,pick_path,0,n);
+    return view_load(window_,thread);
+  }
+
+  proc view_stage(thread,window_) {
+    if pick_desktop==0 || pick_old<9 || cmpbytes(arena,pick_base,want,0,put(want,0,"DVP3"))!=0 { return 0; }
+    view_n=load32(arena,pick_base+5);
+    if view_n<2 || view_n>4000 || 9+view_n>=pick_old { fail("files: invalid view prefix"); }
+    copybytes(view_transport,0,arena,pick_base,9+view_n);
+    view_row=view_transport[4];
+    view_load(window_,thread);
+    return 9+view_n;
+  }

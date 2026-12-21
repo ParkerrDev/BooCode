@@ -84,6 +84,7 @@ class QueueTest(unittest.TestCase):
             else:
                 old.send(44, 1, state, len(rows))
             self.assertEqual(w.tree, old.tree)
+            self.assertEqual(w.commands, old.commands)
             self.assertEqual(w.layout, old.layout)
 
         with closing(Display(self.scene, page=snapshot())) as page, closing(Display(self.scene, page=snapshot())) as reference:

@@ -1,0 +1,232 @@
+  proc private_arg(pos) {
+    copybytes(spec,pos,private_path,0,private_n);
+    return end_arg(pos+private_n);
+  }
+
+  proc workspace_arg(pos) {
+    copybytes(spec,pos,workspace,0,32);
+    return end_arg(pos+32);
+  }
+
+  # Store validates the exact serialized selection and workspace under
+  # the slot lock. Tokens cross stdin, never the process argument list.
+  proc file_operation(n,size) {
+    copybytes(spec,0,tools,0,tools_n);
+    var pos=tool_args(end_arg(put(spec,tools_n,"store")));
+    if n==0 { pos=end_arg(put(spec,pos,"pick-consume")); }
+    else { pos=end_arg(put(spec,pos,"pick-queue")); }
+    pos=end_arg(putnum(spec,pos,thread));
+    pos=end_arg(putnum(spec,pos,project));
+    pos=end_arg(putnum(spec,pos,window_id));
+    pos=private_arg(workspace_arg(pos));
+    if n>0 {
+      copybytes(spec,pos,fields,0,n);
+      pos=end_arg(pos+n);
+    }
+    return store_call(pos,size);
+  }
+
+  proc owned_tokens() {
+    if pane==0 { return 0; }
+    let base=pane*10;
+    var i=0;
+    var size=0;
+    while i<=state[pane*16+8] {
+      if attached[base+i]>0 {
+        copybytes(io,size,selections,(base+i)*64,64);
+        size=size+64;
+      }
+      i=i+1;
+    }
+    return size;
+  }
+
+  proc scan_files() {
+    let n=file_operation(put(fields,0,"scan"),owned_tokens());
+    if n<1 || n%64!=0 || n>512 { return 0; }
+    copybytes(scan_list,0,io,0,n);
+    var i=0;
+    while i<n && milliseconds()<relay_until {
+      copybytes(io,0,scan_list,i,64);
+      let retired=file_operation(put(fields,0,"retire"),64);
+      if retired<0 && interrupted!=0 { return 0; }
+      i=i+64;
+    }
+    return 0;
+  }
+
+  proc inspect_files() {
+    if pane!=0 {
+      let restored=file_operation(put(fields,0,"recover"),owned_tokens());
+      if restored<0 && interrupted!=0 { return 0; }
+    }
+    # Scan only after recovering duplicate names. An unresolved job
+    # remains an owner even when a shared ticket is already visible.
+    let saved_until=relay_until;
+    relay_until=milliseconds()+250;
+    scan_files();
+    relay_until=saved_until;
+    return 0;
+  }
+
+  proc target_query(width,count,enqueue) {
+    if width==0 { return store_query(0,0); }
+    copybytes(spec,0,tools,0,tools_n);
+    var pos=tool_args(end_arg(put(spec,tools_n,"store")));
+    if width==96 {
+      pos=end_arg(put(spec,pos,"send-files"));
+      pos=add_profile(end_arg(putnum(spec,pos,thread)));
+      copybytes(io,0,claims,pane*96,96);
+      return store_call(pos,96);
+    }
+    if enqueue==1 { pos=end_arg(put(spec,pos,"pick-enqueue")); }
+    else { pos=end_arg(put(spec,pos,"pick-dispatch")); }
+    pos=add_profile(end_arg(putnum(spec,pos,thread)));
+    pos=end_arg(putnum(spec,pos,project));
+    pos=end_arg(putnum(spec,pos,count));
+    pos=workspace_arg(private_arg(pos));
+    if enqueue==0 {
+      if stage_fd[pane]>0 { pos=stage_arg(pos); }
+      else { pos=end_arg(put(spec,pos,"-")); }
+    }
+    io[0]=window_id;
+    if enqueue==1 { copybytes(io,1,move_token,0,64); }
+    else { copybytes(io,1,claims,pane*96,64); }
+    let n=store_call(pos,65);
+    if enqueue==0 && stage_fd[pane]>0 && count==0 {
+      if n<64 || digest(0)==0 { return -1; }
+      copybytes(fingerprints,pane*64,io,0,64);
+      consume_copy[pane]=1;
+      var i=0;
+      while i<n-64 { io[i]=io[i+64]; i=i+1; }
+      return n-64;
+    }
+    return n;
+  }
+
+  proc destination(width,count,enqueue) {
+    if alias_count>0 && (width!=0 || choose_alias(thread)==0) { return 0; }
+    if executable()==0 { return 0; }
+    let n=target_query(width,count,enqueue);
+    if (n!=132 && n!=197) || !is(io,27,"workspace route predecessor") ||
+       io[27]!=10 || io[28]!=34 || cmpbytes(io,29,workspace,0,32)!=0 ||
+       io[61]!=34 || io[62]!=32 || io[63]!=34 || digest(64)==0 ||
+       io[128]!=34 || io[129]!=32 || io[n-1]!=10 { return 0; }
+    if n==132 {
+      if io[130]!=126 { return 0; }
+    } else {
+      if io[130]!=34 || digest(131)==0 || io[195]!=34 { return 0; }
+      previous=64;
+    }
+    route=64;
+    copybytes(io,0,io,64,64);
+    if previous>0 { copybytes(io,64,io,131,64); }
+    return 1;
+  }
+
+  proc finish_move(owned) {
+    copybytes(io,0,move_token,0,64);
+    var n=put(fields,0,"draft");
+    if owned==1 { n=put(fields,0,"queue"); }
+    if file_operation(n,64)!=0 { return 0; }
+    return 1;
+  }
+
+  proc enqueue_files() {
+    let base=pane*16;
+    result_n=put(result,0,"invalid");
+    if amount!=65 || io[64]<1 || io[64]>100 || state[base+8]>=8 || digest(0)==0 { return 1; }
+    var i=1;
+    while i<=state[base+8] {
+      let row=pane*10+i;
+      if attached[row]>0 && cmpbytes(selections,row*64,io,0,64)==0 {
+        result_n=put(result,0,"duplicate"); return 1;
+      }
+      i=i+1;
+    }
+    copybytes(move_token,0,io,0,65);
+    if destination(64,move_token[64],1)==0 { result_n=put(result,0,"target"); return 1; }
+    let size=route+previous;
+    copybytes(scan_list,0,io,0,size);
+    copybytes(io,0,move_token,0,65);
+    copybytes(io,65,scan_list,0,size);
+    if event(put(fields,0,"queue-files"),key,state[base+12],65+size)==0 { return 0; }
+    if is(result,result_n,"queued") { return finish_move(1); }
+    return finish_move(0);
+  }
+
+  proc withdraw_files() {
+    let base=pane*16;
+    result_n=put(result,0,"stale");
+    if version!=state[base+6] || selection!=state[base+9] || draft_n[pane]!=0 { return 1; }
+    copybytes(move_token,0,selections,(pane*10+1+selection)*64,64);
+    move_token[64]=files[pane];
+    copybytes(io,0,move_token,0,65);
+    let n=file_operation(put(fields,0,"withdraw"),65);
+    if n==8 && is(io,n,"occupied") { result_n=put(result,0,"occupied"); return 1; }
+    if n!=5 || !is(io,n,"ready") { result_n=put(result,0,"target"); return 1; }
+    if event(put(fields,0,"withdraw"),version,selection,0)==0 { return 0; }
+    if is(result,result_n,"withdrawn") { return finish_move(0); }
+    return finish_move(1);
+  }
+
+  proc prepare_files() {
+    let base=pane*16;
+    let releasing=is(command,verb,"release");
+    var count=0;
+    consume_copy[pane]=0;
+    if !releasing {
+      claim_size[pane]=0;
+      if !is(command,verb,"start") {
+        var expected=64;
+        if is(command,verb,"start-files") { expected=96; }
+        if amount!=expected || state[base+3]!=0 || state[base+8]!=0 { return 0; }
+        copybytes(claims,pane*96,io,0,expected);
+        claim_size[pane]=expected;
+      }
+    } else {
+      if state[base+14]==1 {
+        claim_size[pane]=0;
+        count=first_files[pane];
+        if count>0 {
+          copybytes(claims,pane*96,selections,(pane*10+1)*64,64);
+          claim_size[pane]=64;
+        }
+      }
+      if claim_size[pane]>0 && stage_create(pane)==0 { return 0; }
+    }
+    return destination(claim_size[pane],count,0);
+  }
+
+  proc prepare_job() {
+    result_n=put(result,0,"target");
+    if prepare_files()==0 { retire_stage(pane); return 1; }
+    let size=route+previous;
+    if !is(command,verb,"release") {
+      return event(put(fields,0,"start"),key,state[pane*16+12],size);
+    }
+    if event(put(fields,0,"release"),key,0,size)==0 { return 0; }
+    if !is(result,result_n,"released") { retire_stage(pane); }
+    return 1;
+  }
+
+  proc accepted_files(had_files) {
+    if is(result,result_n,"active") || is(result,result_n,"interrupted") ||
+       is(result,result_n,"reconciled") {
+      var retired=0;
+      if had_files>0 {
+        copybytes(io,0,released,0,64);
+        retired=file_operation(put(fields,0,"retire"),64);
+      } else {
+        if consume_copy[pane]==1 {
+          copybytes(io,0,fingerprints,pane*64,64);
+          retired=file_operation(0,64);
+        }
+      }
+      # A changed copy stays private. The store rejects another release
+      # with the accepted source token.
+      if retired<0 && interrupted!=0 { return 0; }
+    }
+    consume_copy[pane]=0;
+    return 0;
+  }

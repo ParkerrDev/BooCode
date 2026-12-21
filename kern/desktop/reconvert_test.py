@@ -8,7 +8,7 @@ from unittest.mock import Mock
 from geometry_test import replace
 from navigation_test import select
 from gtk_ime import InputMethod
-from host import connect
+from host import keyboard_router, connect
 from ime import Composition, delete_surrounding, surrounding
 from panes_test import fixture
 
@@ -133,14 +133,14 @@ def atomic(w):
     assert w.record()[1] == "猫 hello!".encode()
 
 
-def gtk(w):
+def gtk(w, router):
     replace(w, "a kana b")
     select(w, 5, 5)
     ctx = Mock()
-    ime = InputMethod(None, lambda: ctx, Mock(), Mock(), Mock())
+    ime = InputMethod(None, lambda: ctx, Mock(), Mock(), Mock(), router=router)
     ime.focus(w)
     ctx.filter_keypress.return_value = False
-    assert not ime.filter(object(), reconvert=True)
+    assert not ime.filter(object(), treatment=6)
     assert (w.anchor, w.focus) == (5, 5)
 
     def convert(event):
@@ -152,7 +152,7 @@ def gtk(w):
         return True
 
     ctx.filter_keypress.side_effect = convert
-    assert ime.filter(object(), reconvert=True)
+    assert ime.filter(object(), treatment=6)
     assert w.record()[1] == "a 仮名 b".encode()
     w.send(11, 2, value="z")
     assert (w.record()[1], w.anchor, w.focus) == (b"a kana b", 2, 6)
@@ -169,7 +169,7 @@ def gtk(w):
         return True
 
     ctx.filter_keypress.side_effect = delete_then_convert
-    assert ime.filter(object(), reconvert=True)
+    assert ime.filter(object(), treatment=6)
     assert w.record()[1] == "語!next".encode()
     ime.focus(None)
 
@@ -183,5 +183,6 @@ if __name__ == "__main__":
             ranges(window)
             stale(window)
             atomic(window)
-            gtk(window)
+            with keyboard_router() as router:
+                gtk(window, router)
     print("reconversion: paragraph bounds, UTF-16, word selection, tickets, GTK and undo passed")

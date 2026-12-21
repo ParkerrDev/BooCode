@@ -1,0 +1,168 @@
+  proc bp_read(fd_) {
+    var at_=0;
+    while at_<4 && psave_wait(fd_,0)==1 {
+      try let got_=read(fd_,bp_reply,at_,4-at_) else { return 0; }
+      if got_==0 { return 0; }
+      at_=at_+got_;
+    }
+    return at_;
+  }
+
+  # No private draft bytes are supplied to the shared profile query.
+  proc bp_fetch() {
+    bp_count=0;
+    if ds_enabled==0 { return 1; }
+    let size_=project_spec(3);
+    if size_==0 { return 0; }
+    try let now_=monotonic() else { return 0; }
+    try let pid_=spawn(psave_spec,size_,96,bp_child) else { return 0; }
+    psave_drop(bp_child[1]);
+    let saved_=psave_deadline;
+    psave_deadline=now_+3000000000;
+    let at_=bp_read(bp_child[2]);
+    psave_drop(bp_child[2]);
+    psave_deadline=saved_;
+    if window_reap(pid_)==0 || at_!=4 { return 0; }
+    var i_=0;
+    while i_<4 {
+      let id_=bp_reply[i_];
+      if id_>4 || (id_!=0 && findbyte(bp_reply,0,i_,id_)!=i_) { bp_count=0; return 0; }
+      if id_>0 && ds_program[id_]>0 {
+        bp_list[bp_count]=id_;
+        bp_count=bp_count+1;
+      }
+      i_=i_+1;
+    }
+    return 1;
+  }
+
+  proc bp_available(r_) {
+    if bp_version==3 && r_>=0 && r_<tb_rows[st_panes] && pane_thread(r_)<1 &&
+      pf_active==0 && dq_modal==0 && im_ticket==0 && af_pid==0 && ds_pid==0 &&
+      psave_pid>0 && psave_failed==0 && nav_uncertain==0 && ds_closing==0 { return 1; }
+    return 0;
+  }
+
+  # Reopening a draft may outlive a changed profile or executable.
+  # Check before taking a claim. Promotion checks again under its lock.
+  proc bp_ready(r_) {
+    pane_text(r_,put(name,0,"provider"));
+    if cell_n>48 || cell_n==0 { return 0; }
+    copybytes(path,0,ar,cell_s,cell_n);
+    let id_=ds_profile(cell_n);
+    if id_==0 || ds_program[id_]==0 || bp_fetch()==0 { return 0; }
+    var i_=0;
+    while i_<bp_count {
+      if bp_list[i_]==id_ { return 1; }
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  proc bp_choose_open(r_) {
+    kb_repeat_at=0;
+    bp_menu=0;
+    bp_warning=0;
+    if bp_available(r_)==0 { bp_warning=2; return 1; }
+    if bp_fetch()==0 { bp_warning=3; return 1; }
+    if bp_count==0 { bp_warning=1; return 1; }
+    if active_row()!=r_ {
+      ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=pane_number(r_);
+      psave_changed();
+    }
+    bp_menu=pane_number(r_);
+    bp_cursor=0;
+    pane_text(r_,put(name,0,"provider"));
+    var i_=0;
+    while i_<bp_count {
+      let n_=bp_label(bp_list[i_]);
+      if cell_n==n_ && cmpbytes(ar,cell_s,path,0,n_)==0 { bp_cursor=i_; }
+      i_=i_+1;
+    }
+    refresh();
+    return 1;
+  }
+
+  proc bp_choose_close() {
+    bp_menu=0;
+    refresh();
+    return 1;
+  }
+
+  proc bp_commit(r_,id_) {
+    if psave_flush()==0 { psave_warn(); return 0; }
+    let n_=bp_label(id_);
+    let cell_=cell_at(st_panes,r_,column(st_panes,put(name,0,"provider")));
+    let start_=bp_name_base+48*r_;
+    copybytes(ar,start_,path,0,n_);
+    ca[cell_]=start_; cb[cell_]=n_;
+    ds_phase[r_]=0;
+    psave_changed();
+    if psave_flush()==0 { psave_warn(); }
+    return 0;
+  }
+
+  # Only a new empty session can acquire a default. A saved offline
+  # draft requires an explicit choice when delivery becomes available.
+  proc bp_initial() {
+    if bp_version!=3 || psave_rev!=0 { return 0; }
+    let r_=active_row();
+    if bp_available(r_)==0 || cb[draft_cell(r_)]!=0 { return 0; }
+    pane_text(r_,put(name,0,"provider"));
+    if cell_n==0 && bp_fetch()==1 && bp_count>0 { bp_commit(r_,bp_list[0]); }
+    return 0;
+  }
+
+  # The choice only updates the blank's private map. It never creates a
+  # thread, runs a profile, or reloads an editor from a stale checkpoint.
+  proc bp_choose_apply(index_) {
+    let r_=active_row();
+    if index_<0 || index_>=bp_count || bp_menu!=pane_number(r_) || bp_available(r_)==0 {
+      return bp_choose_close();
+    }
+    let id_=bp_list[index_];
+    if bp_fetch()==0 || index_>=bp_count || bp_list[index_]!=id_ {
+      bp_warning=3;
+      return bp_choose_close();
+    }
+    bp_commit(r_,id_);
+    return bp_choose_close();
+  }
+
+  proc bp_choose_key(sym_,mods_) {
+    let toggle_=mods_==4 && (sym_==108 || sym_==76);
+    if bp_menu==0 {
+      if toggle_ && pane_thread(active_row())<1 { return bp_choose_open(active_row()); }
+      return 0;
+    }
+    kb_repeat_at=0;
+    if sym_==65307 || toggle_ { return bp_choose_close(); }
+    if mods_==0 && (sym_==65293 || sym_==65421) { return bp_choose_apply(bp_cursor); }
+    if sym_==65361 || sym_==65362 || (sym_==65289 && mods_==1) {
+      bp_cursor=(bp_cursor+bp_count-1)%bp_count;
+    } else {
+      if sym_!=65363 && sym_!=65364 && sym_!=65289 { return bp_choose_close(); }
+      bp_cursor=(bp_cursor+1)%bp_count;
+    }
+    refresh();
+    return 1;
+  }
+
+  proc bp_choose_click(hit_) {
+    if hit_>=0 && nrole[hit_]==1 {
+      var i_=0;
+      while i_<bp_count {
+        if workspace_key(hit_,putnum(name,put(name,0,"blank-profile-"),i_))==1 {
+          return bp_choose_apply(i_);
+        }
+        i_=i_+1;
+      }
+    }
+    return bp_choose_close();
+  }
+
+  proc bp_notice() {
+    if bp_warning==1 { return window_notice(put(asset,0,"No delivery profiles available. Draft kept.")); }
+    if bp_warning==2 { return window_notice(put(asset,0,"Finish the current action before choosing a provider.")); }
+    return window_notice(put(asset,0,"Profiles changed or unavailable. Choose again."));
+  }

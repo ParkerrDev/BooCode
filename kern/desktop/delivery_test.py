@@ -25,22 +25,22 @@ TYPING = "newer 🦀"
 CLIENT = HERE.parent / "provider/fixture.py"
 
 
-def workspace(root, name, *, provider="Claude", folder="project"):
+def workspace(root, name, *, provider="Claude", folder="project", save=store, ids=(61, 62), profiles=None):
     scene = fixture(root, name)
     project = root / folder
     project.mkdir(exist_ok=True)
     stat = project.stat()
     rows = [Put("projects", 1, (3, "Fixture", f'["{project}"]', None)),
             Put("folder_identities", 1, (2, 3, str(project), f"{stat.st_dev}:{stat.st_ino}"))]
-    rows.extend(Put("threads", 1, (n, 3, None, "New thread", provider, "idle", None))
-                for n in (61, 62))
+    rows.extend(Put("threads", 1, (n, 3, None, "New thread", profiles[n] if profiles else provider, "idle", None))
+                for n in ids)
     # Match the imported base. Project setup is outside the compactable log.
     tables = {op.table: scene.directory / f"{op.table}.ktb" for op in rows}
     base = {name: decode(path.read_bytes()) for name, path in tables.items()}
     for name, table in apply(base, [rows], dict.fromkeys(base, 1)).items():
         tables[name].write_bytes(encode(table))
     (scene.directory / "log.ktl").write_bytes(MAGIC)
-    store(scene, "save-layout", 61, 62)
+    save(scene, "save-layout", *ids)
     return scene
 
 

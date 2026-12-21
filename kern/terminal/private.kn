@@ -163,17 +163,50 @@
     fail("terminal: private session unavailable");
   }
 
+  proc select_profile(p_) {
+    if mapped_profiles==0 { return 1; }
+    var j_=0;
+    while j_<mapped_profiles {
+      if mapped_threads[j_]==ids[p_] {
+        provider_n=mapped_lengths[j_];
+        copybytes(provider_name,0,mapped_names,16*j_,provider_n);
+        return 1;
+      }
+      j_=j_+1;
+    }
+    provider_n=0;
+    return 0;
+  }
+
   proc session_args() {
     first_id=2;
     if args_end>2 {
       let n=arg(2,query);
       if is(query,n,"--open-view") { startup=1; first_id=3; }
       if is(query,n,"--deliver-review") { reviews=1; sending=1; }
-      if is(query,n,"--edit") || is(query,n,"--deliver") || reviews==1 {
+      if is(query,n,"--deliver-text-review") { text_only=1; reviews=1; sending=1; }
+      if is(query,n,"--deliver-text") { text_only=1; sending=1; }
+      if is(query,n,"--deliver-codex") {
+        mapped_profiles=number_arg(6);
+        if mapped_profiles<1 || mapped_profiles>4 || args_end<7+2*mapped_profiles { fail("terminal: invalid aliases"); }
+        text_only=1; sending=1;
+      }
+      if is(query,n,"--edit") || is(query,n,"--deliver") || sending==1 {
         if is(query,n,"--deliver") { sending=1; }
         if args_end<6 { fail("terminal: missing session"); }
         first_id=6+sending; editing=1;
-        if sending==1 { provider_n=arg(6,provider_name); }
+        if mapped_profiles>0 {
+          var j_=0;
+          while j_<mapped_profiles {
+            mapped_threads[j_]=number_arg(first_id);
+            let len_=arg(first_id+1,provider_name);
+            if len_<1 || len_>16 { fail("terminal: invalid mapped profile"); }
+            mapped_lengths[j_]=len_;
+            copybytes(mapped_names,16*j_,provider_name,0,len_);
+            first_id=first_id+2;
+            j_=j_+1;
+          }
+        } else { if sending==1 { provider_n=arg(6,provider_name); } }
         if reviews==1 && !is(provider_name,provider_n,"Grok") { fail("terminal: invalid review profile"); }
         if is(query,arg(3,query),"--local") {
           slot_number=number_arg(4);

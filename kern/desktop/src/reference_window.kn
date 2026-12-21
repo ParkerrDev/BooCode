@@ -1,0 +1,215 @@
+  # Query by positive IDs only. The projects worker compares the identity
+  # against sync-id under its shared lock before resolving any thread.
+  proc ref_receive(fd_) {
+    var used_=0;
+    while used_<len(ref_reply) && psave_wait(fd_,0)==1 {
+      try let n_=read(fd_,ref_reply,used_,len(ref_reply)-used_) else { return -1; }
+      if n_==0 { return used_; }
+      used_=used_+n_;
+    }
+    return -1;
+  }
+
+  proc ref_send(fd_,size_) {
+    try write(fd_,ref_query,0,size_) else { return 0; }
+    return 1;
+  }
+
+  proc ref_lookup(count_) {
+    let base_=project_spec(6);
+    if base_==0 { return -1; }
+    let spec_=psave_next(putnum(psave_spec,base_,count_));
+    copybytes(ref_query,0,project_identity,0,32);
+    var r_=0;
+    while r_<greater(count_,1) {
+      if ref_ids[r_]<1 { return -1; }
+      store64(ref_query,32+8*r_,u64(ref_ids[r_]));
+      r_=r_+1;
+    }
+    try let now_=monotonic() else { return -1; }
+    try let pid_=spawn(psave_spec,spec_,96,ref_child) else { return -1; }
+    let deadline_=psave_deadline;
+    psave_deadline=now_+3000000000;
+    let ok_=ref_send(ref_child[1],32+r_*8);
+    psave_drop(ref_child[1]);
+    var n_= -1;
+    if ok_==1 { n_=ref_receive(ref_child[2]); }
+    psave_drop(ref_child[2]);
+    psave_deadline=deadline_;
+    if window_reap(pid_)==0 { return -1; }
+    return n_;
+  }
+
+  # A positive count fetches titles in request order. A missing ID has
+  # length zero. Count zero requests the newest PR for ref_ids[0].
+  proc ref_fetch(count_) {
+    if count_<0 || count_>64 || px_native!=7 || pf_active!=0 { return 0; }
+    let n_=ref_lookup(count_);
+    if n_<4 { return 0; }
+    if count_==0 {
+      ref_pull=load32(ref_reply,0);
+      if ref_pull!=n_-4 || utf8(ref_reply,4,ref_pull)!=n_ ||
+         findbyte(ref_reply,4,ref_pull,0)!=n_ { return 0; }
+      return 1;
+    }
+    var i_=0;
+    var p_=0;
+    while i_<count_ {
+      if p_+4>n_ { return 0; }
+      let width_=load32(ref_reply,p_);
+      p_=p_+4;
+      if width_>1024 || p_+width_>n_ { return 0; }
+      let start_=i_*1024;
+      ref_lengths[i_]=width_;
+      copybytes(ref_titles,start_,ref_reply,p_,width_);
+      if utf8(ref_titles,start_,ref_lengths[i_])!=start_+width_ ||
+         findbyte(ref_titles,start_,width_,0)!=start_+width_ { return 0; }
+      p_=p_+width_;
+      i_=i_+1;
+    }
+    if p_==n_ { return 1; }
+    return 0;
+  }
+
+  proc ref_copy(id_,link_only_,serial_) {
+    ref_menu=0;
+    kb_repeat_at=0;
+    ref_note=3;
+    let slot_=wl_copy_slot();
+    if slot_<0 || id_<1 { return 1; }
+    ref_ids[0]=id_;
+    if ref_fetch(0)==0 { return 1; }
+    let start_=slot_*131072;
+    var n_=ref_pull;
+    var note_=2;
+    if link_only_==1 || n_==0 {
+      var pos_=put(wl_copies,start_,"p3code://thread/");
+      copybytes(wl_copies,pos_,project_identity,0,32);
+      pos_=put(wl_copies,pos_+32,"/");
+      n_=putnum(wl_copies,pos_,id_)-start_;
+      note_=1;
+    } else { copybytes(wl_copies,start_,ref_reply,4,n_); }
+    if wl_publish(slot_,n_,serial_)==1 { ref_note=note_; }
+    return 1;
+  }
+
+  proc ref_open(hit_,id_) {
+    let row_=np[hit_];
+    if row_<0 || workspace_id(row_,put(name,0,"thread-row-"))!=id_ { return 0; }
+    kb_repeat_at=0;
+    ref_ids[0]=id_;
+    if ref_fetch(0)==0 { ref_note=3; return 1; }
+    ref_menu=id_;
+    ref_hover=0;
+    let right_=px_round(snap(nfx[row_]+nfw[row_]));
+    ref_left=greater(6,lesser(px_width-236,right_-230));
+    ref_top=px_round(snap(nfy[row_]+nfh[row_]))+4;
+    if ref_top+81>px_height { ref_top=px_round(snap(nfy[row_]))-79; }
+    ref_top=greater(6,lesser(px_height-81,ref_top));
+    return 1;
+  }
+
+  proc ref_item(x_,y_) {
+    if x_<ref_left+5 || x_>=ref_left+225 { return 0; }
+    let line_=y_-ref_top-5;
+    if line_>=0 && line_<32 { return 1; }
+    if line_>=33 && line_<65 { return 2; }
+    return 0;
+  }
+
+  proc ref_input(kind_,a_,b_,mods_,button_) {
+    if kind_==1 { ref_menu=0; ref_note=0; return 0; }
+    if kind_==8 || kind_==13 { ref_note=0; }
+    if pf_active!=0 || bp_menu!=0 || dq_modal!=0 || drag_axis!=0 { ref_menu=0; return 0; }
+    if kind_==13 && (a_==99 || a_==67) &&
+       (mods_==5 || mods_==7 || mods_==21 || mods_==23) {
+      let id_=editor_thread(active_row());
+      if id_>0 { return ref_copy(id_,0,load32(wl_in,8)); }
+    }
+    if ref_menu>0 && kind_==13 {
+      kb_repeat_at=0;
+      if mods_==0 && (a_==65293 || a_==65421 || a_==32) && ref_hover>0 {
+        return ref_copy(ref_menu,ref_hover-1,load32(wl_in,8));
+      }
+      if a_==65289 || a_==65362 || a_==65364 {
+        ref_hover=ref_hover%2+1;
+      } else { ref_menu=0; }
+      return 1;
+    }
+    if kind_<5 || kind_>11 { return 0; }
+    let x_=pointer_signed(a_)/256;
+    let y_=pointer_signed(b_)/256;
+    if ref_menu>0 {
+      let item_=ref_item(x_,y_);
+      if kind_==6 || kind_==7 {
+        ref_hover=item_;
+        if kind_==7 { ref_hover=0; }
+      }
+      if kind_==8 {
+        if item_>0 && button_==272 { return ref_copy(ref_menu,item_-1,load32(wl_in,8)); }
+        ref_menu=0;
+      }
+      if kind_==5 || kind_==9 { return 0; }
+      return 1;
+    }
+    if kind_!=8 || (button_!=272 && button_!=273) { return 0; }
+    let hit_=pick(f32(pointer_signed(a_))/f32(256),f32(pointer_signed(b_))/f32(256));
+    if hit_<0 || nrole[hit_]!=1 { return 0; }
+    var id_=workspace_id(hit_,put(name,0,"thread-more-"));
+    if button_==273 { id_=workspace_id(hit_,put(name,0,"thread-")); }
+    if id_>0 { return ref_open(hit_,id_); }
+    return 0;
+  }
+
+  proc ref_caption() {
+    if ref_pull==0 { return put(asset,0,"Thread link"); }
+    var end_=ref_pull+4;
+    while end_>4 && ref_reply[end_-1]>=48 && ref_reply[end_-1]<=57 { end_=end_-1; }
+    let n_=ref_pull+4-end_;
+    if n_==0 || n_>7 || end_==4 || ref_reply[end_-1]!=47 { return put(asset,0,"Pull request"); }
+    let base_=put(asset,0,"PR #");
+    copybytes(asset,base_,ref_reply,end_,n_);
+    return base_+n_;
+  }
+
+  proc ref_icon(row_,y_,rgb_) {
+    let start_=bank_raster(row_,15);
+    if start_==0 { return 0; }
+    var i_=0;
+    while i_<225 {
+      px_mix(ref_left+14+i_%15,y_+i_/15,rgb_,bank[start_+i_],0);
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  proc ref_present() {
+    if ref_menu==0 && ref_note==0 { return 0; }
+    let surface_=load32(out,16)*256+255;
+    let text_=load32(out,20)*256;
+    let muted_=load32(out,24)*256;
+    if ref_menu!=0 {
+      let x_=ref_left;
+      let y_=ref_top;
+      px_box(x_*256,(y_+2)*256,230*256,75*256,10*256,0,32);
+      px_box(x_*256,y_*256,230*256,75*256,10*256,0,surface_);
+      px_box(x_*256,y_*256,230*256,75*256,10*256,256,text_+41);
+      if ref_hover>0 {
+        px_box((x_+5)*256,(y_+5+33*(ref_hover-1))*256,220*256,32*256,6*256,0,text_+20);
+      }
+      ref_icon(40,y_+14,muted_/256);
+      ref_icon(41,y_+47,muted_/256);
+      discard_label(put(asset,0,"Copy reference"),5,x_+38,y_+26,text_+255,0);
+      discard_label(ref_caption(),3,x_+184,y_+25,muted_+255,1);
+      discard_label(put(asset,0,"Copy link"),5,x_+38,y_+59,text_+255,0);
+    } else {
+      var n_=put(asset,0,"Thread copied");
+      if ref_note==2 { n_=put(asset,0,"PR link copied"); }
+      if ref_note==3 { n_=put(asset,0,"Copy unavailable"); }
+      let left_=(px_width-158)/2;
+      px_box(left_*256,8*256,158*256,32*256,9*256,0,surface_);
+      px_box(left_*256,8*256,158*256,32*256,9*256,256,text_+41);
+      discard_label(n_,4,left_+79,29,text_+255,1);
+    }
+    return 0;
+  }

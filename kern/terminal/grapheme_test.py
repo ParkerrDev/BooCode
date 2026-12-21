@@ -1,15 +1,15 @@
 """Replay Unicode 18 edges through the compiled task, its session and private PTYs."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
+import test_host
 
-from compare import DOWN, HERE, LEFT, ORACLE, QUIT, RIGHT, TAB, UP, synthetic
+from compare import DOWN, LEFT, ORACLE, QUIT, RIGHT, TAB, UP, synthetic
 from editor_test import (ALL, BACK, BEGIN, CLEAR, DELETE, END, SHIFT_LEFT, SHIFT_RIGHT,
                          START, editor, identity, image, saved)
 from pty_test import window
 from rune.grapheme.cases import official
-import terminal
+from test_host import terminal
 
 
 def expect(private, store, data, a, b, thread=2):
@@ -185,7 +185,7 @@ def ptys(root):
     private = root / "pty-graphemes"
     store = synthetic(root, "pty-grapheme-store")
     args = "--edit", private, store
-    shutil.copyfile(HERE / "terminal.py", root / "terminal.py")
+    test_host.fixture(root, delivery=False)
     emoji = "👩🏽‍💻".encode()
     with window(root, *args, "2", "11") as w:
         w.screen()

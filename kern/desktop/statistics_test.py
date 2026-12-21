@@ -8,9 +8,9 @@ import tempfile
 from unittest.mock import patch
 
 from catalog_test import click, paint
-from host import Display, HERE, Workspace, connect, scene_file
+from host import TEXT, Display, HERE, Workspace, connect, scene_file
 from panes_test import fixture, image, store
-from paint import FACES, Pango, PangoCairo, cairo
+from paint import text_font, Pango, PangoCairo, cairo
 from usage import snapshot, usage_page
 
 REF = HERE.parent / "statistics/reference"
@@ -29,14 +29,13 @@ def redraw(w, key):
     w.send(16, 0, *map(int, w.tree[0].rect[2:]))
 
 
-def check_text(node, layout):
+def frame_fonts(w):
+    return {i: text_font(flags, size, weight)
+             for i, op, _, _, _, flags, size, weight, _ in w.commands if op == TEXT}
+
+
+def check_text(node, layout, font):
     # Pango rounds glyph advances independently from native measurements.
-    size, weight = FACES[node.face]
-    font = Pango.FontDescription()
-    font.set_family("Liberation Mono" if node.face in (5, 6, 8) else "Inter")
-    font.set_absolute_size(size * Pango.SCALE)
-    font.set_weight(Pango.Weight.BOLD if weight >= 600 else Pango.Weight.MEDIUM
-                    if weight >= 500 else Pango.Weight.NORMAL)
     layout.set_font_description(font)
     layout.set_text(node.text, -1)
     width, _ = layout.get_pixel_size()
@@ -48,14 +47,15 @@ def check_frame(scene, w):
     width, height = w.tree[0].rect[2:]
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)
     layout = PangoCairo.create_layout(cairo.Context(surface))
-    for node in w.tree:
+    fonts = frame_fonts(w)
+    for i, node in enumerate(w.tree):
         assert node.role != 5
         x, y, dx, dy = node.rect
         assert x >= 0 and y >= 0 and x + dx <= width and y + dy <= height, node
         if node.role == 2:
             assert dx > 0 and dy > 0, node
             if not node.clip:
-                check_text(node, layout)
+                check_text(node, layout, fonts[i])
     assert w.action(15) == w.action(85) == click(w, "close") == ("back", ())
     assert w.action(1) == w.action(13) == w.action(18) == ("ignore", ())
     paint(scene, w)

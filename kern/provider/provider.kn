@@ -35,6 +35,7 @@ task {
   buf rows: Event[1];
   words cursor[1];
   buf answer[2097152];
+  var plain;
   buf lit[256];
   buf scratch[16384];
   words ids[4];
@@ -304,6 +305,12 @@ task {
   proc receive() {
     try let n=read(fds[1],line,kept,len(line)-kept) else { return 1; }
     total=total+n;
+    if plain==1 {
+      if total>2097152 { return 17; }
+      if n==0 { return shut(1); }
+      kept=kept+n;
+      return 0;
+    }
     if total>33554432 { return 17; }
     if reviewing==1 {
       if n==0 { return 31; }
@@ -511,7 +518,11 @@ task {
     if is(lit,provider,"codex") { rpc=1; }
     if is(lit,provider,"grok") { rpc=2; }
     if is(lit,provider,"opencode") { openCode=1; }
-    if rpc==0 && openCode==0 && !is(lit,provider,"claude") { return 64; }
+    if is(lit,provider,"stdin") {
+      if argc()==6 { return 64; }
+      plain=1;
+    }
+    if plain==0 && rpc==0 && openCode==0 && !is(lit,provider,"claude") { return 64; }
     modelSize=-1;
     try let path=arg(2,spec) else { return 64; }
     if path<1 || path>4095 || spec[0]!=47 { return 64; }
@@ -569,7 +580,12 @@ task {
     } else {
       pending=promptLen;
       copybytes(input,0,promptText,0,promptLen);
-      if openCode==1 { end=openArgs(path); } else { end=claudeArgs(path); }
+      if plain==1 {
+        if launch[0].files!=0 || launch[0].flags!=0 || launch[0].modelBytes!=0 ||
+           launch[0].homeBytes!=0 || launch[0].effortBytes!=0 { return 64; }
+      } else {
+        if openCode==1 { end=openArgs(path); } else { end=claudeArgs(path); }
+      }
     }
     let specBytes=environment(end);
     try let pid=spawn(spec,specBytes,mode,ids) else { return 127; }
@@ -584,6 +600,15 @@ task {
     # The desktop closed its reader. Never try to report on that pipe.
     if result==43 { return 1; }
     if reviewing==1 { clearReview(); }
+    if plain==1 {
+      if result==3 { return 130; }
+      if result!=256 || kept<1 || sent!=pending || utf8(line,0,kept)!=kept ||
+         findbyte(line,0,kept,0)!=kept { return 1; }
+      copybytes(text,0,line,0,kept);
+      if blank(0,kept)==1 { return 1; }
+      try write(1,line,0,kept) else { return 1; }
+      return 0;
+    }
     return report(result);
   }
 }

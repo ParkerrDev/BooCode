@@ -18,6 +18,13 @@ def section(source, first, last):
     return source[start:source.index(last, start)]
 
 
+def viewer_source():
+    # Share the decoder's frame limits. Metal rejects the unused desktop
+    # and replay functions in the rest of this module.
+    extent = (HERE.parent / "watch/extent.kn").read_text()
+    return section(extent, "# P3P1", "# P3P3") + (HERE / "viewer.kn").read_text()
+
+
 def composer_parts():
     # Use the desktop's exact excerpt, delta format, budget and coalescing
     # rules. The terminal has fixed pane slices and its own scalar decoder.
@@ -37,6 +44,16 @@ def composer_parts():
     undo = section(editor, "  proc trim_shadow(", "  # Another editor")
     undo = change(undo, "    reset_column(r);\n", "")
     undo += editor[editor.index("  proc reserve_edit("):]
+    # Desktop labels carry per-edit byte ranges. The terminal stores
+    # plain text, so its history only depends on changed bytes.
+    for hook in (
+        "    store32(chip_steps,r*66564,0);",
+        "      copybytes(chip_steps,first*516,chip_steps,(first+skip_)*516,(count-skip_+1)*516);",
+        "    copybytes(chip_steps,chip_snapshot(r),chip_pending,0,516);",
+        "    let marks_=chip_splice(r,s,n,start,removed,added);",
+    ):
+        undo = change(undo, hook + "\n", "")
+    undo = change(undo, "if marks_==0 && removed == added", "if removed == added")
     undo = change(undo, section(undo, "    let cell = draft_cell(r);", "    if kind == 0"),
                   "    let n = undo_old;\n")
     undo = change(undo, "    copybytes(gb_text, 0, ar, s, n);\n", "")
@@ -177,6 +194,8 @@ def rewind_task(root, binary):
     helpers = ['  include "branch.kn"', "  proc " + digest,
                section(private, "  proc safe(", "  proc reserve("),
                snapshot.replace("cell(", "slot_cell("), "  proc " + guard]
+    # The shared pane_expect reads the desktop slot guard, zero for rewind.
+    fields += "  var parked_slots;\n"
     # The private directory and workspace id follow the displayed pane order.
     for file, name in (("commands", "br_check_tail"), ("panes", "pane_expect")):
         source = (branch.HERE / f"{file}.kn").read_text()
@@ -319,7 +338,11 @@ if __name__ == "__main__":
                         target.with_name("projects")], check=True)
         subprocess.run([sys.executable, "-B", HERE.parent / "statistics/build.py",
                         target.with_name("statistics")], check=True)
-        task = Path(folder) / "viewer.kn"
+        viewer = Path(folder) / "viewer.kn"
+        viewer.write_text(viewer_source())
+        subprocess.run([os.environ["KERN"], "--json", "build", viewer,
+                        "--include", HERE, "--io", "--files", "--spawn", "-o", target.with_name("viewer")], check=True)
+        task = Path(folder) / "renderer.kn"
         task.write_text(program())
         subprocess.run([HERE.parent / "watch/build.sh", target.parent.absolute()], check=True)
         subprocess.run([sys.executable, "-B", HERE.parent / "send/build.py", target.with_name("durable")], check=True)

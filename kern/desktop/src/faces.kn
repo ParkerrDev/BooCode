@@ -60,6 +60,7 @@
       font_directory(base, n);
       font_cmap();
       font_features(6);
+      font_plan(6,1);
       font_features(7);
       unicode_mark_features();
       if font_counts[font_face * 2 + 1] == 0 && font_table(8) != 0 {
@@ -73,7 +74,74 @@
     return 0;
   }
 
+  # Markdown uses private cache slots 32 to 34 for headings and 35 for
+  # body code. Style 8 keeps the installed font's raw label metrics.
+  proc markdown_code_face(f) {
+    if (f>=32 && f<=35) || f==43 { return 1; }
+    return 0;
+  }
+
+  # Markdown parent sizes range from 13 to 17. The shaper accepts
+  # 1 through 1024 pixels and font weights from 1 through 1000.
+  proc valid_inline_font(scale_:f32,weight_:f32) {
+    if isfinite(scale_) && scale_*f32(13)>=f32(1) && scale_*f32(17)<=f32(1024) &&
+       isfinite(weight_) && weight_>=f32(1) && weight_<=f32(1000) { return 1; }
+    return 0;
+  }
+
+  proc custom_table_font() {
+    if table_size!=f32(14) || table_weight!=f32(400) || table_leading!=f32(112)/f32(5) { return 1; }
+    return 0;
+  }
+
+  proc custom_inline_font() {
+    if inline_scale!=f32(9)/f32(10) || inline_weight!=f32(400) { return 1; }
+    return 0;
+  }
+
+  # Private faces 36 through 39 retain the parent size while applying
+  # strong weight. Table header defaults and UI face 7 stay independent.
+  proc strong_face(f) {
+    if (f>=36 && f<=39) || f==42 { return 1; }
+    return 0;
+  }
+
+  # Face 40 isolates plain header runs from explicit strong spans.
+  proc header_weight():f32 {
+    if table_head_weight>f32(0) { return table_head_weight; }
+    return strong_weight;
+  }
+
+  # Preserve the CSS search intervals for faces 400, 500 and 600.
+  proc prose_weight(weight_:f32) {
+    let w=font_round(f64(weight_));
+    if f32(w)<weight_ { return w+1; }
+    return w;
+  }
+
+  proc face_weight(f) {
+    if f==40 { return prose_weight(header_weight()); }
+    if f==41 { return prose_weight(table_weight); }
+    if strong_face(f)==1 { return prose_weight(strong_weight); }
+    if markdown_code_face(f)==1 { return font_round(f64(inline_weight)); }
+    return text_weights[f];
+  }
+
+  proc code_pixels(size_:f32):f32 {
+    let value_=size_*inline_scale;
+    if value_<f32(1) { return f32(1); }
+    if value_>f32(1024) { return f32(1024); }
+    return value_;
+  }
+
   proc face_pixels(f): f32 {
+    # Private table slots isolate header, body, strong and code runs.
+    if f>=40 && f<=42 { return table_size; }
+    if f==43 { return code_pixels(table_size); }
+    if f==36 { return f32(text_pixels[7]); }
+    if strong_face(f)==1 { return f32(text_pixels[f-26]); }
+    if f==35 { return f32(text_pixels[8])*inline_scale; }
+    if markdown_code_face(f)==1 { return f32(text_pixels[f-21])*inline_scale; }
     if f < 0 || f >= len(text_pixels) { fail("unknown desktop style"); }
     let pixels = f32(text_pixels[f]);
     if f == 3 { return pixels * (f32(49) / f32(100)); }
@@ -81,12 +149,16 @@
     return pixels;
   }
 
+  proc face_mono(f) {
+    if f == 5 || f == 6 || f == 8 || markdown_code_face(f)==1 { return 1; }
+    return 0;
+  }
+
   proc set_style(f) {
-    var mono = 0;
-    if f == 5 || f == 6 || f == 8 { mono = 1; }
+    let mono = face_mono(f);
     font_request[0].mono = mono;
     font_request[0].pixels = i64(to_bits(face_pixels(f)));
-    font_request[0].weight = text_weights[f];
+    font_request[0].weight=face_weight(f);
     # Select the secondary family first. Rune expects the primary
     # metrics and request to be active when it calculates a mono cell.
     font_request[0].first = 3 - mono * 3;
@@ -116,13 +188,18 @@
 
   # The Rust mono shaper reserves two cells for Han, and applies its
   # non-ASCII cell rule even when composition starts at an ASCII base.
-  proc mono_widths(count) {
-    let cell = font_cell(from_bits32(u64(font_request[0].pixels)));
+  proc mono_widths(count,face_) {
+    let size_=from_bits32(u64(font_request[0].pixels));
+    var cell = font_cell(size_);
+    # Markdown uses the same three-fifths em grid as fenced code.
+    let inline_=markdown_code_face(face_)==1;
+    if inline_ { cell=size_*f32(3)/f32(5); }
     var i = 0;
     while i < count {
       let start = font_clusters[i].start;
       let c = unicode_scalar(start);
       var cells_ = 0;
+      if inline_ && c>=32 && c<127 { cells_=1; }
       if c >= 13312 { cells_ = 2; }
       if c < 128 && font_clusters[i].stop > start + 1 && font_text[start+1] >= 128 {
         cells_ = 1;

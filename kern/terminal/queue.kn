@@ -48,7 +48,7 @@
     if job_phase[p]==4 { notice=13; return 0; }
     preserve();
     if blocked==1 { return 0; }
-    queue_step(p,put(wire,0,"inspect-row"),index);
+    queue_step(p,put(wire,0,"inspect-local"),index);
     if !is(wire,result_n,"editing") {
       picking= -1; notice=9;
       return 0;
@@ -63,7 +63,7 @@
     inspect_list=0;
     if queue_files[p]>0 {
       inspect_list=1;
-      if picked_response()==1 {
+      if picked_response(p)==1 {
         if picked_bound!=0 || picked_count!=queue_files[p] || load32(picked_data,8)!=0 {
           fail("terminal: invalid reviewed files");
         }

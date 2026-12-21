@@ -66,7 +66,7 @@
     if provider_effect==2 { notice=27; }
     if sending==1 {
       let a=cell(thread_table,4,row);
-      if cl[a]!=provider_n || cmpbytes(arena,cv[a],provider_name,0,provider_n)!=0 { notice=28; }
+      if select_profile(active)==0 || cl[a]!=provider_n || cmpbytes(arena,cv[a],provider_name,0,provider_n)!=0 { notice=28; }
       if bit(picker_flags(provider_pick),1)==0 { notice=29; }
     }
     return 0;

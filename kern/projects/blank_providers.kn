@@ -1,0 +1,74 @@
+layout BlankText { start: i64, length: i64 }
+layout BlankPreferences { provider: BlankText, theme: BlankText, present: u64 }
+
+  buf blank_settings: BlankPreferences[1];
+  buf blank_text[4096];
+  words blank_cursor[1];
+
+  # Return up to four compatible delivery presets in configured order.
+  # Only numeric identifiers leave the store, never profile commands.
+  proc blank_preset(n) {
+    var id=0;
+    if is(source_key,n,"Claude") { id=1; }
+    if is(source_key,n,"Codex") { id=2; }
+    if is(source_key,n,"Grok") { id=3; }
+    if is(source_key,n,"OpenCode") { id=4; }
+    return id;
+  }
+
+  # Store::read_settings only consults row 1. Read the provider without
+  # changing the global setting, theme or profile metadata.
+  proc blank_preference() {
+    let t=layout(side(put(want,0,"settings")),put(query,0,"id body"),1);
+    let r=lookup(t,1);
+    if r<0 { return 0; }
+    let a=cell(t,1,r);
+    if cl[a]<1 || cl[a]>4096 { fail("Invalid provider preferences."); }
+    try let count=json(blank_settings,blank_text,blank_cursor,arena,cv[a],cl[a])
+    else { fail("Invalid provider preferences."); }
+    if count!=1 { fail("Invalid provider preferences."); }
+    let n=blank_settings[0].provider.length;
+    if n<=0 || n>48 { return 0; }
+    copybytes(source_key,0,blank_text,blank_settings[0].provider.start,n);
+    return blank_preset(n);
+  }
+
+  proc blank_offer(n) {
+    let id=blank_preset(n);
+    if id==0 || profile_available(n)==0 || preset_ok(n)==0 { return 0; }
+    return emit(id);
+  }
+
+  proc blank_providers() {
+    lock_store(0,1);
+    log_load();
+    check_log_tail();
+    profile_tables();
+    # Apply the same compatibility rules as a watched send.
+    watch_packet=1;
+    var r=0;
+    while r<profile_count {
+      let a=cell(profile_rows,2,r);
+      copybytes(source_key,0,arena,cv[a],cl[a]);
+      blank_offer(cl[a]);
+      r=r+1;
+    }
+    if profile_count==0 {
+      blank_offer(put(source_key,0,"Codex"));
+      blank_offer(put(source_key,0,"Claude"));
+      blank_offer(put(source_key,0,"OpenCode"));
+    }
+    let n=put(source_key,0,"Grok");
+    if profile_named(n)<0 { blank_offer(n); }
+    # A disabled, unsupported or unmapped preference cannot authorize
+    # delivery. The next compatible profile retains configuration order.
+    let preferred=blank_preference();
+    let index=findbyte(out,0,out_n,preferred);
+    if index<out_n {
+      var at=index;
+      while at>0 { out[at]=out[at-1]; at=at-1; }
+      out[0]=preferred;
+    }
+    while out_n<4 { emit(0); }
+    return flush();
+  }

@@ -1,0 +1,216 @@
+  # Private blank drafts never use a delivery route. The selection's
+  # scope column binds workspace, project, parent, window and physical
+  # slot even if a copy is moved to another valid private filename.
+  proc blank_scope(window_) {
+    blank_workspace=send_workspace;
+    let start=arena_used;
+    let at=put(arena,start,"desktop-blank-v1");
+    copybytes(arena,at,arena,send_workspace,32);
+    store64(arena,at+32,u64(blank_project));
+    store64(arena,at+40,u64(blank_parent));
+    store32(arena,at+48,window_);
+    store32(arena,at+52,pick_blank);
+    arena_used=at+56;
+    blank_identity=send_digest(start,arena_used-start);
+    send_workspace=blank_identity;
+    return 0;
+  }
+
+  proc blank_local(window_,used) {
+    if used<68 || used>=len(pick_input) || load32(pick_input,0)>100 {
+      fail("files: invalid blank request");
+    }
+    if used>68 {
+      if load32(pick_input,0)!=0 { fail("files: unexpected path list"); }
+      pick_paths(used);
+    }
+    let base=arena_used;
+    arena_used=base+76;
+    pick_base=arena_used;
+    pick_old=local_read(pick_dest_n,1,16777216);
+    store32(arena,base,pick_old);
+    store32(arena,base+4,0);
+    copybytes(arena,base+8,pick_input,0,68);
+    return pick_apply(0,blank_project,window_,base,arena_used, -1);
+  }
+
+  # Check the exact creation receipt while holding the workspace lock.
+  # A pending receipt needs the complete matching frame in the log.
+  proc blank_claim(window_,thread,provider) {
+    let request=arena_used;
+    copybytes(arena,request,pick_input,0,104);
+    arena_used=arena_used+104;
+    send_hex(request+64,32);
+    if bitcast_i64(load64(arena,request+96))<1 { fail("files: invalid claim revision"); }
+    let at=put(path,dir_n,"/.blank-");
+    copybytes(path,at,arena,request+64,32);
+    if regular(at+32)==0 { fail("files: promotion receipt unavailable"); }
+    let fd=open(path,at+32);
+    let key=arena_used;
+    if read_up_to(fd,188)!=188 || cmpbytes(arena,key,want,0,put(want,0,"PBP1"))!=0 ||
+       cmpbytes(arena,key+4,arena,blank_workspace,32)!=0 || cmpbytes(arena,key+36,arena,request+64,32)!=0 ||
+       load32(arena,key+68)!=window_ || load64(arena,key+72)!=load64(arena,request+96) ||
+       load64(arena,key+80)!=u64(blank_project) || load64(arena,key+88)!=u64(0) ||
+       load64(arena,key+96)!=u64(blank_parent) || load32(arena,key+108)!=pick_blank ||
+       load64(arena,key+160)!=u64(thread) || i64(crc(key,184))!=load32(arena,key+184) {
+      fail("files: mismatched promotion receipt");
+    }
+    let width_=load32(arena,key+104);
+    if width_<1 || width_>48 || width_!=cl[provider] || cmpbytes(arena,key+112,arena,cv[provider],width_)!=0 {
+      fail("files: promoted provider changed");
+    }
+    let size=load32(arena,key+176);
+    let offset=bitcast_i64(load64(arena,key+168));
+    let frame=arena_used;
+    if offset<4 || size>16777228 || read_up_to(fd,size+1)!=size || i64(crc(frame,size))!=load32(arena,key+180) {
+      fail("files: invalid promotion frame");
+    }
+    close(fd);
+    if size>0 && (size<13 || load32(arena,frame)!=size-12 || offset>log_valid || size>log_valid-offset ||
+       cmpbytes(arena,frame,arena,log_start+offset,size)!=0) { fail("files: unconfirmed promotion"); }
+    arena_used=request;
+    return 0;
+  }
+
+  proc blank_target(t,window_,thread,pane_) {
+    let r=lookup(t,thread);
+    if thread<1 || pane_<1 || pane_>pick_blank || r<0 || integer_at(t,1,r)!=blank_project ||
+       cl[cell(t,6,r)]>=0 || matches(cell(t,5,r),put(want,0,"idle"))==0 { fail("files: invalid promoted thread"); }
+    let parent=cell(t,2,r);
+    if (blank_parent==0 && cl[parent]>=0) || (blank_parent>0 && integer_at(t,2,r)!=blank_parent) {
+      fail("files: promoted parent changed");
+    }
+    blank_claim(window_,thread,cell(t,4,r));
+    if window_==1 {
+      let panes=panes_table();
+      check_panes(panes,t);
+      let row=lookup(panes,pick_blank-1);
+      if row<0 || row>=pane_ || integer_at(panes,1,row)!=thread { fail("files: promoted pane changed"); }
+    }
+    let m=write_messages();
+    var i=0;
+    while i<tab_rows[m] {
+      if integer_at(m,1,i)==thread { fail("files: promoted thread already used"); }
+      i=i+1;
+    }
+    if pick_binding(thread,m,cell(t,4,r))!= -1 { fail("files: promoted retry binding changed"); }
+    return 0;
+  }
+
+  proc blank_rebind(thread,window_) {
+    var i=0;
+    while i<arch_count {
+      pick_set(1,i,thread,0);
+      pick_set(7,i,send_workspace,32);
+      i=i+1;
+    }
+    return pick_scope(thread,blank_project,window_);
+  }
+
+  proc blank_expect() {
+    if arch_count==0 || cmpbytes(arch_hash,0,pick_input,0,64)!=0 || pick_published()!=0 {
+      fail("files: blank selection changed or used");
+    }
+    return 0;
+  }
+
+  # An interrupted retire can leave only the destination. Invert the
+  # scope change and require the exact digest pinned before promotion.
+  proc blank_replay(thread,window_,retire) {
+    queue_load(thread,blank_project,window_);
+    send_workspace=blank_identity;
+    blank_rebind(0,window_);
+    blank_expect();
+    send_workspace=blank_workspace;
+    blank_rebind(thread,window_);
+    if local_unchanged()==0 { fail("files: promoted selection changed"); }
+    try sync(pick_dir_fd) else { fail("files: selection sync failed"); }
+    if retire==1 { return 0; }
+    return pick_reply(0);
+  }
+
+  proc blank_transfer(thread,window_,retire) {
+    var i=0;
+    while i<64 && pick_input[i]==0 { i=i+1; }
+    pick_base=arena_used;
+    pick_old=local_read(pick_dest_n,1,16777216);
+    if i==64 {
+      if pick_old!=0 { fail("files: unexpected blank selection"); }
+      send_workspace=blank_workspace;
+      local_name(thread,window_,0);
+      if local_current()==0 { fail("files: occupied promoted selection"); }
+      if retire==1 { return 0; }
+      return pick_reply(0);
+    }
+    if pick_old==0 {
+      send_workspace=blank_workspace;
+      local_name(thread,window_,0);
+      return blank_replay(thread,window_,retire);
+    }
+    let blank_start=pick_base;
+    let blank_size=pick_old;
+    i=0;
+    while i<12 { queue_stamp[i]=pick_original[i]; i=i+1; }
+    arch_table=pick_table(pick_base,pick_old);
+    pick_scope(0,blank_project,window_);
+    blank_expect();
+    send_workspace=blank_workspace;
+    blank_rebind(thread,window_);
+    let start=encode_table(arch_table);
+    let n=arena_used-start;
+    if n>16777216 || local_unchanged()==0 { fail("files: stale blank selection"); }
+    local_name(thread,window_,0);
+    pick_base=arena_used;
+    pick_old=local_read(pick_dest_n,1,16777216);
+    if pick_old==0 && retire==0 {
+      local_replace(start,n);
+      local_name(thread,window_,0);
+      pick_old=local_read(pick_dest_n,1,16777216);
+    }
+    if pick_old!=n || cmpbytes(arena,start,arena,pick_base,n)!=0 || local_unchanged()==0 {
+      fail("files: promoted destination missing or occupied");
+    }
+    try sync(pick_dir_fd) else { fail("files: selection sync failed"); }
+    local_name(0,window_,0);
+    pick_base=blank_start;
+    pick_old=blank_size;
+    i=0;
+    while i<12 { pick_original[i]=queue_stamp[i]; i=i+1; }
+    if retire==1 { return local_replace(0,0); }
+    if local_unchanged()==0 { fail("files: blank changed after copy"); }
+    return pick_reply(0);
+  }
+
+  proc blank_files(op) {
+    blank_parent=number_arg(3);
+    blank_project=number_arg(4);
+    let window_=number_arg(5);
+    pick_blank=number_arg(8);
+    pick_desktop=1;
+    if blank_parent<0 || blank_project<1 || window_<1 || window_>16 || pick_blank<1 || pick_blank>4 {
+      fail("files: invalid blank scope");
+    }
+    let start=arena_used;
+    let n=read_up_to(0,len(pick_input));
+    if n>=len(pick_input) || (op==0 && n!=0) { fail("files: invalid blank packet"); }
+    copybytes(pick_input,0,arena,start,n);
+    arena_used=start;
+    if op==0 { read_lock(); } else { exclusive(); }
+    log_load(); send_identity();
+    if arg(6,want)!=32 || cmpbytes(want,0,arena,send_workspace,32)!=0 { fail("files: changed workspace"); }
+    let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
+    if lookup(projects,blank_project)<0 { fail("files: missing blank project"); }
+    let t=write_threads();
+    if blank_parent>0 {
+      let r=lookup(t,blank_parent);
+      if r<0 || integer_at(t,1,r)!=blank_project { fail("files: missing blank parent"); }
+    }
+    if op==0 { return history_path(blank_parent,blank_project); }
+    blank_scope(window_);
+    local_directory(0,window_);
+    if op==1 { return blank_local(window_,n); }
+    if n!=104 { fail("files: invalid promotion request"); }
+    let thread=number_arg(9);
+    blank_target(t,window_,thread,number_arg(10));
+    return blank_transfer(thread,window_,op-2);
+  }

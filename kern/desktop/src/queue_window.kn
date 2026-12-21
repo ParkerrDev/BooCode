@@ -1,0 +1,174 @@
+  # The queue view holds excerpts and a version. Only an explicit edit
+  # or withdrawal fetches the full text of one row.
+  # Reloading the scene may move a thread away from its old display row.
+  proc dq_project(r_) {
+    let n_=dq_size[r_];
+    if n_==0 { return 1; }
+    let at_=r_*5120;
+    if r_>=tb_rows[st_panes] || bitcast_i64(load64(dq_panels,at_+18))!=pane_thread(r_) { return 0; }
+    let count_=dq_panels[at_+2];
+    var state_=5;
+    if ds_phase[r_]==5 { state_=9; }
+    if ds_phase[r_]==2 { state_=3; }
+    if ds_phase[r_]==3 { state_=4; }
+    if state_==5 && count_>0 && dq_panels[at_+3]==0 { state_=10; }
+    store32(packet,0,108); store32(packet,4,r_+1);
+    store32(packet,8,state_); store32(packet,12,count_);
+    store32(follow_input,0,dq_index[r_]); store32(follow_input,4,0);
+    copybytes(follow_input,8,dq_panels,at_+18,n_);
+    if follow_project(n_+8)==255 { return 0; }
+    dq_index[r_]=greater(0,follow_position[r_]-1);
+    return 1;
+  }
+
+  # Slot zero holds the composer. Slot one carries page history across a
+  # scene reload while a reply is finishing in any pane.
+  proc dq_freeze(r_,slot_) {
+    copybytes(chip_queue,slot_*66564,chip_steps,r_*66564,(edit_count[r_]+1)*516);
+    dq_steps[slot_]=edit_count[r_]; dq_cursor[slot_]=edit_cursor[r_];
+    let at_=slot_*129;
+    var i_=0;
+    while i_<=dq_steps[slot_] {
+      dq_offsets[at_+i_]=change_at[r_*129+i_];
+      i_=i_+1;
+    }
+    let start_=dq_offsets[at_];
+    copybytes(dq_changes,slot_*1052160,changes,start_,dq_offsets[at_+dq_steps[slot_]]-start_);
+    return 0;
+  }
+
+  proc dq_thaw(r_,slot_) {
+    copybytes(chip_steps,r_*66564,chip_queue,slot_*66564,(dq_steps[slot_]+1)*516);
+    let at_=slot_*129;
+    var i_=0;
+    while i_<=dq_steps[slot_] {
+      change_at[r_*129+i_]=dq_offsets[at_+i_];
+      i_=i_+1;
+    }
+    let start_=dq_offsets[at_];
+    copybytes(changes,start_,dq_changes,slot_*1052160,dq_offsets[at_+dq_steps[slot_]]-start_);
+    edit_count[r_]=dq_steps[slot_]; edit_cursor[r_]=dq_cursor[slot_];
+    let cell_=draft_cell(r_);
+    copybytes(edit_shadow,r_*(len(edit_shadow)/4),ar,ca[cell_],cb[cell_]);
+    edit_length[r_]=cb[cell_];
+    return 0;
+  }
+
+  # The same Rune text field serves the page and the composer. Swap the
+  # document only after an acknowledged begin, retaining directed selection
+  # and the original undo and redo entries until the page is dismissed.
+  proc dq_open_page(r_,n_) {
+    let cell_=draft_cell(r_);
+    dq_owner=pane_thread(r_);
+    dq_bytes=cb[cell_]; dq_anchor=anchors[r_]; dq_caret=carets[r_];
+    copybytes(dq_original,0,ar,ca[cell_],dq_bytes);
+    dq_freeze(r_,0);
+    dq_edit[r_]=dq_index[r_]+1;
+    dq_version[r_]=follow_version[r_];
+    dq_modal=r_+1;
+    ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=pane_number(r_);
+    install_draft(r_,0,n_,n_,n_);
+    compact_drafts(live_base);
+    wl_clip_clear(); kb_repeat_at=0;
+    refresh(); psave_changed();
+    return 1;
+  }
+
+  proc dq_show_original(r_) {
+    copybytes(out,0,dq_original,0,dq_bytes);
+    install_draft(r_,0,dq_bytes,dq_anchor,dq_caret);
+    compact_drafts(live_base);
+    return 0;
+  }
+
+  proc dq_close_page(r_) {
+    if dq_modal!=r_+1 { return 0; }
+    dq_modal=0; dq_edit[r_]=0; dq_error[r_]=0;
+    wl_clip_clear(); kb_repeat_at=0;
+    if r_>=tb_rows[st_panes] || pane_thread(r_)!=dq_owner { return 0; }
+    dq_show_original(r_);
+    dq_thaw(r_,0);
+    refresh(); psave_changed();
+    return 0;
+  }
+
+  # While the store is rebuilding the scene, match only the actual draft.
+  # The replacement text never participates in workspace recovery.
+  proc cc_open(r_,i_) {
+    if ds_pid!=0 || af_pid!=0 || dq_modal!=0 || dh_owner[r_]!=0 || dq_wait[r_]!=0 {
+      cq_stage=7; return 1;
+    }
+    let c_=draft_cell(r_);
+    cc_index=r_*128+8*i_;
+    cc_first=cc_start(r_,cc_index);
+    cc_prior=cq_links[cc_index+5]+cq_links[cc_index+6]-1-cc_first;
+    let n_=greater(0,cc_prior-1);
+    cc_size=cb[c_];
+    if cc_size>131072 || fits_edit(r_,n_)==0 { cq_stage=3; return 1; }
+    cc_anchor=anchors[r_]; cc_caret=carets[r_];
+    copybytes(cc_backup,0,ar,ca[c_],cc_size);
+    copybytes(out,0,cc_backup,cc_first,n_);
+    cc_edit=1; cc_notice=0;
+    if dq_open_page(r_,n_)!=1 { cc_edit=0; return 1; }
+    dq_edit[r_]=0;
+    return 1;
+  }
+
+  proc cc_done() {
+    let r_=dq_modal-1;
+    cc_snapshot();
+    cc_edit=0;
+    dq_modal=0; dq_edit[r_]=0;
+    wl_clip_clear(); kb_repeat_at=0;
+    copybytes(out,0,cc_backup,0,cc_size);
+    install_draft(r_,0,cc_size,cc_anchor,cc_caret);
+    compact_drafts(live_base); dq_thaw(r_,0);
+    let span_=dq_bytes-cc_size+cc_prior;
+    if span_!=cc_prior || cmpbytes(cc_backup,cc_first,dq_original,cc_first,span_)!=0 {
+      let at_=base_ap+dq_bytes;
+      copybytes(ar,at_,dq_original,cc_first,span_);
+      anchors[r_]=cc_first; carets[r_]=cc_first+cc_prior;
+      replace_range(r_,11,at_,span_,0);
+      anchors[r_]=dq_anchor; carets[r_]=dq_caret;
+      if edit_cursor[r_]>0 {
+        let offset_=change_at[r_*129+edit_cursor[r_]-1];
+        store32(changes,offset_+16,cc_anchor); store32(changes,offset_+20,cc_caret);
+        store32(changes,offset_+24,dq_caret);
+      }
+      compact_drafts(live_base);
+    }
+    refresh(); psave_changed();
+    return 1;
+  }
+
+  proc dq_suspend() {
+    let r_=dq_modal-1;
+    let cell_=draft_cell(r_);
+    dq_freeze(r_,1);
+    dq_length=cb[cell_]; dq_start=anchors[r_]; dq_end=carets[r_];
+    copybytes(dq_pending,0,ar,ca[cell_],dq_length);
+    dq_modal=0;
+    return dq_show_original(r_);
+  }
+
+  proc dq_reopen(r_) {
+    if r_>=tb_rows[st_panes] || pane_thread(r_)!=dq_owner || fits_edit(r_,dq_length)==0 {
+      dq_edit[r_]=0; dq_error[r_]=1; refresh(); return 0;
+    }
+    dq_modal=r_+1;
+    copybytes(out,0,dq_pending,0,dq_length);
+    install_draft(r_,0,dq_length,dq_start,dq_end);
+    compact_drafts(live_base); dq_thaw(r_,1); refresh();
+    return 0;
+  }
+
+  proc dq_reset(r_) {
+    dq_close_page(r_);
+    var i_=0;
+    while i_<10 { dq_files[r_*10+i_]=0; i_=i_+1; }
+    dq_upload[r_]=0; dq_returning[r_]=0;
+    dq_edit[r_]=0; dq_size[r_]=0; dq_index[r_]=0; dq_follow[r_]=0; dq_wait[r_]=0;
+    outbox_count[r_]=0; outbox_state[r_]=0;
+    follow_position[r_]=0; follow_painted[r_]=0;
+    return 0;
+  }

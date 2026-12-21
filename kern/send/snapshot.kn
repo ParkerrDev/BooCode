@@ -115,22 +115,25 @@
     num(6,r,identity[i]);
     num(7,r,kind);
     num(8,r,index);
-    # Only a bound terminal follow-up extends its route cell. Keep bare
-    # routes byte compatible. Older readers refuse the longer field.
-    if bound==1 && attachment_n[src]>0 {
-      let at=arena_used;
-      copybytes(arena,at,digests,destination[src]*64,64);
-      copybytes(arena,at+64,attachment_id,src*64,64);
+    # A review-only file row has no route or predecessor.
+    if (bound==1 || (panel_mode==1 && terminal==0 && kind!=0)) && attachment_n[src]>0 {
+      var at=arena_used;
+      if bound==1 && destination[src]!=0 {
+        copybytes(arena,at,digests,destination[src]*64,64);
+        at=at+64;
+      }
+      copybytes(arena,at,attachment_id,src*64,64);
       let files_n=attachment_n[src];
-      arena[at+128]=48+files_n/100;
-      arena[at+129]=48+(files_n/10)%10;
-      arena[at+130]=48+files_n%10;
-      string_cell(9,r,131);
+      arena[at+64]=48+files_n/100;
+      arena[at+65]=48+(files_n/10)%10;
+      arena[at+66]=48+files_n%10;
+      string_cell(9,r,at+67-arena_used);
     } else { identity_cell(9,r,destination[src]*bound); }
     identity_cell(10,r,previous[src]*bound);
     var n=0;
     var follow=0;
     var waiting=0;
+    if kind==2 && held_owner[i]!=0 { waiting=2; }
     if kind==2 {
       n=32;
       follow=following[i];
@@ -154,7 +157,9 @@
       if following[i]==1 || length[b]!=0 { head=1; }
       else { draft=b+1; }
     }
-    save_row(s,i,1,0,draft,0);
+    var marker=0;
+    if phase[i]<4 { marker=held_owner[i]; }
+    save_row(s,i,1,marker,draft,0);
     if phase[i]==4 { save_row(s,i,2,token[i],b+1,1); }
     if head==1 { save_row(s,i,3,1,b+1,following[i]); }
     var j=0;
@@ -231,12 +236,35 @@
     if n>262145 { fail("send: draft too large"); }
     copybytes(body,offset(dst),arena,value(14,r),n);
     length[dst]=n;
-    if kind!=1 && (classify(dst)==0 || classify(dst)==2) { fail("send: invalid queued text"); }
     var route_n=cell_n(9,r);
+    if route_n==67 {
+      if panel_mode!=1 || terminal!=0 || value(0,r)!=2 || kind==2 ||
+          (kind==1 && held_owner[dst/12+1]==0) || cell_n(10,r)!=0 ||
+          valid_hex(value(9,r),64)==0 { fail("send: invalid review files"); }
+      let at_=value(9,r);
+      var total_=0;
+      var j_=0;
+      while j_<3 {
+        let c_=arena[at_+64+j_];
+        if c_<48 || c_>57 { fail("send: invalid file count"); }
+        total_=total_*10+c_-48; j_=j_+1;
+      }
+      if total_<1 || total_>100 { fail("send: invalid file count"); }
+      j_=0;
+      while j_<dst {
+        if attachment_n[j_]>0 && cmpbytes(attachment_id,j_*64,arena,at_,64)==0 { fail("send: repeated file owner"); }
+        j_=j_+1;
+      }
+      attachment_n[dst]=total_;
+      copybytes(attachment_id,dst*64,arena,at_,64);
+      route_n=0;
+    }
     if route_n==131 {
       let at=value(9,r)+64;
-      if terminal!=1 || bound_mode!=1 || value(0,r)!=2 || kind==1 ||
-         (kind==2 && value(12,r)!=1) || valid_hex(at,64)==0 {
+      let managed_=terminal==0 && kind==2 && value(13,r)==2 && value(12,r)==0;
+      if (terminal==0 && (panel_mode!=1 || (!managed_ && (cell_n(10,r)!=64 || value(13,r)!=0)))) ||
+         bound_mode!=1 || value(0,r)!=2 || kind==1 ||
+         (kind==2 && value(12,r)!=1 && !managed_) || valid_hex(at,64)==0 {
         fail("send: invalid attachment binding");
       }
       var total_=0;
@@ -258,6 +286,11 @@
       copybytes(attachment_id,dst*64,arena,at,64);
       route_n=64;
     }
+    if kind!=1 {
+      let kind_=classify(dst);
+      if (kind_==0 && file_default(dst)==0) || kind_==2 ||
+         (kind_==3 && terminal==0 && attachment_n[dst]>0) { fail("send: invalid queued text"); }
+    }
     let dest=intern(value(9,r),route_n);
     let pred=intern(value(10,r),cell_n(10,r));
     if dest<0 || pred<0 || (dest==0 && pred!=0) || (kind==1 && dest!=0) || (kind==2 && dest==0) {
@@ -274,7 +307,7 @@
     if value(0,r)!=1+bound_mode { fail("send: wrong release protocol"); }
     let t=value(8,r);
     if t<=0 || t>serial || count[s]!=0 || phase[s]!=0 || cell_n(11,r)!=32 ||
-       valid_hex(value(11,r),32)==0 || value(12,r)<0 || value(12,r)>1 || value(13,r)!=0 {
+       valid_hex(value(11,r),32)==0 || value(12,r)<0 || value(12,r)>1 || held_owner[s]!=0 || (value(13,r)!=0 && (value(13,r)!=2 || panel_mode!=1 || terminal!=0 || value(12,r)!=0)) {
       fail("send: invalid release");
     }
     var j=1;
@@ -285,6 +318,7 @@
       j=j+1;
     }
     token[s]=t;
+    if value(13,r)==2 { held_owner[s]=t; }
     phase[s]=4;
     unresolved[s]=1;
     following[s]=value(12,r);
@@ -311,7 +345,7 @@
     while r<tab_rows[0] {
       let s=value(5,r);
       let id=value(6,r);
-      if s<=last || s>4 || id<1 || value(7,r)!=1 || value(8,r)!=0 ||
+      if s<=last || s>4 || id<1 || value(7,r)!=1 || value(8,r)<0 || value(8,r)>serial || (value(8,r)>0 && (panel_mode!=1 || terminal!=0)) ||
          cell_n(11,r)!=0 || value(12,r)!=0 || value(13,r)!=0 { fail("send: invalid pane"); }
       var j=1;
       while j<s {
@@ -321,15 +355,19 @@
       last=s;
       identity[s]=id;
       let b=(s-1)*12;
+      held_owner[s]=value(8,r);
+      retry[s]=held_owner[s];
       load_text(r,b,1);
+      if held_owner[s]>0 && classify(b)!=1 && file_default(b)==0 { fail("send: invalid held editor"); }
       r=r+1;
       var unbound=0;
       while r<tab_rows[0] && value(5,r)==s {
         if value(6,r)!=id { fail("send: mixed thread"); }
         load_entry(r,s,b);
-        if value(7,r)==3 && cell_n(9,r)==0 { unbound=1; }
+        if value(7,r)==3 && (cell_n(9,r)==0 || cell_n(9,r)==67) { unbound=1; }
         r=r+1;
       }
+      if held_owner[s]!=0 && count[s]>8 { fail("send: no recovery slot"); }
       if terminal==0 && count[s]>8 && unbound==0 { fail("send: no recovery item"); }
     }
     var i=1;

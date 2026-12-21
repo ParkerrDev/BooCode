@@ -1,0 +1,111 @@
+  # P3V1 carries validated P3D4 operands and the node's role, kind and
+  # palette ink. Keep twice the source precision for half-width insets.
+  proc vector_record(at_,mode_,rgba_,a_,b_,c_,d_,e_,f_) {
+    store32(svg_color,at_,mode_);
+    store32(svg_color,at_+4,rgba_);
+    store64(svg_color,at_+8,to_bits(f64(a_)/f64(256)));
+    store64(svg_color,at_+16,to_bits(f64(b_)/f64(256)));
+    store64(svg_color,at_+24,to_bits(f64(c_)/f64(256)));
+    store64(svg_color,at_+32,to_bits(f64(d_)/f64(256)));
+    store64(svg_color,at_+40,to_bits(f64(e_)/f64(256)));
+    store64(svg_color,at_+48,to_bits(f64(f_)/f64(256)));
+    return 0;
+  }
+
+  # Mode 1 carries a rectangle. Modes 2 and 3 carry the arc centers
+  # of a rounded box or a row rounded only along its lower edge.
+  proc vector_box(out_,rgba_,x_,y_,w_,h_,radius_,line_,bottom_) {
+    var r_=radius_;
+    if r_>w_/2 { r_=w_/2; }
+    if bottom_==1 {
+      if r_>h_ { r_=h_; }
+      if r_>0 { return vector_record(out_,3,rgba_,x_,y_,x_+w_,y_+h_-r_,r_,0); }
+    }
+    if r_>h_/2 { r_=h_/2; }
+    if r_==0 { return vector_record(out_,1,rgba_,x_,y_,w_,h_,0,line_); }
+    return vector_record(out_,2,rgba_,x_+r_,y_+r_,x_+w_-r_,y_+h_-r_,r_,line_);
+  }
+
+  proc vector_task(out_,kind_,rgba_,x_,y_,w_,h_,style_) {
+    let shape_=style_/256%4;
+    if shape_==3 {
+      if w_!=h_ || style_/1024!=0 { fail("invalid check mask"); }
+      return vector_record(out_,5,rgba_,x_,y_,w_,h_,0,0);
+    }
+    var radius_=style_/1024*2;
+    var line_=0;
+    var pad_=0;
+    if shape_==1 { line_=256; }
+    if shape_==2 {
+      let frame_=kind_==24 || kind_==37;
+      line_=384;
+      if frame_ { line_=128; }
+      pad_=line_/2;
+      if pad_>w_/2 { pad_=w_/2; }
+      if pad_>h_/2 { pad_=h_/2; }
+      if frame_ {
+        radius_=radius_-pad_;
+        if radius_<0 { radius_=0; }
+      }
+    }
+    return vector_box(out_,rgba_,x_+pad_,y_+pad_,w_-2*pad_,h_-2*pad_,radius_,line_,0);
+  }
+
+  # Clip operands are layout coordinates in 64ths. Header bit 10
+  # distinguishes a rounded bottom from a square join to the body.
+  proc vector_clip(out_,role_,kind_,x_,y_,w_,h_,e_) {
+    if e_<0 || w_<0 || h_<0 { fail("invalid clip geometry"); }
+    var radius_=e_*256;
+    if role_==7 { radius_=e_*4; }
+    if kind_==25 {
+      if e_>2047 || e_%1024>704 { fail("invalid header corners"); }
+      radius_=e_%1024*2;
+      if radius_>w_/2 { radius_=w_/2; }
+      if radius_>h_/2 { radius_=h_/2; }
+      if radius_>0 && e_<1024 {
+        return vector_record(out_,6,0,x_+radius_,y_+radius_,x_+w_-radius_,y_+h_-radius_,radius_,0);
+      }
+    }
+    return vector_box(out_,0,x_,y_,w_,h_,radius_,0,0);
+  }
+
+  proc vector_shape(at_,out_) {
+    let verb_=svg_ops[at_];
+    let role_=svg_ops[at_+1];
+    let kind_=svg_ops[at_+2];
+    let ink_=svg_ops[at_+3];
+    let x_=art_signed(at_+4)*2;
+    let y_=art_signed(at_+8)*2;
+    let w_=art_signed(at_+12)*2;
+    let h_=art_signed(at_+16)*2;
+    let e_=art_signed(at_+20);
+    let f_=art_signed(at_+24);
+    let color_=load32(svg_ops,at_+28);
+    if color_>16777215 || ink_>=27 { fail("invalid vector palette"); }
+    if verb_==1 { return vector_clip(out_,role_,kind_,x_*2,y_*2,w_*2,h_*2,e_); }
+    if verb_==4 { return vector_record(out_,4,color_*256+255,x_,y_,w_,h_,e_*2,f_*2); }
+    if w_<0 || h_<0 || e_<0 || f_<0 { fail("invalid vector bounds"); }
+    if verb_==3 {
+      if f_>1 { fail("invalid box stroke"); }
+      var r_=e_*256;
+      if role_==7 { r_=e_*4; }
+      return vector_box(out_,color_*256+255,x_,y_,w_,h_,r_,f_*256,0);
+    }
+    if e_>16777215 || w_==0 || h_==0 { fail("invalid shape"); }
+    if verb_==11 {
+      var rgb_=e_;
+      if ink_>0 { rgb_=color_; }
+      return vector_task(out_,kind_,rgb_*256+f_%256,x_,y_,w_,h_,f_);
+    }
+    if ink_!=0 { fail("unexpected vector ink"); }
+    if verb_==10 {
+      return vector_box(out_,e_*256+f_%256,x_,y_,w_,h_,f_/256*2,0,1);
+    }
+    if f_>255 { fail("invalid vector alpha"); }
+    if verb_==9 { return vector_box(out_,e_*256+f_,x_,y_,w_,h_,0,0,0); }
+    if verb_==23 {
+      if f_==0 { return vector_record(out_,0,0,0,0,0,0,0,0); }
+      return vector_box(out_,e_*256+f_,x_,y_,w_,h_,h_/2,0,0);
+    }
+    fail("unknown vector verb");
+  }

@@ -1,0 +1,91 @@
+  # A preview is optional. Its pipe carries no acceptance or completion
+  # records. A broken preview must leave the watcher's stdout intact.
+  proc end_stream(p) {
+    if readers[p]>0 { discard(readers[p]); }
+    readers[p]=0;
+    return 0;
+  }
+
+  proc open_stream(fd) {
+    readers[pane]=fd;
+    stream_thread[pane]=thread;
+    stream_key[pane]=key;
+    accepted[pane]=0; bound[pane]=0; partial[pane]=0;
+    offsets[pane]=0; frames[pane]=0; events[pane]=0;
+    tool_bytes[pane]=0; position[pane]=0;
+    return 0;
+  }
+
+  proc stream_frame(at,n,kind) {
+    if kind==2 {
+      events[pane]=events[pane]+1;
+      tool_bytes[pane]=tool_bytes[pane]+n+8;
+      if tool_bytes[pane]>524288 { return 0; }
+    } else {
+      let start=at+8;
+      if utf8(incoming,start,n)!=start+n || findbyte(incoming,start,n,0)!=start+n { return -1; }
+      offsets[pane]=offsets[pane]+n;
+      frames[pane]=frames[pane]+1;
+    }
+    return n+8;
+  }
+
+  # One 16 KiB read plus up to 4095 bytes from the previous poll.
+  # Publish a batch only after validating all of its complete frames.
+  proc stream_decode(total) {
+    var at=0;
+    if bound[pane]==0 {
+      if total>=36 {
+        if !is(incoming,4,"P3P2") || cmpbytes(incoming,4,proofs,pane*96+64,32)!=0 { return -1; }
+        at=36; bound[pane]=1;
+      }
+    }
+    var end=100;
+    var more=bound[pane];
+    while more==1 && total-at>=8 {
+      let n=load32(incoming,at+4);
+      let kind=preview_extent(1,load32(incoming,at),n,offsets[pane],frames[pane],events[pane]);
+      if kind==0 { return -1; }
+      if total-at<n+8 { more=0; }
+      else {
+        let span=stream_frame(at,n,kind);
+        if span<0 || span>len(batch)-end { return -1; }
+        copybytes(batch,end,incoming,at,span);
+        end=end+span; at=at+n+8;
+      }
+    }
+    if total-at>4095 { return -1; }
+    partial[pane]=total-at;
+    copybytes(fragments,pane*4096,incoming,at,total-at);
+    if end==100 { return 0; }
+    store32(batch,96,position[pane]);
+    position[pane]=position[pane]+end-100;
+    return end;
+  }
+
+  proc stream_poll() {
+    ready_fds[0]=readers[pane];
+    try let mask=waitfds(ready_fds,1,0,0) else { return -1; }
+    if mask==0 { return 0; }
+    let held=partial[pane];
+    copybytes(incoming,0,fragments,pane*4096,held);
+    try let got=read(readers[pane],incoming,held,16384) else { return -1; }
+    if got==0 { return -1; }
+    return stream_decode(held+got);
+  }
+
+  proc stream_reply() {
+    if (readers[pane]<=0 && review==0) || accepted[pane]==0 { return 0; }
+    let base=pane*16;
+    if watchers[pane]>0 && thread==stream_thread[pane] && state[base+2]==stream_key[pane] &&
+       state[base+3]==5 && state[base+10]==0 {
+      copybytes(batch,0,proofs,pane*96,96);
+      if is(result,result_n,"active") { return 96; }
+      if readers[pane]<=0 || !is(result,result_n,"waiting") { return 0; }
+      let n=stream_poll();
+      if n>=0 { return n; }
+    }
+    end_stream(pane);
+    batch[0]=33;
+    return 1;
+  }

@@ -50,7 +50,7 @@ def check(root):
         small = source.handover()
     compare(scene, state, saved)
     compare(scene, small, saved)
-    for at, value in ((0, 0), (4, 5), (8, 4), (16, len(saved)), (20, 2049)):
+    for at, value in ((0, 0), (4, 5), (8, 4), (8, 96*256), (16, len(saved)), (20, 2049)):
         bad = bytearray(saved)
         pack_into("<I", bad, at, value)
         refusal(scene, state, bytes(bad))

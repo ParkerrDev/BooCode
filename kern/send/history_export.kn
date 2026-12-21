@@ -1,0 +1,97 @@
+  # Walk one component at a time without following directory symlinks.
+  # Keep the parent open across temporary creation and publication.
+  proc history_parent(n) {
+    if n<2 || n>4095 || pick_input[0]!=47 || utf8(pick_input,0,n)!=n ||
+       findbyte(pick_input,0,n,0)!=n { fail("files: invalid save path"); }
+    try let root=dir(pick_input,1,0) else { fail("files: missing root"); }
+    var folder=root;
+    var at=1;
+    var stop=findbyte(pick_input,at,n-at,47);
+    while stop<n {
+      try let child=childdir(folder,pick_input,at,stop-at) else { fail("files: unsafe save directory"); }
+      close(folder);
+      folder=child;
+      at=stop+1;
+      stop=findbyte(pick_input,at,n-at,47);
+    }
+    if n-at<1 || n-at>255 || (pick_input[at]==46 &&
+       (n-at==1 || (n-at==2 && pick_input[at+1]==46))) { fail("files: invalid save name"); }
+    let base=putnum(pick_dest,put(pick_dest,0,"/proc/self/fd/"),folder);
+    pick_dest[base]=47;
+    copybytes(pick_path,0,pick_dest,0,base+1);
+    pick_dir_n=base+1;
+    copybytes(pick_dest,pick_dir_n,pick_input,at,n-at);
+    pick_dest_n=pick_dir_n+n-at;
+    return folder;
+  }
+
+  # An archive export can exceed the draft limit. Stream the pinned
+  # dictionary entry and verify the same fingerprint as attachment_fetch.
+  proc history_copy(fd,a) {
+    if cv[a]>=0 { return local_stage(fd,cv[a],cl[a]); }
+    if blob_pin==0 { return 0; }
+    let handle=0-cv[a];
+    let source=blob_pin-1;
+    let off=bit(handle,4294967295);
+    try let pos_=seek(source,off,0) else { return 0; }
+    if pos_!=off { return 0; }
+    var h=14695981039346656037u;
+    var left_=cl[a];
+    while left_>0 {
+      var take=left_;
+      if take>len(blob_a) { take=len(blob_a); }
+      var got=0;
+      while got<take {
+        try let more=read(source,blob_a,got,take-got) else { return 0; }
+        if more==0 { return 0; }
+        got=got+more;
+      }
+      var j=0;
+      while j+8<=take {
+        h=wrap_mul(bxor(h,load64(blob_a,j)),1099511628211u);
+        j=j+8;
+      }
+      while j<take {
+        h=wrap_mul(bxor(h,u64(blob_a[j])),1099511628211u);
+        j=j+1;
+      }
+      try write(fd,blob_a,0,take) else { return 0; }
+      left_=left_-take;
+    }
+    if i64(shr(h,33))!=shr(handle,32) { return 0; }
+    try sync(fd) else { return 0; }
+    return 1;
+  }
+
+  # A replacement or added hard link invalidates our cleanup authority.
+  # The destination itself is never opened for writing or unlinked.
+  proc history_cleanup(fd,end) {
+    if local_same(end,fd)==0 { fail("files: staged copy changed"); }
+    try unlink(pick_path,end) else { fail("files: cannot clean up staged copy"); }
+    close(fd);
+    return 0;
+  }
+
+  proc history_export(content,n) {
+    let folder=history_parent(n);
+    if len(arena)-arena_used<32 || random_hex(arena_used)==0 { fail("files: no staging name"); }
+    let at=put(pick_path,pick_dir_n,".p3-copy-");
+    copybytes(pick_path,at,arena,arena_used,32);
+    let end=at+32;
+    try let fd=create(pick_path,end,2,384) else { fail("files: cannot stage copy"); }
+    let ok=history_copy(fd,content);
+    try fdmark(fd,pick_before) else { fail("files: cannot inspect staged copy"); }
+    if pick_before[1]!=1 || local_same(end,fd)==0 { fail("files: staged copy changed"); }
+    if ok==0 || pick_before[4]!=cl[content] {
+      history_cleanup(fd,end);
+      fail("files: archive changed or write failed");
+    }
+    try rename_new(pick_path,end,pick_dest,pick_dest_n) else {
+      history_cleanup(fd,end);
+      fail("files: choose a new destination for the copy");
+    }
+    close(fd);
+    try sync(folder) else { fail("files: saved copy but directory sync failed"); }
+    close(folder);
+    return 0;
+  }

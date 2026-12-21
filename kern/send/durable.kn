@@ -150,9 +150,134 @@
     return result;
   }
 
+  # Check only live owners. Removed rows leave scratch data in their slices.
+  proc desktop_owner() {
+    var s=1;
+    while s<=4 {
+      var r=(s-1)*12+1;
+      let last=r+count[s];
+      r=r-1;
+      while r<=last {
+        if attachment_n[r]>0 && cmpbytes(attachment_id,r*64,incoming,0,64)==0 { return 1; }
+        r=r+1;
+      }
+      s=s+1;
+    }
+    return 0;
+  }
+
+  # A released first send may have a live worker with no receipt yet.
+  # Do not admit new rows while resolving an interrupted release.
+  proc awaiting_first() {
+    if terminal==0 && panel_mode==1 && held_owner[p]!=0 && phase[p]==4 &&
+           following[p]==0 && issued[p]==1 && unresolved[p]==0 { return 1; }
+    return 0;
+  }
+
+  # The native editor owns its live draft. Attach the selection only
+  # to the newly admitted row, before publication of the checkpoint.
+  proc queue_panel(files_) {
+    let first=files_*65;
+    let n=size-first;
+    let early_=awaiting_first()==1 && files_==0;
+    if panel_mode!=1 || terminal!=0 || (phase[p]!=5 && !early_) || key!=token[p] ||
+       gate[p]!=0 || stopping[p]!=0 || n<0 || n>131072 || route<1 ||
+       route>digest_count || (after<1 && !early_) || after>digest_count || length[base]!=0 ||
+       utf8(incoming,first,n)!=size || findbyte(incoming,first,n,0)!=size {
+      return put(response,0,"invalid");
+    }
+    if files_==1 {
+      copybytes(arena,0,incoming,0,64);
+      if arg1!=0 || incoming[64]<1 || incoming[64]>100 || valid_hex(0,64)==0 {
+        return put(response,0,"invalid");
+      }
+      if desktop_owner()==1 { return put(response,0,"duplicate"); }
+    }
+    copybytes(body,offset(base),incoming,first,n);
+    length[base]=n;
+    var kind=classify(base);
+    if kind==0 && files_==1 { kind=1; }
+    if kind!=1 { length[base]=0; return put(response,0,"invalid"); }
+    let result=enqueue(kind);
+    length[base]=0;
+    if files_==1 && is(response,result,"queued") {
+      let dst=base+1+count[p];
+      attachment_n[dst]=incoming[64];
+      copybytes(attachment_id,dst*64,incoming,0,64);
+    }
+    return result;
+  }
+
+  # The worker first prepares the private draft and waits for its editor
+  # checkpoint. Release ownership only for that same paused selection.
+  proc withdraw_files() {
+    if terminal!=0 || panel_mode!=1 || size!=65 || gate[p]!=0 || running[p]!=0 ||
+       stopping[p]!=0 || (phase[p]!=0 && phase[p]!=5) { return put(response,0,"invalid"); }
+    if key!=version[p] || arg1>=count[p] { return put(response,0,"stale"); }
+    let r=base+2+arg1;
+    if attachment_n[r]==0 || incoming[64]!=attachment_n[r] ||
+       cmpbytes(attachment_id,r*64,incoming,0,64)!=0 { return put(response,0,"stale"); }
+    remove(arg1);
+    pause();
+    return put(response,0,"discarded");
+  }
+
+  proc first_start() {
+    if panel_mode!=1 || terminal!=0 || held_owner[p]!=0 || count[p]>=9 ||
+       phase[p]!=0 || key!=0 || arg1!=draft_version[p] || running[p]!=0 ||
+       gate[p]!=0 || route<1 || serial>=67108860 || (size!=0 && size!=65) {
+      return put(response,0,"blocked");
+    }
+    if size==65 {
+      copybytes(arena,0,incoming,0,64);
+      if valid_hex(0,64)==0 || desktop_owner()==1 || incoming[64]<1 || incoming[64]>100 {
+        return put(response,0,"invalid");
+      }
+      attachment_n[base]=incoming[64];
+      copybytes(attachment_id,base*64,incoming,0,64);
+    }
+    if classify(base)!=1 && file_default(base)==0 {
+      attachment_n[base]=0; return put(response,0,"invalid");
+    }
+    let result=start(0);
+    if phase[p]==1 { held_owner[p]=token[p]; }
+    else { attachment_n[base]=0; }
+    return result;
+  }
+
+  # Admit the editor text and its optional selected files together.
+  # A killed worker must never leave an ordinary draft between edit and start.
+  proc first_input(files_) {
+    let prefix_=files_*65;
+    let n_=size-prefix_;
+    let prior_=length[base];
+    if n_<0 || n_>131072 || panel_mode!=1 || terminal!=0 || held_owner[p]!=0 ||
+       attachment_n[base]!=0 || utf8(incoming,prefix_,n_)!=size ||
+       findbyte(incoming,prefix_,n_,0)!=size { return put(response,0,"invalid"); }
+    if prior_>0 && (prior_!=n_ || cmpbytes(body,offset(base),incoming,prefix_,n_)!=0) {
+      return put(response,0,"draft-conflict");
+    }
+    copybytes(body,offset(base),incoming,prefix_,n_);
+    length[base]=n_;
+    size=prefix_;
+    let answer_=first_start();
+    if held_owner[p]==0 { length[base]=prior_; }
+    return answer_;
+  }
+
   proc durable_event() {
     if now<clock_ms { return put(response,0,"clock"); }
     clock_ms=now;
+    if held_owner[p]!=0 && is(header,verb,"shelve") { return put(response,0,"busy"); }
+    let early_=awaiting_first()==1 && (is(header,verb,"queue-text") || is(header,verb,"begin") ||
+       is(header,verb,"amend") || is(header,verb,"earlier") || is(header,verb,"later") ||
+       is(header,verb,"pause") || is(header,verb,"resume"));
+    if held_owner[p]!=0 && phase[p]>0 && !early_ && !is(header,verb,"view") &&
+       !is(header,verb,"saved") && !is(header,verb,"cancel") && !is(header,verb,"failed") &&
+       !is(header,verb,"now") && !is(header,verb,"tick") && !is(header,verb,"release") &&
+       !is(header,verb,"settle-watch") && !is(header,verb,"settle-lost") {
+      return put(response,0,"busy");
+    }
     if is(header,verb,"open") { return event(); }
     if thread==0 || thread!=identity[p] { return put(response,0,"scope"); }
     if bound_mode==1 && is(header,verb,"interrupted") {
@@ -178,7 +303,34 @@
     if unresolved[p]==1 && !is(header,verb,"view") && !is(header,verb,"edit") {
       return put(response,0,"uncertain");
     }
-    if is(header,verb,"queue-files") { return queue_files(); }
+    if is(header,verb,"first-input") { return first_input(0); }
+    if is(header,verb,"first-files") { return first_input(1); }
+    if is(header,verb,"first") { return first_start(); }
+    if held_owner[p]!=0 && phase[p]==0 && !is(header,verb,"view") {
+      if size!=0 || arg1!=0 || key!=held_owner[p] { return put(response,0,"stale"); }
+      if is(header,verb,"first-park") {
+        copy_row(base+1,base);
+        put_back(0);
+        idle();
+      } else { if !is(header,verb,"first-retire") { return put(response,0,"stale"); } }
+      held_owner[p]=0;
+      clear_draft();
+      return put(response,0,"settled");
+    }
+    if is(header,verb,"queue-text") { return queue_panel(0); }
+    if is(header,verb,"withdraw-files") { return withdraw_files(); }
+    if is(header,verb,"park-hold") && panel_mode==1 && terminal==0 {
+      if following[p]!=1 || phase[p]<1 || phase[p]>3 || key!=token[p] || size!=0 {
+        return put(response,0,"stale");
+      }
+      put_back(1);
+      idle();
+      return put(response,0,"paused");
+    }
+    if is(header,verb,"queue-files") {
+      if terminal==0 { return queue_panel(1); }
+      return queue_files();
+    }
     if is(header,verb,"discard") {
       if key!=version[p] || arg1>=count[p] { return put(response,0,"stale"); }
       if size!=0 || gate[p]!=0 || attachment_n[base+2+arg1]!=0 { return put(response,0,"invalid"); }
@@ -281,7 +433,8 @@
   proc bind_target() {
     if route!=64 || (after!=0 && after!=64) || size<route+after { return 0; }
     let payload=size-route-after;
-    if payload>0 && !is(header,verb,"queue-files") { return 0; }
+    if payload>0 && !is(header,verb,"first-input") && !is(header,verb,"first-files") &&
+       !is(header,verb,"first") && !is(header,verb,"queue-files") && !is(header,verb,"queue-text") { return 0; }
     copybytes(arena,0,incoming,payload,route+after);
     let prior=digest_count;
     let dest=intern(0,route);
@@ -315,13 +468,18 @@
          is(header,verb,"open") || is(header,verb,"move") {
         fail("send: invalid refresh scope");
       }
-      if is(header,verb,"start") || is(header,verb,"release") ||
-         is(header,verb,"retry") || is(header,verb,"queue-files") {
+      if is(header,verb,"first-input") || is(header,verb,"first-files") ||
+         is(header,verb,"first") || is(header,verb,"start") || is(header,verb,"release") ||
+         is(header,verb,"retry") || is(header,verb,"queue-files") || is(header,verb,"queue-text") {
         if bind_target()==0 { return reply(put(response,0,"target"),1); }
       } else {
         if route!=0 || after!=0 { return reply(put(response,0,"invalid"),1); }
       }
       refresh=1;
+    }
+    if terminal==0 && refresh==0 && (is(header,verb,"first-input") || is(header,verb,"first-files") ||
+                                     is(header,verb,"queue-files") || is(header,verb,"withdraw-files")) {
+      return reply(put(response,0,"invalid"),0);
     }
     let prior=serial;
     let old_token=token[p];

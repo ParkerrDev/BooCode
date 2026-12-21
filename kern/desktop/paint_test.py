@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import cairo
 
-from host import Node, connect
+from host import TEXT, Node, connect
 from paint import Painter, Pango, PangoCairo, run
 
 
@@ -18,7 +18,7 @@ def rounded_labels():
             node = Node(-1, 2, "", rect, 0, 0, 0, 0, text)
             ctx.save()
             with patch.object(PangoCairo, "show_layout") as shown:
-                run(ctx, node, SimpleNamespace(active=1), 0, 0, 0, None)
+                run(ctx, node, SimpleNamespace(active=1), 0, 0, None, 0, 0, 0, 12288, 400, 0)
             ctx.restore()
             layout = shown.call_args.args[1]
             assert layout.is_ellipsized() == (gap == 2), (text, gap)
@@ -28,7 +28,7 @@ def rounded_labels():
     node = Node(-1, 2, "", (0, 0, 13.9375, 12.25), 0, 3, 1, 0, "OR")
     ctx.save()
     with patch.object(PangoCairo, "show_layout") as shown:
-        run(ctx, node, SimpleNamespace(active=1), 0, 0, 0, None)
+        run(ctx, node, SimpleNamespace(active=1), 0, 0, None, 0, 0, 4, 10035, 700, 0)
     ctx.restore()
     assert not shown.call_args.args[1].is_ellipsized()
     # This short imported prompt used to wrap below its one-line bubble.
@@ -36,12 +36,47 @@ def rounded_labels():
         node = Node(-1, 2, "", (0, 0, width, 22), 0, 1, 0, 1, "a #11.36")
         ctx.save()
         with patch.object(PangoCairo, "show_layout") as shown:
-            run(ctx, node, SimpleNamespace(active=1), 0, 0, 0, None)
+            run(ctx, node, SimpleNamespace(active=1), 0, 0, None, 0, 0, 2, 14336, 400, 0)
         ctx.restore()
         assert shown.call_args.args[1].get_line_count() == lines
 
 
 rounded_labels()
+
+
+def rich_text():
+    from io import BytesIO
+    from struct import pack
+
+    from host import rich_ranges
+
+    text = "雪 bold \u202f\u202fabc\u202f\u202f"
+    spans = ((4, 8, 7), (9, 15, 15), (15, 18, 8), (18, 24, 15))
+    raw = b"".join(pack("<IIB", *span) for span in spans)
+    assert rich_ranges(BytesIO(raw), text.encode(), 4) == spans
+    for data, count in ((raw[:-1], 4), (raw, 25), (raw, -1), (raw + raw, 8),
+                        (pack("<IIB", 1, 4, 7), 1), (pack("<IIB", 0, 2, 7), 1),
+                        (pack("<IIB", 0, 25, 8), 1), (pack("<IIB", 0, 3, 77), 1)):
+        try:
+            rich_ranges(BytesIO(data), text.encode(), count)
+        except ValueError:
+            continue
+        raise AssertionError((data, count))
+    node = Node(-1, 2, "", (0, 0, 240, 24), 0, -1, 0, 1, text, spans)
+    ctx = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 240, 24))
+    painter = SimpleNamespace(palette=(0, 0, 0x102030))
+    with patch.object(PangoCairo, "show_layout", wraps=PangoCairo.show_layout) as shown:
+        run(ctx, node, SimpleNamespace(code_size=12902), 0, 0xf1d22d, painter, 0, 0, 2, 14336, 400, 22)
+    layout = shown.call_args.args[1]
+    styles = layout.get_attributes().to_string().splitlines()
+    assert "4 8 weight 670" in styles and '15 18 family "Liberation Mono"' in styles
+    assert "15 18 foreground #f1f1d2d22d2d" in styles
+    assert "9 15 background #101020203030" in styles
+    assert "18 24 background #101020203030" in styles
+    assert layout.get_text() == text and layout.get_line_count() == 1
+
+
+rich_text()
 
 
 def editor_advances():
@@ -71,10 +106,30 @@ def editor_advances():
 
 editor_advances()
 
+def check_typography(window):
+    assert window.code_size == 12902
+    for i, verb, _, _, _, flags, pixels, weight, leading in window.commands:
+        if verb != TEXT:
+            continue
+        node = window.tree[i]
+        assert bool(flags & 1) == (node.face in (5, 6, 8))
+        assert bool(flags & 2) == bool(node.wrap)
+        assert bool(flags & 4) == (not node.wrap and node.face == 3 and len(node.text) <= 2)
+        assert bool(flags & 8) == (node.kind == 9)
+        heading = node.role == 2 and 11 <= node.kind <= 16
+        assert (weight == 600) == heading
+        assert bool(leading) == bool(node.role == 5 or heading or (node.spans and node.kind != 36) or node.links)
+        if node.face == 3:
+            assert (pixels, weight) == (10035, 700)
+        if node.face == -1 and not heading:
+            assert (pixels, weight) == (14336, 400)
+
+
 scenes = sorted(Path("reference").glob("*.boxes.kn"))
 for path in scenes:
     name = path.name.removesuffix(".boxes.kn")
     with connect(name) as window:
+        check_typography(window)
         _, _, w, h = window.tree[0].rect
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, int(w), int(h))
         Painter(name).draw(cairo.Context(surface), window)

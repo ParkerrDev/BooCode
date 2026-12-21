@@ -3,8 +3,9 @@
   # everything.
 
   proc workspace() {
+    if quota_mode!=0 { return quota_view(); }
     if rewind_table >= 0 { return rewind_view(); }
-    if follow_table >= 0 { return follow_editor(); }
+    if dq_modal>0 || follow_table >= 0 { return follow_editor(); }
     if search_table >= 0 { return search_view(); }
     if picker_table >= 0 { return picker_view(); }
     if reports_table >= 0 { return reports_view(); }
@@ -47,8 +48,12 @@
   }
 
   proc build_tree() {
+    rail_list= -1;
     cur = -1;
     nodes = 0;
+    link_used = 0;
+    picture_title_used=0;
+    vt_used = 0;
     ap = base_ap;
     # Reserve the projected prompt before laying out variable length history.
     if im_n > 0 {
@@ -60,6 +65,7 @@
       tl_node[r] = -1;
       r = r + 1;
     }
+    if pf_active==1 { return project_view( -1); }
     let local = find_table(put(name, 0, "local_project"));
     if local >= 0 { project_view(local); } else { workspace(); }
     return 0;
@@ -81,7 +87,114 @@
     return lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
   }
 
+  # When a reader scrolls back, the previously measured rows must stay
+  # in place as the preceding estimates are replaced by exact heights.
+  proc keep_row_anchor(n,pane_,first_,old_,cols_) {
+    if offsets[pane_]<0 || first_>=old_ { return 0; }
+    var count_=0;
+    var i_=first_;
+    while i_<old_ {
+      count_=count_+vt_estimated[vt_base[n]+i_*cols_];
+      i_=i_+1;
+    }
+    let before_=vt_end[vt_base[n]+(old_-1)*cols_];
+    let delta_=table_text_height(1)-table_leading;
+    let after_=before_+f32(count_)*delta_;
+    let adjusted_=offsets[pane_]+snap(after_)-snap(before_);
+    offsets[pane_]=0;
+    if adjusted_>0 { offsets[pane_]=adjusted_; }
+    return 0;
+  }
+
+  # Include every visible row. Spend up to half a viewport on new rows
+  # beyond it each frame, with at least one row of forward progress.
+  proc fill_rows(n,start_,stop_,height_,cols_,s_,burst_) {
+    var budget_=height_*3/20;
+    if burst_==1 { budget_=height_/2; }
+    row_burst[s_]=0;
+    var j_=start_;
+    var used_=0;
+    while j_<stop_ {
+      let k_=vt_base[n]+j_*cols_;
+      var cost_=snap(vt_end[k_]);
+      if j_>0 { cost_=cost_-snap(vt_end[k_-cols_]); }
+      if j_>start_ && used_+cost_>budget_ {
+        if burst_==1 {
+          row_burst[s_]=1;
+          row_fill_pending=1;
+        }
+        return j_;
+      }
+      used_=used_+cost_;
+      j_=j_+1;
+    }
+    return j_;
+  }
+
+  # Only the final layout has both the table position and its pane's
+  # scroll offset. Resolve the overscan range there, once per frame.
+  proc measure_window(n,view_,s_) {
+    let head_=nfirst[n];
+    let cols_=nkids[head_];
+    let height_=snap(nfh[view_]);
+    let origin_=snap(nfy[head_]+nfh[head_])-snap(nfy[view_]);
+    let count_=vt_count[n];
+    var first_=0;
+    var last_=0;
+    var stop_=0;
+    var edge_=origin_;
+    while stop_<count_ && edge_<height_*3 {
+      if edge_<height_ { last_=stop_+1; }
+      edge_=origin_+snap(vt_end[vt_base[n]+stop_*cols_]);
+      if edge_<=0-2*height_ { first_=stop_+1; }
+      stop_=stop_+1;
+    }
+    if first_>=stop_ { return 0; }
+    if known_count[s_]>0 && known_count[s_]<=count_ && first_<=known_to[s_] && stop_>=known_from[s_] {
+      # Keep a settled window while the leading buffer exceeds 1.75 views.
+      if count_==known_count[s_] && known_from[s_]>0 && first_<known_from[s_] {
+        let before_=vt_base[n]+(known_from[s_]-1)*cols_;
+        if (origin_+snap(vt_end[before_]))*4<=0-7*height_ { first_=known_from[s_]; }
+      }
+      keep_row_anchor(n,nscroll[view_]-1,first_,known_from[s_],cols_);
+      first_=md_min(first_,known_from[s_]);
+      if last_<known_to[s_] { last_=known_to[s_]; }
+      let end_=vt_base[n]+(known_to[s_]-1)*cols_;
+      let buffer_=origin_+snap(vt_end[end_])-height_;
+      var burst_=row_burst[s_];
+      if buffer_*8<height_*7 { burst_=1; }
+      if buffer_*4>=height_*7 && burst_==0 { stop_=known_to[s_]; }
+      stop_=fill_rows(n,last_,stop_,height_,cols_,s_,burst_);
+    } else {
+      row_burst[s_]=0;
+    }
+    if first_==known_from[s_] && stop_==known_to[s_] && known_count[s_]==count_ { return 0; }
+    known_from[s_]=first_;
+    known_to[s_]=stop_;
+    known_count[s_]=count_;
+    return 1;
+  }
+
+  proc measure_windows() {
+    row_fill_pending=0;
+    var changed_=0;
+    var n=0;
+    while n<nodes {
+      if paint_kind[n]==24 {
+        var view_=np[n];
+        while view_>=0 && nscroll[view_]==0 { view_=np[view_]; }
+        let size_=estimate_path(n);
+        if view_>=0 && size_>0 {
+          changed_=changed_+measure_window(n,view_,wide_remember(size_));
+        }
+      }
+      n=n+1;
+    }
+    return md_min(changed_,1);
+  }
+
   proc refresh() {
+    glide_dirty=1;
     var slot_ = 0;
     while slot_ < tb_rows[st_panes] {
       tl_w[slot_] = f32(0);
@@ -115,5 +228,6 @@
       }
       if redraw > 0 { build(); }
     }
+    if windowed_rows==1 && measure_windows()==1 { build(); }
     return 0;
   }

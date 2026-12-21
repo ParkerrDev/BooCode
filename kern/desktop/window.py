@@ -8,7 +8,7 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 import subprocess
 
-from host import HERE, Display, Workspace, deferred_text, keyboard_router, keyboard_signal, read_calls
+from host import DOCUMENT_ACTIONS, HERE, Display, Workspace, deferred_text, read_calls, keyboard_router, keyboard_signal
 from catalog import Catalog
 from diagnose import diagnose_report, dismiss_report, open_draft, prompt, reports_page
 from harness import Harness
@@ -38,7 +38,10 @@ def replace_workspace(scene, search, state, request, recovery, launch, body):
 
 
 def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables=None, create=None,
-        grok_review=False):
+        grok_review=False, on_task=None, tasks_read_only=False, on_link_hover=None,
+        on_image=None, images=None, image_keys=None, block_keys=None):
+    if on_image is not None and not callable(on_image):
+        raise TypeError("on_image must be callable")
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gdk", "4.0")
@@ -47,6 +50,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
     app = Gtk.Application(application_id="app.p3.KernDesktop", flags=Gio.ApplicationFlags.NON_UNIQUE)
     painter = Painter(scene)
     pointer = [0, 0]
+    link_point = None
+    link_pending = False
     captured = None
     editable = isinstance(scene, Workspace) and scene.editable
     busy = False
@@ -92,17 +97,23 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             autosave.changed()
         area.queue_draw()
 
-    ime = InputMethod(area, Gtk.IMMulticontext, GLib.idle_add, composed, notify, available=lambda: not busy)
-
     def input_focus(*_):
         shell = area.get_root()
         if not (shell and shell.is_active()):
-            keyboard_signal(route_key)
+            if captured == "grabbing":
+                cancel()
+            else:
+                keyboard_signal(route_key)
         enabled = editable and not page and area.has_focus() and shell and shell.is_active()
         ime.focus(window if enabled else None)
 
     def draw(_, ctx, width, height):
+        new_frame = painter.link_tree is not window.tree
         painter.draw(ctx, window)
+        if not busy and (new_frame or link_pending) and (link_point is not None or window.hovering_link):
+            GLib.idle_add(refresh_link, window.tree)
+        if window.color_tasks or window.exiting_tasks or window.entering_tasks:
+            start_motion()
         if not page and outbox:
             schedule.drawn(window)
         ime.place(painter.ime_cursor, Gdk.Rectangle)
@@ -353,7 +364,15 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                             save=outbox.save if outbox else None)
         return None
 
-    def loaded(future, private_saved=False):
+    def install_markdown(target):
+        if block_keys:
+            target.markdown_block_keys(block_keys)
+        if images is not None:
+            for source, (width, height, rgba) in images.items():
+                key = image_keys.get(source) if image_keys is not None else None
+                target.markdown_image(source, width, height, rgba, key=key)
+
+    def loaded(future, private_saved=False, linked=False):
         nonlocal display, window, revision, page, recovery, outbox, autosave
         warning = None
         try:
@@ -365,13 +384,14 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             if isinstance(page, SearchPage) and replacement is None:
                 switch_page(None)
                 return False
-            if schedule.current:
-                try:
+            try:
+                install_markdown(replacement.window)
+                if schedule.current:
                     schedule.check_layout(replacement.window)
-                except (OSError, ValueError, subprocess.SubprocessError):
-                    replacement.close()
-                    raise
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            except (OSError, TypeError, ValueError, subprocess.SubprocessError):
+                replacement.close()
+                raise
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
             if isinstance(page, RewindPage):
                 switch_page(None)
                 notify(str(error))
@@ -379,6 +399,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 resume(error)
         else:
             ime.focus(None)
+            painter.link_motion(window, None, on_link_hover)
             previous, display = display, replacement
             completed_edit = revision is not None
             diagnosis = page is not None and window.tree[0].key == "reports"
@@ -393,7 +414,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
                 page = revision = None
             window = display.window
             input_focus()
-            if (diagnosis or picked or searched or rewound) and autosave:
+            if (diagnosis or picked or searched or rewound or linked) and autosave:
                 if private_saved:
                     autosave.handoff_snapshot = None
                 else:
@@ -417,6 +438,13 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
     def switch_page(next_page):
         nonlocal window, page
         ime.focus(None)
+        if captured == "grabbing":
+            cancel()
+        if window.tracks_titles or window.tracks_rows or window.tracks_tasks or window.tracks_bars:
+            window.table_motion(None, 100000)
+        if window.link_focus or window.picture_focus:
+            task_action("cancel")
+        painter.link_motion(window, None, on_link_hover)
         previous, page = page, next_page
         window = (page or display).window
         input_focus()
@@ -547,7 +575,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         future.add_done_callback(lambda f: GLib.idle_add(show_page, f))
         return True
 
-    def change_workspace(request, body=None, *, launch=None, report=None, transcript=False, project=None):
+    def change_workspace(request, body=None, *, launch=None, report=None, transcript=False, project=None, linked=False):
         nonlocal busy
         ime.cancel()
         if schedule.current and (request or report):
@@ -576,7 +604,7 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             else:
                 state = display.window.handover()
                 future = worker.submit(replace_workspace, scene, search, state, request, recovery, launch, body)
-            future.add_done_callback(lambda result: GLib.idle_add(loaded, result))
+            future.add_done_callback(lambda result: GLib.idle_add(loaded, result, False, linked))
 
         busy = True
         area.set_cursor_from_name("progress")
@@ -896,15 +924,86 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             return 2
         return 3 if isinstance(page, Picker) else 0
 
+    def follow_link(url, thread):
+        nonlocal busy
+        if not thread:
+            area.get_clipboard().set(url)
+            notify("Link copied")
+            return
+        if page:
+            notify("Return to the conversation before opening a thread.")
+            return
+
+        def resolved(future):
+            nonlocal busy
+            busy = False
+            try:
+                request = future.result()
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                resume(error)
+                return False
+            if request[0] == 29:
+                dispatch(*request)
+            else:
+                change_workspace(request, linked=True)
+            if not busy:
+                resume()
+            return False
+
+        panes = window.action(60)
+        busy = True
+        worker.submit(search.linked, panes, url, thread).add_done_callback(
+            lambda f: GLib.idle_add(resolved, f))
+
+    def task_action(action, x=0, y=0):
+        if page:
+            return False
+        previous = window.commands
+        prior_link = window.link_focus
+        handled = window.task_event(action, on_task, x, y, read_only=tasks_read_only,
+                                    on_link=follow_link if window.tracks_links else None, on_image=on_image)
+        if previous is not window.commands or prior_link != window.link_focus:
+            area.queue_draw()
+        return handled
+
+    def bar_pointer(action, x=0, y=0):
+        before = window.commands
+        handled = window.table_bar_pointer(action, x, y)
+        if window.commands is not before:
+            area.queue_draw()
+        if handled and window.tracks_bars:
+            start_motion()
+        return handled
+
     def click(gesture, count, x, y):
         nonlocal captured
+        if captured == "grabbing":
+            return
+        if not busy and not captured and window.tracks_bars and bar_pointer("press", x, y):
+            captured = "grabbing"
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            area.grab_focus()
+            area.set_cursor_from_name(captured)
+            link_feedback(None)
+            return
+        if window.tracks_titles:
+            hover(None)
         if busy:
             return
+        if window.link_focus or window.picture_focus:
+            task_action("cancel")
         kind = pointer_page()
         if kind < 2 or count == 1:
             ime.cancel()
             area.grab_focus()
         extend = bool(gesture.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK)
+        link = painter.link_at(window, x, y) if count == 1 and not extend else None
+        if link is not None:
+            task_action("cancel")
+            return follow_link(*link)
+        if count == 1 and not extend and task_action("down", x, y):
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            return
         event, extra = painter.press(window, x, y, extend, count, kind)
         if not event[0]:
             return
@@ -920,29 +1019,137 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
 
     def release(_, count, x, y):
         nonlocal captured
+        if captured == "grabbing":
+            captured = None
+            bar_pointer("release", x, y)
+            hover((x, y))
+            area.set_cursor_from_name(None)
+            return
+        if not captured and not page and (window.picture_focus or (on_task is not None and window.task_focus)):
+            task_action("cancel" if busy else "up", x, y)
         if captured:
             captured = None
             dispatch(23, 0, int(x), int(y))
-            area.set_cursor_from_name(window.divider(x, y))
+            area.set_cursor_from_name(window.cursor(x, y, tasks=editable_tasks(), images=actionable_images()))
 
     def cancel(*_):
         nonlocal captured
         keyboard_signal(route_key)
+        if captured == "grabbing":
+            captured = None
+            bar_pointer("cancel")
+            hover(None)
+            area.set_cursor_from_name(None)
+            return
+        task_action("cancel")
         if captured:
             captured = None
             dispatch(24)
             area.set_cursor_from_name(None)
 
-    def move(_, x, y):
+    hover_tick = None
+    hover_time = 0
+    hover_leave = False
+
+    def actionable_images():
+        return on_image is not None and window.tracks_images and not page
+
+    def editable_tasks():
+        return on_task is not None and not tasks_read_only and not page
+
+    def advance_hover(*_):
+        nonlocal hover_tick, hover_time, hover_leave
         if busy:
+            return True
+        now = GLib.get_monotonic_time()
+        changed, pending = window.table_motion(None if hover_leave else ..., now-hover_time,
+                                               tasks=editable_tasks())
+        hover_leave = False
+        hover_time = now
+        if changed:
+            area.queue_draw()
+        if not pending:
+            hover_tick = None
+        return pending
+
+    def hover(point):
+        nonlocal hover_tick, hover_time, hover_leave
+        if not (window.tracks_titles or window.tracks_rows or window.tracks_bars
+                or (window.tracks_tasks and editable_tasks())):
             return
-        area.set_cursor_from_name(captured or window.divider(x, y))
+        hover_leave = busy and point is None
+        if busy:
+            pending = hover_leave
+        else:
+            changed, pending = window.table_motion(point, tasks=editable_tasks())
+            if changed:
+                area.queue_draw()
+        if pending:
+            start_motion()
+
+    def start_motion():
+        nonlocal hover_tick, hover_time
+        if hover_tick is None:
+            hover_time = GLib.get_monotonic_time()
+            hover_tick = area.add_tick_callback(advance_hover)
+
+    def link_feedback(point):
+        nonlocal link_pending
+        link_pending = False
+        previous = painter.hover_node, painter.hover_index
+        active = painter.link_motion(window, point, on_link_hover)
+        if previous[0] is not painter.hover_node or previous[1] != painter.hover_index:
+            area.queue_draw()
+        return active
+
+    def refresh_link(tree):
+        if not busy and tree is window.tree and painter.link_tree is tree:
+            active = link_feedback(None if captured else link_point)
+            if link_point is not None and not captured:
+                area.set_cursor_from_name("pointer" if active else window.cursor(*link_point, tasks=editable_tasks(), images=actionable_images()))
+        return False
+
+    def leave_links(*_):
+        nonlocal link_point, link_pending
+        link_point = None
+        link_pending = busy and window.hovering_link
+        if not busy:
+            link_feedback(None)
+        hover(None)
+
+    def move(_, x, y):
+        nonlocal link_point, link_pending
+        link_point = (x, y)
+        if busy:
+            link_pending = True
+            return
+        if captured == "grabbing":
+            bar_pointer("move", x, y)
+            pointer[:] = max(0, int(x)), max(0, int(y))
+            return
+        point = None if captured else link_point
+        hover(point)
+        active = link_feedback(point)
+        area.set_cursor_from_name(captured or ("pointer" if active else window.cursor(x, y, tasks=editable_tasks(), images=actionable_images())))
         if captured:
             dispatch(22, 0, int(x), int(y))
         pointer[:] = max(0, int(x)), max(0, int(y))
 
-    def scroll(_, dx, dy):
-        if busy or not dy:
+    def scroll(controller, dx, dy):
+        if busy:
+            return False
+        if captured == "grabbing":
+            return True
+        if not dx and controller.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK:
+            dx, dy = dy, 0
+        if abs(dx) > abs(dy):
+            moved = window.table_scroll(*pointer, -48*dx)
+            if moved:
+                area.queue_draw()
+                if window.tracks_bars:
+                    start_motion()
+            return moved
+        if not dy:
             return False
         code, arg = painter.scroll_event(window, *pointer, dy, pointer_page())
         if code == 87:
@@ -1014,15 +1221,18 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             keyval, Gdk.keyval_to_lower(keyval), bool(flags & mod.SHIFT_MASK), control, kind,
             window.active, busy, saving_edit is not None, bool(outbox), bool(captured),
             bool(held_edit), editable, bool(reviews), char.isprintable(), len(pending),
-            phase=3 if replay else 0, marked=bool(ime.mark))
-        if treatment and ime.context:
-            undo = treatment == 5 if treatment in (4, 5) else None
-            if ime.filter(event, enter=treatment == 2, escape=treatment == 3, undo=undo,
-                          reconvert=treatment == 6):
+            phase=3 if replay else 0, targets=bool(editable_tasks() or actionable_images() or window.tracks_links),
+            focused=bool(window.task_focus or window.link_focus or window.picture_focus),
+            help_visible=window.picture_help is not None, marked=bool(ime.mark))
+        if op == 21:
+            hover(None)
+            return True
+        if op == 20:
+            if task_action(DOCUMENT_ACTIONS[arg]) or mods:
                 return True
-            if ime.mark and not event.is_modifier():
-                ime.cancel()
-                return True
+            op = 0
+        if treatment and ime.context and ime.filter(event, treatment=treatment, cancel_miss=not event.is_modifier()):
+            return True
         if op == 2:
             return action(arg)
         if op == 3:
@@ -1098,6 +1308,8 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
             show_recovery_hint()
 
     with keyboard_router() as route_key, ThreadPoolExecutor(max_workers=1) as worker:
+        ime = InputMethod(area, Gtk.IMMulticontext, GLib.idle_add, composed, notify,
+                          router=route_key, available=lambda: not busy)
         if create is not None:
             display = None
             page = ProjectForm(scene, None).page()
@@ -1105,6 +1317,11 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         else:
             display = Display(scene, recovery=recovery) if initial is None else open_draft(scene, recovery, initial)
             window = display.window
+            try:
+                install_markdown(window)
+            except (OSError, TypeError, ValueError, subprocess.SubprocessError):
+                display.close()
+                raise
         outbox = None
         if executables and display:
             try:
@@ -1140,8 +1357,9 @@ def run(scene, recovery=None, initial=None, *, limits_snapshot=None, executables
         area.add_controller(press)
         motion = Gtk.EventControllerMotion()
         motion.connect("motion", move)
+        motion.connect("leave", leave_links)
         area.add_controller(motion)
-        wheel = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL |
+        wheel = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.BOTH_AXES |
                                               Gtk.EventControllerScrollFlags.DISCRETE)
         wheel.connect("scroll", scroll)
         area.add_controller(wheel)

@@ -33,6 +33,17 @@ task {
   var last_space;
   var replayed;
 
+  # GTK owns its context and the live composition object. All signals
+  # during one filter pass share the same ticket and handled state.
+  buf decision[5];
+  var filtering;
+  var handled;
+  var converting;
+  var accept_enter;
+  var surrounding_ticket;
+  var generation;
+  var ending;
+
   proc receive() {
     var used = 0;
     while used < len(event) {
@@ -43,6 +54,7 @@ task {
       }
       used = used + n;
     }
+    if event[22] == 5 { return 1; }
     key = load32(event,0);
     lower = load32(event,4);
     shift = event[8];
@@ -343,8 +355,141 @@ task {
     return editor_route();
   }
 
+  # Ignore, handle, reset, reset for history, begin, reconvert, refuse,
+  # defer end, retrieve fresh surrounding text or use a saved ticket.
+  proc decide(op_,value_) {
+    decision[0]=op_;
+    store32(decision,1,value_);
+    write(1,decision,0,5);
+    return 0;
+  }
+
+  proc begin_filter(mode_,marked_) {
+    if mode_<1 || mode_>6 { fail("invalid IME treatment"); }
+    if filtering!=0 { return decide(1,0); }
+    if marked_==1 {
+      if mode_==3 { return decide(2,0); }
+      if mode_==4 || mode_==5 { return decide(3,0); }
+    }
+    filtering=1;
+    handled=0;
+    converting=0;
+    accept_enter=0;
+    if mode_==6 && marked_==0 { converting=1; }
+    if mode_==2 && marked_==1 { accept_enter=1; }
+    return decide(0,0);
+  }
+
+  proc end_filter(marked_,consumed_,cancel_miss_) {
+    if filtering==0 { fail("unmatched IME filter"); }
+    let detached_=filtering==2;
+    filtering=0;
+    converting=0;
+    if detached_ { return decide(1,0); }
+    if ending!=0 && marked_==1 { return decide(2,0); }
+    if consumed_==1 || handled==1 { return decide(1,0); }
+    if accept_enter==1 || (marked_==1 && cancel_miss_==1) { return decide(2,0); }
+    return decide(0,0);
+  }
+
+  proc compose_signal(signal_,marked_,available_,value_) {
+    if signal_==3 {
+      # Detach before GTK reset can synchronously emit a final commit.
+      if filtering==1 { handled=1; filtering=2; }
+      converting=0;
+      surrounding_ticket=0;
+      ending=0;
+      return decide(0,0);
+    }
+    if signal_==4 || signal_==6 {
+      if signal_==6 && marked_==0 && filtering!=1 { return decide(0,0); }
+      handled=1;
+      if signal_==4 { ending=0; }
+      if marked_==1 { return decide(1,0); }
+      let select_=converting;
+      converting=0;
+      if select_==1 && signal_==4 {
+        if available_==0 { return decide(6,0); }
+        surrounding_ticket=0;
+        return decide(5,0);
+      }
+      return decide(4,0);
+    }
+    if signal_==5 || signal_==7 {
+      if marked_==0 { return decide(0,0); }
+      handled=1;
+      if signal_==7 {
+        # A later preedit can reuse the same renderer ticket. Give each
+        # end callback its own identity, even across focus changes.
+        if generation==4294967295 { fail("IME generation exhausted"); }
+        generation=generation+1;
+        ending=generation;
+        if filtering!=1 { return decide(7,ending); }
+      }
+      return decide(1,0);
+    }
+    if signal_==8 {
+      if value_==0 { fail("empty IME generation"); }
+      if marked_==1 && value_==ending { return decide(2,0); }
+      return decide(0,0);
+    }
+    if signal_==13 {
+      ending=0;
+      return decide(1,0);
+    }
+    fail("invalid IME signal");
+  }
+
+  proc surrounding_signal(signal_,marked_,available_,value_) {
+    if signal_==9 {
+      surrounding_ticket=0;
+      if available_==1 { return decide(8,0); }
+      return decide(0,0);
+    }
+    if signal_==10 {
+      if value_==0 { fail("empty surrounding ticket"); }
+      surrounding_ticket=value_;
+      return decide(1,0);
+    }
+    if signal_==11 {
+      let ticket_=surrounding_ticket;
+      surrounding_ticket=0;
+      if marked_==1 || available_==0 { return decide(0,0); }
+      if ticket_!=0 { return decide(9,ticket_); }
+      if filtering==1 { return decide(8,0); }
+      return decide(0,0);
+    }
+    # Deletion already chose the conversion span. Do not select another.
+    handled=1;
+    converting=0;
+    return decide(1,0);
+  }
+
+  proc ime_event() {
+    let signal_=event[4];
+    let marked_=event[5];
+    let available_=event[6];
+    let value_=load32(event,9);
+    if !is(event,4,"IME1") || signal_<1 || signal_>13 { fail("invalid IME event"); }
+    var i_=5;
+    while i_<len(event) {
+      if i_<9 && event[i_]>1 { fail("invalid IME flag"); }
+      if i_>=13 && i_!=22 && event[i_]!=0 { fail("reserved IME byte"); }
+      i_=i_+1;
+    }
+    if signal_!=2 && (event[7]!=0 || event[8]!=0) { fail("unexpected IME result"); }
+    if signal_!=1 && signal_!=8 && signal_!=10 && value_!=0 { fail("unexpected IME value"); }
+    if signal_==1 { return begin_filter(value_,marked_); }
+    if signal_==2 { return end_filter(marked_,event[7],event[8]); }
+    if signal_>=9 && signal_<=12 { return surrounding_signal(signal_,marked_,available_,value_); }
+    return compose_signal(signal_,marked_,available_,value_);
+  }
+
   proc main() {
-    while receive() == 1 { route(); }
+    while receive() == 1 {
+      if event[22] == 5 { ime_event(); }
+      else { route(); }
+    }
     return 0;
   }
 }

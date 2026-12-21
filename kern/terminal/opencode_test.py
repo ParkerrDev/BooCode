@@ -1,10 +1,10 @@
 """Offline OpenCode through the same terminal, watcher and native store as other presets."""
 import fcntl
 from pathlib import Path
-import shutil
 import signal
 import subprocess
 import sys
+import test_host
 
 import delivery_test as d
 from compare import HERE, LEFT, QUIT, TAB, parse
@@ -227,8 +227,7 @@ if __name__ == "__main__":
     d.CLI.mkdir(parents=True)
     (d.CLI.parent / "desktop").symlink_to(HERE.parent / "desktop")
     (d.CLI / ".build").symlink_to(d.BIN)
-    for name in ("terminal.py", "transport.py"):
-        shutil.copyfile(HERE / name, d.CLI / name)
+    test_host.fixture(d.CLI)
     cases = {case.__name__: case for case in (closed, stock, queue, interrupted)}
     failures = []
     for name in sys.argv[2:] or cases:

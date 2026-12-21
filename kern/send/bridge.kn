@@ -7,7 +7,9 @@
 
   proc make_envelope(mode) {
     let job=base+1;
-    let n=length[job];
+    var n=length[job];
+    if file_default(job)==1 { n=put(arena,216,"Review the attached files.")-216; }
+    else { copybytes(arena,216,body,offset(job),n); }
     arena[0]=1;
     arena[1]=mode;
     arena[2]=terminal;
@@ -20,7 +22,6 @@
     copybytes(arena,88,digests,destination[job]*64,64);
     # Handle zero is permanently empty.
     copybytes(arena,152,digests,previous[job]*64,64);
-    copybytes(arena,216,body,offset(job),n);
     arena_used=216+n;
     return send_digest(0,arena_used);
   }

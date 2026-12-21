@@ -1,0 +1,158 @@
+  # A thread URL becomes a named reference only after a same-workspace
+  # lookup. Keep unknown, malformed and foreign links byte for byte.
+  proc chip_lookup(n_) {
+    if chip_parse(n_)==0 { return 0; }
+    var i_=0;
+    var k_=0;
+    while i_<chip_nlinks {
+      chip_map[i_]= -1;
+      if cmpbytes(chip_inp,chip_lhex[i_],project_identity,0,32)==0 {
+        ref_ids[k_]=chip_lid[i_]; chip_map[i_]=k_;
+        k_=k_+1;
+      }
+      i_=i_+1;
+    }
+    if k_==0 { return 0; }
+    return ref_fetch(k_);
+  }
+
+  # The worker has bounded the title to 256 scalars. Control characters
+  # become spaces. Escape brackets and backslashes for the saved draft.
+  proc chip_title(index_,at_) {
+    let n_=ref_lengths[index_];
+    copybytes(gb_text,0,ref_titles,index_*1024,n_);
+    var pos_=0;
+    var p_=at_;
+    var end_=p_;
+    while pos_<n_ {
+      let c_=gb_scalar(pos_);
+      let size_=gb_size(c_);
+      if !is_white_space(c_) && c_>=32 && (c_<127 || c_>159) {
+        if c_==91 || c_==93 || c_==92 { drafts[p_]=92; p_=p_+1; }
+        copybytes(drafts,p_,gb_text,pos_,size_);
+        p_=p_+size_; end_=p_;
+      } else {
+        if end_>at_ {
+          if c_<=32 || (c_>=127 && c_<=159) {
+            drafts[p_]=32; p_=p_+1;
+          } else {
+            copybytes(drafts,p_,gb_text,pos_,size_); p_=p_+size_;
+          }
+        }
+      }
+      pos_=pos_+size_;
+    }
+    if end_==at_ { return put(drafts,at_,"Thread"); }
+    return end_;
+  }
+
+  proc chip_paste() {
+    let n_=load32(packet,16);
+    if n_<50 || n_>len(chip_inp) || chip_available()==0 { return 1; }
+    copybytes(chip_inp,0,drafts,0,n_);
+    if chip_lookup(n_)==0 { return 1; }
+    var at_=0;
+    var used_=0;
+    var i_=0;
+    while i_<chip_nlinks {
+      let k_=chip_map[i_];
+      if k_>=0 && ref_lengths[k_]>0 {
+        let gap_=chip_lstart[i_]-at_;
+        if used_+gap_+1400>len(drafts) { return 0; }
+        copybytes(drafts,used_,chip_inp,at_,gap_);
+        chip_from[chip_added]=used_+gap_;
+        used_=chip_title(k_,put(drafts,used_+gap_,"["));
+        used_=put(drafts,used_,"](");
+        let first_=chip_lhex[i_]-16;
+        let width_=chip_lend[i_]-first_;
+        var bytes_=width_;
+        if chip_llab[i_]>=0 || first_>chip_lstart[i_] { bytes_=bytes_-1; }
+        copybytes(drafts,used_,chip_inp,first_,bytes_);
+        used_=put(drafts,used_+bytes_,")");
+        chip_to[chip_added]=used_; chip_added=chip_added+1;
+        at_=chip_lend[i_];
+      }
+      i_=i_+1;
+    }
+    let total_=used_+n_-at_;
+    if total_>131072 || paste_fits(total_)==0 { return 0; }
+    copybytes(drafts,used_,chip_inp,at_,n_-at_);
+    store32(packet,16,total_);
+    return 1;
+  }
+
+  proc chip_copy(r_,slot_,s_,a_,b_) {
+    var at_=a_;
+    var p_=slot_*131072;
+    if chip_available()==1 {
+      var i_=64*r_;
+      while i_<64*r_+chip_count[r_] {
+        if clip_pill(0,at_,b_,chip_begin[i_],chip_stop[i_],-1,p_-slot_*131072,0)==1 {
+          let gap_=chip_begin[i_]-at_;
+          copybytes(wl_copies,p_,ar,s_+at_,gap_);
+          p_=p_+gap_;
+          let n_=chip_stop[i_]-chip_url[i_]-1;
+          copybytes(wl_copies,p_,ar,s_+chip_url[i_],n_);
+          p_=p_+n_; at_=chip_stop[i_];
+        }
+        i_=i_+1;
+      }
+    }
+    copybytes(wl_copies,p_,ar,s_+at_,b_-at_);
+    return p_+b_-at_-slot_*131072;
+  }
+
+  proc chip_open(r_,id_) {
+    # Resolve against the locked store even when the destination is not
+    # in the sidebar. Leave the active pane untouched on lookup failure.
+    ref_ids[0]=id_;
+    if ref_fetch(1)==0 { nav_notice=1; return 1; }
+    if ref_lengths[0]==0 { nav_notice=10; return 1; }
+    nav_capture=1; nav_notice=0; op=0;
+    workspace_request(6,r_,id_,0);
+    nav_capture=0;
+    let handled_=nav_result();
+    op=0;
+    return handled_;
+  }
+
+  proc chip_requested_open() {
+    let id_=chip_requested;
+    chip_requested=0;
+    if chip_workspace[0]!=0 && cmpbytes(chip_workspace,0,project_identity,0,32)!=0 { nav_notice=9; return 0; }
+    if chip_open(active_row(),id_)==0 { nav_notice=5; }
+    return 0;
+  }
+
+  proc chip_selected_open() {
+    if chip_available()==0 || im_ticket!=0 || nav_uncertain!=0 || psave_failed!=0 { return 0; }
+    kb_repeat_at=0;
+    let r_=active_row();
+    let cell_=draft_cell(r_);
+    var a_=lesser(anchors[r_],carets[r_]);
+    var b_=greater(anchors[r_],carets[r_]);
+    if a_==b_ { a_=0; b_=cb[cell_]; }
+    let n_=b_-a_;
+    if n_<50 || n_>len(chip_inp) || b_>cb[cell_] { return 1; }
+    copybytes(chip_inp,0,ar,ca[cell_]+a_,n_);
+    if chip_parse(n_)==0 { return 1; }
+    if chip_nlinks!=1 || chip_lstart[0]!=0 || chip_lend[0]!=n_ { return 1; }
+    if cmpbytes(chip_inp,chip_lhex[0],project_identity,0,32)!=0 { nav_notice=9; return 1; }
+    return chip_open(r_,chip_lid[0]);
+  }
+
+  proc chip_click(x_,y_) {
+    if chip_available()==0 || ref_menu!=0 || bp_menu!=0 || im_ticket!=0 || psave_dialog!=0 ||
+       nav_uncertain!=0 || psave_failed!=0 || drag_axis!=0 { return 0; }
+    var p_=0;
+    while p_<chip_used {
+      if x_>=chip_hits[p_] && x_<chip_hits[p_+1] && y_>=chip_hits[p_+2] && y_<chip_hits[p_+3] {
+        let r_=chip_hits[p_+4];
+        let hit_=pick(f32(x_)/f32(256),f32(y_)/f32(256));
+        if hit_<0 || nrole[hit_]!=5 || r_>=tb_rows[st_panes] || focus_pane[hit_]!=pane_number(r_) { return 0; }
+        return chip_open(r_,chip_hits[p_+5]);
+      }
+      p_=p_+6;
+    }
+    return 0;
+  }

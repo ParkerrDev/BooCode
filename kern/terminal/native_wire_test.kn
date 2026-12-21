@@ -1,0 +1,93 @@
+  # Exercise the viewer procedures without a provider or a terminal.
+  proc stream_checks() {
+    pane=4; thread=61; key=17;
+    open_stream(0);
+    let end=put(incoming,0,"P3P2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    if end!=36 || stream_decode(35)!=0 || partial[pane]!=35 { return 11; }
+    if stream_decode(end)!= -1 { return 12; }
+    copybytes(proofs,pane*96+64,incoming,4,32);
+    if stream_decode(end)!=0 || bound[pane]!=1 { return 13; }
+    store32(incoming,0,0); store32(incoming,4,4);
+    if put(incoming,8,"🦀")!=12 { return 14; }
+    if stream_decode(11)!=0 || stream_decode(12)!=112 || load32(batch,96)!=0 { return 15; }
+    if stream_decode(12)!= -1 { return 16; }
+    store32(incoming,0,4); incoming[10]=0;
+    if stream_decode(12)!= -1 { return 17; }
+    store32(incoming,4,4089);
+    if stream_decode(8)!= -1 { return 18; }
+    store32(incoming,4,4088);
+    if stream_decode(4095)!=0 || partial[pane]!=4095 { return 19; }
+    frames[pane]=512;
+    if stream_decode(8)!= -1 { return 20; }
+    return 0;
+  }
+
+  proc permission_checks() {
+    review=1; selection=3;
+    start_reviews();
+    let off=pane*24672;
+    let base=pane*8320;
+    if put(records,off,"P3R1")!=off+4 { return 21; }
+    let size=put(records,off+88,"Grok · Example")-off-88;
+    store32(records,off+4,size);
+    store64(records,off+8,u64(thread));
+    try let stamp=monotonic() else { return 22; }
+    store64(records,off+16,u64(stamp+50000000000));
+    copybytes(records,off+24,proofs,pane*96+64,32);
+    if put(records,off+56,"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")!=off+88 { return 23; }
+    recorded[pane]=87+size;
+    if consume_reviews()!=1 || decision_n[pane]!=0 { return 24; }
+    records[off+24]=99;
+    recorded[pane]=88+size;
+    if consume_reviews()!=0 { return 25; }
+    records[off+24]=97;
+    if consume_reviews()!=1 || recorded[pane]!=0 || decision_n[pane]!=128+size { return 26; }
+    if review_record(off,size)!=0 { return 27; }
+    accepted[pane]=1; watchers[pane]=1; state[pane*16+2]=key; state[pane*16+3]=5;
+    shown[pane]=1; inputs[pane]=1; listeners[0]= -1;
+    amount=decision_n[pane]; copybytes(io,0,offers,base,amount);
+    verb=put(command,0,"allow-once");
+    let expiry=until_ns[pane]; until_ns[pane]=stamp;
+    if decide()!=1 || !is(result,result_n,"stale") { return 28; }
+    until_ns[pane]=expiry; selection=2;
+    if decide()!=1 || !is(result,result_n,"stale") { return 29; }
+    selection=3; io[96]=100;
+    if decide()!=1 || !is(result,result_n,"stale") { return 30; }
+    io[96]=98;
+    if decide()!=1 || !is(result,result_n,"answered") { return 31; }
+    if decide()!=1 || !is(result,result_n,"stale") { return 32; }
+    if review_record(off,0)!=1 || review_record(off,size)!=0 { return 33; }
+    records[off+87]=99;
+    if review_record(off,size)!=1 { return 34; }
+    copybytes(io,0,offers,base,amount);
+    shown[pane]=1; inputs[pane]= -1;
+    if decide()!=1 || !is(result,result_n,"refused") { return 35; }
+    inputs[pane]=1;
+    if decide()!=1 || !is(result,result_n,"stale") { return 36; }
+    start_reviews();
+    if review_record(off,size)!=1 { return 37; }
+    return 0;
+  }
+
+  proc staging_checks() {
+    if put(stage_path,0,"01234567890123456789012345678901234567890123456789")!=50 { return 38; }
+    try let fd=dir(stage_path,50,0) else { return 39; }
+    stage_fd[1]=fd;
+    copybytes(stage_names,64,stage_path,0,50);
+    stage_names[64]=49;
+    if stage_clear(1)!=0 { return 40; }
+    stage_names[64]=48;
+    if stage_clear(1)!=0 { return 41; }
+    discard(fd);
+    stage_fd[1]=0;
+    return 0;
+  }
+
+  proc main() {
+    if argc()!=1 { return launcher(); }
+    let staged=staging_checks();
+    if staged!=0 { return staged; }
+    let code=stream_checks();
+    if code!=0 { return code; }
+    return permission_checks();
+  }

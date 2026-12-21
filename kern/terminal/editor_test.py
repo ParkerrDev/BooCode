@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from pathlib import Path
 import re
 import select
-import shutil
 import signal
 from statistics import median
 import tempfile
@@ -11,11 +10,12 @@ from time import perf_counter_ns
 from struct import pack, unpack
 import subprocess
 import sys
+import test_host
 
-from compare import MAGIC, Put, record, B, DOWN, HERE, LEFT, ORACLE, PINK, QUIT, RIGHT, TAB, UP, frame, synthetic
+from compare import MAGIC, Put, record, B, DOWN, LEFT, ORACLE, PINK, QUIT, RIGHT, TAB, UP, frame, synthetic
 from forms.storage import decode
 from pty_test import window
-import terminal
+from test_host import terminal
 
 BEGIN, END = b"\x1b[200~", b"\x1b[201~"
 ALL, CLEAR, CLOSE, OPEN, RELOAD = b"\x01", b"\x15", b"\x17", b"\x0f", b"\x12"
@@ -324,10 +324,36 @@ def refusal(root):
     print("terminal PTY: unsafe paths, stale save, interrupted worker, corruption, changed parent and sync id")
 
 
+def session_io(worker):
+    io = Path(f"/proc/{worker.pid}/io")
+    counts = dict(line.split(": ") for line in io.read_text().splitlines())
+    return int(counts["rchar"]), int(counts["wchar"])
+
+
+def emulator_reads(session):
+    # The kernel counts QEMU and its launcher in the same process. Measure
+    # the same executable in timer mode, which never opens a snapshot.
+    if not session.with_suffix(".arm").is_file():
+        return 0
+    request = b"0 0\n"
+    with subprocess.Popen([session, "timer"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+        worker.stdin.write(request)
+        worker.stdin.flush()
+        assert worker.stdout.readline() == b"-1\n"
+        worker.stdin.close()
+        # Wait for the final write to be accounted before sampling /proc.
+        assert worker.stdout.read(1) == b""
+        reads, writes = session_io(worker)
+        rc = worker.wait(timeout=5)
+        assert rc == 0 and reads >= len(request) and writes == 3, (session, rc, reads, writes)
+        return reads - len(request)
+
+
 def first_frame(private, store, threads, batch, *, helpers=None):
     """Measure the private session and first frame with the requested pane order."""
-    started = perf_counter_ns()
     task_path = helpers / "terminal" if helpers else terminal.TASK
+    overhead = emulator_reads(task_path.with_name("session"))
+    started = perf_counter_ns()
     command = [task_path.with_name("session"), private, identity(store), "terminal", "1"]
     if batch:
         command.append("panes")
@@ -347,11 +373,10 @@ def first_frame(private, store, threads, batch, *, helpers=None):
                 body = task.stdout.read(size)
                 elapsed = (perf_counter_ns() - started) / 1e6
                 assert len(body) == size
-                io = Path(f"/proc/{worker.pid}/io")
-                counters = dict(line.split(": ") for line in io.read_text().splitlines())
+                reads, writes = session_io(worker)
                 task.stdin.close()
                 assert task.wait(timeout=5) == 0
-                return body, elapsed, int(counters["rchar"]), int(counters["wchar"])
+                return body, elapsed, reads - overhead, writes
             finally:
                 if task.poll() is None:
                     task.kill()
@@ -491,7 +516,7 @@ if __name__ == "__main__":
     snapshots(root)
     selections(root)
     paste(root)
-    shutil.copyfile(HERE / "terminal.py", root / "terminal.py")
+    test_host.fixture(root, delivery=False)
     windows(root)
     refusal(root)
     worker_exit(root)

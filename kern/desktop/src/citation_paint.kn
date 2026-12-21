@@ -1,0 +1,25 @@
+include "rune/paint/bgra.kn"
+
+  # Keep hit geometry from the actual glyph pass in 1/64 pixels.
+  proc cq_glyph(n_,a_,b_,x_,end_,y_,step_,rtl_) {
+    if cq_owner[n_]==0 || cq_used>=len(cq_cells) || y_+step_<=64*px_clip[px_depth+1] ||
+       y_>=64*px_clip[px_depth+3] || end_<=x_ { return 0; }
+    if x_<0 || y_<0 || x_>=px_width*64 || y_>=px_height*64 { return 0; }
+    # Keep logical offsets for range intersection. Store the endpoints
+    # in visual order so the pointer's left and right halves round correctly.
+    store32(cq_cells,cq_used,n_);
+    if rtl_==1 {
+      store32(cq_cells,cq_used+4,b_); store32(cq_cells,cq_used+8,a_);
+    } else {
+      store32(cq_cells,cq_used+4,a_); store32(cq_cells,cq_used+8,b_);
+    }
+    store32(cq_cells,cq_used+12,x_);
+    store32(cq_cells,cq_used+16,end_); store32(cq_cells,cq_used+20,y_);
+    store32(cq_cells,cq_used+24,step_);
+    cq_used=cq_used+28;
+    if (cq_stage==1 || cq_stage==2 || cq_stage==5) && cq_node==n_ && cq_id==cq_owner[n_] &&
+       b_>lesser(cq_anchor,cq_focus) && a_<greater(cq_anchor,cq_focus) {
+      px_box(x_*4,y_*4,(end_-x_)*4,step_*4,0,0,load32(out,32)*256+72);
+    }
+    return 0;
+  }

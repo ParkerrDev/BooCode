@@ -1,0 +1,254 @@
+  # Keep quota data apart from the project and draft arenas. The host
+  # accepts a time and display target only. No draft is passed to it.
+  proc quota_arg(index_,at_) {
+    try let n_=arg(index_,path) else { return 0; }
+    if n_<2 || path[0]!=47 || n_>4095 { return 0; }
+    copybytes(quota_spec,at_,path,0,n_);
+    quota_spec[at_+n_]=0;
+    return at_+n_+1;
+  }
+
+  proc quota_command() {
+    try let n_=arg(0,path) else { return 0; }
+    var dir_=n_;
+    while dir_>0 && path[dir_-1]!=47 { dir_=dir_-1; }
+    if dir_<2 || path[0]!=47 { return 0; }
+    copybytes(quota_spec,0,path,0,dir_);
+    var at_=put(quota_spec,dir_,"limits-host");
+    quota_spec[at_]=0;
+    copybytes(quota_spec,at_+1,path,0,dir_-1);
+    at_=at_+dir_;
+    quota_spec[at_]=0;
+    at_=quota_arg(2,at_+1);
+    if at_==0 { return 0; }
+    if quota_root==0 {
+      quota_spec[at_]=45; quota_spec[at_+1]=0;
+      quota_spec[at_+2]=45; quota_spec[at_+3]=0;
+      at_=at_+4;
+    } else {
+      at_=quota_arg(quota_root,at_);
+      if at_==0 { return 0; }
+      at_=quota_arg(quota_root+1,at_);
+      if at_==0 { return 0; }
+    }
+    at_=put(quota_spec,at_,"5000");
+    quota_spec[at_]=0;
+    return at_+1;
+  }
+
+  proc quota_stop() {
+    if quota_pid!=0 {
+      psave_drop(quota_child[1]);
+      psave_drop(quota_child[2]);
+      if quota_root!=0 { quota_locked=1; }
+      if window_reap(quota_pid)==0 { quota_due=0; }
+      quota_pid=0;
+    }
+    return 0;
+  }
+
+  proc quota_clear() {
+    if quota_mode==2 {
+      tables=quota_tables; heads=quota_heads; cells=quota_cells;
+      limit_clock= -1;
+      limit_ready=0; limit_profile=0; limit_account=0; limit_window=0;
+      limit_focus=0; limit_tab=0; limit_start=0; limit_missing=0;
+      limit_live=0; limit_linked=0; limit_waiting=0; limit_card_count=0;
+      limit_total=0; limit_groups=0; limit_count=0;
+      var i_=1;
+      while i_<=768 {
+        limit_readings[i_].next=0;
+        limit_pools[i_].last=0;
+        limit_pools[i_].count=0;
+        limit_pools[i_].remaining=0;
+        if i_<=64 {
+          limit_profiles[i_].reading=0;
+          limit_matches[i_]=0;
+          limit_people[i_].first=0;
+        }
+        i_=i_+1;
+      }
+    }
+    quota_press=0; quota_mode=0;
+    return 0;
+  }
+
+  proc quota_set(mode_) {
+    if quota_mode!=2 || mode_!=0 { quota_stop(); }
+    quota_clear();
+    quota_mode=mode_; quota_target=0;
+    kb_repeat_at=0;
+    refresh();
+    px_dirty=1;
+    return 1;
+  }
+
+  proc quota_start() {
+    if quota_mode==1 { return 1; }
+    quota_clear();
+    if quota_locked==1 { return quota_set(4); }
+    try let stamp_=unixseconds() else { return quota_set(3); }
+    try let now_=monotonic() else { return quota_set(3); }
+    if stamp_>4294967295 { return quota_set(3); }
+    if quota_pid==0 {
+      let n_=quota_command();
+      if n_==0 { return quota_set(3); }
+      try let pid_=spawn(quota_spec,n_,96,quota_child) else { return quota_set(3); }
+      quota_pid=pid_;
+    }
+    quota_due=now_+30000000000;
+    quota_used=0;
+    quota_end=8;
+    store32(quota_frame,0,stamp_);
+    store32(quota_frame,4,quota_target); quota_target=0;
+    try write(quota_child[1],quota_frame,0,8) else { return quota_set(3); }
+    quota_mode=1;
+    kb_repeat_at=0;
+    refresh();
+    px_dirty=1;
+    return 1;
+  }
+
+  proc quota_load() {
+    let size_=quota_end-13;
+    if size_<1 || size_>790528 || utf8(quota_frame,13,size_)!=quota_end ||
+       tables>len(tb_s)-5 || heads>len(hd_s)-27 || cells>len(ck)-5763 { return quota_set(3); }
+    quota_due=0;
+    quota_tables=tables; quota_heads=heads; quota_cells=cells;
+    let off_=len(ar)-816384;
+    copybytes(ar,off_,quota_frame,13,size_);
+    ap=size_;
+    read_from(off_,off_+size_);
+    limit_clock=find_table(put(name,0,"limit_clock"));
+    limit_init();
+    limit_read_profiles();
+    limit_ready=1;
+    quota_mode=2;
+    refresh();
+    px_dirty=1;
+    return 1;
+  }
+
+  # Use the exact profile row from the last locked offline list.
+  # An ordinary refresh never goes through this command.
+  proc quota_toggle() {
+    let p_=limit_profile;
+    if px_native!=7 || quota_mode!=2 || quota_root!=0 || limit_live!=0 || limit_feed!=0 ||
+       p_<1 || p_>limit_card_count || p_>64 || project_identity[32]!=10 { return 1; }
+    let t_=limit_profiles[p_].title;
+    if cb[t_]<1 || cb[t_]>48 || quota_rows[p_]<1 || quota_rows[p_]>64 { return quota_set(6); }
+    try let n_=arg(0,path) else { return quota_set(6); }
+    var dir_=n_;
+    while dir_>0 && path[dir_-1]!=47 { dir_=dir_-1; }
+    if dir_<2 || path[0]!=47 { return quota_set(6); }
+    copybytes(quota_spec,0,path,0,dir_);
+    var pos_=put(quota_spec,dir_,"accounts");
+    quota_spec[pos_]=0;
+    pos_=quota_arg(2,pos_+1);
+    if pos_==0 { return quota_set(6); }
+    if limit_profiles[p_].enabled==1 { pos_=put(quota_spec,pos_,"desktop-hide"); }
+    else { pos_=put(quota_spec,pos_,"desktop-show"); }
+    quota_spec[pos_]=0;
+    copybytes(quota_spec,pos_+1,ar,ca[t_],cb[t_]);
+    pos_=pos_+1+cb[t_];
+    quota_spec[pos_]=0;
+    pos_=putnum(quota_spec,pos_+1,limit_profiles[p_].version);
+    quota_spec[pos_]=0;
+    copybytes(quota_spec,pos_+1,project_identity,0,32);
+    pos_=pos_+33;
+    quota_spec[pos_]=0;
+    pos_=putnum(quota_spec,pos_+1,quota_rows[p_]);
+    quota_spec[pos_]=0;
+    quota_stop();
+    try let now_=monotonic() else { return quota_set(6); }
+    try let pid_=spawn(quota_spec,pos_+1,80,quota_child) else { return quota_set(6); }
+    quota_clear();
+    quota_pid=pid_; quota_mode=5; quota_target=p_;
+    quota_due=now_+15000000000;
+    refresh();
+    return 1;
+  }
+
+  proc quota_saved() {
+    try let n_=read(quota_child[2],quota_frame,0,1) else { return quota_set(6); }
+    if n_!=0 { return quota_set(6); }
+    psave_drop(quota_child[1]); psave_drop(quota_child[2]);
+    let pid_=quota_pid;
+    quota_pid=0;
+    var code_=psave_status(pid_);
+    var attempts_=0;
+    psave_poll[0]= -1;
+    while code_== -1 && attempts_<100 {
+      if psave_pause()==0 { attempts_=100; }
+      attempts_=attempts_+1;
+      code_=psave_status(pid_);
+    }
+    if code_== -1 {
+      quota_pid=pid_;
+      return quota_set(6);
+    }
+    if code_==17 { return quota_set(7); }
+    if code_!=0 { return quota_set(6); }
+    return quota_start();
+  }
+
+  proc quota_receive(now_) {
+    if quota_mode==5 {
+      if now_>=quota_due { return quota_set(6); }
+      return quota_saved();
+    }
+    if now_>=quota_due { return quota_set(3); }
+    try let got_=read(quota_child[2],quota_frame,quota_used,quota_end-quota_used) else { return quota_set(3); }
+    if got_==0 { return quota_set(3); }
+    quota_used=quota_used+got_;
+    if quota_used<quota_end { return 0; }
+    let status_=load32(quota_frame,4);
+    if quota_end==8 {
+      let n_=load32(quota_frame,0);
+      if status_==3 && n_==0 { return quota_set(4); }
+      if n_<6 || n_>800000 || (status_!=1 && status_!=2) { return quota_set(3); }
+      quota_end=8+n_;
+      return 0;
+    }
+    if status_==2 { return quota_load(); }
+    quota_used=0; quota_end=8;
+    return 0;
+  }
+
+  proc quota_release(a_,b_) {
+    let p_=quota_press;
+    quota_press=0;
+    if p_!=limit_profile || quota_mode!=2 { return 0; }
+    let hit_=pick(f32(pointer_signed(a_))/f32(256),f32(pointer_signed(b_))/f32(256));
+    if hit_<0 || nrole[hit_]!=1 || workspace_key(hit_,put(name,0,"limits-visibility"))==0 { return 0; }
+    return quota_toggle();
+  }
+
+  proc quota_event(kind_,a_,b_,mods_,button_) {
+    let open_=kind_==13 && (a_==108 || a_==76) && (mods_==4 || mods_==5);
+    if quota_mode==0 {
+      if !open_ || ref_menu!=0 || bp_menu!=0 || pf_active!=0 || dq_modal!=0 || im_ticket!=0 ||
+         cc_edit!=0 || drag_axis!=0 || af_pid!=0 || psave_dialog!=0 ||
+         (mods_==4 && pane_thread(active_row())<1) { return 0; }
+      cq_stage=0;
+      return quota_start();
+    }
+    if quota_mode==5 { return 1; }
+    if open_ { return quota_set(0); }
+    if kind_==13 && mods_==4 && (a_==114 || a_==82) { return quota_start(); }
+    if kind_==13 && a_==65307 {
+      if limit_profile==0 && limit_account==0 { return quota_set(0); }
+      nav_capture=1; limit_back(); nav_capture=0; refresh();
+    }
+    if kind_==8 && button_==272 {
+      let hit_=pick(f32(pointer_signed(a_))/f32(256),f32(pointer_signed(b_))/f32(256));
+      if hit_>=0 && nrole[hit_]==1 {
+        if workspace_key(hit_,put(name,0,"close"))==1 { return quota_set(0); }
+        if quota_mode==2 {
+          if workspace_key(hit_,put(name,0,"limits-visibility"))==1 { quota_press=limit_profile; return 1; }
+          nav_capture=1; limit_click(hit_); nav_capture=0; refresh();
+        }
+      }
+    }
+    return 1;
+  }

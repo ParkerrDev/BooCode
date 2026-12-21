@@ -18,8 +18,8 @@ You can [edit saved messages](#edit-a-saved-message) from either speaker
 or [branch and retry](#branch-or-retry-a-message) in a new pane.
 No mode discovers provider programs, accounts or a default project.
 
-From the P3 root, build with the same Slop compiler as the store.
-Slop was previously named Kern. The compiler accepts both the current
+From the P3 root, build with the same Metal compiler as the store.
+Metal was previously named Slop and Kern. The compiler accepts both the current
 `./slop` command and the legacy `./kern` alias. Set `SLOP` to the
 executable path before sourcing `kern/env.sh` to choose a build.
 The existing `KERN` variable still works.
@@ -30,14 +30,71 @@ source kern/env.sh
 bin/guard python3 -B kern/terminal/build.py
 ```
 
-Choose one invocation of the POSIX entry point.
+To build a standalone Linux terminal from the same shell, choose an
+unused directory. The build refuses to replace an existing directory.
+
+```sh
+python3 -B kern/terminal/bundle.py target/p3-terminal
+(cd target/p3-terminal && sha256sum -c SHA256SUMS)
+target/p3-terminal/viewer STORE
+```
+
+The directory contains 12 static Metal executables, two license notices
+and the checksums. Move the directory as a unit. The launcher finds the
+tools beside it. It does not include an external provider or demo store.
+
+The [native launcher](viewer.kn) opens a workspace read-only by default.
+Use `--edit` for private drafts and attachments. You can also review and
+create a workspace in either mode. The build uses Python. The native
+terminal runs entirely in Metal on Linux with procfs mounted.
 
 ```text
-kern/terminal/terminal.py [--edit PRIVATE [--slot N]] --new-workspace /absolute/store
-kern/terminal/terminal.py STORE [THREAD ...]
-kern/terminal/terminal.py --edit PRIVATE [--slot N] STORE [THREAD ...]
-kern/terminal/terminal.py --edit PRIVATE [--slot N] --send PROFILE /absolute/executable [--preview] [--review-grok] STORE [THREAD ...]
+kern/terminal/.build/viewer STORE [THREAD ...]
+kern/terminal/.build/viewer --new-workspace /absolute/store
+kern/terminal/.build/viewer --edit PRIVATE [--slot N] STORE [THREAD ...]
+kern/terminal/.build/viewer --edit PRIVATE [--slot N] --new-workspace /absolute/store
 ```
+
+Keep the executables together in a trusted directory. In addition to
+`viewer` and `terminal`, the Usage screen uses `statistics` and workspace
+creation uses `projects`. Include `session`, `store`, `picker` and `rewind`
+for editing. An absolute invocation selects sibling tools in
+the named directory. A relative invocation resolves the executable through
+`/proc/self/exe`.
+
+For delivery, keep the matching `durable`, `watch`, `provider` and
+`receipt` executables beside the viewer. Rebuild all tools together.
+The native launcher accepts Claude, Codex, Grok and OpenCode profiles
+with an explicit absolute provider path. Ctrl+S starts a three-second
+countdown. Ctrl+G can cancel it. The provider runs in the project and
+can access its files. Use a trusted executable and project.
+
+```text
+kern/terminal/.build/viewer --edit PRIVATE [--slot N] --send PROFILE /absolute/executable [--preview] [--review-grok] STORE [THREAD ...]
+```
+
+Press Ctrl+F to attach a file. Enter saves a private copy and Esc returns
+to the draft. Ctrl+S opens a review for attached drafts. Read to the end
+and press Enter to confirm. The [file relay](file_relay.kn) also handles
+queued copies, withdrawal and archived retries. [Staging](staging.kn)
+uses a private directory under `/var/tmp` for each file delivery. The
+viewer checks its identity before removing temporary files after the
+watcher exits. An interrupted process may leave a staging directory.
+
+The [reference adapter](test_host/) is test code. Tests create its entry
+point inside disposable directories for comparison and failure injection.
+
+The optional `--preview` flag shows provisional text and tool events.
+[The stream reader](stream.kn) checks the accepted turn ID, frame
+offsets and UTF-8 for each pane. Losing this optional pipe removes
+the preview. Final responses still come from the store.
+
+Grok alone accepts `--review-grok`. If using both options, put it
+after `--preview`. [The permission reader](permissions.kn) receives
+requests separately from the preview and verifies the ticket, expiry,
+thread and pane. Ctrl+P opens the request. Ctrl+D denies it. Read to
+the end before using Ctrl+L and a separate Ctrl+T to allow once.
+A failed write consumes that decision. No automatic retries occur.
 
 Choose a dedicated local directory outside the store for PRIVATE, under
 a trusted parent that already exists. If PRIVATE exists, you must own it
@@ -74,6 +131,19 @@ product and its existing terminal command remain available.
 | Ctrl+R | Reload the snapshot outside review. On the last page of a Rewind review, confirm the branch. |
 | Ctrl+W | Close the current pane. Closing the last one exits. |
 | Ctrl+Q | Exit and restore the terminal. Ctrl+C also exits in the viewer. |
+
+## AArch64 terminal replay
+
+Run `bin/guard kern/terminal/check --arm` on x86-64 Linux with
+`qemu-aarch64-static` and the SlopLang cross compiler. The check builds
+temporary AArch64 executables for the terminal and its helpers. Python
+still drives the terminal and the offline provider fixtures on the host.
+
+The private snapshot read check uses Linux process counters. For emulated
+sessions it first measures the same launcher in timer mode, subtracts the
+four input bytes from that measurement and uses the remainder as startup
+overhead. Timer mode opens no snapshot. The byte limits and assertions
+on the actual snapshot and log stay the same.
 
 ## Edit a saved message
 
@@ -787,7 +857,7 @@ workspace data under an existing trusted parent. Keep that directory
 and the private draft directory outside your project folders.
 
 ```sh
-kern/terminal/terminal.py --edit PRIVATE --new-workspace /absolute/path/to/new-store
+kern/terminal/.build/viewer --edit PRIVATE --new-workspace /absolute/path/to/new-store
 ```
 
 Omit `--edit PRIVATE` to open the viewer after creation. Reopen the
@@ -906,7 +976,8 @@ cost across pages. **Models** identifies the provider beside each model.
 Both rank by processed tokens. An asterisk marks a partial figure.
 Unknown costs and cache savings stay unknown. No prices are inferred.
 
-The [shared reader](../statistics/README.md) uses the machine's local
+The [shared reader](../statistics/README.md) samples the system clock
+once per request for both frontends. It uses the machine's local
 time zone and supports dates through 2037. It reads up to 262,144
 matching usage rows. The terminal accepts up to 64 providers, 256 models
 and 917,504 report bytes. It needs at least 40 columns and 8 rows.
@@ -934,6 +1005,7 @@ After the terminal build above, compare a warm terminal with the
 desktop's detached Usage renderer on the same 30-day report.
 
 ```sh
+source kern/env.sh
 bin/guard python3 -B kern/desktop/build.py
 bin/guard python3 -B kern/statistics/build.py kern/desktop/build/statistics
 bin/guard python3 -B kern/terminal/measure_usage.py
@@ -941,7 +1013,9 @@ bin/guard python3 -B kern/terminal/measure_usage.py
 
 [The measurement](measure_usage.py) alternates which frontend goes
 first, discards four warmups and writes 32 paired samples in nanoseconds.
-Both start a fresh copy of the same reader. The terminal processes keys
+The test builds a temporary terminal with the same fixed report date as
+the desktop before timing starts. Both start a fresh copy of the same
+reader. The terminal processes keys
 through a 120 by 22 frame and the desktop creates a new renderer and
 reads its first tree. Timings include pipe transfer and decoding.
 They exclude painting, shutdown and the outer application launch.
@@ -1155,8 +1229,11 @@ reply. A pending retry keeps the workspace lock through
 
 The renderer closes the request pipe and waits for the worker at exit.
 Tests can still supply a pair of descriptors to exercise lost replies.
-The Python launcher checks the private path, manages the terminal
-and provides queue and provider transport for configured delivery.
+The native supervisor checks the private path and manages the terminal.
+For delivery, [relay.kn](relay.kn) connects the renderer to the same
+durable controller, target query and watcher as the Python adapter.
+The controller checks the acceptance proof and final turn identity.
+If a launch is uncertain, use Ctrl+Y to check the ticket before retrying.
 
 [private.kn](private.kn) reads the native [session protocol](../recovery/README.md#window-api)
 directly. The directory is owner-only (0700), and the session's lock
@@ -1208,6 +1285,32 @@ The session limit is 68 editors and 16 MiB including encoding. Local
 focus, scroll, zoom and pane order are transient. Editing alone never
 publishes project drafts, changes transcripts or submits prompts.
 
+## Registered Codex profiles
+
+To send from existing top-level threads with registered Codex profiles,
+supply one explicit mapping per thread. For example, replace the sample
+names, thread numbers, executable, version numbers and homes below.
+
+```sh
+kern/terminal/.build/viewer --edit PRIVATE --slot 2 \
+  --codex 61 "Work=/absolute/path/to/codex" 3 /absolute/work/home \
+  --codex 62 "Review=/absolute/path/to/codex" 5 /absolute/review/home \
+  STORE 61 62
+```
+
+This starts trusted executables when you submit text. A real Codex
+installation can contact the provider, use your account and change files.
+Keep private drafts and homes in separate directories. Up to four
+distinct thread IDs and four distinct profile names can be mapped.
+The executable must be an absolute path. Each name must fit 16 UTF-8
+bytes. The registered name, version, stock arguments and canonical
+home have to match. No program is inferred from the store.
+
+Streaming is enabled for these mappings. Attachments, child threads
+and thread overrides are unsupported. The viewer keeps the existing
+controls below. Send with Ctrl+S and stop a running turn with Ctrl+G
+when its queue is empty.
+
 ## Opt-in text turns
 
 `--send` requires `--edit` and one exact profile name, `Claude`, `Codex`,
@@ -1242,9 +1345,8 @@ navigation remain available.
 
 [delivery.kn](delivery.kn) drives the existing [native send
 controller](../send/README.md#bound-watcher) with client `terminal`
-and the private session's slot. [transport.py](transport.py) uses
-the existing [wire adapter](../desktop/delivery_wire.py) in this
-standalone process. It supplies monotonic time, typed events and
+and the private session's slot. [The relay](relay.kn) supplies
+monotonic time, typed events and
 bounded pipes to the terminal build's controller, store and watcher.
 The controller owns the timer, token, thread claim and durable ticket.
 The store owns acceptance. A target query can initialize the store's
@@ -1297,7 +1399,7 @@ accepts the prompt `usage "π"` followed by a newline in an empty
 OpenCode thread. Enter inserts that newline and Ctrl+S starts the timer.
 
 ```text
-kern/terminal/terminal.py --edit PRIVATE --slot 3 --send OpenCode /absolute/path/to/opencode_fixture.py --preview STORE THREAD
+kern/terminal/.build/viewer --edit PRIVATE --slot 3 --send OpenCode /absolute/path/to/opencode_fixture.py --preview STORE THREAD
 ```
 
 Omit `--preview` to show only the saved response. The terminal uses
@@ -1319,10 +1421,8 @@ The store records cumulative `opencode` usage when reported, without
 inventing first-request context. The terminal displays the saved
 message and status. It has no separate token or cost display.
 
-[transport.py](transport.py) uses the wire module's `PRESETS` when
-available. Older modules use the four explicit names above. The terminal
-does not use the desktop layout target parser. The viewer and editor
-without `--send` do not load the delivery module.
+[The launcher](viewer.kn) accepts the four explicit names above.
+Without `--send` the viewer and editor leave delivery disabled.
 
 ### Grok permission review
 
@@ -1330,7 +1430,7 @@ Grok denies permission requests by default. Enable review only with
 a trusted executable. Allowing a request can let it act on your files.
 
 ```text
-kern/terminal/terminal.py --edit PRIVATE --send Grok /absolute/executable --review-grok STORE THREAD
+kern/terminal/.build/viewer --edit PRIVATE --send Grok /absolute/executable --review-grok STORE THREAD
 ```
 
 For assistant previews too, put `--preview` before `--review-grok`.
@@ -1469,11 +1569,14 @@ A changed or missing copy blocks dispatch. Restore the exact copy from
 a trusted backup before resuming or withdrawing. If the terminal closes
 during transfer, reopen the same private directory, slot and conversation
 with delivery configured. The durable queue decides which identical
-copy to keep. A newer draft remains separate.
+copy to keep. A newer draft remains separate. The [Slop store](../watch/README.md#transfer-queued-files)
+moves the files and [stages the reviewed copy](../watch/README.md#stage-a-reviewed-selection)
+for the watcher. The adapter receives only metadata. A late confirmation
+for a direct send leaves a changed selection intact.
 
 After an interruption between acceptance and cleanup, reopen the same
-thread with delivery configured. While holding the slot lock the host
-checks leftover queue copies against the [saved turn](../watch/README.md#interrupted-queue-cleanup).
+thread with delivery configured. While the adapter holds the slot lock, the
+Slop store checks leftover queue copies against the [saved turn](../watch/README.md#interrupted-queue-cleanup).
 It keeps unconfirmed work, files referenced by the queue, changed copies
 and copies without complete evidence. Recovery checks at most eight
 candidates among the first 4,096 entries in the private directory per
@@ -1484,9 +1587,15 @@ Use `--measure-review` in place of `--measure` below to time startup,
 opening the review and switching to the prompt. The timer includes
 Slop rendering and the local pipes. It stops before emulator paint.
 
+Use `--measure-transfer-memory` to trace Python peak bytes during
+enqueue and withdrawal for 4 KiB and 10 MiB attachments. It reports
+five samples per operation after one warmup and excludes the child
+processes and restart between operations.
+
 Use `--measure-review-memory` for the minimum, median and maximum peak
-bytes allocated by the Python host across five reviews after one warmup.
-This traces only the call that retrieves [file metadata](../watch/README.md#review-queued-files).
+bytes allocated by the Python reference adapter across five reviews after one warmup.
+This covers the legacy descriptor reader used by older renderers.
+Current renderers retrieve [file metadata](../watch/README.md#review-queued-files) directly.
 It excludes the Slop child, the terminal frame, queue setup and existing
 allocations. Use a fresh work directory for each run.
 
@@ -1600,17 +1709,38 @@ fail closed.
 
 ## Host boundary
 
-[terminal.py](terminal.py) owns termios, raw bytes, window-size polling,
-alternate screen, bracketed paste mode and cursor visibility. The task
-has no terminal control syscall interface. The adapter passes raw input
-to Slop in a little-endian record, three u32 values for columns, rows
-and byte count followed by 0 through 4,096 bytes. Zero requests a
-redraw. A count of 4,097 with no body expires an outstanding escape
-after 50 ms. Once a CSI sequence has begun it can span slower reads.
-The reply has two u32 values for screen byte count and pending escape
-state (1 requests a timeout, 0 needs none), then the ANSI screen. Zero
-screen bytes request exit. Terminal size is sampled on input and
-every 150 ms when idle. Private recovery uses its own pipes. The renderer accepts the store path, optional
+[viewer.kn](viewer.kn) supervises read-only sessions, offline editing,
+text and file delivery, and initial workspace creation. It handles HUP, INT, QUIT, TERM and TSTP through a signal
+descriptor. If the renderer dies, the supervisor restores the terminal
+before reporting the failure. An uncatchable kill of the supervisor
+itself can still require a manual terminal reset.
+
+The launcher checks that input and output use the same terminal.
+It saves and restores termios, the alternate screen, bracketed paste
+mode and cursor visibility. It passes duplicate input
+and output descriptors to [the Slop task](terminal.kn) with a trailing
+`--tty IN OUT`. The task marks both descriptors close-on-exec before
+starting helpers. After the workspace greeting and raw mode setup, the
+launcher writes byte 1 to the control pipe to release the first frame.
+The new workspace form starts in raw mode and skips the greeting.
+
+The task reads up to 4,096 input bytes at a time and writes ANSI frames
+directly to the terminal. It samples the terminal size on input and
+every 150 ms when idle, even without SIGWINCH. A lone Escape expires
+after 50 ms. A CSI sequence can span slower reads. A resize, key,
+timeout or active delivery triggers a redraw. Idle polls leave the
+screen alone. The pipes carry diagnostics, file and delivery requests
+and a final zero-length frame. Private recovery has separate pipes.
+
+For replay without `--tty`, each little-endian input record starts with
+three u32 values for columns, rows and byte count, followed by the bytes.
+Zero requests a redraw. A count of 4,097 with no body expires a pending
+Escape. Replies start with two u32 values for screen length and status,
+followed by the ANSI screen. Bit 0 requests an Escape timeout. A zero
+length ends the session. The [PTY test](pty_test.py) compares the direct
+and replay paths, including a split CSI sequence and an oversized grid.
+
+The renderer accepts the store path, optional
 `--edit --local SLOT SESSION --rewind REWIND PRIVATE` and up to four
 thread IDs. SESSION and REWIND are absolute executable paths. Tests
 can supply `--edit TX RX WORKSPACE` instead, with two pipe descriptors.
@@ -1627,14 +1757,18 @@ count version selected running following draft-bytes queue-bytes live-bytes
 offer-bytes seconds-left selected-file-count` plus LF, any recovered draft, the selected queued
 text, the live payload and the offer, in that order. The lengths count bytes. The host consumes these
 control records privately. Rebuild the task alongside the adapter.
-The read-only viewer keeps its original frame contract. An editor can
-also request a [file selection change](../watch/README.md#newly-selected-files)
-instead of a screen frame. The marker 0xfffffffe precedes the path
-length in bytes, u32 slot and removal index, u64 thread and project,
-64 digest bytes and up to 4,095 path bytes. A zero path length lists
-or removes a selection. The host replies with a u32 length followed
-by the reviewed metadata, or zero length on failure. File contents
-stay outside the screen protocol.
+The renderer requests [file selection changes](../watch/README.md#newly-selected-files)
+directly from the Slop store. It accepts the bounded metadata only after
+a successful child exit. Paths and file contents stay outside the
+screen protocol.
+
+For `inspect-local`, the adapter asks the controller to pause and select
+the row. An `editing` response with files appends exactly 64 lowercase
+hex bytes for the selected digest. The renderer sends that digest and
+the count to the [store](../watch/README.md#review-queued-files) and
+checks the file identity again after the store exits. Update the renderer,
+adapter and store together. The adapter retains the older `inspect-row`
+response for installed renderers that request a framed list.
 
 For `active` the optional live payload is the 64-byte query digest and
 32-byte turn ID from the verified receipt. A subsequent `waiting` update
@@ -1694,7 +1828,7 @@ changes to working files or recalls provider actions.
 
 The [native caller](rewind_io.kn) runs the adjacent `.build/rewind` task
 with an empty environment and a 15-second pipe deadline per request.
-The process adapter requires Linux x86-64. The task implements the
+The process adapter supports Linux x86-64 and AArch64. The task implements the
 [desktop transaction](../desktop/rewind_store.kn) with an additional
 [delivery check](rewind_guard.kn) for a trusted private directory shared
 by both clients.
@@ -2020,7 +2154,10 @@ screen and times the same pipe and decoding path as the paired viewer.
 Run `bin/guard python3 -B kern/terminal/preview_bench.py` for 100
 alternating pairs per batch size. It compares cumulative UTF-8 and
 ordered delta serialization for the same 64 KiB assistant stream.
-Timing excludes subprocesses, pipe I/O, native parsing and paint.
+Build the terminal first so `.build/preview-wire` is available. Timing
+includes starting and closing the [shared decoder](../watch/README.md#shared-preview-decoder),
+the local pipe and native frame parsing. It excludes provider execution,
+terminal rendering and paint.
 
 [review_test.py](review_test.py) uses the [offline Grok peer](../provider/review_fixture.py).
 The two simultaneous requests use a disposable copy with separate child

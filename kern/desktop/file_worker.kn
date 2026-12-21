@@ -1,0 +1,154 @@
+  # Keep the original editor text private until acceptance. Only the
+  # submitted copy gets a default prompt for an otherwise blank draft.
+  proc select_files(at) {
+    let count=load32(io,at);
+    if count<1 || count>100 || digest(at+4)==0 || utf8(prompt,0,prompt_n)!=prompt_n { return 0; }
+    var i=0;
+    while i<prompt_n && blank(i)==1 { i=i+file_width(i); }
+    if i==prompt_n {
+      prompt_n=put(prompt,0,"Review the attached files.");
+    } else {
+      let first=i;
+      while i<prompt_n && blank(i)==0 { i=i+file_width(i); }
+      let n=i-first;
+      if (n==put(fields,0,"/brain") || n==put(fields,0,"/github") ||
+          n==put(fields,0,"$organize-threads")) && cmpbytes(prompt,first,fields,0,n)==0 { return 0; }
+    }
+    file_count[slot]=count;
+    copybytes(file_digest,slot*64,io,at+4,64);
+    return 1;
+  }
+
+  # Preflight and release resolve the same selection. At release the
+  # store also stages its bytes and returns the exact source fingerprint.
+  # mode 0 is a direct draft, 1 a queued job and 2 a proposed transfer.
+  # The caller supplies the 64-byte digest starting at io[1].
+  proc file_target(mode,count,staging) {
+    copybytes(spec,0,tools,0,tools_n);
+    var p=tool_args(end_arg(put(spec,tools_n,"store")));
+    if mode==2 { p=end_arg(put(spec,p,"desktop-pick-enqueue")); }
+    else {
+      if mode==1 { p=end_arg(put(spec,p,"desktop-pick-queued")); }
+      else { p=end_arg(put(spec,p,"desktop-pick-dispatch")); }
+    }
+    p=end_arg(putnum(spec,p,thread));
+    copybytes(spec,p,profile,0,profile_n); p=end_arg(p+profile_n);
+    p=end_arg(putnum(spec,p,project));
+    p=end_arg(putnum(spec,p,count));
+    copybytes(spec,p,private_path,0,private_n); p=end_arg(p+private_n);
+    copybytes(spec,p,workspace,0,32); p=end_arg(p+32);
+    var base=0;
+    if mode!=2 {
+      if staging==1 {
+        p=stage_arg(p);
+        if mode==0 { base=64; }
+      } else { p=end_arg(put(spec,p,"-")); }
+    }
+    io[0]=window_id;
+    let n=store_call(end_arg(putnum(spec,p,pick_row())),65);
+    if (n!=base+69 && n!=base+134) || io[base]!=34 || digest(base+1)==0 ||
+       io[base+65]!=34 || io[base+66]!=32 || io[n-1]!=10 { return 0; }
+    if base==64 {
+      if digest(0)==0 { return 0; }
+      copybytes(fingerprints,slot*64,io,0,64);
+    }
+    if n==base+69 {
+      if io[base+67]!=126 { return 0; }
+      copybytes(io,0,io,base+1,64);
+      return 64;
+    }
+    if io[base+67]!=34 || digest(base+68)==0 || io[base+132]!=34 { return 0; }
+    copybytes(io,0,io,base+1,64);
+    copybytes(io,64,io,base+68,64);
+    return 128;
+  }
+
+  proc file_destination() {
+    copybytes(io,1,file_digest,slot*64,64);
+    if managed[slot]==1 {
+      var stage_=0;
+      if stage_fd[slot]>0 { stage_=1; }
+      return file_target(1,file_count[slot],stage_);
+    }
+    if stage_fd[slot]>0 { return file_target(following[slot],file_count[slot],1); }
+    return file_target(following[slot],file_count[slot],0);
+  }
+
+  proc file_operation(n,size) {
+    copybytes(spec,0,tools,0,tools_n);
+    var p=tool_args(end_arg(put(spec,tools_n,"store")));
+    p=end_arg(put(spec,p,"desktop-pick-queue"));
+    p=end_arg(putnum(spec,p,thread));
+    p=end_arg(putnum(spec,p,project));
+    p=end_arg(putnum(spec,p,window_id));
+    copybytes(spec,p,workspace,0,32); p=end_arg(p+32);
+    copybytes(spec,p,private_path,0,private_n); p=end_arg(p+private_n);
+    copybytes(spec,p,fields,0,n); p=end_arg(p+n);
+    return store_call(end_arg(putnum(spec,p,pick_row())),size);
+  }
+
+  # A delayed editor checkpoint cannot authorize withdrawal after
+  # either name was replaced. These checks never stage a second job.
+  proc take_current() {
+    let at=slot*65;
+    copybytes(io,1,take_claim,at,64);
+    if file_target(0,take_claim[at+64],0)==0 { return 0; }
+    copybytes(io,1,take_claim,at,64);
+    if file_target(1,take_claim[at+64],0)==0 { return 0; }
+    return 1;
+  }
+
+  proc abandon_take() {
+    if take_version[slot]==0 { return 0; }
+    take_version[slot]=0;
+    copybytes(io,0,take_claim,slot*65,64);
+    if file_operation(put(fields,0,"queue"),64)!=0 { return 0; }
+    return 0;
+  }
+
+  # Resolve duplicate private names against the durable view first.
+  # Only the store can prove an unowned selection was actually accepted.
+  proc recover_files() {
+    var used=0;
+    var i=slot*10;
+    while i<slot*10+10 {
+      if item_count[i]>0 {
+        copybytes(io,used,item_id,i*64,64);
+        used=used+64;
+      }
+      i=i+1;
+    }
+    if used>576 || file_operation(put(fields,0,"recover"),used)!=0 { return 0; }
+    let n=file_operation(put(fields,0,"scan"),used);
+    if n<1 || n%64!=0 || n>512 { return 0; }
+    copybytes(scan_list,0,io,0,n);
+    i=0;
+    while i<n && milliseconds()<relay_until {
+      copybytes(io,0,scan_list,i,64);
+      if file_operation(put(fields,0,"retire"),64)<0 && milliseconds()>=relay_until { return 0; }
+      i=i+64;
+    }
+    return 0;
+  }
+
+  # A concurrent edit can invalidate the fingerprint. Keep its replacement
+  # in that case and still acknowledge the accepted turn to the window.
+  proc consume_files() {
+    file_count[slot]=0;
+    if following[slot]==1 || managed[slot]==1 {
+      copybytes(io,0,file_digest,slot*64,64);
+      if file_operation(put(fields,0,"retire"),64)!=0 { return 0; }
+      return 0;
+    }
+    copybytes(spec,0,tools,0,tools_n);
+    var p=tool_args(end_arg(put(spec,tools_n,"store")));
+    p=end_arg(put(spec,p,"desktop-pick-consume"));
+    p=end_arg(putnum(spec,p,thread));
+    p=end_arg(putnum(spec,p,project));
+    p=end_arg(putnum(spec,p,window_id));
+    copybytes(spec,p,workspace,0,32); p=end_arg(p+32);
+    copybytes(spec,p,private_path,0,private_n); p=end_arg(p+private_n);
+    copybytes(io,0,fingerprints,slot*64,64);
+    if store_call(end_arg(putnum(spec,p,pick_row())),64)!=0 { return 0; }
+    return 0;
+  }

@@ -1,0 +1,484 @@
+# BooCode port harness. Three modes:
+#
+#   harness gate PLAN LOG
+#     Run every step of PLAN with its deadline. Each step's output goes to
+#     LOG. Standard output gets one PASS or FAIL line per step, the last
+#     output of each failed step and a final verdict. Exit 0 only when the
+#     plan's declared step count ran and every step exited 0.
+#
+#   harness loop ROUNDS AGENT GATE STATE
+#     Alternate one agent turn (the single step in AGENT) with the gate
+#     (the single step in GATE) until the gate passes twice in a row, then
+#     write STATE/DONE and exit 0. The gate summary goes to
+#     STATE/report.txt for the next turn. STATE/STOP ends the loop early
+#     with exit 3. Running out of rounds exits 4.
+#
+#   harness purity < PATHS
+#     Read NUL separated paths. Fail on any script, any ELF that carries
+#     Rust or Cargo traces, or when no ELF was found.
+#
+# A plan is text. Its first line is STEPS<TAB>N. Every later line is
+# NAME<TAB>SECONDS<TAB>PROGRAM<TAB>ARG... with tabs between spawn fields,
+# so an empty field starts environment edits and a second one the working
+# directory, exactly as in a spawn spec.
+task {
+  buf plan[262144];
+  buf spec[65536];
+  buf data[65600];
+  buf tail[4096];
+  buf path[4096];
+  buf state[4096];
+  buf text[4096];
+  buf marks[256];
+  words ids[4];
+  words fds[1];
+  words lines[2];
+  var tl;
+  var planlen;
+
+  # Keep the last 4096 bytes of the current step's output.
+  proc hstash(n) {
+    if n >= 4096 {
+      copybytes(tail, 0, data, n - 4096, 4096);
+      tl = 4096;
+      return 0;
+    }
+    copybytes(tail, 0, tail, n, 4096 - n);
+    copybytes(tail, 4096 - n, data, 0, n);
+    tl = tl + n;
+    if tl > 4096 { tl = 4096; }
+    return 0;
+  }
+
+  # Status of a child, or -1 while it runs.
+  proc hpoll(pid) {
+    try let st = reap(pid, 0) else {
+      if errno() == 11 { return -1; }
+      return 3000;
+    }
+    return st;
+  }
+
+  # Kill whatever is left of a step's process group.
+  proc hsweep(pid) {
+    try kill(0 - pid, 9) else { return 0; }
+    return 0;
+  }
+
+  # Sleep about ms milliseconds.
+  proc hnap(ms) {
+    try let r = waitfds(fds, 0, 0, ms) else { return 0; }
+    if r != 0 { return 0; }
+    return 0;
+  }
+
+  # Run spec[0..n) with a deadline of secs seconds. Standard input is
+  # /dev/null, standard error joins standard output, and the child leads
+  # a new process group. The output goes to logfd when logfd >= 0.
+  # Returns the exit status, 256 plus a signal, 1000 on timeout,
+  # 2000 plus errno when the program cannot start, 3000 on a host error.
+  proc hrun(n, secs, logfd) {
+    tl = 0;
+    try let pid = spawn(spec, n, 177, ids) else { return 2000 + errno(); }
+    fds[0] = ids[2];
+    try let start = monotonic() else { return 3000; }
+    let deadline = start + secs * 1000000000;
+    var open1 = 1;
+    var expired = 0;
+    while open1 == 1 && expired == 0 {
+      try let now = monotonic() else { return 3000; }
+      if now >= deadline {
+        expired = 1;
+      } else {
+        var wait = (deadline - now) / 1000000 + 1;
+        if wait > 60000 { wait = 60000; }
+        try let ready = waitfds(fds, 1, 0, wait) else { return 3000; }
+        if ready != 0 {
+          let got = read(fds[0], data, 0, 65536);
+          if got == 0 {
+            open1 = 0;
+          } else {
+            if logfd >= 0 { write(logfd, data, 0, got); }
+            hstash(got);
+          }
+        }
+      }
+    }
+    try close(fds[0]) else { return 3000; }
+    var status = hpoll(pid);
+    while status == -1 && expired == 0 {
+      try let now = monotonic() else { return 3000; }
+      if now >= deadline {
+        expired = 1;
+      } else {
+        hnap(100);
+        status = hpoll(pid);
+      }
+    }
+    hsweep(pid);
+    if status == -1 {
+      try let last = reap(pid, 1) else { return 3000; }
+      status = last;
+    }
+    if expired == 1 { return 1000; }
+    return status;
+  }
+
+  # Read the whole file named by path[0..n) into plan.
+  proc hload(n) {
+    try let fd = open(path, n) else { return 0 - errno(); }
+    var used = 0;
+    var got = read(fd, plan, 0, len(plan));
+    while got > 0 && used + got < len(plan) {
+      used = used + got;
+      got = read(fd, plan, used, len(plan) - used);
+    }
+    try close(fd) else { return -5; }
+    if got > 0 { return -27; }
+    planlen = used;
+    return 0;
+  }
+
+  # Find the line that starts at s. Writes its end to lines[0] and the
+  # start of the next line to lines[1].
+  proc hline(s) {
+    let e = findbyte(plan, s, planlen - s, 10);
+    lines[0] = e;
+    if e < planlen { lines[1] = e + 1; } else { lines[1] = planlen; }
+    return 0;
+  }
+
+  # Copy the spawn fields of the line [s,e) into spec, converting tabs to
+  # field ends. Returns the spec length, or -1 for a malformed line.
+  proc hfields(s, e) {
+    let t1 = findbyte(plan, s, e - s, 9);
+    if t1 >= e { return -1; }
+    let t2 = findbyte(plan, t1 + 1, e - t1 - 1, 9);
+    if t2 >= e { return -1; }
+    let n = e - t2 - 1;
+    if n < 1 || n + 1 > len(spec) { return -1; }
+    copybytes(spec, 0, plan, t2 + 1, n);
+    var i = 0;
+    while i < n {
+      if spec[i] == 9 { spec[i] = 0; }
+      i = i + 1;
+    }
+    spec[n] = 0;
+    return n + 1;
+  }
+
+  # The seconds field of the line [s,e), or -1.
+  proc hseconds(s, e) {
+    let t1 = findbyte(plan, s, e - s, 9);
+    if t1 >= e { return -1; }
+    let t2 = findbyte(plan, t1 + 1, e - t1 - 1, 9);
+    try let v = parse64(plan, t1 + 1, t2 - t1 - 1) else { return -1; }
+    if v < 1 || v > 604800 { return -1; }
+    return v;
+  }
+
+  # Write the name of the line starting at s.
+  proc hname(fd, s, e) {
+    let t1 = findbyte(plan, s, e - s, 9);
+    write(fd, plan, s, t1 - s);
+    return 0;
+  }
+
+  proc hverdict(fd, status) {
+    if status == 1000 { write(fd, text, 0, put(text, 0, " timeout")); return 0; }
+    if status >= 2000 && status < 3000 {
+      write(fd, text, 0, put(text, 0, " cannot start, errno "));
+      number(fd, status - 2000);
+      return 0;
+    }
+    if status > 256 && status < 1000 {
+      write(fd, text, 0, put(text, 0, " killed by signal "));
+      number(fd, status - 256);
+      return 0;
+    }
+    write(fd, text, 0, put(text, 0, " exit "));
+    number(fd, status);
+    return 0;
+  }
+
+  # Steps declared by the first line, or -1.
+  proc hdeclared() {
+    hline(0);
+    let e = lines[0];
+    if e < 7 { return -1; }
+    copybytes(text, 0, plan, 0, 6);
+    if !is(text, 5, "STEPS") || plan[5] != 9 { return -1; }
+    try let v = parse64(plan, 6, e - 6) else { return -1; }
+    if v < 1 || v > 10000 { return -1; }
+    return v;
+  }
+
+  proc hgate() {
+    if argc() != 4 { warn("usage: harness gate PLAN LOG"); return 64; }
+    try let p = arg(2, path) else { return 64; }
+    let loaded = hload(p);
+    if loaded != 0 { warn("harness: cannot read the plan"); return 66; }
+    let want = hdeclared();
+    if want < 0 { warn("harness: the plan must start with STEPS<TAB>N"); return 65; }
+    try let q = arg(3, state) else { return 64; }
+    try let logfd = create(state, q, 3, 384) else { warn("harness: cannot write the log"); return 73; }
+    var s = lines[1];
+    var ran = 0;
+    var failed = 0;
+    while s < planlen {
+      hline(s);
+      let e = lines[0];
+      let next = lines[1];
+      if e > s {
+        let n = hfields(s, e);
+        let secs = hseconds(s, e);
+        if n < 0 || secs < 0 {
+          warn("harness: malformed plan line");
+          return 65;
+        }
+        byte(logfd, 10);
+        write(logfd, text, 0, put(text, 0, "== "));
+        hname(logfd, s, e);
+        byte(logfd, 10);
+        let status = hrun(n, secs, logfd);
+        ran = ran + 1;
+        if status == 0 {
+          write(1, text, 0, put(text, 0, "PASS "));
+          hname(1, s, e);
+          byte(1, 10);
+        } else {
+          failed = failed + 1;
+          write(1, text, 0, put(text, 0, "FAIL "));
+          hname(1, s, e);
+          hverdict(1, status);
+          byte(1, 10);
+          write(1, text, 0, put(text, 0, "--- last output ---"));
+          byte(1, 10);
+          write(1, tail, 4096 - tl, tl);
+          byte(1, 10);
+          write(1, text, 0, put(text, 0, "--- end ---"));
+          byte(1, 10);
+        }
+      }
+      s = next;
+    }
+    try close(logfd) else { return 74; }
+    if ran != want {
+      write(1, text, 0, put(text, 0, "GATE FAILED: the plan declares "));
+      number(1, want);
+      write(1, text, 0, put(text, 0, " steps but "));
+      number(1, ran);
+      write(1, text, 0, put(text, 0, " ran"));
+      byte(1, 10);
+      return 1;
+    }
+    if failed != 0 {
+      write(1, text, 0, put(text, 0, "GATE FAILED: "));
+      number(1, failed);
+      write(1, text, 0, put(text, 0, " of "));
+      number(1, want);
+      write(1, text, 0, put(text, 0, " steps failed"));
+      byte(1, 10);
+      return 1;
+    }
+    write(1, text, 0, put(text, 0, "GATE PASSED: "));
+    number(1, want);
+    write(1, text, 0, put(text, 0, " of "));
+    number(1, want);
+    write(1, text, 0, put(text, 0, " steps"));
+    byte(1, 10);
+    return 0;
+  }
+
+  # path = STATE/leaf. Returns its length.
+  proc hunder(sn, which) {
+    copybytes(path, 0, state, 0, sn);
+    if which == 0 { return put(path, sn, "/report.txt"); }
+    if which == 1 { return put(path, sn, "/agent.log"); }
+    if which == 2 { return put(path, sn, "/gate.log"); }
+    if which == 3 { return put(path, sn, "/STOP"); }
+    if which == 4 { return put(path, sn, "/DONE"); }
+    return put(path, sn, "/rounds.log");
+  }
+
+  # 1 when path[0..n) exists and can be read.
+  proc hpresent(n) {
+    try let fd = open(path, n) else { return 0; }
+    try close(fd) else { return 1; }
+    return 1;
+  }
+
+  # Load the one step plan named by argument i and run it. Output goes to
+  # STATE/leaf (append when add is 1).
+  proc honce(i, sn, which, add) {
+    try let p = arg(i, path) else { return 3000; }
+    let loaded = hload(p);
+    if loaded != 0 { return 3001; }
+    if hdeclared() != 1 { return 3002; }
+    let s = lines[1];
+    hline(s);
+    let e = lines[0];
+    let n = hfields(s, e);
+    let secs = hseconds(s, e);
+    if n < 0 || secs < 0 { return 3003; }
+    let m = hunder(sn, which);
+    var how = 3;
+    if add == 1 { how = 5; }
+    try let fd = create(path, m, how, 384) else { return 3004; }
+    let status = hrun(n, secs, fd);
+    try close(fd) else { return 3005; }
+    return status;
+  }
+
+  proc hnote(sn, round, what, status) {
+    let m = hunder(sn, 5);
+    try let fd = create(path, m, 5, 384) else { return 0; }
+    var k = put(text, 0, "round ");
+    k = putnum(text, k, round);
+    if what == 0 { k = put(text, k, " agent"); } else { k = put(text, k, " gate"); }
+    k = put(text, k, " status ");
+    k = putnum(text, k, status);
+    try let now = unixseconds() else { return 0; }
+    k = put(text, k, " at ");
+    k = putnum(text, k, now);
+    text[k] = 10;
+    write(fd, text, 0, k + 1);
+    write(1, text, 0, k + 1);
+    try close(fd) else { return 0; }
+    return 0;
+  }
+
+  proc hloop() {
+    if argc() != 6 { warn("usage: harness loop ROUNDS AGENT GATE STATE"); return 64; }
+    try let a = arg(2, text) else { return 64; }
+    try let rounds = parse64(text, 0, a) else { return 64; }
+    if rounds < 1 || rounds > 1000000 { warn("harness: rounds must be 1 to 1000000"); return 64; }
+    try let sn = arg(5, state) else { return 64; }
+    var round = 1;
+    var passes = 0;
+    while round <= rounds {
+      if hpresent(hunder(sn, 3)) == 1 { warn("harness: STOP present"); return 3; }
+      if passes == 0 {
+        let agent = honce(3, sn, 1, 1);
+        hnote(sn, round, 0, agent);
+        if agent >= 3000 { warn("harness: agent plan unusable"); return 70; }
+      }
+      if hpresent(hunder(sn, 3)) == 1 { warn("harness: STOP present"); return 3; }
+      let gate = honce(4, sn, 0, 0);
+      hnote(sn, round, 1, gate);
+      if gate >= 3000 { warn("harness: gate plan unusable"); return 70; }
+      if gate == 0 {
+        passes = passes + 1;
+        if passes == 2 {
+          let m = hunder(sn, 4);
+          try let fd = create(path, m, 3, 384) else { return 73; }
+          write(fd, text, 0, put(text, 0, "The gate passed twice in a row."));
+          byte(fd, 10);
+          try close(fd) else { return 74; }
+          say("DONE");
+          return 0;
+        }
+      } else {
+        passes = 0;
+      }
+      round = round + 1;
+    }
+    warn("harness: out of rounds");
+    return 4;
+  }
+
+  # Search data[0..n) for every marker. Returns the marker number + 1.
+  proc htraces(n, mn) {
+    var s = 0;
+    var k = 1;
+    while s < mn {
+      let e = findbyte(marks, s, mn - s, 10);
+      let w = e - s;
+      if findbytes(data, 0, n, marks, s, w) < n { return k; }
+      s = e + 1;
+      k = k + 1;
+    }
+    return 0;
+  }
+
+  # 0 clean data, 1 clean ELF, 2 script, 3 Rust traces, 4 unreadable.
+  proc hscan(n, mn) {
+    try let fd = open(path, n) else { return 4; }
+    var got = read(fd, data, 64, 65536);
+    var kind = 0;
+    if got >= 2 && data[64] == 35 && data[65] == 33 { kind = 2; }
+    if got >= 4 && data[64] == 127 && data[65] == 69 && data[66] == 76 && data[67] == 70 { kind = 1; }
+    var first = 1;
+    while got > 0 && kind == 1 {
+      var from = 64;
+      if first == 0 { from = 0; }
+      let hit = htraces(64 + got, mn);
+      if hit > 0 && from == 0 { kind = 3; }
+      if hit > 0 && from == 64 { kind = 3; }
+      copybytes(data, 0, data, got, 64);
+      first = 0;
+      if kind == 1 { got = read(fd, data, 64, 65536); }
+    }
+    try close(fd) else { return 4; }
+    return kind;
+  }
+
+  proc hpurity() {
+    var mn = put(marks, 0, "/rustc/");
+    marks[mn] = 10;
+    mn = put(marks, mn + 1, "rust_begin_unwind");
+    marks[mn] = 10;
+    mn = put(marks, mn + 1, "rust_eh_personality");
+    marks[mn] = 10;
+    mn = put(marks, mn + 1, "core::panicking");
+    marks[mn] = 10;
+    mn = put(marks, mn + 1, "/.cargo/registry/");
+    marks[mn] = 10;
+    mn = put(marks, mn + 1, "RUST_BACKTRACE");
+    marks[mn] = 10;
+    mn = mn + 1;
+    var used = 0;
+    var got = read(0, plan, 0, len(plan));
+    while got > 0 && used + got < len(plan) {
+      used = used + got;
+      got = read(0, plan, used, len(plan) - used);
+    }
+    if got > 0 { warn("harness: path list too long"); return 65; }
+    var s = 0;
+    var elves = 0;
+    var bad = 0;
+    while s < used {
+      let e = findbyte(plan, s, used - s, 0);
+      let n = e - s;
+      if n > 0 && n < len(path) {
+        copybytes(path, 0, plan, s, n);
+        let kind = hscan(n, mn);
+        if kind == 1 { elves = elves + 1; }
+        if kind >= 2 {
+          bad = bad + 1;
+          if kind == 2 { write(1, text, 0, put(text, 0, "script: ")); }
+          if kind == 3 { write(1, text, 0, put(text, 0, "rust traces: ")); }
+          if kind == 4 { write(1, text, 0, put(text, 0, "unreadable: ")); }
+          write(1, path, 0, n);
+          byte(1, 10);
+        }
+      }
+      s = e + 1;
+    }
+    write(1, text, 0, put(text, 0, "ELF files: "));
+    number(1, elves);
+    byte(1, 10);
+    if bad != 0 || elves == 0 { return 1; }
+    return 0;
+  }
+
+  proc main() {
+    if argc() < 2 { warn("usage: harness gate|loop|purity ..."); return 64; }
+    try let k = arg(1, text) else { return 64; }
+    if k == 4 && is(text, 4, "gate") { return hgate(); }
+    if k == 4 && is(text, 4, "loop") { return hloop(); }
+    if k == 6 && is(text, 6, "purity") { return hpurity(); }
+    warn("usage: harness gate|loop|purity ...");
+    return 64;
+  }
+}

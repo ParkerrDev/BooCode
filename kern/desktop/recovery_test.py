@@ -212,8 +212,8 @@ def compare_restore(root):
                 assert redraw.call_count == 1
             assert w.editors() == old.window.editors()
             assert w.handover() == old.window.handover()
-            assert w.tree == old.window.tree and w.layout == old.window.layout
-    print("desktop recovery: four individual restores matched one batch in editors, history and layout")
+            assert w.tree == old.window.tree and w.commands == old.window.commands
+    print("desktop recovery: four individual restores matched one batch in editors, history and paint")
 
 
 def opening(root):

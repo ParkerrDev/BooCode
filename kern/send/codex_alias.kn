@@ -1,0 +1,66 @@
+  # This path is authorized by an explicit launch argument and must match
+  # the registered profile byte for byte. Walk it without following links.
+  proc codex_directory(a_) {
+    let start_=cv[a_];
+    let stop_=start_+cl[a_];
+    if cl[a_]<2 || cl[a_]>4095 || arena[start_]!=47 || arena[stop_-1]==47 ||
+       arg(argc()-1,wrapper_argv)!=cl[a_] || cmpbytes(arena,start_,wrapper_argv,0,cl[a_])!=0 {
+      fail("store: Codex home mismatch");
+    }
+    try let root_=dir(query,put(query,0,"/"),0) else { fail("store: unavailable filesystem"); }
+    var fd_=root_;
+    var i_=start_+1;
+    while i_<stop_ {
+      let end_=findbyte(arena,i_,stop_-i_,47);
+      if end_==i_ || end_-i_>255 || (arena[i_]==46 &&
+         (end_==i_+1 || (end_==i_+2 && arena[i_+1]==46))) { fail("store: invalid Codex home"); }
+      var j_=i_;
+      while j_<end_ {
+        let b_=arena[j_];
+        if b_<32 || b_==127 || (b_==194 && j_+1<end_ && arena[j_+1]<160) { fail("store: invalid Codex home"); }
+        j_=j_+1;
+      }
+      try let next_=childdir(fd_,arena,i_,end_-i_) else { fail("store: unavailable Codex home"); }
+      close(fd_);
+      fd_=next_; i_=end_+1;
+    }
+    close(fd_);
+    return 0;
+  }
+
+  proc codex_profile(n_) {
+    let row_=profile_named(n_);
+    if row_<0 || n_>16 || tab_rows[hidden_profiles]>4096 || arg(argc()-3,want)!=n_ ||
+       cmpbytes(want,0,source_key,0,n_)!=0 || is(source_key,n_,"Claude") || is(source_key,n_,"Grok") ||
+       is(source_key,n_,"OpenCode") || is(source_key,n_,"Brainshell") || is(source_key,n_,"ChatGPT") {
+      fail("store: unapproved Codex profile");
+    }
+    var j_=0;
+    var nonblank_=0;
+    while j_<n_ {
+      let b_=source_key[j_];
+      if b_!=32 { nonblank_=1; }
+      if b_<128 && !(b_>=65 && b_<=90) && !(b_>=97 && b_<=122) && !(b_>=48 && b_<=57) &&
+         b_!=32 && b_!=40 && b_!=41 && b_!=46 && b_!=45 && b_!=95 { fail("store: invalid Codex alias"); }
+      j_=j_+1;
+    }
+    let ver_=integer_at(profile_rows,1,row_);
+    let width_=putnum(want,0,ver_);
+    if nonblank_==0 || arg(argc()-2,query)!=width_ || cmpbytes(query,0,want,0,width_)!=0 ||
+       matches(cell(profile_rows,3,row_),put(want,0,"codex"))==0 ||
+       integer_at(profile_rows,4,row_)!=5 ||
+       preset_arg(row_,0,put(want,0,"exec"))==0 ||
+       preset_arg(row_,1,put(want,0,"--skip-git-repo-check"))==0 ||
+       preset_arg(row_,2,put(want,0,"--sandbox"))==0 ||
+       preset_arg(row_,3,put(want,0,"workspace-write"))==0 ||
+       preset_arg(row_,4,put(want,0,"-"))==0 { fail("store: Codex profile changed"); }
+    let home_=cell(profile_rows,5,row_);
+    codex_directory(home_);
+    let usage_=cell(profile_rows,6,row_);
+    let account_=cell(profile_rows,7,row_);
+    if (cl[usage_]>=0 && (cl[usage_]<1 || cl[usage_]>4095 || arena[cv[usage_]]!=47)) ||
+       cl[account_]==0 || cl[account_]>128 { fail("store: invalid usage metadata"); }
+    codex_home=home_;
+    codex_row=row_;
+    return 1;
+  }

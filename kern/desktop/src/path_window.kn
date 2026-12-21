@@ -1,0 +1,95 @@
+  # Find the parity of transitions through this scalar. The path action
+  # uses the same debug quoting as the Rust desktop, including nonspacing
+  # marks and unassigned, format and private-use characters.
+  proc ap_transition(i_) {
+    if i_<256 { return ap_points0[i_]; }
+    if i_<512 { return ap_points1[i_-256]; }
+    if i_<768 { return ap_points2[i_-512]; }
+    if i_<1024 { return ap_points3[i_-768]; }
+    if i_<1280 { return ap_points4[i_-1024]; }
+    if i_<1536 { return ap_points5[i_-1280]; }
+    if i_<1792 { return ap_points6[i_-1536]; }
+    return ap_points7[i_-1792];
+  }
+
+  proc ap_escape(ch_) {
+    if ch_<160 { return 0; }
+    var lo_=0;
+    var hi_=ap_transitions();
+    while lo_<hi_ {
+      let mid_=(lo_+hi_)/2;
+      if ap_transition(mid_)<=ch_ { lo_=mid_+1; }
+      else { hi_=mid_; }
+    }
+    return lo_%2;
+  }
+
+  # Rust Path::strip_prefix compares complete components. Skip empty
+  # components and "." while matching, but preserve ".." and the original
+  # spelling between the first and last remaining components.
+  proc ap_relative(root_,n_) {
+    if root_==0 || out[8]!=47 { return 0; }
+    var i_=1;
+    var j_=9;
+    let end_=root_+8;
+    while j_<=end_ {
+      while i_<n_ && (af_paths[i_]==47 ||
+        (af_paths[i_]==46 && (i_+1==n_ || af_paths[i_+1]==47))) { i_=i_+1; }
+      while j_<end_ && (out[j_]==47 ||
+        (out[j_]==46 && (j_+1==end_ || out[j_+1]==47))) { j_=j_+1; }
+      if j_==end_ { return i_; }
+      let next_=findbyte(out,j_,end_-j_,47);
+      let width_=next_-j_;
+      if findbyte(af_paths,i_,n_-i_,47)-i_!=width_ ||
+         cmpbytes(af_paths,i_,out,j_,width_)!=0 { return 0; }
+      i_=i_+width_; j_=next_;
+    }
+    return 0;
+  }
+
+  proc ap_quote(root_) {
+    var n_=af_used;
+    if n_<1 || n_>4095 || af_paths[0]!=47 || utf8(af_paths,0,n_)!=n_ { return 0; }
+    var i_=ap_relative(root_,n_);
+    if i_>0 {
+      while n_>i_ && (af_paths[n_-1]==47 ||
+        (af_paths[n_-1]==46 && (n_==i_+1 || af_paths[n_-2]==47))) { n_=n_-1; }
+    }
+    copybytes(gb_text,0,af_paths,0,n_);
+    var p_=put(out,0," ");
+    out[p_]=34; p_=p_+1;
+    while i_<n_ {
+      let ch_=gb_scalar(i_);
+      if ch_<32 || (ch_>=127 && ch_<160) { return 0; }
+      let size_=gb_size(ch_);
+      if ap_escape(ch_)==1 {
+        out[p_]=92;
+        p_=put(out,p_+1,"u{");
+        var div_=1048576;
+        while div_>ch_ { div_=div_/16; }
+        while div_>0 {
+          let digit_=(ch_/div_)%16;
+          out[p_]=48+digit_;
+          if digit_>9 { out[p_]=87+digit_; }
+          p_=p_+1; div_=div_/16;
+        }
+        out[p_]=125; p_=p_+1;
+      } else {
+        if ch_==34 || ch_==92 { out[p_]=92; p_=p_+1; }
+        copybytes(out,p_,gb_text,i_,size_);
+        p_=p_+size_;
+      }
+      i_=i_+size_;
+    }
+    out[p_]=34; out[p_+1]=32;
+    copybytes(gb_text,0,out,0,p_+2);
+    return p_+2;
+  }
+
+  proc ap_open(r_) {
+    if af_pid!=0 { return 1; }
+    af_problem=8;
+    if af_available(r_)==0 || clipboard_locked()!=0 { return 1; }
+    af_focus(r_);
+    return af_picker(r_, -1);
+  }

@@ -23,6 +23,7 @@
     reset_column(r);
     trim_shadow(r, 0);
     edit_count[r] = 0;
+    store32(chip_steps,r*66564,0);
     edit_cursor[r] = 0;
     edit_run[r] = 0;
     change_at[r * 129] = r * 1052160;
@@ -137,6 +138,7 @@
       skip_ = skip_ + 1;
     }
     if skip_ > 0 {
+      copybytes(chip_steps,first*516,chip_steps,(first+skip_)*516,(count-skip_+1)*516);
       let retained = change_at[first + skip_];
       copybytes(changes, base, changes, retained, end - retained);
       var i = 1;
@@ -170,6 +172,7 @@
     let removed = old - p - tail;
     let added = size_ - p - tail;
     let at = reserve_edit(r, removed + added);
+    copybytes(chip_steps,chip_snapshot(r),chip_pending,0,516);
     store32(changes, at, p);
     store32(changes, at+4, removed);
     store32(changes, at+8, added);
@@ -194,7 +197,8 @@
     if kind == 0 { edit_run[r] = 0; }
     copybytes(gb_text, 0, ar, s, n);
     validate_edits(r, n);
-    if removed == added && cmpbytes(ar, s+start, ar, base_ap+start, added) == 0 {
+    let marks_=chip_splice(r,s,n,start,removed,added);
+    if marks_==0 && removed == added && cmpbytes(ar, s+start, ar, base_ap+start, added) == 0 {
       return 0;
     }
     var a = anchors[r];

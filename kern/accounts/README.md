@@ -50,7 +50,8 @@ Rejections return status 2 and a diagnostic on stderr.
 | `update NAME VERSION` | Replace one definition from stdin, preserving its name and visibility |
 | `hide NAME VERSION`, `show NAME VERSION` | Change picker availability without deleting history or configuration |
 | `codex-links` | Return the Codex profiles, including hidden ones, in configuration order |
-| `limits-profiles` | Read the private usage plan and public profile list under one shared lock |
+| `limits-profiles` | Read the private JSON usage plan and public profile list under one shared lock |
+| `limits-plan` | Read the equivalent binary plan and public list under one shared lock |
 | `link-codex NAME VERSION` | Set one absolute home from a length-prefixed path on stdin |
 | `unlink-codex NAME VERSION` | Remove the folder association without touching the directory |
 | `selection THREAD` | Inspect the saved provider and the effect of choosing another one |
@@ -101,9 +102,15 @@ home is private metadata. Keep this response out of logs and screenshots.
 of `list`. Each array in the line holds the five `codex-links` values
 and an initial usage state. State 0 means unlinked and 1 requests a
 read. State 8 skips all profiles sharing the same non-null Codex home,
-including hidden ones, to avoid counting usage twice. The desktop compares
-the private line byte for byte before each read and when publishing updates.
-Only the public list goes to the renderer.
+including hidden ones, to avoid counting usage twice.
+
+`limits-plan` uses little-endian fields. Two u32 values give the private
+byte count including this header and the number of rows. Each row holds
+a u32 profile ID, i64 version and four u32 values for enabled, state,
+name length and home length. The UTF-8 name and home bytes follow, with
+zero home bytes for an unlinked profile. The public list starts at the
+private byte count. Only that list goes to the renderer. The Metal batch
+worker compares the private bytes before and after each read.
 
 For `link-codex`, send a little-endian u32 byte count and the absolute
 UTF-8 directory name, up to 4095 bytes. Components must occupy 1 to 255

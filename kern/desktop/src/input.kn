@@ -48,6 +48,8 @@
     if action != 11 {
       let cell = draft_cell(r);
       dest = adjacent(ca[cell], cb[cell], carets[r], action);
+      if action==2 { dest=chip_edge(r,dest,dest,1); }
+      if action==3 { dest=chip_edge(r,dest,dest,2); }
     }
     return replace_range(r, action, s, dest, kind);
   }
@@ -91,8 +93,8 @@
     if key == 35 {
       if word_stops(cell, b, 1) == 0 { return 0; }
       reset_column(r);
-      anchors[r] = wd_stops[0].start;
-      carets[r] = wd_stops[0].stop;
+      anchors[r] = chip_edge(r,wd_stops[0].start,wd_stops[0].stop,0);
+      carets[r] = chip_edge(r,wd_stops[0].stop,wd_stops[0].start,0);
       edit_run[r] = 0;
       return 0;
     }
@@ -104,6 +106,7 @@
       if word_stops(cell, b, 0) == 0 { return 0; }
       dest = wd_stops[0].previous;
       if key % 2 == 1 { dest = wd_stops[0].following; }
+      dest=chip_edge(r,dest,dest,1+key%2);
     }
     if action == 1 && (unit == 2 || unit == 3) {
       reset_column(r);
@@ -151,6 +154,7 @@
     if code < 0 || field_held(mods, 0) < 0 {
       fail("invalid editor key");
     }
+    if key == 12 && code == 0 { return 0; }
     let action = code / 1000;
     let unit = (code % 1000) / 10;
     let cell = draft_cell(r);
@@ -174,7 +178,8 @@
       edit_run[r] = 0;
       let a = anchors[r];
       let b = carets[r];
-      let dest = adjacent(ca[cell], size_, b, unit);
+      let landing_ = adjacent(ca[cell], size_, b, unit);
+      let dest = chip_edge(r,landing_,landing_,unit+1);
       anchors[r] = field_move(size_, a, b, unit, code % 10, dest, 0);
       carets[r] = field_move(size_, a, b, unit, code % 10, dest, 1);
       return 0;

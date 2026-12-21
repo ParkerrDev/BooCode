@@ -24,12 +24,17 @@
     let c = column(st_panes, put(name, 0, "draft"));
     ntext_s[cur] = text_s(st_panes, slot_ - 1, c);
     ntext_n[cur] = text_n(st_panes, slot_ - 1, c);
+    if im_n > 0 && im_row == slot_ - 1 {
+      ntext_s[cur] = base_ap;
+      ntext_n[cur] = im_size;
+      paint_kind[cur] = 9;
+    }
     up();
     return up();
   }
 
   proc project_view(t) {
-    if tb_rows[t] != 1 || int_cell(t, 0, column(t, put(name, 0, "folders"))) != 32 ||
+    if (pf_active==0 && (tb_rows[t] != 1 || int_cell(t, 0, column(t, put(name, 0, "folders"))) != 32)) ||
        tb_rows[st_panes] != 2 || pane_number(0) != 1 || pane_number(1) != 2 ||
        pane_thread(0) != -1 || pane_thread(1) != -1 { fail("invalid project form"); }
     let w = win(put(name, 0, "width")) / 1000;
@@ -45,7 +50,8 @@
     pad(cur, margin, top, margin, top);
     gap(cur, 4);
     if h >= 320 { gap(cur, 10); }
-    harness_label(8, put(ar, ap, "New project"));
+    if boot_new==1 { harness_label(8, put(ar, ap, "Create a workspace")); }
+    else { harness_label(8, put(ar, ap, "New project")); }
     harness_label(1, put(ar, ap, "Name (optional)"));
     project_field(1);
     harness_label(1, put(ar, ap, "Local folders"));
@@ -59,11 +65,18 @@
     paint_kind[cur] = 2;
     harness_label(1, put(ar, ap, "Cancel"));
     up();
+    if pf_active==1 {
+      button(put(ar, ap, "project-browse"));
+      paint_kind[cur] = 2;
+      harness_label(1, put(ar, ap, "Browse"));
+      up();
+    }
     leaf(0);
     grow(made);
     button(put(ar, ap, "project-open"));
     paint_kind[cur] = 2;
-    harness_label(5, put(ar, ap, "Open project"));
+    if boot_new==1 { harness_label(5, put(ar, ap, "Create workspace")); }
+    else { harness_label(5, put(ar, ap, "Open project")); }
     up();
     up();
     return up();

@@ -1,0 +1,1775 @@
+include "rune/markdown/task_hover.kn"
+include "rune/markdown/task_exit.kn"
+include "rune/markdown/task_enter.kn"
+include "rune/markdown/task_color.kn"
+include "rune/markdown/bar_motion.kn"
+include "rune/markdown/growth.kn"
+include "rune/markdown/task_mark.kn"
+
+  # P3D4 follows the layout and text payloads. Reuse the empty output
+  # buffer for an ordered list of 28-byte records. Coordinates are in
+  # 128ths so centering a mark in a snapped row loses no precision.
+  proc paint_color(t, size_) {
+    let value = int_cell(t, 0, column(t, size_));
+    if value < 0 || value > 16777215 { fail("invalid palette color"); }
+    store32(out, op, value);
+    op = op + 4;
+    return 0;
+  }
+
+  proc paint_bits(v) {
+    if v < -2147483648 || v > 2147483647 { fail("drawing outside coordinate range"); }
+    if v < 0 { return v + 4294967296; }
+    return v;
+  }
+
+include "rune/markdown/block_paint.kn"
+
+  proc block_kind(n) {
+    return md_block_kind(nrole[n],paint_kind[n],margin_kind[n]);
+  }
+
+  proc paint_op(n, verb, ink, a, b, c, d, e, f) {
+    if op + 28 > len(out) { fail("too many drawing commands"); }
+    var wire_=verb;
+    if n>=retain_start && n<=retain_stop && md_block_paint(paint_kind[n],verb,b)==1 {
+      wire_=wire_+128;
+    }
+    store32(out, op, n + wire_ * 65536 + ink * 16777216);
+    store32(out, op + 4, paint_bits(a));
+    store32(out, op + 8, paint_bits(b));
+    store32(out, op + 12, paint_bits(c));
+    store32(out, op + 16, paint_bits(d));
+    store32(out, op + 20, paint_bits(e));
+    store32(out, op + 24, paint_bits(f));
+    op = op + 28;
+    return 0;
+  }
+
+  proc paint_box(n, ink, x, y, w, h, radius, outline) {
+    return paint_op(n, 3, ink, x, y, w, h, radius, outline);
+  }
+
+  proc paint_prefix(n, size_) {
+    if n >= 0 && nkey_n[n] >= size_ && cmpbytes(ar, nkey_s[n], name, 0, size_) == 0 { return 1; }
+    return 0;
+  }
+
+  proc paint_key(n, size_) {
+    if n < 0 || nkey_n[n] != size_ { return 0; }
+    return paint_prefix(n, size_);
+  }
+
+  proc paint_primary(n) {
+    if paint_key(n, put(name, 0, "revision-save")) == 1 ||
+       paint_key(n, put(name, 0, "draft-commit")) == 1 ||
+       paint_key(n, put(name, 0, "sent-search")) == 1 ||
+       paint_key(n, put(name, 0, "project-open")) == 1 ||
+       paint_key(n, put(name, 0, "picker-confirm")) == 1 { return 1; }
+    return 0;
+  }
+
+  # Task paint coordinates and radii are in 128ths. The low byte is
+  # opacity, followed by two bits for fill, outline, ring or check.
+  proc task_ink(n,slot_,ink_,x,y,w,h,radius_,shape_) {
+    if w<=0 || h<=0 { return 0; }
+    if task_colors==0 {
+      if shape_<=1 && radius_%128==0 {
+        return paint_box(n,ink_,x,y,w,h,radius_/128,shape_);
+      }
+      return paint_op(n,11,ink_,x,y,w,h,0,1024*radius_+256*shape_+255);
+    }
+    let rgba_=task_style[slot_];
+    return paint_op(n,11,0,x,y,w,h,rgba_/256,1024*radius_+256*shape_+rgba_%256);
+  }
+
+  proc dark_palette(background) {
+    let r=palette_linear[background/65536];
+    let g=palette_linear[background/256%256];
+    let b=palette_linear[background%256];
+    if 2126*r+7152*g+722*b<350000000000 { return 1; }
+    return 0;
+  }
+
+  # Rune snaps both edges before expanding the keyboard outline.
+  # Cairo takes the stroke centerline, half a pixel inside that outline.
+  proc task_pixel(v:f32) {
+    return i64(floor64(f64(v)+f64(1)/f64(2)))*128;
+  }
+
+  proc paint_task_ring(n,radius_) {
+    let box_=nfirst[n];
+    let x=task_pixel(nfx[box_]);
+    let y=task_pixel(nfy[box_]);
+    let w=task_pixel(nfx[box_]+nfw[box_])-x;
+    let h=task_pixel(nfy[box_]+nfh[box_])-y;
+    var color_=3112931;
+    if dark_palette(load32(out,8))==1 { color_=4428535; }
+    var curve_=0;
+    if radius_>0 { curve_=radius_+64; }
+    return paint_op(n,11,0,x-64,y-64,w+128,h+128,color_,1024*curve_+511);
+  }
+
+  proc task_base(k,edge_) {
+    if task_colors==1 {
+      if k==21 { return task_style[9]; }
+      if k==22 { return task_style[14+edge_]; }
+      return task_style[11+edge_];
+    }
+    if edge_==1 {
+      if k==22 { return load32(out,32)*256+255; }
+      return load32(out,28)*256+255;
+    }
+    if k==21 { return load32(out,16)*256+255; }
+    return 0;
+  }
+
+  # Sample the previous target before a reversal. A text-only edit
+  # keeps the original start lanes and elapsed time.
+  proc task_tint(row_,k,edge_) {
+    let at_=color_bank+row_*16+edge_*8;
+    var i_=0;
+    while i_<8 {
+      md_lanes[i_]=color_initial[at_+i_];
+      i_=i_+1;
+    }
+    if color_from[row_]>0 {
+      let prior_=task_base(color_from[row_],edge_);
+      if color_prior[row_]>0 {
+        md_color_load(prior_,8);
+        md_color_sample(color_prior[row_]-1);
+        i_=0;
+        while i_<8 { md_lanes[i_]=md_lanes[12+i_]; i_=i_+1; }
+      } else {
+        md_color_load(prior_,0);
+        i_=4;
+        while i_<8 { md_lanes[i_]=f32(0); i_=i_+1; }
+      }
+      i_=0;
+      while i_<8 {
+        color_initial[at_+i_]=md_lanes[i_];
+        i_=i_+1;
+      }
+    }
+    let target_=task_base(k,edge_);
+    md_color_load(target_,8);
+    md_color_sample(color_time[row_]-1);
+    let settled_=md_color_rest();
+    if edge_==0 && hover_tasks==1 && hover_time[row_]>0 {
+      let dark_=dark_palette(load32(out,8));
+      if settled_==1 { return md_task_hover(hover_time[row_],dark_,target_); }
+      return md_color_composite(hover_time[row_],dark_);
+    }
+    if settled_==1 { return target_; }
+    return md_color_pack();
+  }
+
+  # The live mark paints before its departing sibling. Both use the
+  # same center, even though only the current mark has a layout node.
+  proc task_mark_paint(n,active_) {
+    let row_=np[n];
+    let box_=nfirst[n];
+    let size_=task_style[0];
+    var width_=f32(size_*5)/f32(512);
+    var height_=width_;
+    var slot_=10;
+    var ink_=3;
+    var shape_=3;
+    if active_==1 {
+      slot_=13;
+      ink_=6;
+      shape_=0;
+      width_=f32(md_task_side(size_,task_style[8]));
+      height_=width_;
+      if task_style[8]==1 { height_=f32(2); }
+      if task_style[8]==2 { shape_=2; }
+    }
+    let x_=snap(nfx[box_]+(nfw[box_]-width_)/f32(2))*2;
+    let y_=snap(nfy[box_]+(nfh[box_]-height_)/f32(2))*2;
+    let w_=snap(width_)*2;
+    let h_=snap(height_)*2;
+    if w_<=0 || h_<=0 { return 0; }
+    var radius_=0;
+    if active_==1 { radius_=h_/2; }
+    var rgb_=0;
+    var alpha_=255;
+    if task_colors==1 {
+      ink_=0;
+      rgb_=task_style[slot_]/256;
+      alpha_=task_style[slot_]%256;
+    }
+    let a_=md_mark_alpha(color_bank/16*9+row_*9,active_,color_time[row_]-1,alpha_);
+    if a_<=0 { return 0; }
+    return paint_op(n,11,ink_,x_,y_,w_,h_,rgb_,1024*radius_+256*shape_+a_);
+  }
+
+  proc task_body(n, k, x, y) {
+    let side_=task_style[0]*2;
+    let radius_=task_style[7]*2;
+    var edge_ink = 5;
+    var fill_=11;
+    var border_=12;
+    if k==21 { fill_=9; border_=9; }
+    if k==22 { fill_=14; border_=15; edge_ink=6; }
+    let row_=np[n];
+    let age_=color_time[row_];
+    let hovered_=hover_tasks==1 && hover_time[row_]>0;
+    if (age_>0 || hovered_) && side_>128 {
+      var base_=task_base(k,0);
+      if age_>0 { base_=task_tint(row_,k,0); }
+      else { base_=md_task_hover(hover_time[row_],dark_palette(load32(out,8)),base_); }
+      paint_op(n,11,0,x+64,y+64,side_-128,side_-128,base_/256,1024*radius_+base_%256);
+    } else {
+      if task_colors==1 || k==21 {
+        task_ink(n,fill_,2,x+64,y+64,side_-128,side_-128,radius_,0);
+      }
+    }
+    if age_>0 && side_>128 {
+      let line_=task_tint(row_,k,1);
+      color_from[row_]=0;
+      paint_op(n,11,0,x+64,y+64,side_-128,side_-128,line_/256,1024*radius_+256+line_%256);
+    } else {
+      task_ink(n,border_,edge_ink,x+64,y+64,side_-128,side_-128,radius_,1);
+    }
+    if age_>0 {
+      var active_=0;
+      if k==22 { active_=1; }
+      task_mark_paint(n,active_);
+      return task_mark_paint(n,1-active_);
+    }
+    let mark_=nfirst[nfirst[n]];
+    let mx=snap(nfx[mark_])*2;
+    let my=snap(nfy[mark_])*2;
+    let mw=snap(nfw[mark_])*2;
+    let mh=snap(nfh[mark_])*2;
+    if k==22 {
+      if task_style[8]==2 { return task_ink(n,13,6,mx,my,mw,mh,mw/2,2); }
+      return task_ink(n,13,6,mx,my,mw,mh,mh/2,0);
+    }
+    if k==21 { return task_ink(n,10,3,mx,my,mw,mh,0,3); }
+    return 0;
+  }
+
+include "rune/markdown/block_exit.kn"
+
+  proc block_copy(dst_,src_) {
+    md_block_state[dst_]=md_block_state[src_];
+    md_block_state[dst_+1]=md_block_state[src_+1];
+    return 0;
+  }
+
+  proc block_alpha(n) {
+    if md_block_state[n*2]==f32(0) && md_block_state[n*2+1]==f32(0) {
+      return md_presence_enter(enter_time[n]-1);
+    }
+    return md_block_opacity(n*2,enter_time[n]-1,1);
+  }
+
+  proc exit_alpha(slot_,age_) {
+    if exit_id[slot_]==0 { return md_task_exit(age_); }
+    return md_block_opacity(24576+slot_*2,age_,0);
+  }
+
+  # Find the original child position under a surviving document or list.
+  # Plain replies use the document slot until Markdown creates children.
+  proc block_return(slot_,anchor_) {
+    let pos_=exit_position[slot_];
+    var n=nfirst[anchor_];
+    if plain_reply[anchor_]==1 && pos_==0 { n=anchor_; }
+    while n>0 && block_position[n]<pos_ { n=nnext[n]; }
+    if n<=0 || (n!=anchor_ && block_position[n]!=pos_) { return 0; }
+    let kind_=exit_kind[slot_];
+    if kind_>=4 && block_kind(n)!=kind_ { return 0; }
+    if kind_<=2 && paint_kind[n]!=18 { return 0; }
+    if kind_==3 && (nrole[n]!=2 || ntext_n[n]==0) { return 0; }
+    md_block_sample(24576+slot_*2,exit_age[slot_],0);
+    block_returning[n]=1;
+    md_block_state[16384+n*2]=md_block_value[0];
+    md_block_state[16385+n*2]=md_block_value[1];
+    return 1;
+  }
+
+  proc exit_link(anchor_,age_) {
+    exit_count=exit_count+1;
+    exit_id[exit_count]=0;
+    exit_anchor[exit_count]=anchor_;
+    exit_age[exit_count]=age_;
+    exit_next[exit_count]=exit_head[anchor_];
+    exit_head[anchor_]=exit_count;
+    return 0;
+  }
+
+  # A second edit can arrive before the first spring settles. Compact
+  # surviving groups in place and preserve each group's original clock.
+  proc exit_advance(remap_,elapsed_) {
+    let total_=exit_count;
+    var slot_=1;
+    while slot_<=total_ {
+      exit_head[exit_anchor[slot_]]=0;
+      slot_=slot_+1;
+    }
+    exit_count=0;
+    exit_nodes=0;
+    slot_=1;
+    while slot_<=total_ {
+      var anchor_=exit_anchor[slot_];
+      if remap_==1 {
+        if anchor_>=task_saved || task_parent[anchor_]<0 { anchor_=-1; }
+        else { anchor_=task_match[anchor_]; }
+        if anchor_>0 && paint_kind[anchor_]==18 && task_block[anchor_]>0 { anchor_=-1; }
+      }
+      if remap_==1 && anchor_>0 && exit_id[slot_]>0 && block_return(slot_,anchor_)==1 { anchor_=-1; }
+      let age_=exit_age[slot_]+elapsed_;
+      if anchor_>0 && exit_alpha(slot_,age_)>0 {
+        let id_=exit_id[slot_];
+        if id_==0 && exit_count+1!=slot_ { copybytes(exit_paint,140*exit_count,exit_paint,140*(slot_-1),140); }
+        exit_link(anchor_,age_);
+        exit_id[exit_count]=id_;
+        if id_>0 {
+          exit_nodes=exit_nodes+exit_last[slot_]-exit_first[slot_]+1;
+          block_copy(24576+2*exit_count,24576+2*slot_);
+          exit_position[exit_count]=exit_position[slot_];
+          exit_kind[exit_count]=exit_kind[slot_];
+        }
+        exit_first[exit_count]=exit_first[slot_];
+        exit_last[exit_count]=exit_last[slot_];
+      }
+      slot_=slot_+1;
+    }
+    return 0;
+  }
+
+  proc task_visible(box_) {
+    var l_=nfx[box_];
+    var t_=nfy[box_];
+    var r_=l_+nfw[box_];
+    var b_=t_+nfh[box_];
+    var n=np[box_];
+    while n>=0 {
+      if n==0 || nclip[n]==1 {
+        if nfx[n]>l_ { l_=nfx[n]; }
+        if nfy[n]>t_ { t_=nfy[n]; }
+        if nfx[n]+nfw[n]<r_ { r_=nfx[n]+nfw[n]; }
+        if nfy[n]+nfh[n]<b_ { b_=nfy[n]+nfh[n]; }
+      }
+      n=np[n];
+    }
+    if l_<r_ && t_<b_ { return 1; }
+    return 0;
+  }
+
+  # Capture only the previous paint, never a hit target or source action.
+  proc paint_task(n,k,x,y) {
+    let row_=np[n];
+    let entering_=enter_time[row_];
+    if entering_>0 && enter_row[row_]==0 {
+      paint_op(n,14,0,md_task_enter(entering_-1),1,0,0,0,0);
+    }
+    let start_=op;
+    task_body(n,k,x,y);
+    let bytes_=op-start_;
+    task_cache_at[row_]=0;
+    if bytes_>0 && bytes_<=112 && task_cache_used+140<=len(task_cache) && task_visible(nfirst[n])==1 {
+      let at_=task_cache_used;
+      task_cache_at[row_]=at_+1;
+      copybytes(task_cache,at_,out,start_,bytes_);
+      if bytes_<112 { store32(task_cache,at_+bytes_,0); }
+      paint_task_ring(n,task_style[7]*2);
+      copybytes(task_cache,at_+112,out,op-28,28);
+      task_cache_used=at_+140;
+      if task_ring!=row_ { op=op-28; }
+    } else {
+      if task_ring==row_ { paint_task_ring(n,task_style[7]*2); }
+    }
+    if entering_>0 && enter_row[row_]==0 { paint_op(n,14,0,0,0,0,0,0,0); }
+    return 0;
+  }
+
+  # A departing control inherits the ring of its nearest focused task.
+  # Group opacity applies once to the composited checkbox and its glyph.
+  proc paint_exits(n) {
+    var slot_=exit_head[n];
+    if slot_==0 { return 0; }
+    # A removed row still owns its control during exit. Only a row
+    # converted to a plain item can inherit an enclosing task's ring.
+    var owner_=0;
+    if paint_kind[n]==18 && task_block[n]==0 {
+      owner_=np[n];
+      while owner_>0 && (paint_kind[owner_]!=18 || task_block[owner_]==0) { owner_=np[owner_]; }
+    }
+    while slot_>0 {
+      if exit_id[slot_]>0 {
+        var alpha_=exit_alpha(slot_,exit_age[slot_]);
+        if exit_kind[slot_]==8 { alpha_=md_rule_presence(alpha_,dark_palette(load32(out,8))); }
+        if alpha_>0 {
+          paint_op(n,16,0,alpha_,exit_id[slot_],exit_first[slot_],exit_last[slot_],0,0);
+        }
+      } else {
+        paint_op(n,13,0,md_task_exit(exit_age[slot_]),0,0,0,0,0);
+        let at_=(slot_-1)*140;
+        var part_=0;
+        while part_<4 || (part_==4 && owner_>0 && owner_==task_ring) {
+          let p_=at_+28*part_;
+          let header_=load32(exit_paint,p_);
+          if header_==0 { part_=4; }
+          else {
+            if op+28>len(out) { fail("too many exit commands"); }
+            copybytes(out,op,exit_paint,p_,28);
+            store32(out,op,header_/65536*65536+n);
+            op=op+28;
+            part_=part_+1;
+          }
+        }
+        paint_op(n,13,0,0,0,0,0,0,0);
+      }
+      slot_=exit_next[slot_];
+    }
+    return 0;
+  }
+
+  # For passive geometry the limit counts Unicode scalars. A zero
+  # limit asks only whether the Pango fallback needs Arabic shaping.
+  proc prompt_arabic(n, limit) {
+    var p = ntext_s[n];
+    let end = p+ntext_n[n];
+    var count = 0;
+    var found = 0;
+    while p < end {
+      let byte_ = ar[p];
+      if byte_ < 128 || byte_ >= 192 {
+        count = count + 1;
+        if limit != 0 && count > limit { return 0; }
+        # UTF-8 lead bytes for U+0600 through U+06FF.
+        if byte_ >= 216 && byte_ <= 219 {
+          if limit == 0 { return 1; }
+          found = 1;
+        }
+      }
+      p = p + 1;
+    }
+    return found;
+  }
+
+  # A negative editor selects the focused geometry query. Positive
+  # numbers name passive panes that can request mixed-script geometry.
+  proc paint_editor(n, selected) {
+    if nkey_n[n] < 13 { return 0; }
+    let start = put(name,0,"pane-");
+    if paint_key(n,put(name,putnum(name,start,selected),"/prompt")) == 1 { return -1; }
+    if nrole[n] != 5 || nkey_n[n] != 13 { return 0; }
+    let digit_ = ar[nkey_s[n]+5];
+    if digit_ >= 49 && digit_ <= 52 && prompt_arabic(n,4096) == 1 {
+      if paint_key(n,put(name,putnum(name,start,digit_-48),"/prompt")) == 1 { return digit_-48; }
+    }
+    return 0;
+  }
+
+  # A short project badge uses its full advance, even in a fractional
+  # box. Two UTF-8 scalars occupy at most eight bytes.
+  proc paint_flow(n) {
+    if nwrap[n] != 0 { return 1; }
+    if nface[n] != 3 || ntext_n[n] > 8 { return 0; }
+    var at = ntext_s[n];
+    let stop = at + ntext_n[n];
+    var count = 0;
+    while at < stop {
+      if ar[at] < 128 || ar[at] >= 192 { count = count + 1; }
+      at = at + 1;
+    }
+    if count <= 2 { return 2; }
+    return 0;
+  }
+
+  proc paint_weight(f, semibold) {
+    if f==40 || f==41 || strong_face(f)==1 { return face_weight(f); }
+    if semibold == 1 { return 600; }
+    if text_weights[f] >= 600 { return 700; }
+    if text_weights[f] >= 500 { return 500; }
+    return 400;
+  }
+
+  proc paint_size(f) {
+    return i64(floor64(f64(face_pixels(f)) * f64(1024)));
+  }
+
+  # At most four contrast searches per frame, irrespective of diff length.
+  proc resolve_diff() {
+    if diff_ready==1 { return 0; }
+    diff_ready=1;
+    var base_=load32(out,16);
+    if card_fill>0 { base_=(card_fill-1)/256; }
+    var ratio_=f32(9)/f32(2);
+    if diff_high==1 { ratio_=f32(7); }
+    var i=0;
+    while i<4 {
+      var tint_=0;
+      if i>=2 {
+        tint_=load32(out,32+4*i)*256+255;
+        if diff_style[i+2]>0 { tint_=diff_style[i+2]-1; }
+      }
+      let surface_=lc_surface(base_,tint_);
+      if i>=2 { diff_rgb[i+2]=surface_; }
+      var fg_=load32(out,20)*256+255;
+      if i==1 { fg_=load32(out,24)*256+255; }
+      if diff_style[i]>0 { fg_=diff_style[i]-1; }
+      diff_rgb[i]=lc_legible(fg_,ratio_);
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc paint_text(n, k, selected) {
+    var ink = 3;
+    if paint_primary(np[n]) == 1 { ink = 0; }
+    var semibold = 0;
+    var leading = 0;
+    if nrole[n] == 5 || (paint_spans[n] > 0 && k != 36) || link_bytes[n] > 0 { leading = 22; }
+    if nrole[n] == 2 && k >= 11 && k <= 16 {
+      semibold = 1;
+      leading = 20;
+      if k <= 12 { leading = 24; }
+      if k >= 14 { ink = 4; }
+    }
+    if nface[n] == 0 || k == 19 || k == 31 { ink = 4; }
+    var alignment = 0;
+    if k == 19 || k == 28 { alignment = 1; }
+    if k == 29 { alignment = 2; }
+    var face = nface[n];
+    if face == -1 { face = 1; }
+    if measure_face(n) == -3 { face = 40; }
+    if measure_face(n) == -2 { face = 41; }
+    let pixels = paint_size(face);
+    var flags = face_mono(face) + 2 * paint_flow(n);
+    if nrole[n]==2 && nface[n]==-1 && (prose_style>0 || markdown_anywhere==1 || measure_face(n)==-4) { leading = -22938; }
+    if k==19 && ntext_n[n]>0 && ar[ntext_s[n]+ntext_n[n]-1]==46 {
+      # Tabular ordinals. Upper flag bits carry the trailing space in 64ths.
+      flags=flags+32;
+      if markers_outside==1 {
+        alignment=md_physical(2,reading_dir[np[n]]);
+        flags=flags+64*marker_space;
+      }
+    }
+    if k >= 27 && k <= 29 {
+      # Fractional leading uses negative 1/1024-point units on the wire.
+      leading = -font_round(f64(table_leading)*f64(1024));
+      if markdown_flags/128%2 == 0 { flags = flags+32; }
+      let dir_ = reading_dir[np[np[np[n]]]];
+      alignment = md_physical(alignment,dir_);
+      if reading_dir[n] == 2 || (reading_dir[n] == 0 && dir_ == 2) { flags = flags+16; }
+    }
+    if nrole[n]==2 && (k<27 || k>29) && (nface[n]==-1 || (k>=11 && k<=16)) && reading_dir[n]==2 {
+      flags = flags+16;
+      alignment = 2;
+    }
+    if k == 9 { flags = flags + 8; }
+    if k>=27 && k<=29 && face==40 && table_colors[3]>0 {
+      var rgba_=table_colors[3]-1;
+      if rgba_>=2147483648 { rgba_=rgba_-4294967296; }
+      return paint_op(n,12,0,alignment,rgba_,flags,pixels,paint_weight(face,semibold),leading);
+    }
+    if np[n]>=0 && paint_kind[np[n]]>=30 && paint_kind[np[n]]<=33 {
+      let row_=paint_kind[np[n]]-30;
+      if diff_rgb[row_]!=load32(out,8+4*ink) {
+        var rgba_=diff_rgb[row_]*256+255;
+        if rgba_>=2147483648 { rgba_=rgba_-4294967296; }
+        return paint_op(n,12,0,alignment,rgba_,flags,pixels,paint_weight(face,semibold),leading);
+      }
+    }
+    var card_=np[n];
+    if card_>=0 && np[card_]>=0 && paint_kind[np[card_]]==37 { card_=np[np[card_]]; }
+    if card_>=0 && nrole[card_]==7 {
+      let family_=card_family[card_];
+      var rgba_=code_inks[family_];
+      if family_==2 { rgba_=code_inks[4]; }
+      if rgba_>0 {
+        rgba_=rgba_-1;
+        if rgba_>=2147483648 { rgba_=rgba_-4294967296; }
+        return paint_op(n,12,0,alignment,rgba_,flags,pixels,paint_weight(face,semibold),leading);
+      }
+    }
+    if quote_text>0 && nface[n]==-1 && k==0 {
+      var parent_=np[n];
+      while parent_>=0 {
+        if paint_kind[parent_]==23 {
+          var rgba_=quote_text-1;
+          if rgba_>=2147483648 { rgba_=rgba_-4294967296; }
+          return paint_op(n,12,0,alignment,rgba_,flags,pixels,paint_weight(face,semibold),leading);
+        }
+        parent_=np[parent_];
+      }
+    }
+    return paint_op(n,6,ink,alignment,paint_editor(n,selected),flags,pixels,paint_weight(face,semibold),leading);
+  }
+
+  # Emit under the table clip, outside the narrower cell clips. A rule
+  # belongs to its row and adds no node, hit target or layout width.
+  proc paint_columns(n,y,h) {
+    if table_rule == 0 { return 0; }
+    var rtl_ = 0;
+    if reading_dir[np[n]] == 2 { rtl_ = 1; }
+    let rgba_ = table_rule-1;
+    var c = nnext[nfirst[n]];
+    while c >= 0 {
+      var extra_ = f32(0);
+      if markdown_flags<4096 && markdown_flags/256%4 == 3 { extra_ = table_extra[c]; }
+      let align_ = paint_kind[nfirst[c]]-27;
+      let x = md_rule_left(nfx[c],nfw[c],extra_,align_,rtl_);
+      paint_op(n,9,0,snap(x)*2,y,64,h,rgba_/256,rgba_%256);
+      c = nnext[c];
+    }
+    return 0;
+  }
+
+  proc pointer_axis(x: f64, y: f64) {
+    var i = nodes;
+    while i > 0 {
+      i = i - 1;
+      if divider_axis[i] != 0 {
+        let left = snap(nfx[i]);
+        let top = snap(nfy[i]);
+        if x >= f64(left) && x < f64(left+snap(nfw[i])) &&
+           y >= f64(top) && y < f64(top+snap(nfh[i])) {
+          if divider_axis[i] == 2 { return 2; }
+          return 1;
+        }
+      }
+    }
+    return 0;
+  }
+
+  # The innermost task owns the press. A hit on a nested ordinary
+  # paragraph still belongs to its enclosing checkbox row.
+  proc task_row_at(x:f32,y:f32) {
+    if contains(0,x,y)==0 { return 0; }
+    var n = nodes;
+    while n>1 {
+      n = n-1;
+      if contains(n,x,y)==1 && unclipped(n,x,y)==1 {
+        if paint_kind[n]==18 && task_block[n]>0 { return n; }
+        if nhit[n]==1 && nrole[n]!=2 { return 0; }
+      }
+    }
+    return 0;
+  }
+
+  proc task_target(x:f32,y:f32) {
+    if pointer_axis(f64(x)*f64(64),f64(y)*f64(64))!=0 { return 0; }
+    return task_row_at(x,y);
+  }
+
+  # Only the box changes fill. The label still activates its row.
+  proc hover_task() {
+    if hover_tasks==0 || hover_present==0 { return -1; }
+    let x=f32(hover_x)/f32(64);
+    let y=f32(hover_y)/f32(64);
+    let row_=task_target(x,y);
+    if row_==0 || nfirst[row_]<0 { return -1; }
+    let box_=nfirst[nfirst[row_]];
+    if box_>=0 && contains(box_,x,y)==1 && unclipped(box_,x,y)==1 { return row_; }
+    return -1;
+  }
+
+  # The row owns the wash, including its padding. Links retain their hits.
+  proc hover_row() {
+    if table_hover == 0 || hover_present == 0 { return -1; }
+    let px_ = f32(hover_x)/f32(64);
+    let py_ = f32(hover_y)/f32(64);
+    if contains(0,px_,py_) == 0 { return -1; }
+    var n = nodes-1;
+    while n >= 0 {
+      if paint_kind[n] == 26 && contains(n,px_,py_) == 1 && unclipped(n,px_,py_) == 1 { return n; }
+      n = n-1;
+    }
+    return -1;
+  }
+
+  proc bar_pad(n):f32 {
+    if table_body_fill>0 { return npl[nfirst[n]]; }
+    return f32(0);
+  }
+
+  proc bar_width(n):f32 {
+    let pad_=f32(2)*bar_pad(n);
+    if glide_slot[n]==0 { return nfw[n]-pad_; }
+    # The scroll watcher reads presented pixels until the remaining
+    # distance is within 0.05 points of the layout width.
+    let target_=glide_goal[(glide_slot[n]-1)*4];
+    let shown_=f32(snap(nfw[n]))/f32(64);
+    let difference_=shown_-target_;
+    if difference_*difference_>f32(1)/f32(400) { return shown_-pad_; }
+    return target_-pad_;
+  }
+
+  proc bar_enabled(n) {
+    if bar_thumb==0 || table_text_milli==0 || paint_kind[n]!=37 ||
+       nclip[n]!=1 || nfirst[n]<0 || paint_kind[nfirst[n]]!=24 { return 0; }
+    return md_bar_shows(snap(bar_width(n)),wide_max[n]);
+  }
+
+  proc bar_length(n):f32 {
+    return md_bar_length(bar_width(n),f32(wide_max[n])/f32(65536));
+  }
+
+  proc bar_travel(n):f32 { return bar_width(n)-f32(8)-bar_length(n); }
+
+  proc bar_position(n):f32 {
+    return bar_travel(n)*(f32(wide_left[n])/f32(wide_max[n]));
+  }
+
+  proc bar_left(n):f32 { return nfx[n]+bar_pad(n)+f32(4)+bar_position(n); }
+  proc bar_top(n):f32 { return nfy[n]+nfh[n]-bar_pad(n)-f32(6); }
+
+  proc bar_draw_left(n):f32 {
+    let s_=glide_slot[n]-1;
+    if s_>=0 && glide_time[s_]>0 { return nfx[n]+bar_pad(n)+f32(4)+glide_value[s_*4+3]; }
+    return bar_left(n);
+  }
+
+  proc bar_draw_span(n):f32 {
+    let s_=glide_slot[n]-1;
+    if s_>=0 && glide_time[s_]>0 { return glide_value[s_*4+2]; }
+    return bar_length(n);
+  }
+
+  # The interactive strip extends two points above and below the pill.
+  proc bar_hit(n,x_:f32,y_:f32) {
+    if unclipped(n,x_,y_)==0 || growth_hidden(n,y_)==1 { return 0; }
+    if contains(n,x_,y_)==0 {
+      # The full block can reveal its overlay while the inner viewport
+      # is still expanding. Only the visible strip accepts a press.
+      if glide_slot[n]>0 && x_>=nfx[n] && x_<nfx[n]+glide_goal[(glide_slot[n]-1)*4] &&
+         y_>=nfy[n] && y_<nfy[n]+nfh[n] { return 1; }
+      return 0;
+    }
+    let dx_=x_-bar_draw_left(n);
+    let dy_=y_-bar_top(n);
+    if dx_>=f32(0) && dx_<bar_draw_span(n) && dy_>=f32(-2) && dy_<f32(6) { return 2; }
+    return 1;
+  }
+
+  proc bar_fade(s_,target_,dt_) {
+    if bar_target[s_]!=target_ {
+      bar_target[s_]=target_;
+      bar_start[s_]=bar_opacity[s_];
+      bar_elapsed[s_]=0;
+    }
+    bar_elapsed[s_]=md_bar_min(200000,bar_elapsed[s_]+dt_);
+    let start_=bar_start[s_];
+    bar_opacity[s_]=start_+(f32(target_)-start_)*md_bar_ease(bar_elapsed[s_]);
+    return 0;
+  }
+
+  proc bar_spring(s_,hot_,dt_) {
+    let w_=from_bits32(u64(1086918619))*f32(20)/f32(3);
+    let t_=f32(f64(md_bar_min(dt_,500000))/f64(1000000));
+    let d_=bar_tint[s_]-f32(hot_);
+    let v_=bar_speed[s_]+w_*d_;
+    let decay_=md_enter_exp(w_*t_);
+    let delta_=(d_+v_*t_)*decay_;
+    let speed_=v_*decay_-w_*delta_;
+    if delta_*delta_<f32(1)/f32(100000000) && speed_*speed_<f32(1)/f32(1000000) {
+      bar_tint[s_]=f32(hot_);
+      bar_speed[s_]=f32(0);
+      return 0;
+    }
+    bar_tint[s_]=f32(hot_)+delta_;
+    bar_speed[s_]=speed_;
+    return 1;
+  }
+
+  proc bar_step(s_,hit_,dt_) {
+    let old_=bar_opacity[s_];
+    let tint_=bar_tint[s_];
+    let hold_=bar_hold[s_];
+    bar_hold[s_]=md_bar_remaining(hold_,dt_);
+    if hit_>0 || bar_grip==s_+1 {
+      bar_age[s_]=md_bar_min(140001,bar_age[s_]+dt_);
+      bar_fade(s_,1,dt_);
+    } else {
+      bar_age[s_]=0;
+      if hold_>0 { bar_fade(s_,1,md_bar_min(hold_,dt_)); }
+      if bar_hold[s_]==0 { bar_fade(s_,0,md_bar_max(0,dt_-hold_)); }
+    }
+    var hot_=0;
+    if hit_==2 || bar_grip==s_+1 { hot_=1; }
+    var result_=0;
+    if bar_spring(s_,hot_,dt_)==1 || bar_hold[s_]>0 || bar_elapsed[s_]<200000 { result_=2; }
+    if old_!=bar_opacity[s_] || tint_!=bar_tint[s_] { result_=result_+1; }
+    return result_;
+  }
+
+  # Widths are measured once per document change. Only the rendered
+  # geometry changes on a clock tick, including the link hit rectangles.
+  # A committed row mounts at its target. Existing rows retarget from
+  # their own presented widths and velocities, even on consecutive appends.
+  # Visibility modes preserve the prior clip (0), test the old horizontal
+  # extent (1), or follow a row entering the pinned viewport (2).
+  proc glide_lane(old_,end_,target_:f32,visibility_,prior_:f32,right_:f32) {
+    let lane_=glide_next;
+    glide_next=lane_+1;
+    if old_>=end_ {
+      glide_outside[lane_]=0;
+      md_resize_goal(lane_,target_,1);
+      return 0;
+    }
+    glide_value[lane_]=glide_value[old_];
+    glide_goal[lane_]=glide_goal[old_];
+    glide_speed[lane_]=glide_speed[old_];
+    glide_error[lane_]=glide_error[old_];
+    glide_outside[lane_]=glide_outside[old_];
+    if visibility_==1 {
+      glide_outside[lane_]=0;
+      if prior_>=right_ || prior_+glide_value[lane_]<=f32(0) { glide_outside[lane_]=1; }
+    }
+    if visibility_==2 { glide_outside[lane_]=0; }
+    md_resize_goal(lane_,target_,glide_outside[lane_]);
+    return 0;
+  }
+
+  proc glide_rows(frame_,s_,snap_,changed_) {
+    let first_=glide_first[s_];
+    let end_=glide_end[s_];
+    var start_=0;
+    if vt_count[frame_]>0 { start_=vt_first[frame_]; }
+    # Pinned growth brings the former tail into view even when its
+    # current position is still below the expanding bottom edge.
+    var viewport_=np[frame_];
+    while viewport_>=0 && nscroll[viewport_]==0 { viewport_=np[viewport_]; }
+    var height_mode_=0;
+    if viewport_>=0 && offsets[nscroll[viewport_]-1]<0 { height_mode_=2; }
+    let delta_=start_-glide_origin[s_];
+    glide_origin[s_]=start_;
+    glide_first[s_]=glide_next;
+    let right_=glide_value[s_*4];
+    var row_=nfirst[frame_];
+    var index_=0;
+    while row_>=0 {
+      # Match by logical row, even when a recycled slot now holds a
+      # different row or the table just crossed the pool threshold.
+      var prior_index_=0;
+      if index_>0 { prior_index_=index_+delta_; }
+      var old_=first_+prior_index_*(2+glide_columns[s_]);
+      if snap_==1 || (index_>0 && prior_index_<=0) { old_=end_; }
+      let height_=glide_next;
+      glide_lane(old_,end_,nfh[row_],height_mode_,f32(0),right_);
+      if table_growth==0 || table_body_fill==0 {
+        md_resize_goal(height_,nfh[row_],1);
+      }
+      old_=old_+1;
+      glide_row[row_]=glide_next;
+      var prior_=npl[frame_]-f32(wide_offsets[s_])/f32(65536);
+      glide_lane(old_,end_,nfw[row_],changed_,prior_,right_);
+      old_=old_+1;
+      var cell_=nfirst[row_];
+      while cell_>=0 {
+        glide_lane(old_,end_,nfw[cell_],changed_,prior_,right_);
+        prior_=prior_+glide_value[glide_next-1];
+        old_=old_+1;
+        cell_=nnext[cell_];
+      }
+      index_=index_+1;
+      row_=nnext[row_];
+    }
+    glide_end[s_]=glide_next;
+    return 0;
+  }
+
+  proc glide_bind(n,s_) {
+    let base_=s_*4;
+    let frame_=nfirst[n];
+    var cell_=nfirst[nfirst[frame_]];
+    var k_=0;
+    while cell_>=0 && k_<128 {
+      k_=k_+1;
+      cell_=nnext[cell_];
+    }
+    var snap_=0;
+    if glide_known[s_]==0 || glide_columns[s_]!=k_ { snap_=1; }
+    glide_known[s_]=1;
+    glide_view[s_]=n+1;
+    glide_slot[n]=s_+1;
+    glide_columns[s_]=k_;
+    var changed_=0;
+    if glide_goal[base_+1]!=nfw[frame_] || glide_goal[base_]!=nfw[n] { changed_=1; }
+    if changed_==1 {
+      # An instant document transaction lands the overlay at the
+      # current content extent before layout starts moving again.
+      glide_time[s_]=0;
+    }
+    if table_growth==1 { md_growth_target(s_,nfh[n],snap_); }
+    else { md_growth_target(s_,nfh[n],1); }
+    glide_rows(frame_,s_,snap_,changed_);
+    md_resize_goal(base_,nfw[n],snap_);
+    md_resize_goal(base_+1,nfw[frame_],snap_);
+    if snap_==1 {
+      glide_cut[s_]=0;
+      glide_limit[s_]=0;
+      glide_time[s_]=0;
+      glide_span[s_]=0;
+    }
+    return 0;
+  }
+
+  proc glide_draw(i_):f32 {
+    let diff_=snap(glide_value[i_])-snap(glide_goal[i_]);
+    if md_table_lands(diff_)==1 { return glide_goal[i_]; }
+    return glide_value[i_];
+  }
+
+  proc glide_place(n,base_) {
+    let frame_=nfirst[n];
+    nfw[n]=glide_draw(base_);
+    nfw[frame_]=glide_draw(base_+1);
+
+    var row_=nfirst[frame_];
+    while row_>=0 {
+      nfw[row_]=glide_draw(glide_row[row_]);
+      var cell_=nfirst[row_];
+      var k_=0;
+      while cell_>=0 && k_<128 {
+        nfw[cell_]=glide_draw(glide_row[row_]+1+k_);
+        col_widths(cell_,fmax(f32(0),nfw[cell_]-npl[cell_]-npr[cell_]));
+        cell_=nnext[cell_];
+        k_=k_+1;
+      }
+      row_=nnext[row_];
+    }
+    var child_=n;
+    while child_<nodes && (child_==n || np[child_]>=n) {
+      if nfirst[child_]>=0 { place(child_); }
+      if np[child_]==frame_ && table_growth==1 && table_body_fill>0 {
+        # The new divider changes the old tail's painted height without
+        # displacing the next row from its measured position.
+        let lane_=glide_row[child_]-1;
+        nfh[child_]=glide_draw(lane_);
+        glide_outside[lane_]=1-task_visible(child_);
+        if nfy[child_]>=nfy[n]+f32(grow_h[base_/4]) { glide_outside[lane_]=1; }
+      }
+      child_=child_+1;
+    }
+    return 0;
+  }
+
+  proc glide_thumb(n,s_) {
+    let base_=s_*4;
+    let width_=snap(bar_width(n));
+    let resized_=width_>glide_span[s_]+32 || width_<glide_span[s_]-32;
+    let delta_=wide_max[n]-glide_limit[s_];
+    let prior_=glide_limit[s_];
+    glide_span[s_]=width_;
+    glide_limit[s_]=wide_max[n];
+    if bar_enabled(n)==0 {
+      glide_time[s_]=0;
+      return 0;
+    }
+    var snap_=1;
+    if prior_<=32768 && hover_present==1 && bar_hit(n,f32(hover_x)/f32(64),f32(hover_y)/f32(64))>0 {
+      bar_start[s_]=f32(1);
+      bar_opacity[s_]=f32(1);
+      bar_target[s_]=1;
+    }
+    var cut_=1;
+    if !resized_ && prior_>32768 && bar_target[s_]==1 && glide_cut[s_]==0 { cut_=0; }
+    glide_cut[s_]=0;
+    glide_time[s_]=md_bar_follow(glide_time[s_],delta_,cut_);
+    if glide_time[s_]>0 { snap_=0; }
+    md_resize_goal(base_+2,bar_length(n),snap_);
+    md_resize_goal(base_+3,bar_position(n),snap_);
+    return 0;
+  }
+
+  # A tick changes only vertical geometry. Reuse mounted rows until a
+  # virtual boundary or the turn map changes which nodes belong in view.
+  proc growth_place(r) {
+    let root_=stream_node[r];
+    let old_=away[r];
+    var n=root_;
+    while n<nodes && (n==root_ || np[n]>=root_) {
+      if nfirst[n]>=0 { place(n); }
+      if paint_kind[n]==24 && vt_count[n]>0 && np[n]>=0 && glide_slot[np[n]]>0 &&
+         vt_first[n]!=glide_origin[glide_slot[np[n]]-1] { return 1; }
+      n=n+1;
+    }
+    if old_!=away[r] { return 1; }
+    if history_count[r]>32 {
+      let view_=snap(nfh[root_]);
+      if history_bound(r,0,view_,2)!=first_row[r] || history_bound(r,1,view_,2)!=stop_row[r] { return 1; }
+    }
+    return 0;
+  }
+
+  proc growth_tick(dt_) {
+    var s_=0;
+    var r=0;
+    while r<len(growth_dirty) { growth_dirty[r]=0; r=r+1; }
+    while s_<len(wide_sizes) && wide_sizes[s_]>0 {
+      let n=glide_view[s_]-1;
+      if n>=0 && (grow_h[s_]!=f64(grow_target[s_]) || grow_mask[s_]>f32(0)) {
+        if md_growth_advance(s_,dt_)==1 { glide_pending=1; }
+        let h_=f32(snap(f32(grow_h[s_])))/f32(64);
+        if nch[n]!=h_ {
+          nch[n]=h_;
+          var p=np[n];
+          while p>=0 && nscroll[p]==0 {
+            content_h(p);
+            p=np[p];
+          }
+          if p>=0 { growth_dirty[nscroll[p]-1]=1; }
+        }
+      }
+      s_=s_+1;
+    }
+    r=0;
+    while r<len(growth_dirty) {
+      if growth_dirty[r]==1 && growth_place(r)==1 {
+        refresh();
+        growth_rebuilt=1;
+        return 0;
+      }
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc glide_step(n,s_,dt_) {
+    let base_=s_*4;
+    var moving_=0;
+    var i_=0;
+    while i_<4 {
+      if i_==2 || i_==3 {
+        if md_resize_step(base_+i_,dt_,f32(20)/f32(3))==1 { moving_=1; }
+      } else {
+        if md_resize_step(base_+i_,dt_,f32(5))==1 { moving_=1; }
+      }
+      i_=i_+1;
+    }
+    i_=glide_first[s_];
+    while i_<glide_end[s_] {
+      if md_resize_step(i_,dt_,f32(5))==1 { moving_=1; }
+      i_=i_+1;
+    }
+    glide_time[s_]=md_bar_max(0,glide_time[s_]-dt_);
+    if table_growth==1 && (grow_h[s_]!=f64(grow_target[s_]) || grow_mask[s_]>f32(0)) { moving_=1; }
+    glide_place(n,base_);
+    glide_thumb(n,s_);
+    if moving_==1 || glide_value[base_+2]!=glide_goal[base_+2] ||
+       glide_value[base_+3]!=glide_goal[base_+3] { glide_pending=1; }
+    return 0;
+  }
+
+  # Growth moves the viewport through the table without a wheel event.
+  # Refill when the remaining measured buffer falls below 1.75 views.
+  proc row_refill() {
+    if row_fill_pending==1 { return 1; }
+    var s_=0;
+    while s_<len(wide_sizes) && wide_sizes[s_]>0 {
+      let outer_=glide_view[s_]-1;
+      if outer_>=0 && known_to[s_]>0 && known_to[s_]<known_count[s_] {
+        let n=nfirst[outer_];
+        var view_=outer_;
+        while view_>=0 && nscroll[view_]==0 { view_=np[view_]; }
+        if view_>=0 && vt_count[n]==known_count[s_] && table_body_fill==0 {
+          let head_=nfirst[n];
+          let k_=vt_base[n]+(known_to[s_]-1)*nkids[head_];
+          let end_=nfy[head_]+nfh[head_]+vt_end[k_]-nfy[view_];
+          if snap(end_)*4<snap(nfh[view_])*11 { return 1; }
+        }
+      }
+      s_=s_+1;
+    }
+    return 0;
+  }
+
+  proc glide_update(dt_) {
+    if glide_dirty==0 && glide_pending==0 { return 0; }
+    glide_pending=0;
+    var refill_=0;
+    if windowed_rows==1 && glide_dirty==0 && dt_>0 { refill_=row_refill(); }
+    if table_growth==1 && glide_dirty==0 && dt_>0 { growth_tick(dt_); }
+    if refill_==1 && glide_dirty==0 {
+      refresh();
+      growth_rebuilt=1;
+    }
+    if windowed_rows==1 && row_fill_pending==1 { glide_pending=1; }
+    var s_=0;
+    if glide_dirty==1 {
+      glide_bank=1-glide_bank;
+      glide_next=1024+4096*glide_bank;
+      while s_<len(wide_sizes) { glide_view[s_]=0; s_=s_+1; }
+      var n=0;
+      while n<nodes {
+        glide_slot[n]=0;
+        if table_text_milli>0 && paint_kind[n]==37 && nclip[n]==1 && nfirst[n]>=0 &&
+           paint_kind[nfirst[n]]==24 && live_table[nfirst[n]]==1 && stream_motion==1 {
+          let size_=wide_identity(n);
+          if size_>0 { glide_bind(n,wide_remember(size_)); }
+        }
+        n=n+1;
+      }
+      glide_dirty=0;
+    }
+    s_=0;
+    while s_<len(wide_sizes) && wide_sizes[s_]>0 {
+      if glide_view[s_]==0 { glide_known[s_]=0; known_count[s_]=0; }
+      else { glide_step(glide_view[s_]-1,s_,dt_); }
+      s_=s_+1;
+    }
+    return 0;
+  }
+
+  proc bar_motion(dt_,rebind_) {
+    if bar_thumb==0 { return 0; }
+    var slot_=0;
+    if rebind_==1 {
+      while slot_<len(wide_sizes) { bar_seen[slot_]=0; slot_=slot_+1; }
+    }
+    var n=0;
+    var result_=0;
+    var found_=0;
+    while n<nodes {
+      if bar_enabled(n)==1 {
+        var hit_=0;
+        if hover_present==1 { hit_=bar_hit(n,f32(hover_x)/f32(64),f32(hover_y)/f32(64)); }
+        let size_=wide_identity(n);
+        var s_=wide_slot(size_);
+        if size_>0 && hit_>0 && s_<0 { s_=wide_remember(size_); }
+        if s_>=0 {
+          bar_seen[s_]=1;
+          if bar_grip==s_+1 { found_=1; }
+          let flags_=bar_step(s_,hit_,dt_);
+          result_=md_bar_max(result_%2,flags_%2)+2*md_bar_max(result_/2,flags_/2);
+        }
+      }
+      n=n+1;
+    }
+    if found_==0 { bar_grip=0; }
+    if rebind_==1 {
+      slot_=0;
+      while slot_<len(wide_sizes) && wide_sizes[slot_]>0 {
+        if bar_seen[slot_]==0 { bar_clear(slot_); }
+        slot_=slot_+1;
+      }
+      return 0;
+    }
+    return result_;
+  }
+
+  proc paint_bar(n) {
+    if bar_enabled(n)==0 { return 0; }
+    let s_=wide_slot(wide_identity(n));
+    var color_=bar_thumb-1;
+    var alpha_=0;
+    if s_>=0 {
+      color_=md_bar_color(color_,bar_hot-1,bar_tint[s_]);
+      alpha_=i64(floor64(f64(bar_opacity[s_])*f64(color_%256)+f64(1)/f64(2)));
+    }
+    return paint_op(n,23,0,snap(bar_draw_left(n))*2,snap(bar_top(n))*2,snap(bar_draw_span(n))*2,512,color_/256,alpha_);
+  }
+
+  # A new frame can reuse a mounted slot for a different source row.
+  proc hover_rebind() {
+    picture_target=0;
+    picture_wait=0;
+    if table_hover == 0 && hover_tasks == 0 && bar_thumb==0 { hover_present = 0; return 0; }
+    let hit_ = hover_row();
+    let task_ = hover_task();
+    var present_ = 0;
+    var n = 0;
+    while n < nodes {
+      if (table_hover > 0 && paint_kind[n] == 26) || (hover_tasks == 1 && paint_kind[n] == 18) {
+        present_ = 1;
+        hover_time[n] = 0;
+        if hit_ == n || task_ == n { hover_time[n] = 100000; }
+        else {
+          if paint_kind[n]==18 && task_transition==1 && task_block[n]>0 &&
+             old_at[n]>0 && old_item[old_at[n]]==2 {
+            hover_time[n]=old_task_hover[old_at[n]];
+          }
+        }
+      }
+      n = n+1;
+    }
+    if present_ == 0 && bar_thumb==0 { hover_present = 0; }
+    return 0;
+  }
+
+  proc table_inner_radius() {
+    if table_frame_fill==0 { return 704; }
+    return snap(fmax(f32(0),f32(6)-table_frame_pad))*2;
+  }
+
+  proc paint_hover(n,x,y,w,h) {
+    if table_hover == 0 || hover_time[n] == 0 { return 0; }
+    let color_ = table_hover-1;
+    let alpha_ = i64(floor64(md_hover_alpha(hover_time[n],color_%256)+f64(1)/f64(2)));
+    if alpha_ == 0 { return 0; }
+    let t = np[n];
+    var radius_ = 0;
+    if table_body_fill==0 && outlined()==1 && nnext[n] < 0 && (vt_count[t] == 0 || vt_bottom[t] == 1) { radius_ = table_inner_radius(); }
+    return paint_op(n,10,0,x,y,w,h,color_/256,alpha_+radius_*256);
+  }
+
+  proc card_box(n,ink,x,y,w,h,radius_,stroke_,override_) {
+    if override_==0 { return paint_box(n,ink,x,y,w,h,radius_,stroke_); }
+    # Rounded RGBA commands store radius in 128ths and shape in bits 8 and 9.
+    let color_=override_-1;
+    return paint_op(n,11,0,x,y,w,h,color_/256,2048*radius_+256*stroke_+color_%256);
+  }
+
+  proc table_band(n,ink_,x,y,w,h,color_) {
+    if color_==0 { return paint_box(n,ink_,x,y,w,h,0,0); }
+    let rgba_=color_-1;
+    if rgba_%256==0 { return 0; }
+    return paint_op(n,9,0,x,y,w,h,rgba_/256,rgba_%256);
+  }
+
+  proc paint_node(n, selected) {
+    let x = snap(nfx[n]) * 2;
+    let y = snap(nfy[n]) * 2;
+    let w = snap(nfw[n]) * 2;
+    let h = snap(nfh[n]) * 2;
+    if w <= 0 || h <= 0 { return 0; }
+    let k = paint_kind[n];
+    let role_ = nrole[n];
+    if k==38 {
+      if picture_ring!=n { return paint_op(n,17,0,4,0,0,0,0,0); }
+      let left_=task_pixel(nfx[n])/128;
+      let top_=task_pixel(nfy[n])/128;
+      let width_=task_pixel(nfx[n]+nfw[n])/128-left_;
+      let height_=task_pixel(nfy[n]+nfh[n])/128-top_;
+      var accent_=31487;
+      if dark_palette(load32(out,8))==1 { accent_=689407; }
+      return paint_op(n,17,0,4,left_-3,top_-3,width_+6,height_+6,accent_);
+    }
+    if k==19 && role_==0 {
+      # Rune resolves outside discs in whole device pixels at scale one.
+      set_style(1);
+      let scale_=face_pixels(1)/f32(font_metrics[0].units);
+      let asc_=i64(floor64(f64(f32(font_metrics[0].ascent)*scale_)+f64(1)/f64(2)));
+      let desc_=i64(floor64(f64(f32(-font_metrics[0].descent)*scale_)+f64(1)/f64(2)));
+      let span_=asc_*2/3;
+      let diameter_=(span_+1)/2;
+      let top_=i64(floor64(f64(h-128*(asc_+desc_))/f64(256)))+3*(asc_-span_)/2;
+      var dx_=w-(span_+7)*128;
+      if reading_dir[np[n]]==2 { dx_=(span_+7-diameter_)*128; }
+      return paint_box(n,4,x+dx_,y+top_*128,diameter_*128,diameter_*128,(diameter_+1)/2,0);
+    }
+    if paint_key(n, put(name, 0, "project-sidebar")) == 1 { return paint_box(n, 1, x,y,w,h,0,0); }
+    if k == 25 || k == 26 {
+      if table_body_fill>0 {
+        if k==26 {
+          paint_hover(n,x,y,w,h);
+          if npt[n]>f32(0) { table_band(n,5,x,y,w,128,table_colors[0]); }
+          if npb[n]>f32(0) { table_band(n,5,x,y+h-128,w,128,table_colors[0]); }
+        }
+        let top_=snap(npt[n])*2;
+        return paint_columns(n,y+top_,h-top_-snap(npb[n])*2);
+      }
+      if k == 25 { table_band(n,2,x,y,w,h,table_colors[2]); }
+      else {
+        let t=np[n];
+        var color_=table_colors[0];
+        # Only logical row zero follows the header. A recycled first
+        # slot can represent a row in the middle of a long table.
+        if table_colors[1]>0 && n==nnext[nfirst[t]] && (vt_count[t]==0 || vt_top[t]==1) {
+          color_=table_colors[1];
+        }
+        table_band(n,5,x,y-64,w,64,color_);
+        paint_hover(n,x,y,w,h);
+      }
+      return paint_columns(n,y,h);
+    }
+    if k == 32 || k == 33 {
+      let fill_=diff_rgb[k-28];
+      if fill_!=load32(out,8+4*(k-24)) { return paint_op(n,9,0,x,y,w,h,fill_,255); }
+      return paint_box(n,k-24,x,y,w,h,0,0);
+    }
+    if role_==7 {
+      if k==34 || k==35 { resolve_diff(); }
+      # Both the fill and its enclosing clip use the same fractional radius.
+      var fill_=card_fill;
+      var edge_=card_border;
+      if card_family[n]==2 { fill_=code_inks[2]; edge_=code_inks[3]; }
+      card_box(n,2,x,y,w,h,card_radius,0,fill_);
+      if w<=128 || h<=128 { return 0; }
+      return card_box(n,5,x+64,y+64,w-128,h-128,md_margin_max(0,card_radius-32),1,edge_);
+    }
+    if k == 23 {
+      if quote_width==0 { return 0; }
+      let line_=2*quote_width;
+      var left_=x;
+      if reading_dir[n]==2 { left_=x+w-line_; }
+      let radius_=md_min(128,quote_width);
+      if quote_rule==0 {
+        if radius_==128 { return paint_box(n,5,left_,y,line_,h,1,0); }
+        return paint_op(n,11,5,left_,y,line_,h,0,1024*radius_+255);
+      }
+      let color_=quote_rule-1;
+      return paint_op(n,11,0,left_,y,line_,h,color_/256,1024*radius_+color_%256);
+    }
+    if k >= 20 && k <= 22 {
+      let box_ = nfirst[n];
+      return paint_task(n,k,snap(nfx[box_])*2,snap(nfy[box_])*2);
+    }
+    if k == 10 {
+      let dark_=dark_palette(load32(out,8));
+      if enter_time[n]>0 && md_rule_presence(block_alpha(n),dark_)==0 { return 0; }
+      return paint_op(n,9,0,x,y,w,128,16777215*dark_,26-13*dark_);
+    }
+    if k == 1 {
+      var edge_ink = 5;
+      if paint_key(n, putnum(name, put(name,0,"pane-"),selected)) == 1 { edge_ink = 6; }
+      return paint_box(n, edge_ink, x,y,w,h,15,1);
+    }
+    if role_ == 1 && paint_primary(n) == 1 { return paint_box(n, 6, x,y,w,h,12,0); }
+    if k == 2 || k == 3 || k == 8 ||
+       paint_prefix(n, put(name,0,"account-")) == 1 || paint_prefix(n, put(name,0,"start-")) == 1 {
+      return paint_box(n, 2, x,y,w,h,12,0);
+    }
+    if k >= 4 && k <= 6 { return paint_op(n,5,0,k,0,0,0,0,0); }
+    if role_ == 2 || role_ == 5 { return paint_text(n,k,selected); }
+    if role_ == 3 {
+      if symbol_for(n) != 0 { return paint_op(n,7,4,0,0,0,0,0,0); }
+      return paint_op(n,8,0,0,0,0,0,0,0);
+    }
+    if paint_prefix(n, put(name,0,"tick-")) == 1 || (np[n] >= 0 && nrole[np[n]] == 4) {
+      return paint_box(n, 4, x,y,w,h,1,0);
+    }
+    if paint_key(n, putnum(name, put(name,0,"tab-"),selected)) == 1 ||
+       paint_key(n, put(name,0,"split")) == 1 || paint_key(n, put(name,0,"bring-history")) == 1 {
+      return paint_box(n, 2, x,y,w,h,7,0);
+    }
+    return 0;
+  }
+
+  # Rune neutral layer_01 tinted in OKLab with the added and removed
+  # roles at 11 percent for dark themes and 14 percent for light themes.
+  proc code_colors(background) {
+    let dark_=dark_palette(background);
+    if dark_==1 {
+      store32(out,op,1778463);
+      store32(out,op+4,2629151);
+    } else {
+      store32(out,op,13820119);
+      store32(out,op+4,15325143);
+    }
+    op=op+8;
+    if dark_==1 {
+      store32(out,op+0,13346551);  # keyword
+      store32(out,op+4,10934933);  # string
+      store32(out,op+8,16099711);  # number
+      store32(out,op+12,9739435);  # comment
+      store32(out,op+16,9164234);  # type
+      store32(out,op+20,9088500);  # function
+      store32(out,op+24,16104934);  # property
+      store32(out,op+28,10857931);  # punctuation
+      store32(out,op+32,10413739);  # inserted
+      store32(out,op+36,15895442);  # deleted
+      store32(out,op+40,16104934);  # heading
+      store32(out,op+44,9557987);  # link
+      store32(out,op+48,12107994);  # operator
+      store32(out,op+52,9164234);  # regex
+      store32(out,op+56,15644299);  # attribute
+      store32(out,op+60,13292533);  # variable
+      store32(out,op+64,15651999);  # parameter
+    } else {
+      store32(out,op+0,7615908);  # keyword
+      store32(out,op+4,2647335);  # string
+      store32(out,op+8,9455636);  # number
+      store32(out,op+12,5858675);  # comment
+      store32(out,op+16,26210);  # type
+      store32(out,op+20,2184869);  # function
+      store32(out,op+24,10367558);  # property
+      store32(out,op+28,6318197);  # punctuation
+      store32(out,op+32,2189105);  # inserted
+      store32(out,op+36,10626099);  # deleted
+      store32(out,op+40,9909623);  # heading
+      store32(out,op+44,286084);  # link
+      store32(out,op+48,4674145);  # operator
+      store32(out,op+52,615240);  # regex
+      store32(out,op+56,9845786);  # attribute
+      store32(out,op+60,3225411);  # variable
+      store32(out,op+64,7751941);  # parameter
+    }
+    op=op+68;
+    return 0;
+  }
+
+  # Tables and code share scroll positions and packing, with independent widths.
+  proc scroll_clip(n,radius,motion_) {
+    if paint_kind[n]==37 && wide_max[n]>0 {
+      var units_=table_fade64;
+      var left_=0;
+      var right_=0;
+      let remaining_=wide_max[n]-wide_left[n];
+      if paint_kind[nfirst[n]]==24 {
+        left_=md_table_fade(wide_left[n],units_);
+        right_=md_table_fade(remaining_,units_);
+      } else {
+        units_=i64(floor64(f64(fmin(code_fade,f32(65504)))*f64(64)+f64(1)/f64(2)));
+        let x_=nfx[n]-nfx[table_document[nfirst[n]]];
+        left_=md_scroll_fade(wide_left[n],code_fade,f32(0)-x_);
+        right_=md_scroll_fade(remaining_,code_fade,x_+nfw[n]);
+      }
+      if left_>0 || right_>0 {
+        if units_==0 { units_=1; }
+        let offsets_=16384+left_/65536+128*(right_/65536);
+        return paint_op(n,1,0,left_%65536,right_%65536,units_,offsets_,radius,0);
+      }
+    }
+    return paint_op(n,1,0,0,0,0,0,radius,motion_);
+  }
+
+  # Rows have one container and a cell/text pair per column. Use the
+  # measured edges so wrapping, scroll offsets and nested tables agree.
+  proc table_partition(first, stride_, count, viewport_, edge_) {
+    let view = snap(nfh[viewport_]);
+    let top = snap(nfy[viewport_]);
+    var lo = 0;
+    var hi = count;
+    while lo < hi {
+      let mid = (lo+hi)/2;
+      let n = first+mid*stride_;
+      var pos = snap(nfy[n])-top;
+      if edge_ == 0 { pos = pos+snap(nfh[n]); }
+      else { pos = pos-32; }
+      if md_table_before(edge_,pos,view) == 1 { lo = mid+1; }
+      else { hi = mid; }
+    }
+    return first+lo*stride_;
+  }
+
+  proc shadow_units(k) {
+    let value_=from_bits32(u64(table_shadows[k]));
+    return i64(floor64(f64(value_)*f64(128)+f64(1)/f64(2)));
+  }
+
+  # Draw before the scroll fade. The stationary card and its foreground
+  # clip use the same viewport bounds, independent of mounted row indices.
+  proc table_body_layer(t,verb_) {
+    if table_body_fill==0 || nkids[t]<2 { return 0; }
+    var owner_=t;
+    if table_text_milli>0 { owner_=np[t]; }
+    let head_=nfirst[t];
+    let x=snap(nfx[owner_]+npl[t])*2;
+    let y=snap(nfy[head_]+nfh[head_])*2;
+    let w=snap(nfw[owner_]-npl[t]-npr[t])*2;
+    let h=snap(nfh[t]-npt[t]-npb[t]-nfh[head_])*2;
+    if w<=0 || h<=0 { return 0; }
+    let r=i64(floor64(f64(table_body_radius)*f64(128)+f64(1)/f64(2)));
+    if verb_==21 { return paint_op(t,21,0,x,y,w,h,r,0); }
+    if verb_==22 { return paint_op(t,22,0,0,0,0,0,0,0); }
+    let color_=table_body_fill-1;
+    paint_op(owner_,18,0,x,y,w,h,color_/256,r*256+color_%256);
+    var k=0;
+    while k<6*table_shadow_count {
+      let rgba_=table_shadows[k+4];
+      paint_op(owner_,19,0,shadow_units(k),shadow_units(k+1),shadow_units(k+2),shadow_units(k+3),
+               rgba_/256,rgba_%256+256*table_shadows[k+5]);
+      k=k+6;
+    }
+    return paint_op(owner_,20,0,0,0,0,0,0,0);
+  }
+
+  # Fixed tables own their frame outside the fading scroll group.
+  proc paint_table_frame(n) {
+    let x=snap(nfx[n])*2;
+    let y=snap(nfy[n])*2;
+    let w=snap(nfw[n])*2;
+    let h=snap(nfh[n])*2;
+    if w<=0 || h<=0 { return 0; }
+    if (table_frame_fill-1)%256!=0 { card_box(n,0,x,y,w,h,384,0,table_frame_fill); }
+    if (table_frame_ring-1)%256!=0 { card_box(n,0,x,y,w,h,384,2,table_frame_ring); }
+    return 0;
+  }
+
+  proc paint_outline(n) {
+    if table_frame_fill>0 { return 0; }
+    let x=snap(nfx[n])*2;
+    let y=snap(nfy[n])*2;
+    let w=snap(nfw[n])*2;
+    let h=snap(nfh[n])*2;
+    if table_outline==0 { return paint_box(n,5,x,y,w,h,6,1); }
+    if w<=0 || h<=0 || (table_outline-1)%256==0 { return 0; }
+    return card_box(n,0,x,y,w,h,384,1,table_outline);
+  }
+
+  proc paint_unclip(slot_) {
+    # An animated card owns both a clip and a surrounding opacity group.
+    let n=slot_%4096;
+    if slot_>=4096 { return paint_op(n,14,0,0,0,0,0,0,0); }
+    if table_body_fill>0 && paint_kind[n]==25 {
+      paint_op(n,2,0,0,0,0,0,0,0);
+      return table_body_layer(np[n],21);
+    }
+    if paint_kind[n] == 37 && paint_kind[nfirst[n]] == 24 && table_text_milli > 0 {
+      paint_op(n,2,0,0,0,0,0,0,0);
+      if outlined()==1 { paint_outline(n); }
+      paint_bar(n);
+      if growth_clip(n)>0 { return paint_op(n,25,0,0,0,0,0,0,0); }
+      return 0;
+    }
+    if paint_kind[n] == 24 {
+      if table_body_fill>0 { table_body_layer(n,22); }
+      if outlined()==0 && table_body_fill==0 {
+        var end_=table_colors[0];
+        if nkids[n]==1 && table_colors[1]>0 { end_=table_colors[1]; }
+        let width_=snap(nfw[n])*2;
+        if width_>0 {
+          table_band(n,5,snap(nfx[n])*2,snap(nfy[n]+nfh[n])*2-64,width_,64,end_);
+        }
+      }
+      if table_text_milli==0 && outlined()==1 { paint_outline(n); }
+    }
+    return paint_op(n,2,0,0,0,0,0,0,0);
+  }
+
+  # A palette can request one legible ink across background, rail and
+  # surface. Keep the authored colors in the scene and cache the two results.
+  proc palette_contrast() {
+    let t=find_table(put(name,0,"palette_contrast"));
+    if t<0 { return 0; }
+    if tb_rows[t]!=1 || tb_cols[t]!=1 { fail("invalid palette contrast"); }
+    let high_=int_cell(t,0,column(t,put(name,0,"increased")));
+    if high_<0 || high_>1 { fail("invalid palette contrast mode"); }
+    var changed_=0;
+    if contrast_mode!=high_+1 { changed_=1; }
+    var i=0;
+    while i<5 {
+      let color_=load32(out,8+4*i);
+      if contrast_palette[i]!=color_ {
+        changed_=1;
+        contrast_palette[i]=color_;
+      }
+      i=i+1;
+    }
+    if changed_==1 {
+      contrast_mode=high_+1;
+      i=0;
+      while i<3 {
+        lc_fills[i]=contrast_palette[i]*256+255;
+        i=i+1;
+      }
+      let minimum_=f32(9+5*high_)/f32(2);
+      i=0;
+      while i<2 {
+        contrast_inks[i]=lc_on_all(contrast_palette[3+i]*256+255,3,minimum_)/256;
+        i=i+1;
+      }
+    }
+    store32(out,20,contrast_inks[0]);
+    store32(out,24,contrast_inks[1]);
+    return 0;
+  }
+
+  proc paint_frame(selected) {
+    let t = find_table(put(name,0,"palette"));
+    if t < 0 || tb_rows[t] != 1 { fail("expected one palette row"); }
+    op = put(out,0,"P3D4") + 4;
+    paint_color(t,put(name,0,"background"));
+    paint_color(t,put(name,0,"rail"));
+    paint_color(t,put(name,0,"surface"));
+    paint_color(t,put(name,0,"text"));
+    paint_color(t,put(name,0,"muted"));
+    paint_color(t,put(name,0,"line"));
+    paint_color(t,put(name,0,"accent"));
+    paint_color(t,put(name,0,"error"));
+    palette_contrast();
+    code_colors(load32(out,8));
+    diff_ready=0;
+    store32(out,op,paint_size(8));
+    op = op + 4;
+    retain_start=1;
+    retain_stop=0;
+    if color_count>0 || glide_pending==1 { paint_op(0,15,0,0,0,0,0,0,0); }
+    task_cache_used=0;
+    var depth = 0;
+    var first = -1;
+    var start = -1;
+    var stop = -1;
+    var end = -1;
+    var n = 0;
+    while n < nodes {
+      while depth > 0 && paint_clips[depth-1]%4096 > np[n] {
+        depth = depth - 1;
+        paint_unclip(paint_clips[depth]);
+      }
+      if margin_kind[n]==15 || plain_reply[n]==1 {
+        retain_start=n;
+        retain_stop=n;
+        while nlast[retain_stop]>=0 { retain_stop=nlast[retain_stop]; }
+      }
+      if enter_time[n]>0 && enter_row[n]==1 {
+        paint_clips[depth]=4096+n;
+        depth=depth+1;
+        paint_op(n,14,0,block_alpha(n),1,0,0,0,0);
+      }
+      if nclip[n] != 0 && (nrole[n] == 0 || nrole[n]==7) {
+        let reveal_=growth_clip(n);
+        if reveal_>0 {
+          let s_=glide_slot[n]-1;
+          paint_op(n,24,0,reveal_,md_ramp_half(grow_mask[s_]),0,0,0,0);
+        }
+        paint_clips[depth] = n;
+        depth = depth + 1;
+        var radius = 0;
+        if nrole[n]==7 { radius=card_radius; }
+        if paint_kind[n] == 37 && paint_kind[nfirst[n]] == 24 && table_text_milli > 0 && outlined()==1 { radius = 6; }
+        if paint_kind[n] == 24 {
+          if table_text_milli == 0 && outlined()==1 { radius = 6; }
+          let count = nkids[n]-1;
+          if md_table_windowed(count) == 1 {
+            var viewport_ = np[n];
+            while viewport_ >= 0 && nscroll[viewport_] == 0 { viewport_ = np[viewport_]; }
+            if viewport_ >= 0 && snap(nfh[viewport_]) > 0 {
+              first = nnext[nfirst[n]];
+              let stride_ = first-nfirst[n];
+              start = table_partition(first,stride_,count,viewport_,0);
+              stop = table_partition(first,stride_,count,viewport_,1);
+              end = first+count*stride_;
+            }
+          }
+        }
+        if table_frame_fill>0 || table_body_fill>0 {
+          if table_frame_fill>0 && radius==6 && (paint_kind[n]==24 || paint_kind[n]==37) { paint_table_frame(n); }
+          if paint_kind[n]==25 {
+            if outlined()==1 { radius=table_inner_radius(); }
+            if nnext[n]<0 { radius=radius+1024; }
+          }
+        }
+        if table_body_fill>0 {
+          if paint_kind[n]==37 && paint_kind[nfirst[n]]==24 && table_text_milli>0 {
+            table_body_layer(nfirst[n],18);
+          }
+          if paint_kind[n]==24 && table_text_milli==0 { table_body_layer(n,18); }
+        }
+        var motion_ = 0;
+        if paint_kind[n]==24 && (table_hover>0 || (bar_thumb>0 && live_table[n]==1)) { motion_=1; }
+        if paint_kind[n]==41 && snap(nfh[n])>0 {
+          paint_op(n,1,0,0,md_reveal_ramp(),1,16384,0,0);
+        } else {
+          scroll_clip(n,radius,motion_);
+        }
+      }
+      if paint_kind[n]==18 { task_cache_at[n]=0; }
+      paint_node(n,selected);
+      if exit_count>0 && exit_head[n]>0 { paint_exits(n); }
+      n = n + 1;
+      if n == first { n = start; }
+      if n == stop { n = end; }
+    }
+    while depth > 0 {
+      depth = depth - 1;
+      paint_unclip(paint_clips[depth]);
+    }
+    store32(out,4,(op-120)/28);
+    if px_native!=0 { return px_draw(); }
+    return flush();
+  }
+
+  # Events 118 (tables) and 128 (tables and editable tasks) send elapsed microseconds and a pointer in 64ths.
+  # A clock tick keeps the last point. Leave clears it.
+  proc picture_at(x:f32,y:f32) {
+    if contains(0,x,y)==0 { return 0; }
+    var n=nodes-1;
+    while n>0 {
+      if (paint_kind[n]==38 || nhit[n]==1) && contains(n,x,y)==1 && unclipped(n,x,y)==1 {
+        if paint_kind[n]==38 { return n; }
+        return 0;
+      }
+      n=n-1;
+    }
+    return 0;
+  }
+
+  proc hover_event(tasks_) {
+    let previous_=hover_tasks;
+    hover_tasks=tasks_;
+    let elapsed_ = load32(packet,4);
+    let x = load32(packet,8);
+    let y = load32(packet,12);
+    if x != 4294967294 {
+      hover_present = 0;
+      if x < 2147483648 && y < 2147483648 {
+        hover_present = 1;
+        hover_x = x;
+        hover_y = y;
+      }
+    }
+    glide_frame=0;
+    if glide_pending==1 && elapsed_>0 {
+      glide_update(elapsed_);
+      glide_frame=1;
+    }
+    let bars_=bar_motion(elapsed_,0);
+    var redraw_ = bars_%2;
+    var ticking_ = bars_/2;
+    if table_hover > 0 || previous_==1 || tasks_==1 {
+      let hit_ = hover_row();
+      let task_ = hover_task();
+      var n = 0;
+      while n < nodes {
+        if (table_hover > 0 && paint_kind[n] == 26) || paint_kind[n] == 18 {
+          var old_ = hover_time[n];
+          if paint_kind[n]==18 && previous_==0 { old_ = 0; }
+          var next_ = old_-elapsed_;
+          if next_ < 0 || (paint_kind[n]==18 && tasks_==0) { next_ = 0; }
+          if n == hit_ || n == task_ { next_ = 100000; }
+          else { if next_ > 0 { ticking_ = 1; } }
+          if old_ != next_ { redraw_ = 1; }
+          hover_time[n] = next_;
+        }
+        n = n+1;
+      }
+    }
+    if enter_count>0 || color_count>0 {
+      var i=1;
+      while i<nodes {
+        if color_time[i]>0 && elapsed_>0 {
+          color_time[i]=color_time[i]+elapsed_;
+          redraw_=1;
+          if color_time[i]>500000 {
+            color_time[i]=0;
+            color_count=color_count-1;
+          }
+        }
+        if enter_time[i]>0 && elapsed_>0 {
+          enter_time[i]=enter_time[i]+elapsed_;
+          redraw_=1;
+          if block_alpha(i)<0 {
+            enter_time[i]=0;
+            enter_count=enter_count-1;
+          }
+        }
+        i=i+1;
+      }
+      if enter_count>0 || color_count>0 { ticking_=1; }
+    }
+    if exit_count>0 {
+      if elapsed_>0 { exit_advance(0,elapsed_); redraw_=1; }
+      if exit_count>0 { ticking_=1; }
+    }
+    var target_=0;
+    if picture_title_used>0 && hover_present==1 {
+      target_=picture_at(f32(hover_x)/f32(64),f32(hover_y)/f32(64));
+      if picture_title_size[target_]==0 { target_=0; }
+    }
+    let shown_=picture_wait==500000;
+    picture_wait=md_picture_wait(picture_target,target_,picture_wait,elapsed_);
+    picture_target=target_;
+    if target_>0 && picture_wait<500000 { ticking_=1; }
+    var bytes_=4;
+    if shown_!=(picture_wait==500000) {
+      bytes_=8;
+      var help_=0;
+      if picture_wait==500000 { help_=target_; }
+      store32(out,4,help_);
+    }
+    if glide_pending==1 { ticking_=1; }
+    if glide_frame==1 { redraw_=1; }
+    store32(out,0,redraw_+2*ticking_+bytes_-4+8*glide_frame);
+    write(1,out,0,bytes_);
+    if glide_frame==1 { return 0; }
+    if redraw_ == 1 { return paint_frame(pane_number(active_row())); }
+    return 0;
+  }

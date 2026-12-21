@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import signal
 import sys
+import test_host
 import time
 
 import delivery_test as d
@@ -232,8 +233,7 @@ if __name__ == "__main__":
     d.CLI.mkdir(parents=True)
     (d.CLI.parent / "desktop").symlink_to(HERE.parent / "desktop")
     shutil.copytree(d.BIN, d.CLI / ".build")
-    for name in ("terminal.py", "transport.py"):
-        shutil.copyfile(HERE / name, d.CLI / name)
+    test_host.fixture(d.CLI)
     failures = []
     for case in (flow, restart, stop, interrupt_follow, hidden_and_absent):
         try:

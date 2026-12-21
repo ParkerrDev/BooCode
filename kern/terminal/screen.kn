@@ -187,6 +187,7 @@
     if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
     if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
     if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
+    if notice==59 { return put(page_text,0,"Text delivery only. Files and draft kept. Nothing sent"); }
     if notice==46 { return put(page_text,0,"Delivery changed. Review the draft again with Ctrl+S"); }
     if notice==47 { return put(page_text,0,"Queued files unavailable. Queue paused, check the private copies"); }
     if notice==44 { return put(page_text,0,"Check attachments with Ctrl+F. Draft kept. Nothing sent"); }

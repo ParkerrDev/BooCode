@@ -1,0 +1,113 @@
+  proc symbol_lookup(n) {
+    if is(symbol_key, n, "queue-next") { return 6; }
+    if is(symbol_key, n, "queue-up") { return 23; }
+    if is(symbol_key, n, "queue-down") { return 24; }
+    if is(symbol_key, n, "queue-edit") { return 25; }
+    if is(symbol_key, n, "queue-withdraw") { return 62; }
+    if is(symbol_key, n, "draft") { return 39; }
+    if is(symbol_key, n, "edit-draft") { return 25; }
+    if is(symbol_key, n, "remove-draft") { return 60; }
+    if is(symbol_key, n, "sidebar") { return 52; }
+    if is(symbol_key, n, "find") { return 49; }
+    if is(symbol_key, n, "new") { return 35; }
+    if is(symbol_key, n, "new-bar") { return 35; }
+    if is(symbol_key, n, "prompts") { return 14; }
+    if is(symbol_key, n, "models") { return 34; }
+    if is(symbol_key, n, "actions") { return 9; }
+    if is(symbol_key, n, "organize") { return 28; }
+    if is(symbol_key, n, "project") { return 11; }
+    if is(symbol_key, n, "manage") { return 25; }
+    if is(symbol_key, n, "fold") { return 24; }
+    if is(symbol_key, n, "thread-more") { return 21; }
+    if is(symbol_key, n, "settings") { return 51; }
+    if is(symbol_key, n, "settings-bar") { return 51; }
+    if is(symbol_key, n, "providers") { return 38; }
+    if is(symbol_key, n, "upstream") { return 40; }
+    if is(symbol_key, n, "inbox") { return 47; }
+    if is(symbol_key, n, "help") { return 33; }
+    if is(symbol_key, n, "tree") { return 13; }
+    if is(symbol_key, n, "find-in-thread") { return 49; }
+    if is(symbol_key, n, "delegate") { return 38; }
+    if is(symbol_key, n, "changes") { return 31; }
+    if is(symbol_key, n, "github") { return 40; }
+    if is(symbol_key, n, "reload") { return 41; }
+    if is(symbol_key, n, "split") { return 54; }
+    if is(symbol_key, n, "split-full") { return 54; }
+    if is(symbol_key, n, "inspector") { return 37; }
+    if is(symbol_key, n, "maximize") { return 26; }
+    if is(symbol_key, n, "close") { return 57; }
+    if is(symbol_key, n, "copy") { return 19; }
+    if is(symbol_key, n, "fork") { return 13; }
+    if is(symbol_key, n, "reply") { return 46; }
+    if is(symbol_key, n, "edit") { return 25; }
+    if is(symbol_key, n, "attach") { return 18; }
+    if is(symbol_key, n, "path") { return 29; }
+    if is(symbol_key, n, "save-draft") { return 17; }
+    if is(symbol_key, n, "model") { return 34; }
+    if is(symbol_key, n, "send") { return 50; }
+    if is(symbol_key, n, "scroll-end") { return 24; }
+    if is(symbol_key, n, "turn-previous") { return 23; }
+    if is(symbol_key, n, "turn-next") { return 24; }
+    if is(symbol_key, n, "bring-history") { return 29; }
+    if is(symbol_key, n, "pair-device") { return 22; }
+    if is(symbol_key, n, "start-Explore project") { return 29; }
+    if is(symbol_key, n, "start-Review changes") { return 31; }
+    if is(symbol_key, n, "start-Run tests") { return 27; }
+    return 0;
+  }
+
+  # Provider artwork is separate except for the terminal stroke icon.
+  proc symbol_for(n) {
+    if art_n[n] > 0 {
+      if art_n[n] == 8 && cmpbytes(ar, art_s[n], symbol_key, 0, put(symbol_key, 0, "terminal")) == 0 {
+        return 56;
+      }
+      return 0;
+    }
+    let parent_ = np[n];
+    let s = nkey_s[parent_];
+    let amount = nkey_n[parent_];
+    if amount <= 0 { return 0; }
+    if amount >= 8 && cmpbytes(ar, s, symbol_key, 0, put(symbol_key, 0, "account-")) == 0 {
+      return 16;
+    }
+    var e = s + amount;
+    if amount >= 10 && cmpbytes(ar, e - 10, symbol_key, 0, put(symbol_key, 0, "/providers")) == 0 {
+      return 24;
+    }
+    var p = e;
+    while p > s && ar[p - 1] >= 48 && ar[p - 1] <= 57 { p = p - 1; }
+    if p < e && p > s && ar[p - 1] == 45 { e = p - 1; }
+    p = e;
+    while p > s && ar[p - 1] != 47 { p = p - 1; }
+    if e - p > len(symbol_key) { return 0; }
+    copybytes(symbol_key, 0, ar, p, e - p);
+    return symbol_lookup(e - p);
+  }
+
+  # A live reader owns the cache for the life of its task. Send each
+  # path once, then reference it by ID across frames and tree rebuilds.
+  proc symbol_header(n) {
+    let id = symbol_for(n);
+    if id == 0 { return 0; }
+    tab();
+    op = putnum(out, op, id);
+    tab();
+    if symbol_sent[id] == 1 {
+      op = putnum(out, op, 0);
+      return 0;
+    }
+    svg_used = 0;
+    let end_ = symbol_data(id);
+    if end_ == 0 || svg_draw(0, end_) != 0 { fail("invalid control path"); }
+    symbol_sent[id] = 1;
+    op = putnum(out, op, svg_used / 28);
+    return svg_used;
+  }
+
+  proc symbol_payload(amount) {
+    if op + amount > len(out) { flush(); }
+    copybytes(out, op, svg_ops, 0, amount);
+    op = op + amount;
+    return 0;
+  }

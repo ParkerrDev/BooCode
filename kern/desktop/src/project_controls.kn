@@ -1,0 +1,131 @@
+  # Edit an isolated project form. No writer runs until explicit submission.
+  proc pf_select_field(slot_) {
+    ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=slot_;
+    wl_clip_clear(); kb_repeat_at=0;
+    refresh();
+    return 1;
+  }
+
+  proc pf_clear() {
+    var pos_=0;
+    while pos_<pf_size { pf_packet[pos_]=0; pos_=pos_+1; }
+    pf_size=0;
+    return 0;
+  }
+
+  proc pf_launch() {
+    kb_repeat_at=0;
+    pf_notice=1;
+    if nav_uncertain!=0 || ds_pid!=0 || af_pid!=0 || im_ticket!=0 ||
+       psave_failed!=0 || dq_modal!=0 || clipboard_locked()!=0 { return 1; }
+    if pf_enter()==1 { pf_notice=0; nav_notice=0; }
+    return 1;
+  }
+
+  proc pf_close() {
+    if af_pid!=0 && af_close(1)==0 { af_problem=0; }
+    af_used=0; ap_pending=0;
+    if boot_new==1 { boot_new=3; return 1; }
+    if pf_leave()==0 { pf_notice=1; return 1; }
+    pf_notice=0; af_problem=0;
+    return 1;
+  }
+
+  proc pf_submit() {
+    kb_repeat_at=0;
+    if af_pid!=0 || im_ticket!=0 { return 1; }
+    let title_=draft_cell(0);
+    let paths_=draft_cell(1);
+    let a_=cb[title_];
+    let b_=cb[paths_];
+    pf_notice=2;
+    if a_>128 || b_<1 || b_>131072 || nav_uncertain!=0 || psave_failed!=0 { return 1; }
+    store32(pf_packet,0,a_); store32(pf_packet,4,b_);
+    copybytes(pf_packet,8,ar,ca[title_],a_);
+    copybytes(pf_packet,8+a_,ar,ca[paths_],b_);
+    pf_size=8+a_+b_;
+    if pf_suspend()==0 { pf_clear(); return 1; }
+    nav_notice=0;
+    var ok_=0;
+    if boot_new==1 {
+      ok_=boot_publish();
+      if ok_==1 { pf_clear(); pf_forget(); pf_notice=0; boot_new=2; return 1; }
+      if nav_uncertain==1 { pf_clear(); pf_forget(); boot_new=4; return 1; }
+    } else { ok_=nav_replace(3); }
+    pf_clear();
+    if ok_==1 { pf_committed(); pf_forget(); pf_notice=0; return 1; }
+    if nav_uncertain!=0 {
+      pf_forget(); nav_notice=1; pf_notice=0;
+      return 1;
+    }
+    if pf_resume()==0 { nav_notice=1; pf_notice=0; }
+    return 1;
+  }
+
+  proc pf_key(sym_,mods_) {
+    if pf_active==0 {
+      if mods_==4 && sym_==111 { return pf_launch(); }
+      return 0;
+    }
+    if sym_==65307 { return pf_close(); }
+    if af_pid!=0 { return 1; }
+    if im_ticket!=0 { return 0; }
+    if sym_==65289 || sym_==65056 { return pf_select_field(2-active_row()); }
+    if sym_==65293 || sym_==65421 {
+      if mods_==4 { return pf_submit(); }
+      if active_row()==0 { return pf_select_field(2); }
+      if mods_==0 { return pf_submit(); }
+    }
+    return 0;
+  }
+
+  proc pf_click() {
+    let hit_=pick(f32(load32(packet,8)),f32(load32(packet,12)));
+    if hit_<0 || nrole[hit_]!=1 { return 0; }
+    if pf_active==0 {
+      if workspace_key(hit_,put(name,0,"project"))==1 { return pf_launch(); }
+      return 0;
+    }
+    if workspace_key(hit_,put(name,0,"project-cancel"))==1 { px_ime_cancel(); return pf_close(); }
+    if af_pid!=0 || im_ticket!=0 { return 1; }
+    if workspace_key(hit_,put(name,0,"project-open"))==1 { return pf_submit(); }
+    if workspace_key(hit_,put(name,0,"project-browse"))==1 {
+      af_problem=9;
+      return af_picker(1, -2);
+    }
+    return 0;
+  }
+
+  proc pf_folder() {
+    ap_pending=0;
+    let n_=af_used;
+    af_used=0;
+    af_problem=9;
+    if pf_active!=1 || im_ticket!=0 || n_<1 || n_>4095 || af_paths[0]!=47 ||
+       utf8(af_paths,0,n_)!=n_ || fits_edit(1,n_)==0 || base_ap+2*n_+65536>len(rf) { return 1; }
+    copybytes(gb_text,0,af_paths,0,n_);
+    var pos_=0;
+    while pos_<n_ {
+      let ch_=gb_scalar(pos_);
+      if ch_<32 || (ch_>=127 && ch_<160) { return 1; }
+      pos_=pos_+gb_size(ch_);
+    }
+    let end_=cb[draft_cell(1)];
+    anchors[1]=0; carets[1]=end_;
+    copybytes(ar,base_ap,af_paths,0,n_);
+    let start_=base_ap;
+    edit_run[1]=0;
+    replace_range(1,11,start_,n_,2);
+    edit_run[1]=0;
+    compact_drafts(live_base);
+    af_problem=0;
+    return pf_select_field(2);
+  }
+
+  proc pf_warning() {
+    if af_problem==9 { return window_notice(put(asset,0,"Choose a local folder with a valid path.")); }
+    if pf_notice==1 { return window_notice(put(asset,0,"Finish the current action before opening a project.")); }
+    if boot_new==1 && pf_notice==2 { return window_notice(put(asset,0,"Check your folders and choose an unused workspace location.")); }
+    if pf_notice==2 { return window_notice(put(asset,0,"Could not open project. Check the name and local folders.")); }
+    return 0;
+  }

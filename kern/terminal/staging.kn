@@ -1,0 +1,111 @@
+  # Keep an open descriptor for every private stage until its watcher
+  # exits. No provider-supplied filename is used for cleanup.
+  proc stage_matches(p) {
+    let fd=stage_fd[p];
+    try fdmark(fd,stage_mark) else { return 0; }
+    copybytes(stage_path,0,stage_names,p*64,50);
+    try filemark(stage_path,50,info) else { return 0; }
+    try let uid=realuid() else { return 0; }
+    if info[0]!=16832 || info[2]!=uid || info[6]!=stage_mark[6] ||
+       info[7]!=stage_mark[7] || info[8]!=stage_mark[8] { return 0; }
+    return 1;
+  }
+
+  proc stage_create(p) {
+    if stage_fd[p]!=0 { return 0; }
+    let label=put(stage_path,0,"/dev/urandom");
+    try let random_fd=open(stage_path,label) else { return 0; }
+    try let n=read(random_fd,stage_entropy,0,16) else { discard(random_fd); return 0; }
+    discard(random_fd);
+    if n!=16 || put(stage_path,0,"/var/tmp/p3-files-")!=18 { return 0; }
+    if put(fields,0,"0123456789abcdef")!=16 { return 0; }
+    var i=0;
+    while i<16 {
+      stage_path[18+i*2]=fields[stage_entropy[i]/16];
+      stage_path[19+i*2]=fields[stage_entropy[i]%16];
+      i=i+1;
+    }
+    try mkdir(stage_path,50,448) else { return 0; }
+    try let fd=dir(stage_path,50,0) else {
+      try rmdir(stage_path,50) else { cleanup_error=1; return 0; }
+      return 0;
+    }
+    stage_fd[p]=fd;
+    copybytes(stage_names,p*64,stage_path,0,50);
+    return stage_matches(p);
+  }
+
+  proc stage_arg(pos) {
+    copybytes(spec,pos,stage_names,pane*64,50);
+    return end_arg(pos+50);
+  }
+
+  proc stage_file(fd,at,n) {
+    if n<10 || n>12 { return 0; }
+    copybytes(fields,0,stage_list,at,n);
+    if !is(fields,n,"picked.ktb") {
+      if !is(fields,5,"file-") || fields[5]<48 || fields[5]>57 { return 0; }
+      var dot=6;
+      if fields[6]>=48 && fields[6]<=57 {
+        if fields[5]==48 { return 0; }
+        dot=7;
+      }
+      if fields[dot]!=46 || n<dot+4 || n>dot+5 { return 0; }
+      let size=n-dot-1;
+      copybytes(stage_path,0,fields,dot+1,size);
+      if !is(stage_path,size,"txt") && !is(stage_path,size,"bin") &&
+         !is(stage_path,size,"png") && !is(stage_path,size,"jpg") &&
+         !is(stage_path,size,"gif") && !is(stage_path,size,"webp") &&
+         !is(stage_path,size,"heic") && !is(stage_path,size,"heif") &&
+         !is(stage_path,size,"avif") { return 0; }
+    }
+    let base=putnum(stage_path,put(stage_path,0,"/proc/self/fd/"),fd);
+    stage_path[base]=47;
+    copybytes(stage_path,base+1,fields,0,n);
+    try unlink(stage_path,base+1+n) else { return 0; }
+    return 1;
+  }
+
+  proc stage_remove(p,fd) {
+    var pages=0;
+    while pages<104 {
+      try let n=entries(fd,stage_list) else { return 0; }
+      if n==0 {
+        if stage_matches(p)==0 { return 0; }
+        try rmdir(stage_path,50) else { return 0; }
+        return 1;
+      }
+      var at=0;
+      while at<n {
+        let entry=dirrecord(stage_list,at,n);
+        if entry<20 { return 0; }
+        let width=shr(entry,16);
+        if width>0 && stage_file(fd,at+19,width)==0 { return 0; }
+        at=at+bit(entry,65535);
+      }
+      pages=pages+1;
+    }
+    return 0;
+  }
+
+  proc stage_clear(p) {
+    if stage_matches(p)==0 { return 0; }
+    # Open a fresh directory stream after the watcher finishes writing.
+    try let fd=dir(stage_path,50,0) else { return 0; }
+    if stage_matches(p)==0 { discard(fd); return 0; }
+    try fdmark(fd,info) else { discard(fd); return 0; }
+    if info[6]!=stage_mark[6] || info[7]!=stage_mark[7] || info[8]!=stage_mark[8] {
+      discard(fd); return 0;
+    }
+    let ok=stage_remove(p,fd);
+    discard(fd);
+    return ok;
+  }
+
+  proc retire_stage(p) {
+    if stage_fd[p]>0 {
+      if stage_clear(p)==0 { cleanup_error=1; }
+      discard(stage_fd[p]); stage_fd[p]=0;
+    }
+    return 0;
+  }

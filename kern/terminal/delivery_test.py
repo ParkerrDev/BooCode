@@ -6,6 +6,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import test_host
 
 from compare import CLEAR, HERE, MAGIC, Put, QUIT, TAB, frame, synthetic
 from editor_test import BEGIN, END, saved, workspace_files
@@ -137,9 +138,11 @@ def stale(root):
         w.screen(b"\x023"+paste(PROMPT)+SEND, marker=b"Sending in")
         key = parse(command(store, "begin", 61, "Claude", data=b"other").decode()).rows[0][1]
         command(store, "finish", 61, key, "assistant", 8, data=b"reply")
-        result = wait(w, b"Blocked by change")
-        if "Blocked" not in result[0, 10][1]:
+        # Each countdown can repaint the other pane's blocked status.
+        for _ in range(8):
             result = wait(w, b"Blocked by change")
+            if all("Blocked" in result[x, 10][1] for x in (0, 60)):
+                break
         assert "Blocked" in result[0, 10][1] and "Blocked" in result[60, 10][1], result
         w.screen(b"\x021child"+SEND, marker=b"Target unavailable")
         w.screen(TAB+b"mismatch"+SEND, marker=b"Target unavailable")
@@ -338,8 +341,7 @@ if __name__ == "__main__":
     CLI.mkdir(parents=True)
     (CLI.parent / "desktop").symlink_to(HERE.parent / "desktop")
     shutil.copytree(BIN, CLI / ".build")
-    for name in ("terminal.py", "transport.py"):
-        shutil.copyfile(HERE / name, CLI / name)
+    test_host.fixture(CLI)
     failures = []
     for case in (empty_recovery, success, cancel, stale, slot_handoff, competing, interrupted,
                  absent, damaged_absence, profiles):

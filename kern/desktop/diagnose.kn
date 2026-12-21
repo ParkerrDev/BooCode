@@ -1,0 +1,303 @@
+# Resolve the reviewed report without holding a store lock across journal reads.
+# Arguments are the store executable, workspace, operation and its operands.
+task {
+  buf spec[16384];
+  buf field[131073];
+  buf captured[1048577];
+  buf packet[6815744];
+  buf reviewed[131104];
+  buf draft[131072];
+  words pipes[4];
+  words fds[1];
+  var until_ms;
+  var pos;
+  var pid_value;
+  var supplied;
+
+  proc now_ms() {
+    try let stamp=monotonic() else { return 0; }
+    return stamp/1000000;
+  }
+
+  proc ready(fd,writing) {
+    let now=now_ms();
+    if now==0 || now>=until_ms { return 0; }
+    fds[0]=fd;
+    try let mask=waitfds(fds,1,writing,until_ms-now) else { return 0; }
+    return mask;
+  }
+
+  proc discard(fd) {
+    if fd>=0 { try close(fd) else { return 0; } }
+    return 0;
+  }
+
+  proc transfer(size,limit) {
+    var at=0;
+    while at<size {
+      if ready(pipes[1],1)==0 { return -1; }
+      var n=size-at;
+      if n>4096 { n=4096; }
+      try write(pipes[1],packet,at,n) else { return -1; }
+      at=at+n;
+    }
+    discard(pipes[1]); pipes[1]= -1;
+    at=0;
+    while at<=limit {
+      if ready(pipes[2],0)==0 { return -1; }
+      try let n=read(pipes[2],captured,at,limit+1-at) else { return -1; }
+      if n==0 { return at; }
+      at=at+n;
+    }
+    return -1;
+  }
+
+  proc status(child) {
+    try let code=reap(child,0) else {
+      if errno()==11 { return -2; }
+      return -1;
+    }
+    return code;
+  }
+
+  proc collect(child) {
+    fds[0]= -1;
+    var now=now_ms();
+    while now>0 && now<until_ms {
+      let code=status(child);
+      if code!= -2 { return code; }
+      try let idle=waitfds(fds,1,0,2) else { return -1; }
+      if idle!=0 { return -1; }
+      now=now_ms();
+    }
+    return -1;
+  }
+
+  proc terminate(child) {
+    try kill(0-child,9) else { return 0; }
+    return 0;
+  }
+
+  proc run(n,mode,size,limit,timeout) {
+    let start=now_ms();
+    if start==0 { return -1; }
+    until_ms=start+timeout;
+    try let child=spawn(spec,n,mode,pipes) else { return -1; }
+    let got=transfer(size,limit);
+    discard(pipes[1]); discard(pipes[2]);
+    var code= -1;
+    if got>=0 { code=collect(child); }
+    if code<0 {
+      terminate(child);
+      try let final_code=reap(child,1) else { return -1; }
+      if final_code==0 { return -1; }
+    }
+    if code!=0 { return -1; }
+    return got;
+  }
+
+  proc end(at) {
+    spec[at]=0;
+    return at+1;
+  }
+
+  proc argument(i,at) {
+    try let n=arg(i,field) else { fail("Invalid store path."); }
+    if n<1 || n>4095 || (i==1 && field[0]!=47) { fail("Invalid store path."); }
+    copybytes(spec,at,field,0,n);
+    return end(at+n);
+  }
+
+  proc store() {
+    return argument(2,argument(1,0));
+  }
+
+  proc decimal(i) {
+    try let n=arg(i,field) else { fail("Invalid report number."); }
+    if n<1 || n>20 { fail("Invalid report number."); }
+    var k=0;
+    while k<n {
+      if field[k]<48 || field[k]>57 { fail("Invalid report number."); }
+      k=k+1;
+    }
+    try let value=parse64(field,0,n) else { fail("Invalid report number."); }
+    if value<0 { fail("Invalid report number."); }
+    return value;
+  }
+
+  proc read_report(review_mode) {
+    var at=store();
+    if review_mode==1 { at=end(put(spec,at,"report-target")); }
+    else { at=end(put(spec,at,"crash-report")); }
+    var i=4;
+    while i<argc() {
+      at=end(putnum(spec,at,decimal(i)));
+      i=i+1;
+    }
+    return run(at,160,0,len(reviewed),10000);
+  }
+
+  # Consume just the maximal invalid prefix, leaving a following starter intact.
+  proc invalid_width(i,n) {
+    let b=captured[i];
+    if b<194 || b>244 || i+1>=n { return 1; }
+    let b1=captured[i+1];
+    if b1<128 || b1>191 || (b==224 && b1<160) || (b==237 && b1>159) ||
+       (b==240 && b1<144) || (b==244 && b1>143) { return 1; }
+    if b<240 || i+2>=n || captured[i+2]<128 || captured[i+2]>191 { return 2; }
+    return 3;
+  }
+
+  proc lossy(n) {
+    let start=pos+4;
+    var at=start;
+    var i=0;
+    while i<n {
+      let good=utf8(captured,i,n-i);
+      while i<good {
+        let zero=findbyte(captured,i,good-i,0);
+        copybytes(packet,at,captured,i,zero-i);
+        at=at+zero-i;
+        i=zero;
+        if i<good { at=put(packet,at,"�"); i=i+1; }
+      }
+      if i<n { at=put(packet,at,"�"); i=i+invalid_width(i,n); }
+    }
+    store32(packet,pos,at-start);
+    pos=at;
+    return 0;
+  }
+
+  proc journal(listing) {
+    var at=end(put(spec,0,"coredumpctl"));
+    if listing==1 { at=end(put(spec,at,"list")); }
+    else { at=end(put(spec,at,"info")); }
+    at=end(putnum(spec,at,pid_value));
+    at=end(put(spec,at,"--no-pager"));
+    at=end(put(spec,at,"--no-legend"));
+    let n=run(at,145,0,1048576,3000);
+    if n<0 { return lossy(0); }
+    return lossy(n);
+  }
+
+  proc add(n) {
+    if n>131072 || utf8(field,0,n)!=n { fail("Invalid crash field."); }
+    store32(packet,pos,n);
+    copybytes(packet,pos+4,field,0,n);
+    pos=pos+4+n;
+    return 0;
+  }
+
+  proc root() {
+    let key=put(spec,0,"OMARCHY_PATH");
+    try let n=getenv(spec,key,field) else {
+      if errno()!=2 { fail("Invalid Omarchy path."); }
+      return add(put(field,0,"/usr/share/omarchy"));
+    }
+    if n>4096 { fail("Invalid Omarchy path."); }
+    return add(n);
+  }
+
+  proc facts() {
+    pid_value=decimal(4);
+    var i=5;
+    while i<8 {
+      if i<argc() {
+        try let n=arg(i,field) else { fail("Invalid crash argument."); }
+        add(n);
+        supplied=supplied*2+1;
+      } else { add(0); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc prompt() {
+    if pid_value<1 || pid_value>4294967295 { fail("Invalid crash PID."); }
+    journal(0); journal(1);
+    var at=end(put(spec,store(),"diagnose"));
+    at=end(putnum(spec,at,pid_value));
+    at=end(putnum(spec,at,supplied));
+    let n=run(at,160,pos,len(draft),10000);
+    if n<=0 || utf8(captured,0,n)!=n || findbyte(captured,0,n,0)!=n { fail("Cannot assemble the crash draft."); }
+    copybytes(draft,0,captured,0,n);
+    return n;
+  }
+
+  proc report(review_mode) {
+    let n=read_report(review_mode);
+    if n<=0 { fail("Could not read the crash report."); }
+    let stop=findbyte(captured,0,n,10);
+    if stop==0 || stop==n || stop>10 { fail("Invalid report target."); }
+    try let value=parse64(captured,0,stop) else { fail("Invalid report PID."); }
+    if review_mode==1 && value!=decimal(7) { fail("Invalid report target."); }
+    let size=n-stop-1;
+    if review_mode==1 && value==0 {
+      if size<=0 || size>len(draft) || utf8(captured,stop+1,size)!=n ||
+         findbyte(captured,stop+1,size,0)!=n { fail("Invalid report draft."); }
+      write(1,captured,stop+1,size);
+      return 0;
+    }
+    if size>1024 { fail("Invalid crash signal."); }
+    root();
+    pid_value=value;
+    copybytes(reviewed,0,captured,0,n);
+    add(0); add(0);
+    if size>0 { supplied=4; }
+    copybytes(field,0,captured,stop+1,size);
+    add(size);
+    let length=prompt();
+    if review_mode==1 && (read_report(1)!=n || cmpbytes(reviewed,0,captured,0,n)!=0) {
+      fail("Report changed. Reload the reports and try again.");
+    }
+    write(1,draft,0,length);
+    return 0;
+  }
+
+  proc reports() {
+    let at=end(put(spec,store(),"reports"));
+    let n=run(at,160,0,786432,10000);
+    if n<15 || !is(captured,15,"table reports {") || utf8(captured,0,n)!=n ||
+       findbyte(captured,0,n,0)!=n { fail("Could not load local reports."); }
+    write(1,captured,0,n);
+    return 0;
+  }
+
+  proc dismiss() {
+    let id=decimal(4);
+    let count=decimal(5);
+    if id<1 || count<1 || count>2147483647 { fail("Choose a local report."); }
+    var at=end(put(spec,store(),"dismiss-incident"));
+    at=end(putnum(spec,at,id));
+    at=end(putnum(spec,at,count));
+    let n=run(at,160,0,80,10000);
+    var size=put(field,0,"id occurrences");
+    field[size]=10;
+    size=putnum(field,size+1,id);
+    field[size]=32;
+    size=putnum(field,size+1,count);
+    field[size]=10;
+    if n!=size+1 || cmpbytes(captured,0,field,0,n)!=0 {
+      fail("Could not confirm dismissal. Reload Reports.");
+    }
+    write(1,captured,0,n);
+    return 0;
+  }
+
+  proc main() {
+    if argc()<4 || argc()>9 { return 64; }
+    try let n=arg(3,field) else { return 64; }
+    if is(field,n,"reports") && argc()==4 { return reports(); }
+    if is(field,n,"dismiss") && argc()==6 { return dismiss(); }
+    if is(field,n,"facts") && argc()>=5 && argc()<=8 {
+      root();
+      facts();
+      let length=prompt();
+      write(1,draft,0,length);
+      return 0;
+    }
+    if is(field,n,"report") && argc()==5 { return report(0); }
+    if is(field,n,"target") && argc()==9 { return report(1); }
+    return 64;
+  }
+}

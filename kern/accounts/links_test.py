@@ -62,6 +62,11 @@ def links(db):
     homes = [r[-1] for r in t.rows]
     assert json.loads(private) == [[*r, 0 if r[-1] is None else 8 if homes.count(r[-1]) > 1 else 1]
                                    for r in t.rows]
+    records = bytearray()
+    for i, version, name, enabled, home, state in json.loads(private):
+        label, folder = name.encode(), (home or "").encode()
+        records += struct.pack("<IqIIII", i, version, enabled, state, len(label), len(folder)) + label + folder
+    assert request(db, "limits-plan") == struct.pack("<II", 8+len(records), len(t.rows)) + records + public
     return t.rows
 
 
@@ -192,6 +197,7 @@ def restart():
     path.write_bytes(complete[:-1] + bytes([complete[-1] ^ 1]))
     request(db, "codex-links", error=b"store: suspect final record")
     request(db, "limits-profiles", error=b"store: suspect final record")
+    request(db, "limits-plan", error=b"store: suspect final record")
     unlink(db, "Codex", 1, b"store: suspect final record")
     path.write_bytes(complete)
     checkpoint(db)

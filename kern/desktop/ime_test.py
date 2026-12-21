@@ -10,7 +10,7 @@ import cairo
 
 from harness_test import draw
 from gtk_ime import InputMethod
-from host import HERE, connect
+from host import keyboard_router, HERE, connect
 from ime import ABSENT, Composition, ranges
 from panes_test import click, editors, fixture, image, point
 from forms.table import parse
@@ -250,26 +250,26 @@ def refusals(scene):
         assert result.returncode and reason in result.stderr, result.stderr
 
 
-def history_cancel(scene):
+def history_cancel(scene, router):
     for redo in (False, True):
         with connect(scene) as w:
-            im = InputMethod(object(), Mock, Mock(), Mock(), Mock())
+            im = InputMethod(object(), Mock, Mock(), Mock(), Mock(), router=router)
             im.focus(w)
             im.start(im.context)
             assert im.mark.preedit(w, "old") and im.mark.cancel(w)
             current = begin(w)
             assert current.preedit(w, "new")
-            assert im.filter(object(), undo=redo)
+            assert im.filter(object(), treatment=4+redo)
             assert prompt(w).text == "new" and current.cancel(w)
             im.focus(None)
         for text in ("", "変換"):
             with connect(scene) as w:
-                im = InputMethod(object(), Mock, Mock(), Mock(), Mock())
+                im = InputMethod(object(), Mock, Mock(), Mock(), Mock(), router=router)
                 im.focus(w)
                 assert begin(w).commit(w, "a")
                 im.start(im.context)
                 assert im.mark.preedit(w, text)
-                assert im.filter(object(), undo=redo)
+                assert im.filter(object(), treatment=4+redo)
                 assert not im.mark and w.record()[1] == b"a"
                 assert begin(w).commit(w, "b")
                 w.send(11, 2, value="z")
@@ -277,7 +277,7 @@ def history_cancel(scene):
                 im.focus(None)
 
 
-def gtk_callbacks(scene):
+def gtk_callbacks(scene, router):
     deferred, redraws, notices = [], [], []
     def factory():
         ctx = Mock()
@@ -299,7 +299,7 @@ def gtk_callbacks(scene):
         ctx.emit("commit", "確定")
         return False
 
-    im = InputMethod(object(), factory, lambda *args: deferred.append(args), redraws.append, notices.append)
+    im = InputMethod(object(), factory, lambda *args: deferred.append(args), redraws.append, notices.append, router=router)
     with connect(scene) as w:
         im.focus(w)
         w.send(31, 1, 3, 1, "abcd")
@@ -309,19 +309,19 @@ def gtk_callbacks(scene):
         im.place((1.2, 3.7, .4, 12), SimpleNamespace)
         assert vars(im.context.set_cursor_location.call_args.args[0]) == dict(x=1, y=4, width=1, height=12)
         # An IM can retain the mark on Return or commit while reporting false.
-        assert im.filter(lambda ctx: True, enter=True) and im.mark
-        assert im.filter(accept, enter=True) and not im.mark
+        assert im.filter(lambda ctx: True, treatment=2) and im.mark
+        assert im.filter(accept, treatment=2) and not im.mark
         assert prompt(w).text == "a確定d" and sum(redraws) == 1
-        assert not im.filter(lambda ctx: False, enter=True)
+        assert not im.filter(lambda ctx: False, treatment=2)
         saved = w.editors()
         for result in (False, True):
             for text in ("", "a"):
                 assert im.filter(mark)
                 im.context.get_preedit_string.return_value = (text, None, len(text))
                 im.context.emit("preedit-changed")
-                assert im.filter(mark, undo=result)
+                assert im.filter(mark, treatment=4+result)
                 assert not im.mark and saved == w.editors()
-        for action in (dict(escape=True), dict(enter=True)):
+        for action in (dict(treatment=3), dict(treatment=2)):
             assert im.filter(mark)
             assert im.filter(lambda ctx: False, **action) and not im.mark
             assert saved == w.editors()
@@ -342,6 +342,27 @@ def gtk_callbacks(scene):
         assert not prompt(w).text and not im.mark
         assert im.filter(lambda ctx: ctx.emit("commit", "é"))
         assert prompt(w).text == "é" and sum(redraws) == 3
+        # GTK may restart preedit on the same mark before the idle
+        # callback for its previous end signal gets a chance to run.
+        for word in ("old", "next"):
+            im.start(im.context)
+            assert im.mark.preedit(w, word)
+            im.end(im.context)
+        earlier, latest = deferred[-2:]
+        assert not earlier[0](earlier[1]) and im.mark
+        assert prompt(w).text == "énext"
+        assert not latest[0](latest[1]) and not im.mark
+        assert prompt(w).text == "é"
+
+        def change_focus(ctx):
+            im.reset()
+            im.context.emit("commit", "late")
+            return False
+
+        assert im.filter(change_focus) and prompt(w).text == "é"
+        assert im.filter(mark)
+        assert not im.filter(lambda ctx: False) and im.mark
+        assert im.filter(lambda ctx: False, cancel_miss=True) and not im.mark
         assert im.filter(mark)
         im.context.get_preedit_string.return_value = ("a" * 16385, None, 0)
         im.context.emit("preedit-changed")
@@ -356,8 +377,10 @@ if __name__ == "__main__":
         before = image(scene)
         parity(scene)
         lifecycle(scene)
-        history_cancel(scene)
-        gtk_callbacks(scene)
+        with keyboard_router() as router:
+            history_cancel(scene, router)
+        with keyboard_router() as router:
+            gtk_callbacks(scene, router)
         drawing(scene)
         scalar_marks(scene)
         refusals(scene)

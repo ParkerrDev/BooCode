@@ -6,11 +6,11 @@ import fcntl
 import os
 import select
 from pathlib import Path
-from shutil import copyfile
 from statistics import median
 from struct import pack, unpack
 import subprocess
 import sys
+import test_host
 import tempfile
 from time import perf_counter_ns
 
@@ -185,8 +185,7 @@ def setup_cli(root):
     d.CLI.mkdir(parents=True)
     (d.CLI.parent / "desktop").symlink_to(HERE.parent / "desktop")
     (d.CLI / ".build").symlink_to(d.BIN)
-    for name in ("terminal.py", "transport.py"):
-        copyfile(HERE / name, d.CLI / name)
+    test_host.fixture(d.CLI)
 
 
 def delivery(root):
@@ -309,8 +308,7 @@ def lost_reply(root):
     directory = cli / ".build"
     directory.mkdir(parents=True)
     (cli.parent / "desktop").symlink_to(HERE.parent / "desktop")
-    for name in ("terminal.py", "transport.py"):
-        copyfile(HERE / name, cli / name)
+    test_host.fixture(cli)
     for name in ("terminal", "store", "session", "rewind", "durable", "watch", "provider", "receipt"):
         (directory / name).symlink_to(d.BIN / name)
     (directory / "real").symlink_to(d.BIN / "picker")

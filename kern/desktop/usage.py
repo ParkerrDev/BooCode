@@ -1,6 +1,4 @@
 """Transport the native usage snapshot or open its detached renderer."""
-import time
-
 from host import Display, HERE, NativePage, Workspace, page_bytes
 
 
@@ -8,7 +6,7 @@ def command(scene, periods, tab, now, zone):
     if not isinstance(scene, Workspace) or not scene.editable or type(periods) is not int:
         raise ValueError("Invalid usage request.")
     cmd = [HERE / "build/statistics", scene.directory, "usage-view", str(periods), str(tab),
-           str(int(time.time()) if now is None else now)]
+           "now" if now is None else str(now)]
     if zone is not None:
         cmd.append(zone)
     return cmd

@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from diagnose import open_draft, prompt, query
+from diagnose import open_draft, prompt
 from host import Display, HERE, Workspace
 from recovery import Recovery
 
@@ -25,6 +25,14 @@ INFO = ("     PID: 843 (example)\n  Signal: 6 (ABRT) si_code: SI_TKILL\n"
         "           #0  example\t  \n\n")
 LIST = b"old row\n  Mon  2026-12-14\t01:23:45  PST 843 1000\n"
 PID = "843"
+
+
+def query(scene, *args, data=b""):
+    result = subprocess.run([HERE / "build/store", scene.directory, *map(str, args)],
+                            input=data, capture_output=True, timeout=10)
+    if result.returncode:
+        raise ValueError(result.stderr.decode(errors="replace").strip() or "Could not read the crash report.")
+    return result.stdout
 
 
 def samples():

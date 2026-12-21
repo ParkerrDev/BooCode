@@ -1,0 +1,94 @@
+  # Message body and needle are validated UTF-8. Turn values are fixed-width
+  # ASCII hex. Missing values use zeroes, never an empty matching pair.
+  buf cs_turn[64];
+  buf cs_digest[32];
+  buf cs_needle[24000];
+  buf cs_table[96000];
+  var cs_from;
+  var cs_to;
+
+  proc cs_turn_matches() {
+    if cmpbytes(cs_turn,0,cs_turn,32,32)!=0 { return 0; }
+    var i_=0;
+    while i_<32 {
+      let c_=cs_turn[i_];
+      if !((c_>=48 && c_<=57) || (c_>=65 && c_<=70) || (c_>=97 && c_<=102)) { return 0; }
+      i_=i_+1;
+    }
+    return 1;
+  }
+
+  proc cs_prefix(s_,n_) {
+    if s_<0 || n_<1 || n_>33554432 || s_>len(ar)-n_ { return 0; }
+    b3_leaves(s_,n_);
+    b3_reduce((n_+1023)/1024);
+    copybytes(cs_digest,0,b3_tree,0,32);
+    return 1;
+  }
+
+  proc cs_formatted(s_,n_) {
+    if n_>65536 { return 0; }
+    var p_=s_;
+    while p_<s_+n_ {
+      let c_=ar[p_];
+      if c_==42 || c_==35 || c_==96 || c_==91 || c_==95 || c_==126 ||
+         c_==62 || c_==45 || c_==124 { return 1; }
+      p_=p_+1;
+    }
+    return 0;
+  }
+
+  # Count overlapping exact matches, as required by find plus rfind.
+  # Reuse the partial-match table to bound work on repeated text.
+  proc cs_step(k_,c_) {
+    var at_=k_;
+    while at_>0 && cs_needle[at_]!=c_ { at_=load32(cs_table,4*(at_-1)); }
+    if cs_needle[at_]==c_ { at_=at_+1; }
+    return at_;
+  }
+
+  proc cs_unique(s_,n_,width_) {
+    if width_>n_ { return 0; }
+    store32(cs_table,0,0);
+    var i_=1;
+    var k_=0;
+    while i_<width_ {
+      k_=cs_step(k_,cs_needle[i_]);
+      store32(cs_table,4*i_,k_);
+      i_=i_+1;
+    }
+    i_=0; k_=0;
+    var end_=0;
+    while i_<n_ {
+      k_=cs_step(k_,ar[s_+i_]);
+      i_=i_+1;
+      if k_==width_ {
+        if end_!=0 { return 0; }
+        end_=i_; k_=load32(cs_table,4*(k_-1));
+      }
+    }
+    if end_==0 { return 0; }
+    cs_from=end_-width_; cs_to=end_;
+    return 1;
+  }
+
+  # The caller has resolved the saved turn in the same thread. Return
+  # 1 for a single source range, 0 for no unique match, and 2 when the
+  # fallback needs the rendered Markdown block and its source map.
+  proc cs_locate(s_,n_,a_,b_,width_,plain_,hashed_) {
+    cs_from=0; cs_to=0;
+    if s_<0 || n_<1 || n_>33554432 || s_>len(ar)-n_ ||
+       a_<0 || b_<=a_ || b_>33554432 || width_<1 || width_>len(cs_needle) { return 0; }
+    if hashed_==1 && b_<=n_ && cs_turn_matches()==1 &&
+       (ar[s_+a_]<128 || ar[s_+a_]>=192) &&
+       (b_==n_ || ar[s_+b_]<128 || ar[s_+b_]>=192) {
+      b3_leaves(s_,b_);
+      b3_reduce((b_+1023)/1024);
+      if cmpbytes(cs_digest,0,b3_tree,0,32)==0 {
+        cs_from=a_; cs_to=b_;
+        return 1;
+      }
+    }
+    if plain_==0 && cs_formatted(s_,n_)==1 { return 2; }
+    return cs_unique(s_,n_,width_);
+  }

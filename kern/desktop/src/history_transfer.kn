@@ -10,13 +10,122 @@
     return 0;
   }
 
+  proc custom_padding() {
+    var k = 0;
+    while k < 4 {
+      if table_pad[k] != f32(10-4*(k%2)) { return 1; }
+      k = k+1;
+    }
+    return 0;
+  }
+
+  proc task_layout_custom() {
+    if task_style[0]==1024 && task_style[1]==0 && task_style[2]==0 &&
+       task_style[3]==2048 && task_style[4]==2048 && task_style[5]==2048 &&
+       task_style[6]==256 { return 0; }
+    return 1;
+  }
+
   proc export_heights() {
     let c = msg_col(put(name, 0, "body"));
     var at = 8;
+    let extended_ = custom_padding();
+    if extended_ == 1 {
+      while at < 24 {
+        store32(out,at,table_pad_bits[(at-8)/4]);
+        at = at+4;
+      }
+    }
+    var fixed_ = 0;
+    if table_text_milli > 0 {
+      fixed_ = 512;
+      store32(out,at,table_text_milli);
+      at = at+4;
+    }
+    if prose_style>0 {
+      fixed_ = fixed_+1024;
+      store32(out,at,prose_style);
+      at = at+4;
+    }
+    fixed_=fixed_+4096*markers_outside;
+    if task_layout_custom()==1 {
+      fixed_=fixed_+2048;
+      var k=0;
+      while k<7 {
+        store32(out,at,task_style[k]);
+        at=at+4;
+        k=k+1;
+      }
+    }
+    if quote_width+quote_pad!=896 {
+      fixed_=fixed_+8192;
+      store32(out,at,quote_width+quote_pad);
+      at=at+4;
+    }
+    if margins_custom==1 {
+      fixed_=fixed_+16384;
+      var k=0;
+      while k<22 {
+        store32(out,at,block_margins[k]);
+        at=at+4;
+        k=k+1;
+      }
+    }
+    if card_x!=768 || card_y!=768 {
+      fixed_=fixed_+32768;
+      store32(out,at,card_x);
+      store32(out,at+4,card_y);
+      at=at+8;
+    }
+    if inline_pad!=f32(7)/f32(2) {
+      fixed_=fixed_+65536;
+      store32(out,at,i64(to_bits(inline_pad)));
+      at=at+4;
+    }
+    if custom_inline_font()==1 {
+      fixed_=fixed_+131072;
+      store32(out,at,i64(to_bits(inline_scale)));
+      store32(out,at+4,i64(to_bits(inline_weight)));
+      at=at+8;
+    }
+    if strong_weight!=f32(670) {
+      fixed_=fixed_+262144;
+      store32(out,at,i64(to_bits(strong_weight)));
+      at=at+4;
+    }
+    if outlined()==0 { fixed_=fixed_+1048576; }
+    if header_weight()!=strong_weight {
+      fixed_=fixed_+524288;
+      store32(out,at,i64(to_bits(header_weight())));
+      at=at+4;
+    }
+    if table_min_column!=f32(120) {
+      fixed_=fixed_+2097152;
+      store32(out,at,i64(to_bits(table_min_column)));
+      at=at+4;
+    }
+    if custom_table_font()==1 {
+      fixed_=fixed_+4194304;
+      store32(out,at,i64(to_bits(table_size)));
+      store32(out,at+4,i64(to_bits(table_weight)));
+      store32(out,at+8,i64(to_bits(table_leading)));
+      at=at+12;
+    }
+    if table_tracking!=f32(0) {
+      fixed_=fixed_+8388608;
+      store32(out,at,i64(to_bits(table_tracking)));
+      at=at+4;
+    }
+    if table_frame_pad!=f32(0) {
+      fixed_=fixed_+16777216;
+      store32(out,at,i64(to_bits(table_frame_pad)));
+      at=at+4;
+    }
+    if table_body_fill!=0 { fixed_=fixed_+33554432; }
     var count = 0;
     var r = 0;
     while r < tb_rows[st_panes] && at + 16 + 256 <= len(out) {
-      if history_count[r] > 32 && history_width[r] > f32(0) {
+      if md_wrap_count==0 && md_reveal_size==0 && history_count[r] > 32 && history_width[r] > f32(0) {
         pane_text(r, put(name, 0, "provider"));
         if cell_n > 256 {
           store32(out, 0, 8);
@@ -24,7 +133,9 @@
           write(1, out, 0, 8);
           return 0;
         }
-        store32(out, at, r);
+        # Preserve the legacy pane word for default scenes. A cache from
+        # another dialect is still readable but cannot supply heights.
+        store32(out, at, r+256*(markdown_flags+8192*tentative_dir+32768*markdown_anywhere+65536*markdown_wrap_code+131072*plain_shortcuts));
         store32(out, at+4, i64(to_bits(history_width[r])));
         store32(out, at+8, cell_n);
         let size_at = at+12;
@@ -47,6 +158,8 @@
       }
       r = r+1;
     }
+    if count == 0 { at = 8; }
+    else { count = count+256*extended_+fixed_; }
     store32(out, 0, at);
     store32(out, 4, count);
     write(1, out, 0, at);
@@ -59,20 +172,179 @@
     if end < 8 || end > len(out) { fail("invalid history cache size"); }
     take_state(4, end-4);
     var remaining = load32(out, 4);
+    var matching_ = 1-custom_padding();
+    let table_body_ = remaining/33554432;
+    let table_frame_ = remaining/16777216%2;
+    let tracked_ = remaining/8388608%2;
+    let table_font_ = remaining/4194304%2;
+    let minimum_ = remaining/2097152%2;
+    let bare_ = remaining/1048576%2;
+    let header_ = remaining/524288%2;
+    let strong_ = remaining/262144%2;
+    let font_ = remaining/131072%2;
+    let padded_ = remaining/65536%2;
+    let frame_ = remaining/32768%2;
+    let margins_ = remaining/16384%2;
+    let quoted_ = remaining/8192%2;
+    let outside_ = remaining/4096%2;
+    let styled_ = remaining/2048%2;
+    let capped_ = remaining/1024%2;
+    let fixed_ = remaining/512%2;
+    remaining = remaining%512;
+    if table_body_ > 1 { fail("invalid history style"); }
+    if remaining >= 256 {
+      if end < 24 { fail("short history padding"); }
+      remaining = remaining-256;
+      matching_ = 1;
+      var k = 0;
+      while k < 4 {
+        if load32(out,8+4*k) != table_pad_bits[k] { matching_ = 0; }
+        k = k+1;
+      }
+    }
     if remaining > 4 { fail("invalid history pane count"); }
     let c = msg_col(put(name, 0, "body"));
     var at = 8;
+    if load32(out,4)%512 >= 256 { at = 24; }
+    var text_ = 0;
+    if fixed_ == 1 {
+      if at+4 > end { fail("short history width"); }
+      text_ = load32(out,at);
+      if text_==0 || text_>65504000 { fail("invalid history width"); }
+      at = at+4;
+    }
+    var prose_ = 0;
+    if capped_==1 {
+      if at+4>end { fail("short history prose width"); }
+      prose_=load32(out,at);
+      if prose_<2 || prose_>131008001 { fail("invalid history prose width"); }
+      at=at+4;
+    }
+    if prose_ != prose_style || text_ != table_text_milli { matching_ = 0; }
+    if outside_!=markers_outside || styled_!=task_layout_custom() { matching_=0; }
+    if styled_==1 {
+      if at+28>end { fail("short history task layout"); }
+      var k=0;
+      while k<7 {
+        let v=load32(out,at);
+        if v>65536 { fail("invalid history task layout"); }
+        if v!=task_style[k] { matching_=0; }
+        at=at+4;
+        k=k+1;
+      }
+    }
+    var inset_=896;
+    if quoted_==1 {
+      if at+4>end { fail("short history quote inset"); }
+      inset_=load32(out,at);
+      if inset_>131072 { fail("invalid history quote inset"); }
+      at=at+4;
+    }
+    if inset_!=quote_width+quote_pad { matching_=0; }
+    if margins_!=margins_custom { matching_=0; }
+    if margins_==1 {
+      if at+88>end { fail("short history margins"); }
+      var k=0;
+      while k<22 {
+        let v=load32(out,at);
+        if v>65536 { fail("invalid history margins"); }
+        if v!=block_margins[k] { matching_=0; }
+        at=at+4;
+        k=k+1;
+      }
+    }
+    var x_=768;
+    var y_=768;
+    if frame_==1 {
+      if at+8>end { fail("short history code frame"); }
+      x_=load32(out,at);
+      y_=load32(out,at+4);
+      if x_>65536 || y_>65536 { fail("invalid history code frame"); }
+      at=at+8;
+    }
+    if x_!=card_x || y_!=card_y { matching_=0; }
+    var pad_=f32(7)/f32(2);
+    if padded_==1 {
+      if at+4>end { fail("short history inline padding"); }
+      pad_=from_bits32(u64(load32(out,at)));
+      if !isfinite(pad_) || pad_<f32(0) || pad_>f32(65504) { fail("invalid history inline padding"); }
+      at=at+4;
+    }
+    if pad_!=inline_pad { matching_=0; }
+    if font_==1 {
+      if at+8>end { fail("short history inline font"); }
+      let scale_=from_bits32(u64(load32(out,at)));
+      let weight_=from_bits32(u64(load32(out,at+4)));
+      if valid_inline_font(scale_,weight_)==0 { fail("invalid history inline font"); }
+      if scale_!=inline_scale || weight_!=inline_weight { matching_=0; }
+      at=at+8;
+    } else { if custom_inline_font()==1 { matching_=0; } }
+    var bold_=f32(670);
+    if strong_==1 {
+      if at+4>end { fail("short history strong weight"); }
+      bold_=from_bits32(u64(load32(out,at)));
+      if valid_strong(bold_)==0 { fail("invalid history strong weight"); }
+      at=at+4;
+    }
+    if bold_!=strong_weight { matching_=0; }
+    var head_=bold_;
+    if header_==1 {
+      if at+4>end { fail("short history header weight"); }
+      head_=from_bits32(u64(load32(out,at)));
+      if valid_strong(head_)==0 { fail("invalid history header weight"); }
+      at=at+4;
+    }
+    var cap_=f32(120);
+    if minimum_==1 {
+      if at+4>end { fail("short history table minimum"); }
+      cap_=from_bits32(u64(load32(out,at)));
+      if !isfinite(cap_) || cap_<f32(0) { fail("invalid history table minimum"); }
+      at=at+4;
+    }
+    if cap_!=table_min_column { matching_=0; }
+    if table_font_==1 {
+      if at+12>end { fail("short history table font"); }
+      let size_=from_bits32(u64(load32(out,at)));
+      let body_=from_bits32(u64(load32(out,at+4)));
+      let leading_=from_bits32(u64(load32(out,at+8)));
+      if valid_table_font(size_,body_,leading_)==0 { fail("invalid history table font"); }
+      if size_!=table_size || body_!=table_weight || leading_!=table_leading { matching_=0; }
+      at=at+12;
+    } else { if custom_table_font()==1 { matching_=0; } }
+    var tracking_=f32(0);
+    if tracked_==1 {
+      if at+4>end { fail("short history table tracking"); }
+      tracking_=from_bits32(u64(load32(out,at)));
+      if valid_table_tracking(tracking_)==0 { fail("invalid history table tracking"); }
+      at=at+4;
+    }
+    if tracking_!=table_tracking { matching_=0; }
+    var inset_frame_=f32(0);
+    if table_frame_==1 {
+      if at+4>end { fail("short history table frame"); }
+      inset_frame_=from_bits32(u64(load32(out,at)));
+      if !isfinite(inset_frame_) || inset_frame_<f32(1)/f32(2) || inset_frame_>f32(1024) {
+        fail("invalid history table frame");
+      }
+      at=at+4;
+    }
+    if inset_frame_!=table_frame_pad { matching_=0; }
+    if (table_body_==1 && table_body_fill==0) || (table_body_==0 && table_body_fill!=0) { matching_=0; }
+    if bare_!=1-outlined() { matching_=0; }
+    if head_!=header_weight() { matching_=0; }
     var last = -1;
     while remaining > 0 {
       if at+16 > end { fail("short history pane"); }
-      let r = load32(out, at);
+      let pane_word = load32(out, at);
+      let r = pane_word%256;
+      let flags = pane_word/256;
       let width_ = load32(out, at+4);
       let pn = load32(out, at+8);
       let count = load32(out, at+12);
       at = at+16;
-      if r <= last || r >= 4 || count > 2048 || at+pn > end { fail("invalid history pane"); }
+      if flags >= 262144 || flags/8192%4==3 || flags%128 > 95 || r <= last || r >= 4 || count > 2048 || at+pn > end { fail("invalid history pane"); }
       var reuse = 0;
-      if r < tb_rows[st_panes] && history_count[r] > 32 {
+      if matching_ == 1 && md_wrap_count==0 && md_reveal_size==0 && flags == markdown_flags+8192*tentative_dir+32768*markdown_anywhere+65536*markdown_wrap_code+131072*plain_shortcuts && r < tb_rows[st_panes] && history_count[r] > 32 {
         pane_text(r, put(name, 0, "provider"));
         if cell_n == pn && cmpbytes(out, at, ar, cell_s, pn) == 0 {
           # measure_history recomputes every row on any width change.

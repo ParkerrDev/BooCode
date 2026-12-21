@@ -21,7 +21,7 @@ decides, so specific rows come before general ones.
 - **Slop** implements the [rewrite](../kern). The Rust build supplies the
   reference behavior while the two versions run side by side in tests.
 - **Slop host** runs alongside the native tasks. It includes Python code
-  for drawing, input, window state, process control and terminal I/O.
+  for drawing, input, window state and desktop process control.
 - **Packaging** builds, installs, signs, upgrades or describes the product.
   It runs once from a checkout or an update package, or it is an asset.
 - **Platform binding** is a format or entry point that the host dictates:
@@ -41,10 +41,12 @@ decides, so specific rows come before general ones.
 ## Slop port
 
 The [inventory check](../tests/boundaries.py) follows local Python imports
-from the desktop and terminal entry points, including conditional imports.
+from the desktop entry point, including conditional imports.
 It flags any difference between that set and the host rows below. It
-counts nonblank lines in those files and the tracked Slop sources outside
-reference directories. This includes comments, tables and native command
+counts nonblank lines in those files and the Slop sources outside
+reference directories, including new nonignored files under `kern/`.
+The [terminal bundle test](../kern/terminal/bundle_test.py) checks the
+native executables and rejects extra files and script replacements. This includes comments, tables and native command
 drivers. It excludes build scripts, Python test programs, Rust, external
 Rune and platform libraries. The result describes the languages in this
 checkout. Work that has no implementation contributes no lines.
@@ -57,7 +59,6 @@ checkout. Work that has no implementation contributes no lines.
 | `kern/desktop/catalog.py`, `kern/desktop/diagnose.py`, `kern/desktop/project_form.py`, `kern/desktop/recovery.py`, `kern/desktop/reply.py`, `kern/desktop/revision.py`, `kern/desktop/rewind.py`, `kern/desktop/search.py` | Slop host | Workspace pages, message actions and private sessions. |
 | `kern/desktop/limits.py`, `kern/desktop/codex_limits.py`, `kern/desktop/picker.py`, `kern/desktop/handoff.py`, `kern/desktop/harness.py`, `kern/desktop/usage.py` | Slop host | Provider settings and asynchronous usage displays. |
 | `kern/desktop/delivery.py`, `kern/desktop/delivery_editor.py`, `kern/desktop/delivery_preview.py`, `kern/desktop/delivery_review.py`, `kern/desktop/delivery_wire.py`, `kern/desktop/grok_review.py`, `kern/desktop/outbox.py`, `kern/desktop/preview.py`, `kern/desktop/queue_page.py` | Slop host | Send scheduling, previews, queues and permission controls. |
-| `kern/terminal/terminal.py`, `kern/terminal/transport.py` | Slop host | POSIX terminal, keyboard input, file descriptors, private copies and delivery transport. |
 | `kern/check`, `kern/verify`, `kern/*/check`, `kern/env.sh`, `kern/store/refresh`, `kern/watch/build.sh`, `kern/*.py` | Dev tool | Build the port, compare it with Rust, refresh fixtures and inventory Rune calls. |
 | `kern/store/.gitattributes` | Dev tool | Treat binary table fixtures as binary data in Git. |
 | `kern/desktop/.gitignore` | Packaging | Keep local desktop builds out of version control. |
@@ -123,7 +124,7 @@ checkout. Work that has no implementation contributes no lines.
 | `inference-bench/*` | Dev tool | A separate inference benchmark page. |
 | `website/*` | Documentation | The public site, published separately. |
 | `.claude/*` | Dev tool | The agent command for the standing goal. |
-| `README.md`, `*/README.md`, `*/DECISIONS.md`, `remote/pairing-review.md`, `docs/*`, `desktop/*.png`, `remote/phone/*.png` | Documentation | Guides, decisions, screenshots and recorded evidence. |
+| `README.md`, `*/README.md`, `*/DECISIONS.md`, `kern/desktop/PREVIEW.md`, `kern/desktop/limits_host.md`, `remote/pairing-review.md`, `docs/*`, `desktop/*.png`, `remote/phone/*.png` | Documentation | Guides, decisions, screenshots and recorded evidence. |
 
 ## Moved into Rust
 

@@ -103,7 +103,7 @@ def attach(scene, row, folder):
 
 
 def rows(scene):
-    return profiles(split_profiles(query(scene, "limits-profiles"))[0])
+    return profiles(split_profiles(query(scene, "limits-plan"))[0])
 
 
 def isolation(root):

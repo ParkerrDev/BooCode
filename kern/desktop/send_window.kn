@@ -1,0 +1,943 @@
+# Each window shares one durable controller across all active sends.
+# A separate process keeps target resolution and provider I/O off Wayland.
+include "text/props/white_space.kn"
+
+task {
+  buf tools[4096];
+  buf spec[32768];
+  buf store_path[4096];
+  buf private_path[4096];
+  buf workspace[32];
+  buf profile[16];
+  buf executable[4096];
+  buf fields[512];
+  buf io[262145];
+  buf prompt[131072];
+  buf record[256];
+  buf notice[2];
+  words controller[4];
+  words pipes[4];
+  words watcher[4];
+  words ready_fds[3];
+  words decoder[4];
+  buf turn[32];
+  buf stream_packet[4096];
+  words state[15];
+  var tools_n;
+  var store_n;
+  var private_n;
+  var profile_n;
+  words wrapper_mode[5];
+  words account_versions[5];
+  words account_sizes[5];
+  buf account_homes[20480];
+  var exe_n;
+  var project;
+  var window_id;
+  var slot;
+  var thread;
+  var pane;
+  var key;
+  var route;
+  var previous;
+  var field_n;
+  var name_n;
+  var cursor;
+  var relay_until;
+  var prompt_n;
+  var announced;
+
+  # Physical display rows are independent of the controller's bindings.
+  # A single process serializes controller commands for all four rows.
+  words phase[5];
+  words due[5];
+  words threads[5];
+  words projects[5];
+  words private_rows[5];
+  words parent_ids[5];
+  words panes[5];
+  words tokens[5];
+  words profiles[5];
+  words executables[5];
+  words received[5];
+  words starts[5];
+  words children[20];
+  words readers[20];
+  words poll_set[9];
+  buf names[80];
+  buf paths[20480];
+  buf records[1280];
+  buf turns[160];
+  var record_n;
+  buf panel[5122];
+  var panel_n;
+  buf queue_body[655360];
+  words queue_used[5];
+  words queue_token[5];
+  words queue_action_id[5];
+  buf queue_claim[325];
+  buf take_claim[325];
+  words take_version[5];
+  words take_index[5];
+  # Entry zero is the job. Its nine siblings are queue rows.
+  buf item_count[50];
+  buf item_id[3200];
+  buf scan_list[512];
+  words following[5];
+  words file_count[5];
+  buf file_digest[320];
+  buf fingerprints[320];
+  words info[12];
+  words stage_fd[5];
+  buf stage_names[320];
+  buf stage_path[384];
+  buf stage_entropy[16];
+  buf stage_list[8192];
+  words stage_mark[12];
+  var cleanup_error;
+  var requested;
+  var copied;
+  words managed[5];
+  words recovery_key[5];
+  words recovery_result[5];
+  words recovery_count[5];
+  buf recovery_hash[320];
+  var draft_n;
+  var draft_files;
+  buf draft_hash[64];
+  buf draft_text[131072];
+
+  proc relay_ready(fd,writing) {
+    try let stamp=monotonic() else { return 0; }
+    let remaining=relay_until-stamp/1000000;
+    if remaining<=0 { return 0; }
+    ready_fds[0]=fd;
+    try let mask=waitfds(ready_fds,1,writing,remaining) else { return 0; }
+    return mask;
+  }
+
+  # PIPE_TRANSPORT
+
+  proc arg_num(i) {
+    let n=arg(i,fields);
+    try let x=parse64(fields,0,n) else { return 0; }
+    return x;
+  }
+
+  proc select_row(row) {
+    slot=row;
+    thread=threads[row]; project=projects[row];
+    pane=panes[row]; key=tokens[row];
+    profile_n=profiles[row]; exe_n=executables[row];
+    record_n=received[row]; announced=starts[row];
+    copybytes(profile,0,names,row*16,profile_n);
+    copybytes(executable,0,paths,row*4096,exe_n);
+    copybytes(record,0,records,row*256,record_n);
+    copybytes(turn,0,turns,row*32,32);
+    var i=0;
+    while i<4 {
+      watcher[i]=children[row*4+i]; decoder[i]=readers[row*4+i];
+      i=i+1;
+    }
+    relay_until=milliseconds()+15000;
+    return 0;
+  }
+
+  proc save_row() {
+    panes[slot]=pane; tokens[slot]=key;
+    received[slot]=record_n; starts[slot]=announced;
+    copybytes(records,slot*256,record,0,record_n);
+    copybytes(turns,slot*32,turn,0,32);
+    var i=0;
+    while i<4 {
+      children[slot*4+i]=watcher[i]; readers[slot*4+i]=decoder[i];
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc notify(code) {
+    notice[0]=slot; notice[1]=code;
+    try write(1,notice,0,2) else { return 0; }
+    return 1;
+  }
+
+  proc clear_items() {
+    var i=slot*10;
+    while i<slot*10+10 { item_count[i]=0; i=i+1; }
+    return 0;
+  }
+
+  proc snapshot(rows) {
+    var i=0;
+    while i<15 {
+      let value=read_number();
+      if value<0 && (i!=4 || value!= -1) { return 0; }
+      state[i]=value; i=i+1;
+    }
+    if cursor!=field_n+1 || state[0]<1 || state[0]>4 || state[1]!=thread ||
+       state[3]>5 || state[8]>9 || (pane!=0 && pane!=state[0]) { return 0; }
+    pane=state[0]; key=state[2];
+    i=0;
+    if rows==1 { clear_items(); draft_files=0; draft_n=0; }
+    while rows==1 && i<2+state[8] {
+      if read_line()==0 { return 0; }
+      cursor=0;
+      let dest=read_number();
+      if dest<0 || read_number()<0 { return 0; }
+      let size=read_number();
+      if cursor!=field_n+1 {
+        let count=read_number();
+        if count<1 || count>100 || field_n-cursor!=64 { return 0; }
+        copybytes(io,0,fields,cursor,64);
+        if digest(0)==0 { return 0; }
+        if i==0 {
+          draft_files=count;
+          copybytes(draft_hash,0,io,0,64);
+        } else {
+          let item=slot*10+i-1;
+          item_count[item]=count;
+          copybytes(item_id,item*64,io,0,64);
+        }
+      }
+      if size<0 || size>131072 || transfer(controller[2],size,0)==0 { return 0; }
+      if i==0 { draft_n=size; copybytes(draft_text,0,io,0,size); }
+      if requested==i-1 && i>=2 {
+        copied=size;
+        copybytes(prompt,0,io,0,size);
+      }
+      i=i+1;
+    }
+    if rows==1 {
+      if transfer(controller[2],4,0)==0 { return 0; }
+      panel_n=load32(io,0);
+      if panel_n<16 || panel_n>5092 || transfer(controller[2],panel_n,0)==0 { return 0; }
+      copybytes(panel,20,io,0,panel_n);
+    }
+    return 1;
+  }
+
+  proc event(n,k,a,size) {
+    if request(n,pane,thread,k,a,size)==0 { return 0; }
+    return snapshot(0);
+  }
+
+  # A private display row indexes the saved v3 view, which can contain
+  # blank slots and need not have the primary window's shared order.
+  proc pick_row() {
+    if private_rows[slot]==1 { return slot+100; }
+    return slot;
+  }
+
+  # FILE_WORKER
+
+  proc account_args(p_) {
+    let start_=end_arg(putnum(spec,p_,account_versions[slot]));
+    copybytes(spec,start_,account_homes,4096*slot,account_sizes[slot]);
+    return end_arg(start_+account_sizes[slot]);
+  }
+
+  proc text_destination() {
+    copybytes(spec,0,tools,0,tools_n);
+    var p=tool_args(end_arg(put(spec,tools_n,"store")));
+    if wrapper_mode[slot]==1 { p=end_arg(put(spec,p,"desktop-stdin")); }
+    else {
+      if wrapper_mode[slot]==2 { p=end_arg(put(spec,p,"desktop-codex")); }
+      else { p=end_arg(put(spec,p,"desktop-target")); }
+    }
+    p=end_arg(putnum(spec,p,thread));
+    copybytes(spec,p,workspace,0,32);
+    p=end_arg(putnum(spec,end_arg(p+32),project));
+    p=end_arg(putnum(spec,p,slot));
+    p=end_arg(putnum(spec,p,parent_ids[slot]));
+    if private_rows[slot]==1 {
+      p=end_arg(putnum(spec,p,window_id));
+      copybytes(spec,p,private_path,0,private_n);
+      p=end_arg(p+private_n);
+    }
+    if wrapper_mode[slot]==1 {
+      copybytes(spec,p,executable,0,exe_n);
+      p=end_arg(p+exe_n);
+    }
+    if wrapper_mode[slot]==2 {
+      copybytes(spec,p,profile,0,profile_n);
+      p=account_args(end_arg(p+profile_n));
+    }
+    let n=store_call(p,0);
+    let at=profile_n+4;
+    if n<at+68 || io[0]!=34 || cmpbytes(io,1,profile,0,profile_n)!=0 ||
+       io[at-3]!=34 || io[at-2]!=32 || io[at-1]!=34 || digest(at)==0 ||
+       io[at+64]!=34 || io[at+65]!=32 || io[n-1]!=10 { return 0; }
+    var after=0;
+    if n==at+68 && io[at+66]==126 { after=0; }
+    else {
+      if n!=at+133 || io[at+66]!=34 || digest(at+67)==0 || io[at+131]!=34 { return 0; }
+      after=64;
+    }
+    copybytes(io,0,io,at,64);
+    if after!=0 { copybytes(io,64,io,at+67,64); }
+    return 64+after;
+  }
+
+  proc destination() {
+    if file_count[slot]>0 { return file_destination(); }
+    return text_destination();
+  }
+
+  proc targeted(n,a,size) {
+    route=64; previous=size-64;
+    let ok=request(n,pane,thread,key,a,size);
+    route=0; previous=0;
+    if ok==0 { return 0; }
+    return 1;
+  }
+
+  proc release_copy() {
+    if state[3]!=0 || state[8]!=0 { return 0; }
+    if event(put(fields,0,"edit"),state[12],0,0)==0 || !is(fields,name_n,"edited") { return 0; }
+    if request(put(fields,0,"close"),pane,thread,0,0,0)==0 || !is(fields,name_n,"closed") { return 0; }
+    return 1;
+  }
+
+  proc hold() {
+    if managed[slot]==0 && destination()==0 { return 3; }
+    copybytes(io,0,prompt,0,prompt_n);
+    if request(put(fields,0,"attach+"),1,thread,0,0,prompt_n)==0 { return 0; }
+    if is(fields,name_n,"full") { return 3; }
+    let ready=is(fields,name_n,"ready");
+    if snapshot(1)==0 { return 0; }
+    if state[3]==4 { return 4; }
+    if !ready || state[3]!=0 || (state[8]!=0 && managed[slot]==0) || state[13]!=0 ||
+       state[8]>=9 || state[7]!=0 || state[11]!=0 { return 3; }
+    if managed[slot]==1 {
+      var active_=slot*10;
+      while active_<slot*10+10 {
+        if file_count[slot]>0 && item_count[active_]>0 &&
+           cmpbytes(item_id,active_*64,file_digest,slot*64,64)==0 {
+          file_count[slot]=0;
+          return 8;
+        }
+        active_=active_+1;
+      }
+      var first_n=0;
+      var extra_=0;
+      if file_count[slot]>0 {
+        copybytes(io,1,file_digest,slot*64,64);
+        first_n=file_target(2,file_count[slot],0);
+        if first_n==0 { return 8; }
+        copybytes(io,65,io,0,first_n);
+        copybytes(io,0,file_digest,slot*64,64); io[64]=file_count[slot];
+        extra_=65;
+      } else { first_n=destination(); }
+      if first_n==0 { return 8; }
+      var cmd_=put(fields,0,"first-input+");
+      if extra_>0 { cmd_=put(fields,0,"first-files+"); }
+      copybytes(io,extra_+prompt_n,io,extra_,first_n);
+      copybytes(io,extra_,prompt,0,prompt_n);
+      route=64; previous=first_n-64;
+      let ok_=request(cmd_,pane,thread,0,state[12],first_n+extra_+prompt_n);
+      route=0; previous=0;
+      if ok_==0 { return 0; }
+    } else {
+      copybytes(io,0,prompt,0,prompt_n);
+      if event(put(fields,0,"edit"),state[12],0,prompt_n)==0 || !is(fields,name_n,"edited") { return 0; }
+      let n=destination();
+      if n==0 { return 8; }
+      if targeted(put(fields,0,"start+"),state[12],n)==0 { return 0; }
+    }
+    let saving=is(fields,name_n,"save");
+    if snapshot(1)==0 { return 0; }
+    if !saving { return 8; }
+    if managed[slot]==1 { return 1; }
+    if event(put(fields,0,"saved"),key,0,0)==0 || !is(fields,name_n,"held") { return 0; }
+    return 1;
+  }
+
+  proc dispatch() {
+    let n=envelope(put(fields,0,"dispatch"));
+    if n==0 { return 0; }
+    copybytes(spec,0,tools,0,tools_n);
+    var p=end_arg(put(spec,tools_n,"watch"));
+    copybytes(spec,p,tools,0,tools_n);
+    p=tool_args(end_arg(p+tools_n));
+    p=end_arg(putnum(spec,p,thread));
+    copybytes(spec,p,profile,0,profile_n); p=end_arg(p+profile_n);
+    copybytes(spec,p,executable,0,exe_n); p=end_arg(p+exe_n);
+    p=end_arg(put(spec,p,"60000"));
+    if file_count[slot]>0 {
+      if stage_fd[slot]==0 || stage_matches(slot)==0 { return 0; }
+      p=end_arg(put(spec,p,"host-picked"));
+    } else {
+      if wrapper_mode[slot]==1 { p=end_arg(put(spec,p,"host-stdin")); }
+      else {
+        if wrapper_mode[slot]==2 { p=end_arg(put(spec,p,"host-codex")); }
+        else { p=end_arg(put(spec,p,"host")); }
+      }
+    }
+    p=end_arg(put(spec,p,"desktop"));
+    if wrapper_mode[slot]==2 {
+      if file_count[slot]!=0 { return 0; }
+      p=account_args(p);
+    }
+    if file_count[slot]>0 { p=stage_arg(p); }
+    try let pid=spawn(spec,p,0,watcher) else { return 0; }
+    if pid<=0 || transfer(watcher[1],n,1)==0 { return 0; }
+    return 1;
+  }
+
+  proc resolve() {
+    let size=envelope(put(fields,0,"probe"));
+    if size==0 { return 0; }
+    copybytes(spec,0,tools,0,tools_n);
+    var p=tool_args(end_arg(put(spec,tools_n,"store")));
+    p=end_arg(put(spec,p,"send-resolve"));
+    if store_call(end_arg(putnum(spec,p,thread)),size)!=160 { return 0; }
+    if announced==0 {
+      if event(put(fields,0,"settle-lost"),key,0,160)==0 { return 0; }
+      if is(fields,name_n,"recovered") { return 2; }
+      if is(fields,name_n,"reconciled") || is(fields,name_n,"interrupted") { return 3; }
+      return 0;
+    }
+    copybytes(turn,0,io,64,32);
+    copybytes(io,160,record,0,announced);
+    if event(put(fields,0,"settle-watch"),key,0,160+announced)==0 ||
+       !is(fields,name_n,"active") { return 0; }
+    return 1;
+  }
+
+  # The store proof and started line have already been checked by settle-watch.
+  proc accepted() {
+    if file_count[slot]>0 { consume_files(); }
+    managed[slot]=0;
+    stream_packet[0]=slot; stream_packet[1]=65;
+    store64(stream_packet,2,u64(thread));
+    store64(stream_packet,10,u64(key));
+    copybytes(stream_packet,18,turn,0,32);
+    try write(1,stream_packet,0,50) else { return 0; }
+    return 1;
+  }
+
+  proc end_preview() {
+    if watcher[3]>0 { discard(watcher[3]); watcher[3]=0; }
+    if decoder[0]>0 {
+      discard(decoder[1]); discard(decoder[2]);
+      let code=join(decoder[0],100);
+      decoder[0]=0;
+      if code!=0 { return 0; }
+    }
+    return 0;
+  }
+
+  # Every fragment fits in one atomic pipe write. A busy window can
+  # lose the preview without losing the final watcher receipt.
+  proc forward_preview(n) {
+    var at=0;
+    while at<n {
+      var width=n-at;
+      if width>4090 { width=4090; }
+      stream_packet[0]=slot; stream_packet[1]=80;
+      if at+width==n { stream_packet[1]=66; }
+      store32(stream_packet,2,width);
+      copybytes(stream_packet,6,io,at,width);
+      ready_fds[0]=1;
+      try let mask=waitfds(ready_fds,1,1,100) else { return 0; }
+      if mask!=1 { return 0; }
+      try write(1,stream_packet,0,width+6) else { return 0; }
+      at=at+width;
+    }
+    return 1;
+  }
+
+  proc read_preview() {
+    try let got=read(watcher[3],io,40,16384) else { return 0; }
+    if got==0 { return 0; }
+    if decoder[0]==0 {
+      copybytes(spec,0,tools,0,tools_n);
+      let total=end_arg(put(spec,tools_n,"preview-wire"));
+      try let pid=spawn(spec,total,16,decoder) else { return 0; }
+      if pid<=0 { return 0; }
+    }
+    store32(io,0,got); store32(io,4,11);
+    copybytes(io,8,turn,0,32);
+    relay_until=milliseconds()+1000;
+    if transfer(decoder[1],40+got,1)==0 || transfer(decoder[2],16,0)==0 { return 0; }
+    let size=load32(io,4);
+    if load32(io,0)!=0 || size>20492 { return 0; }
+    if size==0 { return 1; }
+    if size<=12 || transfer(decoder[2],size,0)==0 { return 0; }
+    return forward_preview(size);
+  }
+
+  proc finish_child() {
+    end_preview();
+    if watcher[0]==0 { return -1; }
+    discard(watcher[1]); discard(watcher[2]);
+    let code=join(watcher[0],7000);
+    watcher[0]=0;
+    retire_stage(slot);
+    return code;
+  }
+
+  proc complete(result) {
+    if watcher[0]!=0 {
+      if finish_child()!=0 { return 0; }
+    }
+    retire_stage(slot);
+    file_count[slot]=0;
+    phase[slot]=0;
+    if result==5 && release_copy()==0 { return 0; }
+    return notify(48+result);
+  }
+
+  # Keep the original durable owner until the editor has persisted its
+  # restoration, or has requested a paused entry beside its newer text.
+  proc first_return(result_) {
+    if request(put(fields,0,"view"),pane,thread,0,0,0)==0 || snapshot(1)==0 { return 0; }
+    if state[3]!=0 || state[11]<1 || (draft_n==0 && draft_files==0) { return 0; }
+    recovery_key[slot]=state[11]; recovery_count[slot]=draft_files;
+    recovery_result[slot]=result_;
+    var blocked_=0;
+    if draft_files>0 {
+      copybytes(recovery_hash,slot*64,draft_hash,0,64);
+      copybytes(io,0,draft_hash,0,64); io[64]=draft_files;
+      copybytes(take_claim,slot*65,io,0,65);
+      let status_=file_operation(put(fields,0,"withdraw"),65);
+      if (status_!=5 || !is(io,5,"ready")) && take_current()==0 { blocked_=1; }
+    }
+    if result_==6 { blocked_=blocked_+2; recovery_result[slot]=3; }
+    phase[slot]=7;
+    io[0]=slot; io[1]=74;
+    store64(io,2,u64(recovery_key[slot]));
+    store32(io,10,draft_n); io[14]=draft_files; io[15]=blocked_;
+    copybytes(io,16,draft_text,0,draft_n);
+    return transfer(1,16+draft_n,1);
+  }
+
+  proc undo(result) {
+    if event(put(fields,0,"cancel"),key,0,0)==0 { return 0; }
+    if managed[slot]==1 { retire_stage(slot); return first_return(result); }
+    if release_copy()==0 { return 0; }
+    return complete(result);
+  }
+
+  # A projection follows publication. The renderer receives excerpts
+  # only. A full row is sent separately on explicit edit or withdrawal.
+  proc project_queue(action) {
+    panel[0]=slot; panel[1]=81; panel[2]=action; panel[3]=phase[slot];
+    panel[4]=state[8]; panel[5]=state[7]; panel[6]=following[slot]; panel[7]=0;
+    store32(panel,8,panel_n);
+    store64(panel,12,u64(key));
+    if action==3 {
+      file_count[slot]=item_count[slot*10];
+      copybytes(file_digest,slot*64,item_id,slot*640,64);
+    }
+    var i=0;
+    while i<10 {
+      if item_count[slot*10+i]>0 { panel[7]=1; }
+      i=i+1;
+    }
+    if panel[7]==1 { copybytes(panel,20+panel_n,item_count,slot*10,10); }
+    try write(1,panel,0,20+panel_n+10*panel[7]) else { return 0; }
+    return 1;
+  }
+
+  proc load_view() {
+    if request(put(fields,0,"view"),pane,thread,0,0,0)==0 || !is(fields,name_n,"view") ||
+       snapshot(1)==0 { return 0; }
+    return 1;
+  }
+
+  proc queue_view(action) {
+    if load_view()==0 { return 0; }
+    return project_queue(action);
+  }
+
+  proc queue_hold() {
+    if state[3]!=1 || state[14]!=1 { return 0; }
+    if event(put(fields,0,"saved"),key,0,0)==0 || !is(fields,name_n,"held") { return 0; }
+    phase[slot]=1; following[slot]=1;
+    record_n=0; announced=0;
+    due[slot]=milliseconds()+state[4];
+    return queue_view(3);
+  }
+
+  proc parked() {
+    retire_stage(slot);
+    file_count[slot]=0;
+    phase[slot]=5; following[slot]=0;
+    return queue_view(4);
+  }
+
+  proc first_finish(park_) {
+    if phase[slot]!=7 || recovery_key[slot]<1 { return 0; }
+    if recovery_count[slot]!=0 && park_==0 && take_current()==0 { return 0; }
+    var cmd_=put(fields,0,"first-retire+");
+    if park_==1 { cmd_=put(fields,0,"first-park+"); }
+    if request(cmd_,pane,thread,recovery_key[slot],0,0)==0 ||
+       !is(fields,name_n,"settled") || snapshot(1)==0 { return 0; }
+    if recovery_count[slot]>0 {
+      copybytes(io,0,recovery_hash,slot*64,64);
+      var verb_=put(fields,0,"draft");
+      if park_==1 { verb_=put(fields,0,"queue"); }
+      if file_operation(verb_,64)!=0 { recover_files(); }
+    }
+    managed[slot]=0; recovery_key[slot]=0; recovery_count[slot]=0;
+    if state[8]>0 { return parked(); }
+    if release_copy()==0 { return 0; }
+    return complete(recovery_result[slot]);
+  }
+
+  proc first_arm() {
+    if phase[slot]!=6 { return 1; }
+    if file_count[slot]>0 {
+      copybytes(io,0,file_digest,slot*64,64);
+      if file_operation(put(fields,0,"queue"),64)!=0 { return undo(3); }
+    }
+    if event(put(fields,0,"saved"),key,0,0)==0 || !is(fields,name_n,"held") { return 0; }
+    phase[slot]=1; due[slot]=milliseconds()+state[4];
+    return notify(76);
+  }
+
+  proc park_hold() {
+    if event(put(fields,0,"park-hold"),key,0,0)==0 || !is(fields,name_n,"paused") { return 0; }
+    return parked();
+  }
+
+  # A restored ticket is queried, never dispatched. Count the unresolved
+  # job as an owner until the store supplies a verified decision.
+  proc inspect_queue() {
+    clear_items();
+    if request(put(fields,0,"inspect"),1,thread,0,0,0)==0 { return 0; }
+    if is(fields,name_n,"empty") { recover_files(); return notify(48); }
+    if snapshot(1)==0 { return 0; }
+    if state[3]==4 {
+      if resolve()==0 { return notify(87); }
+      if load_view()==0 { return 0; }
+    }
+    if state[3]==0 && state[11]>0 && managed[slot]==1 { return first_return(0); }
+    managed[slot]=0;
+    recover_files();
+    if state[3]!=0 || state[8]==0 { return notify(48); }
+    phase[slot]=5;
+    return project_queue(4);
+  }
+
+  proc lost_release() {
+    let result=resolve();
+    if result==0 { return complete(0); }
+    if result==2 && managed[slot]==1 { return first_return(3); }
+    if following[slot]==1 || state[8]>0 {
+      if load_view()==0 { return 0; }
+      recover_files();
+      if state[8]>0 { return parked(); }
+    }
+    if result==2 { return complete(2); }
+    return complete(0);
+  }
+
+  proc reject_send() {
+    managed[slot]=0;
+    if phase[slot]==5 {
+      select_row(slot);
+      return parked();
+    }
+    return notify(51);
+  }
+
+  proc begin_send(looking,picked,private_) {
+    if (phase[slot]!=0 && !(managed[slot]==1 && phase[slot]==5)) || transfer(0,28+8*private_,0)==0 { return 0; }
+    private_rows[slot]=private_;
+    parent_ids[slot]=0;
+    if private_==1 {
+      parent_ids[slot]=bitcast_i64(load64(io,28));
+      if parent_ids[slot]<0 { return 0; }
+    }
+    thread=bitcast_i64(load64(io,0)); project=bitcast_i64(load64(io,8));
+    profile_n=load32(io,16); exe_n=load32(io,20); prompt_n=load32(io,24);
+    wrapper_mode[slot]=0;
+    if profile_n>256 {
+      if managed[slot]!=1 || picked==1 { return 0; }
+      if profile_n>512 {
+        profile_n=profile_n-512;
+        wrapper_mode[slot]=2;
+      } else {
+        profile_n=profile_n-256;
+        wrapper_mode[slot]=1;
+      }
+    }
+    if thread<1 || project<1 || profile_n<1 || profile_n>16 ||
+       exe_n<2 || exe_n>4096 || (prompt_n<1 && looking==0 && picked==0) || prompt_n>len(prompt) { return 0; }
+    var head_=profile_n+exe_n+68*picked;
+    var body_=prompt_n;
+    if wrapper_mode[slot]==2 { head_=head_+12; body_=0; }
+    if transfer(0,head_+body_,0)==0 || io[profile_n]!=47 { return 0; }
+    copybytes(profile,0,io,0,profile_n);
+    copybytes(executable,0,io,profile_n,exe_n);
+    if wrapper_mode[slot]==2 {
+      let version_=bitcast_i64(load64(io,head_-12));
+      let length_=load32(io,head_-4);
+      if version_<0 || length_<2 || length_>4095 || transfer(0,length_+prompt_n,0)==0 ||
+         io[0]!=47 || findbyte(io,0,length_,0)!=length_ || utf8(io,0,length_)!=length_ { return 0; }
+      account_versions[slot]=version_; account_sizes[slot]=length_;
+      copybytes(account_homes,slot*4096,io,0,length_);
+      copybytes(prompt,0,io,length_,prompt_n);
+    } else { copybytes(prompt,0,io,profile_n+exe_n+68*picked,prompt_n); }
+    file_count[slot]=0;
+    let raw_=prompt_n;
+    if phase[slot]==5 && (thread!=threads[slot] || project!=projects[slot]) { return 0; }
+    if picked==1 && select_files(profile_n+exe_n)==0 { return reject_send(); }
+    if picked==1 && managed[slot]==1 {
+      prompt_n=raw_;
+      copybytes(prompt,0,io,profile_n+exe_n+68,prompt_n);
+    }
+    threads[slot]=thread; projects[slot]=project;
+    profiles[slot]=profile_n; executables[slot]=exe_n;
+    copybytes(names,slot*16,profile,0,profile_n);
+    copybytes(paths,slot*4096,executable,0,exe_n);
+    pane=0; key=0; record_n=0; announced=0;
+    # A private inspection or file claim must match the saved project,
+    # thread and parent before the controller can expose a parked row.
+    if private_==1 && (looking==1 || picked==1) && text_destination()==0 {
+      if looking==1 { return notify(87); }
+      return reject_send();
+    }
+    if open_controller()==0 { return 0; }
+    following[slot]=0; queue_used[slot]=0;
+    take_version[slot]=0;
+    if looking==1 { return inspect_queue(); }
+    let stage=hold();
+    if stage==4 { return lost_release(); }
+    if stage==3 {
+      managed[slot]=0;
+      if state[8]>0 { return parked(); }
+      return complete(3);
+    }
+    if stage==8 {
+      if managed[slot]==1 {
+        managed[slot]=0;
+        if file_count[slot]>0 {
+          copybytes(io,0,file_digest,slot*64,64);
+          file_operation(put(fields,0,"draft"),64);
+        }
+        if state[8]>0 { return parked(); }
+        if draft_n==0 && release_copy()==0 { return 0; }
+        return complete(3);
+      }
+      if state[3]>0 { return undo(3); }
+      if state[8]>0 { return parked(); }
+      if release_copy()==0 { return 0; }
+      return complete(3);
+    }
+    if stage!=1 { return 0; }
+    if managed[slot]==1 {
+      phase[slot]=6;
+      io[0]=slot; io[1]=75; store64(io,2,u64(key));
+      return transfer(1,10,1);
+    }
+    phase[slot]=1;
+    due[slot]=milliseconds()+state[4];
+    return notify(72);
+  }
+
+  proc permit() {
+    if phase[slot]!=2 { return 1; }
+    if file_count[slot]>0 && stage_create(slot)==0 {
+      if following[slot]==1 { return park_hold(); }
+      return undo(3);
+    }
+    let final=destination();
+    if final==0 {
+      if following[slot]==1 { return park_hold(); }
+      return undo(3);
+    }
+    if targeted(put(fields,0,"release+"),0,final)==0 { return 0; }
+    let sent=is(fields,name_n,"released");
+    let intervening_=is(fields,name_n,"intervening");
+    if snapshot(1)==0 { return 0; }
+    if !sent {
+      retire_stage(slot);
+      if managed[slot]==1 && state[11]>0 {
+        if intervening_ { return first_return(6); }
+        return first_return(3);
+      }
+      if following[slot]==1 && state[3]>0 { return park_hold(); }
+      if state[3]>0 { return undo(3); }
+      if state[8]>0 { return parked(); }
+      if release_copy()==0 { return 0; }
+      return complete(3);
+    }
+    if dispatch()==0 {
+      if watcher[0]!=0 && finish_child()!=0 { retire_stage(slot); }
+      return lost_release();
+    }
+    phase[slot]=3;
+    due[slot]=milliseconds()+125000;
+    return 1;
+  }
+
+  proc interrupt_row() {
+    abandon_take();
+    if phase[slot]==5 { return complete(2); }
+    if phase[slot]==6 { return undo(2); }
+    if phase[slot]==7 { return 1; }
+    if phase[slot]<3 && phase[slot]!=0 && following[slot]==1 { return park_hold(); }
+    if phase[slot]==0 || phase[slot]==4 { return 1; }
+    if phase[slot]<3 { return undo(2); }
+    if announced>0 && event(put(fields,0,"stop"),key,0,0)==0 { return 0; }
+    phase[slot]=4;
+    end_preview();
+    notice[0]=33;
+    try write(watcher[1],notice,0,1) else { return 1; }
+    return 1;
+  }
+
+  # QUEUE_WORKER
+  proc control() {
+    try let n=read(0,notice,0,2) else { return 0; }
+    if n==0 { return 2; }
+    if n!=2 { return 0; }
+    let action=notice[1];
+    var row=notice[0];
+    var private_=0;
+    if row>100 && (action==83 || action==70 || action==73 || action==84 || action==85 || action==86) {
+      row=row-100;
+      private_=1;
+    }
+    if row<1 || row>4 { return 0; }
+    select_row(row);
+    var ok=0;
+    if action==84 || action==85 || action==86 {
+      managed[slot]=1;
+      if action==84 { ok=begin_send(0,0,private_); }
+      if action==85 { ok=begin_send(0,1,private_); }
+      if action==86 { ok=begin_send(1,0,private_); }
+    }
+    if action==2 { ok=first_arm(); }
+    if action==3 || action==4 { ok=first_finish(action-3); }
+    if action==83 { ok=begin_send(0,0,private_); }
+    if action==70 { ok=begin_send(0,1,private_); }
+    if action==73 { ok=begin_send(1,0,private_); }
+    if action==71 || action==81 || (action>=100 && action<=108) { ok=queue_chunk(action); }
+    if action>=89 && action<=99 { ok=queue_action(action); }
+    # A first send owns the slot until the window receives completion.
+    # A simultaneous tick can reach Ready before this command.
+    if action==78 {
+      ok=1;
+      if phase[slot]==1 && following[slot]==0 {
+        if event(put(fields,0,"now"),key,0,0)==0 || state[3]!=3 { return 0; }
+        phase[slot]=2; due[slot]=milliseconds()+10000;
+        ok=notify(82);
+      }
+    }
+    if action==1 { ok=permit(); }
+    if action==33 { ok=interrupt_row(); }
+    save_row();
+    return ok;
+  }
+
+  proc receipt() {
+    if finish_child()!=0 || announced==0 || record_n-announced!=45 {
+      if announced==0 { return lost_release(); }
+      return complete(0);
+    }
+    copybytes(io,0,record,announced,45);
+    if event(put(fields,0,"finish-watch"),key,0,45)==0 { return 0; }
+    if state[3]==1 { return queue_hold(); }
+    if state[8]>0 { return parked(); }
+    if is(fields,name_n,"idle") { return complete(5); }
+    if is(fields,name_n,"stopped") { return complete(6); }
+    if is(fields,name_n,"failed") { return complete(7); }
+    return complete(0);
+  }
+
+  proc advance_row(mask) {
+    if phase[slot]==1 {
+      if event(put(fields,0,"tick"),key,0,0)==0 { return 0; }
+      if state[3]==2 { due[slot]=milliseconds()+state[4]; return 1; }
+      if state[3]!=3 { return 0; }
+      phase[slot]=2; due[slot]=milliseconds()+10000;
+      return notify(82);
+    }
+    if phase[slot]==2 {
+      if following[slot]==1 { return park_hold(); }
+      return undo(2);
+    }
+    if milliseconds()>=due[slot] { return complete(0); }
+    if bit(mask,2)!=0 && phase[slot]==3 && read_preview()==0 { end_preview(); }
+    relay_until=milliseconds()+15000;
+    if bit(mask,1)==0 { return 1; }
+    if record_n>=len(record) { return 0; }
+    try let got=read(watcher[2],record,record_n,len(record)-record_n) else { return 0; }
+    if got==0 { return receipt(); }
+    record_n=record_n+got;
+    if announced==0 {
+      let split=findbyte(record,0,record_n,10);
+      if split<record_n {
+        if split>80 { return 0; }
+        announced=split+1;
+        if resolve()!=1 || accepted()==0 { return 0; }
+      }
+    }
+    return 1;
+  }
+
+  proc cycle() {
+    poll_set[0]=0;
+    var row=1;
+    var ms=500;
+    let now=milliseconds();
+    while row<=4 {
+      poll_set[row*2-1]= -1; poll_set[row*2]= -1;
+      if phase[row]!=0 && phase[row]<5 && due[row]-now<ms { ms=due[row]-now; }
+      if phase[row]>=3 && phase[row]<5 {
+        poll_set[row*2-1]=children[row*4+2];
+        if starts[row]>0 && children[row*4+3]>0 { poll_set[row*2]=children[row*4+3]; }
+      }
+      row=row+1;
+    }
+    if ms<0 { ms=0; }
+    try let mask=waitfds(poll_set,9,0,ms) else { return 0; }
+    if bit(mask,1)!=0 {
+      let status_=control();
+      if status_!=1 { return status_; }
+    }
+    row=1;
+    var flags=mask/2;
+    while row<=4 {
+      if phase[row]!=0 && phase[row]<5 && (flags%4!=0 || milliseconds()>=due[row]) {
+        select_row(row);
+        let ok=advance_row(flags%4);
+        save_row();
+        if ok==0 { return 0; }
+      }
+      flags=flags/4; row=row+1;
+    }
+    return 1;
+  }
+
+  proc main() {
+    if argc()!=5 { return 64; }
+    tools_n=arg(0,tools);
+    while tools_n>0 && tools[tools_n-1]!=47 { tools_n=tools_n-1; }
+    store_n=arg(1,store_path); private_n=arg(2,private_path);
+    if arg(3,workspace)!=32 { return 64; }
+    window_id=arg_num(4);
+    if tools_n==0 || window_id<1 || window_id>16 { return 64; }
+    var result=1;
+    while result==1 { result=cycle(); }
+    var row=1;
+    while row<=4 {
+      if phase[row]!=0 && phase[row]<5 {
+        select_row(row);
+        if watcher[0]>0 {
+          if interrupt_row()==0 || finish_child()!=0 { result=0; }
+        }
+        result=0;
+      }
+      retire_stage(row);
+      row=row+1;
+    }
+    if close_controller()==0 || result!=2 || cleanup_error!=0 { return 75; }
+    return 0;
+  }
+}

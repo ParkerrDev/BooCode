@@ -1,7 +1,24 @@
   # Text arena: the state file with strings decoded in place, then the keys
   # and labels the view sets. A text is a start offset and a byte length.
-  # Keep the 1 MiB styled arena separate from four 2 MiB live reply slices.
-  buf ar[9437184];
+  # The first len(rf) bytes hold the ordinary styled arena. Four private
+  # plain reply slices follow it, each indexed by the pane slot.
+  # A final 64 slots of 256 bytes hold picture keys once per source.
+  # 512 KiB of block maps and 4096 fallback IDs precede picture keys.
+  # The native quota page occupies 800000 separate bytes before picture keys.
+  buf ar[10810624];
+  buf ax_label[4099];
+  var ax_length;
+  var ax_priority;
+  var ax_revision;
+  var ax_pending;
+include "rune/markdown/block_keys_storage.kn"
+  words block_map_at[65];
+  words block_map_end[65];
+  words block_offset[4096];
+  var block_map_count;
+  var block_owner_id;
+  var block_scan;
+  var block_line;
   var ap;
   # A name to look up, written with put before the call.
   buf name[64];
@@ -66,9 +83,15 @@
   # Styles for rich runs, indexed by arena byte. One scratch cluster
   # per possible byte, plus the ellipsis in a truncation probe.
   buf rf[1048576];
-  var prose_plan;
-  var prose_nodes;
-  var prose_bytes;
+include "rune/markdown/shortcuts_storage.kn"
+  var plain_shortcuts;
+  var inline_pad:f32;
+  var inline_scale:f32;
+  var inline_weight:f32;
+  var strong_weight:f32;
+  var table_head_weight:f32;
+  var strong_color;
+  words sc_x[27];
   buf atoms: FontCluster[2097153];
   var atom_count;
   # Short repeated labels survive arena reuse. Stops are run-relative.
@@ -83,7 +106,7 @@
 
   # Nodes in creation order, which is preorder. Lengths are points; -1
   # means unset. Roles: 0 group, 1 button, 2 text, 3 icon, 4 separator,
-  # 5 textbox, 6 slider, 7 code.
+  # 5 textbox, 6 slider, 7 code, 8 image.
   words np[4096];
   words nfirst[4096];
   words nlast[4096];
@@ -92,16 +115,55 @@
   words nrole[4096];
   words nkey_s[4096];
   words nkey_n[4096];
+  buf link_data[6291456];
+  var link_used;
+  # Free frame capacity after reserving a plain text node per message.
+  var prose_plan;
+  var markdown_flags;
+  var tentative_dir;
+  var markdown_anywhere;
+  var markdown_wrap_code;
+  buf md_reveal_data[4608];
+  var md_reveal_size;
+  var reveal_bits;
+  var remaining_leaves;
+  buf md_wrap_records[524288];
+  words md_wrap_owner[64];
+  words md_wrap_end[64];
+  var md_wrap_count;
+  var md_wrap_at;
+  var md_wrap_stop;
+  var md_wrap_index;
+  var prose_nodes;
+  var prose_bytes;
+  var image_room;
+  words link_at[4096];
+  words link_bytes[4096];
+  buf hit_ranges[262144];
+  buf hit_records[131072];
+  buf link_hover_url[655360];
+  buf link_path_bytes[65536];
+  var link_url_size;
+  var link_path_size;
+  var link_hover_index;
+  var link_hover_node;
+  var link_focus_node;
+  var link_focus_index;
+  var hit_node;
+  var hit_marked_size;
+  var hit_count;
   words ntext_s[4096];
   words ntext_n[4096];
   words nface[4096];
   words nline:f32[4096];
   words nwrap[4096];
   buf packet[20];
+  buf pointer_data[208];
   buf drafts[262144];
   words scroll_y[4];
   words scroll_max[4];
   words paint_kind[4096];
+  words paint_spans[4096];
   words art_s[4096];
   words art_n[4096];
   words nhit[4096];
@@ -194,6 +256,7 @@
   var st_panes;
   var st_messages;
 
+  words paint_clips[4096];
   buf out[1048576];
   var op;
 
@@ -219,4 +282,11 @@
   words history_offset[4];
   words first_row[4];
   words stop_row[4];
-  buf pointer_data[208];
+  var code_loaded;
+
+  # Three primary surfaces, two text slots and their last resolved palette.
+  words lc_fills[3];
+  words lc_sorted:f32[3];
+  words contrast_palette[5];
+  words contrast_inks[2];
+  var contrast_mode;

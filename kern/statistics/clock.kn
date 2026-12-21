@@ -114,9 +114,15 @@
     }
     if periods==24 { interval=3600; }
     try let width=arg(4+view,query) else { return 64; }
-    try let stamp=parse64(query,0,width) else { return 64; }
-    if periods==0 || stamp<0 || stamp>=2145916800 { return 64; }
-    now=stamp;
+    if periods==0 { return 64; }
+    if is(query,width,"now") {
+      try let current=unixseconds() else { fail("statistics: clock unavailable"); }
+      now=current;
+    } else {
+      try let stamp=parse64(query,0,width) else { return 64; }
+      now=stamp;
+    }
+    if now<0 || now>=2145916800 { return 64; }
     if readZone(5+view)!=0 { return 64; }
     # Floor to a civil boundary, including the part of 1969 west of the epoch.
     oldest=((localTime(now)+86400)/interval-periods+1)*interval-86400;

@@ -101,7 +101,7 @@ is sent to the report renderer.
 ## Tagged report contract
 
 `store DIR statistics RANGE NOW [ZONE]` takes a range and an inclusive end
-time in Unix seconds. Pass `month` for the initial range. Without a zone
+time in Unix seconds or `now` for the system clock. Pass `month` for the initial range. Without a zone
 the command reads the system's `/etc/localtime`. Pass `UTC` or a zoneinfo
 name such as `America/Los_Angeles` to override it. It ignores the process
 `TZ` variable.
@@ -176,7 +176,9 @@ the Rust writer's 0 through 10^12 limit. Each context fits in 100 million
 tokens. The reader rejects duplicate logical message and model keys in
 scope. The [store's existing limits](../store/README.md) also apply.
 
-Timestamps for NOW cover 1970 through 2037. Zone names fit in 128 bytes.
+For NOW, use `now` to sample the system clock once in the Slop reader or
+pass Unix seconds for a reproducible report. Both accept dates from 1970 through 2037.
+Zone names fit in 128 bytes.
 TZif data fits in 64 KiB with at most 4,096 transitions. Leap-second
 tables and dates requiring a recurring POSIX rule after the last
 explicit transition are unsupported. Microdollars remain integers.

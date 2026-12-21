@@ -1,9 +1,9 @@
 """Bound previews through compiled tools on disposable PTYs only."""
 from contextlib import contextmanager
 from pathlib import Path
-import shutil
 import signal
 import sys
+import test_host
 
 import delivery_test as d
 from compare import END, HERE, HOME, LEFT, ORACLE, PAGE_UP, QUIT, TAB
@@ -339,8 +339,7 @@ if __name__ == "__main__":
     d.CLI.mkdir(parents=True)
     (d.CLI.parent / "desktop").symlink_to(HERE.parent / "desktop")
     (d.CLI / ".build").symlink_to(d.BIN)
-    for name in ("terminal.py", "transport.py"):
-        shutil.copyfile(HERE / name, d.CLI / name)
+    test_host.fixture(d.CLI)
     failures = []
     for case in (reference, siblings, failure, readers, disputed, late, restart):
         try:

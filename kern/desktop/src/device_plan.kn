@@ -1,0 +1,76 @@
+  # Device lengths are measured along the two transformed Cairo axes.
+  # Preserve ties-to-even sizing for icons and half-up snapping for clips.
+  proc device_side(v_:f64) {
+    if v_>=f64(640) { return 640; }
+    if v_<f64(1) { return 1; }
+    let base_=i64(floor64(v_));
+    let part_=v_-f64(base_);
+    if part_>0.5f64 || (part_==0.5f64 && base_%2==1) { return base_+1; }
+    return base_;
+  }
+
+  proc device_reply(cols_,rows_,a_:f64,b_:f64,c_:f64,d_:f64) {
+    store32(svg_color,0,cols_);
+    store32(svg_color,4,rows_);
+    store64(svg_color,8,to_bits(a_));
+    store64(svg_color,16,to_bits(b_));
+    store64(svg_color,24,to_bits(c_));
+    store64(svg_color,32,to_bits(d_));
+    bank_reply(40);
+    write(1,svg_color,0,40);
+    return 0;
+  }
+
+  proc device_edge(origin_:f64,span_:f64,scale_:f64) {
+    if span_<f64(1)/f64(64) || span_>f64(16777216) { fail("empty edge"); }
+    var pixels_=span_*scale_;
+    if pixels_<f64(1) { pixels_=f64(1); }
+    if pixels_>f64(65536) { pixels_=f64(65536); }
+    let count_=0-i64(floor64(-pixels_));
+    return device_reply(count_,1,f64(count_)/span_,-origin_*f64(count_)/span_,f64(0),f64(0));
+  }
+
+  proc device_icon(w_:f64,h_:f64) {
+    var limit_=f64(1);
+    if w_>f64(640) { limit_=w_/f64(640); }
+    if h_/f64(640)>limit_ { limit_=h_/f64(640); }
+    return device_reply(device_side(w_/limit_),device_side(h_/limit_),f64(0),f64(0),f64(0),f64(0));
+  }
+
+  proc device_plan() {
+    let mode_=load32(svg_ops,4);
+    let x_=cast_number(8);
+    let y_=cast_number(16);
+    let w_=cast_number(24);
+    let h_=cast_number(32);
+    let sx_=cast_number(40);
+    let sy_=cast_number(48);
+    let shown_=cast_number(56);
+    if !is(svg_ops,4,"P3G1") || mode_>5 || w_<f64(0) || h_<f64(0) ||
+       sx_<=f64(0) || sy_<=f64(0) || (mode_!=0 && shown_!=f64(0)) { fail("invalid device plan"); }
+    if mode_==0 {
+      let unit_=f64(1)/f64(64);
+      if shown_<=f64(0) || shown_>h_+unit_ { fail("invalid growth"); }
+      var bottom_=card_pixel(h_,sy_)-(h_-shown_);
+      if bottom_<unit_ { bottom_=unit_; }
+      return device_reply(0,0,x_,y_,w_,bottom_);
+    }
+    if mode_==1 { return device_edge(x_,w_,sx_); }
+    if mode_==2 { return device_edge(y_,h_,sy_); }
+    if mode_==3 { return device_icon(w_*sx_,h_*sy_); }
+    var size_=w_;
+    if h_<size_ { size_=h_; }
+    var scale_=sx_;
+    if sy_>scale_ { scale_=sy_; }
+    var exact_=size_*scale_;
+    if mode_==4 {
+      let side_=device_side(exact_);
+      return device_reply(side_,side_,x_+(w_-size_)/f64(2),y_+(h_-size_)/f64(2),size_/f64(side_),f64(0));
+    }
+    # Check marks carry an absolute device origin and fractional sample size.
+    if exact_<=f64(0) { fail("empty check"); }
+    if exact_>f64(640) { exact_=f64(640); }
+    var side_=0-i64(floor64(f64(1)/f64(64)-exact_));
+    if side_<1 { side_=1; }
+    return device_reply(side_,side_,floor64(x_+0.5f64),floor64(y_+0.5f64),size_/exact_,exact_);
+  }
