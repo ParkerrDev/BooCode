@@ -17,12 +17,16 @@
 #     Read NUL separated paths. Fail on any script, any ELF that carries
 #     Rust or Cargo traces, or when no ELF was found.
 #
+#   harness noelf < PATHS
+#     Read NUL separated paths. Fail on any ELF, so a source tree cannot
+#     carry prebuilt programs.
+#
 # A plan is text. Its first line is STEPS<TAB>N. Every later line is
 # NAME<TAB>SECONDS<TAB>PROGRAM<TAB>ARG... with tabs between spawn fields,
 # so an empty field starts environment edits and a second one the working
 # directory, exactly as in a spawn spec.
 task {
-  buf plan[262144];
+  buf plan[4194304];
   buf spec[65536];
   buf data[65600];
   buf tail[4096];
@@ -423,7 +427,8 @@ task {
     return kind;
   }
 
-  proc hpurity() {
+  # The marker list for hscan.
+  proc hmarks() {
     var mn = put(marks, 0, "/rustc/");
     marks[mn] = 10;
     mn = put(marks, mn + 1, "rust_begin_unwind");
@@ -436,14 +441,56 @@ task {
     marks[mn] = 10;
     mn = put(marks, mn + 1, "RUST_BACKTRACE");
     marks[mn] = 10;
-    mn = mn + 1;
+    return mn + 1;
+  }
+
+  # Read all of standard input into plan. Returns its length or -1.
+  proc hslurp() {
     var used = 0;
     var got = read(0, plan, 0, len(plan));
     while got > 0 && used + got < len(plan) {
       used = used + got;
       got = read(0, plan, used, len(plan) - used);
     }
-    if got > 0 { warn("harness: path list too long"); return 65; }
+    if got > 0 { return -1; }
+    return used;
+  }
+
+  proc hnoelf() {
+    let mn = hmarks();
+    let used = hslurp();
+    if used < 0 { warn("harness: path list too long"); return 65; }
+    var s = 0;
+    var bad = 0;
+    var files = 0;
+    while s < used {
+      let e = findbyte(plan, s, used - s, 0);
+      let n = e - s;
+      if n > 0 && n < len(path) {
+        copybytes(path, 0, plan, s, n);
+        let kind = hscan(n, mn);
+        files = files + 1;
+        if kind == 1 || kind == 3 || kind == 4 {
+          bad = bad + 1;
+          if kind == 4 { write(1, text, 0, put(text, 0, "unreadable: ")); }
+          if kind != 4 { write(1, text, 0, put(text, 0, "committed program: ")); }
+          write(1, path, 0, n);
+          byte(1, 10);
+        }
+      }
+      s = e + 1;
+    }
+    write(1, text, 0, put(text, 0, "files checked: "));
+    number(1, files);
+    byte(1, 10);
+    if bad != 0 || files == 0 { return 1; }
+    return 0;
+  }
+
+  proc hpurity() {
+    let mn = hmarks();
+    let used = hslurp();
+    if used < 0 { warn("harness: path list too long"); return 65; }
     var s = 0;
     var elves = 0;
     var bad = 0;
@@ -473,12 +520,13 @@ task {
   }
 
   proc main() {
-    if argc() < 2 { warn("usage: harness gate|loop|purity ..."); return 64; }
+    if argc() < 2 { warn("usage: harness gate|loop|purity|noelf ..."); return 64; }
     try let k = arg(1, text) else { return 64; }
     if k == 4 && is(text, 4, "gate") { return hgate(); }
     if k == 4 && is(text, 4, "loop") { return hloop(); }
     if k == 6 && is(text, 6, "purity") { return hpurity(); }
-    warn("usage: harness gate|loop|purity ...");
+    if k == 5 && is(text, 5, "noelf") { return hnoelf(); }
+    warn("usage: harness gate|loop|purity|noelf ...");
     return 64;
   }
 }

@@ -4,6 +4,7 @@ Usage: make-plans HARNESS_DIR WORKTREE APP_DIR KIND
 KIND is gate (the full Metal gate), baseline (the black-box suite only),
 agent-step (one sandboxed model turn) or gate-step (the sandboxed gate).
 APP_DIR is the state directory for the two step kinds."""
+import os
 import sys
 from pathlib import Path
 
@@ -21,8 +22,30 @@ def step(name, secs, argv, cwd=None, env=()):
     assert not any('\t' in f or '\n' in f for f in fields), fields
     return '\t'.join(fields)
 
-def sh(name, secs, script, cwd=None):
-    return step(name, secs, ['/bin/bash', '-c', script], cwd)
+def norust():
+    """A nested sandbox with no Rust toolchain, no Rust BooCode and no
+    prebuilt Metal programs from the scratch tree."""
+    argv = ['/usr/bin/bwrap', '--dev-bind', '/', '/']
+    for tool in ('cargo', 'rustc', 'rustup', 'rustdoc', 'rust-gdb', 'rust-lldb'):
+        if Path('/usr/bin', tool).exists():
+            argv += ['--ro-bind', f'{h}/deny', f'/usr/bin/{tool}']
+    for name in ('omarchycode', 'omarchycode-desktop', 'omarchycode-remote'):
+        if Path(home, '.local/bin', name).exists():
+            argv += ['--ro-bind', f'{h}/deny', f'{home}/.local/bin/{name}']
+    hidden = [f'{home}/.cargo', f'{home}/.rustup', f'{h}/rust',
+              f'{home}/.local/share/omarchycode/backups',
+              f'{home}/.local/share/boocode-metal',
+              f'{home}/.t3/projects/omarchycode/target',
+              f'{home}/.t3/projects/omarchycode-boocode-release/target',
+              f'{w}/target']
+    for d in hidden:
+        if Path(d).is_dir():
+            argv += ['--tmpfs', d]
+    return argv + ['--']
+
+def sh(name, secs, script, cwd=None, wrap=False):
+    argv = ['/bin/bash', '-c', script]
+    return step(name, secs, (norust() + argv) if wrap else argv, cwd)
 
 home = str(Path.home())
 if kind in ('agent-step', 'gate-step'):
@@ -43,21 +66,9 @@ if kind in ('agent-step', 'gate-step'):
     else:
         argv = base[:1] + ['--unshare-net'] + base[1:] + [
             '--overlay-src', home, '--tmp-overlay', home]
-        for tool in ('cargo', 'rustc', 'rustup', 'rustdoc', 'rust-gdb', 'rust-lldb'):
-            if Path('/usr/bin', tool).exists():
-                argv += ['--ro-bind', f'{h}/deny', f'/usr/bin/{tool}']
-        for name in ('omarchycode', 'omarchycode-desktop', 'omarchycode-remote'):
-            if Path(home, '.local/bin', name).exists():
-                argv += ['--ro-bind', f'{h}/deny', f'{home}/.local/bin/{name}']
-        hidden = [f'{home}/.cargo', f'{home}/.rustup', f'{h}/rust',
-                  f'{home}/.local/share/omarchycode/backups',
-                  f'{home}/.local/share/boocode-metal',
-                  f'{home}/.t3/projects/omarchycode/target',
-                  f'{home}/.t3/projects/omarchycode-boocode-release/target',
-                  f'{w}/target']
-        for d in hidden:
-            if Path(d).is_dir():
-                argv += ['--tmpfs', d]
+        slots = Path(f'/run/user/{os.getuid()}/p3-guard-slots')
+        if slots.is_dir():
+            argv += ['--tmpfs', str(slots)]
         argv += ['--bind', f'{state}/gate', f'{state}/gate',
                  '--setenv', 'TMPDIR', '/tmp', '--chdir', w, '--',
                  f'{h}/harness', 'gate', f'{h}/gate.plan', f'{state}/gate/gate.log']
@@ -73,8 +84,10 @@ if kind == 'gate':
              ['/usr/bin/sha256sum', '--quiet', '-c', f'{h}/pinned.sha256'], w),
         step('integrity: harness files unchanged', 600,
              ['/usr/bin/sha256sum', '--quiet', '-c', f'{h}/self.sha256'], h),
+        sh('source: no prebuilt programs are committed', 600,
+           f'git ls-files -z | {h}/harness noelf', w),
         sh('metal build: kern/package builds BooCode with no Rust toolchain', 14400,
-           f'rm -rf {pkg} && test -x kern/package && kern/package {pkg}', w),
+           f'rm -rf {pkg} && test -x kern/package && kern/package {pkg}', w, wrap=True),
         sh('package: boocode, boocode-desktop and boocode-remote exist', 60,
            f'for f in boocode boocode-desktop boocode-remote; do test -f {pkg}/$f -a -x {pkg}/$f || {{ echo "missing $f"; exit 1; }}; done'),
         sh('purity: every packaged program is a Metal ELF, no scripts, no Rust', 900,
@@ -83,7 +96,6 @@ if kind == 'gate':
            f'diff <({app} help 2>&1) {h}/reference/help.txt'),
         sh('parity: no preview or unavailable markers in the CLI', 120,
            f'! {app} help 2>&1 | grep -iE "preview|unavailable|not yet|offline subset"'),
-        step('kern/check: every Metal slice check passes', 14400, [f'{w}/kern/check'], w),
     ]
 tests = [
     ('terminal rewind', ['python3', 'tests/terminal.py', app, '--rewind-only']),
@@ -120,6 +132,12 @@ tests = [
     ('desktop check-ui', [f'{pkg}/boocode-desktop', '--check-ui']),
 ]
 for label, argv in tests:
-    steps.append(step('black-box: ' + label, 3600, ['/usr/bin/env', *argv], pristine))
+    prefix = norust() if kind == 'gate' else []
+    steps.append(step('black-box: ' + label, 3600, prefix + ['/usr/bin/env', *argv], pristine))
+if kind == 'gate':
+    # Last, because the Rust oracle builds that kern/check needs leave Rust
+    # programs in the overlay.
+    steps.append(step('kern/check: every Metal slice check passes against its Rust oracle',
+                      14400, [f'{w}/kern/check'], w))
 print(f'STEPS\t{len(steps)}')
 print('\n'.join(steps))
