@@ -43,6 +43,51 @@
               }
             }
           ]
+        },
+        "kimi-k3.1-pro": {
+          "modelID": "moonshotai/kimi-k3.1-pro",
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          },
+          "variants": [
+            {
+              "id": "max",
+              "body": {
+                "reasoning_effort": "max"
+              }
+            }
+          ]
+        },
+        "minimax-m3.1-flash": {
+          "modelID": "minimaxai/minimax-m3.1-flash",
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          },
+          "variants": [
+            {
+              "id": "max",
+              "body": {
+                "reasoning_effort": "max"
+              }
+            }
+          ]
+        },
+        "step-5-preview": {
+          "modelID": "stepfun-ai/step-5-preview",
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          },
+          "variants": [
+            {
+              "id": "max",
+              "body": {
+                "reasoning_effort": "max"
+              }
+            }
+          ]
         }
       }
     }
