@@ -115,3 +115,11 @@ terminal test still fails: shows "New workspace" folder picker instead of thread
 auto_create() is being called but the project is not being created or the store is not being initialized. the terminal shows the folder picker, which means the store is empty.
 
 **Next:** debug form_exchange(1) to see if it is creating the project, or check if the store is being opened correctly.
+
+## 2026-12-21: auto_create debugging
+
+- Removed duplicate form_open(1) call that was causing early return
+- Removed form_preview() check that was returning 0
+- auto_create() now calls form_open(1), fills paths, calls form_preview(), form_exchange(1), open_thread(1), snapshot(0)
+- Terminal test now shows "New workspace" picker with path populated (Rows 1 to 2 of 2) instead of empty picker (Rows 1 to 1 of 1)
+- Project is not being created by form_exchange(1), still showing picker instead of thread list
