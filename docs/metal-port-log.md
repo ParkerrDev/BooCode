@@ -145,3 +145,23 @@ auto_create() is being called but the project is not being created or the store 
 - This should allow form_exchange to find the workspace path
 - Terminal still exits with I/O error, suggesting the issue is elsewhere
 - Need to investigate why terminal exits before rendering thread list
+
+## 2026-12-22: Debugging form_exchange never reached
+
+Added debug marks to trace execution in form_preview. Found that:
+- Debug marks 83-87 (from form_preview validation loop) appear in output
+- Debug mark 89 (before form_exchange call) appears 5 times, indicating the loop runs
+- Debug marks 96-99 (from form_exchange itself) never appear
+
+This suggests form_exchange is either:
+1. Never called (early return in form_preview)
+2. Crashes before writing its first debug mark
+3. Not linked into the terminal binary
+
+The terminal test still fails with EIO after printing "P3 Code: AB" and debug marks 83-89, then "kern: task failed (I/O, range or overflow)".
+
+Next steps:
+- Verify form_exchange is linked into terminal binary
+- Check if form_size or other preconditions cause early return
+- Verify stderr is flushed before crash
+- Remove debug marks once root cause is found
