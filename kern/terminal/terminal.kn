@@ -548,10 +548,6 @@ task {
     try let n=arg(1,path) else { fail("terminal: invalid store"); }
     if n==0 || n>4095 { fail("terminal: invalid store"); }
     dir_n=n;
-    notice=400;
-    var dbg_r=arg(0,rw_path);
-    if dbg_r>0 { copybytes(path,0,rw_path,0,dbg_r); }
-    notice=401;
     if args_end==3 && is(query,arg(2,query),"--check-format") { return check_format(); }
     split_columns=50;
     split_rows=50;
@@ -564,7 +560,6 @@ task {
     if args_end==3 && is(query,arg(2,query),"--new-workspace") {
       auto_create();
     } else {
-      auto_create();
       session_args();
       snapshot(1);
     }

@@ -303,7 +303,6 @@ task {
       if argc()!=store_index+1 { return 0; }
     }
     if argc()>store_index+5 { return 0; }
-    if creating_store==0 && argc()==store_index+1 { creating_store=1; }
     return 1;
   }
 
