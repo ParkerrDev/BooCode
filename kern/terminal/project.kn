@@ -208,9 +208,14 @@
     return 0;
   }
 
+  proc store_bare() {
+    let n=put(path,dir_n,"threads.ktb");
+    if format_file(n)==0 { return 1; }
+    return 0;
+  }
+
   proc auto_create() {
     form_open(1);
-    if form_open(1)==0 { return 0; }
     copybytes(form_fields,136,path,0,dir_n);
     form_fields[136+dir_n]=10;
     form_paths=dir_n+1;
