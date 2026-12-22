@@ -75,3 +75,15 @@ copy what you use into `kern/` and build it from there.
   - Writing single debug bytes to stderr and guessing cost hours. Read the
     Rust source for the behavior first, then write a small failing check of
     your own, then fix it. Never commit debug output.
+
+- 2026-12-22: continued the terminal tui gate step. `boocode tui` under a PTY
+  gets past the spawn: the viewer writes `84+pid` (gate saw `\xf4` = 84+160),
+  so `spawn` succeeds and the renderer starts, but it never paints the first
+  frame, so `tests/terminal.py` times out waiting for `Echo  /  1`. Ruled out:
+  spawn mode (0 and 80 behave the same), the terminal binary (it renders fine
+  from the minimal `examples/spawn` spawner), and spec NUL termination
+  (`end_arg` writes `spec[n]=0`). The viewer passes the tty as `--tty 4 5` via
+  `passfd(0)`/`passfd(1)` after the ttywatch fd takes 3. Next: the renderer's
+  stderr is a pipe under mode 0, so rebuild with stderr inherited to see the
+  new debug marks and find where it stalls, most likely the startup-byte read
+  from the viewer or the first frame write.
