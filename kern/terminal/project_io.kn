@@ -79,9 +79,12 @@
 
   proc form_exchange(confirm) {
     let n=form_command(confirm);
-    if n==0 { return 0; }
-    try let now_=monotonic() else { return 0; }
+    if n==0 { dbg_mark[0]=97; write(2,dbg_mark,0,1); return 0; }
+    try let now_=monotonic() else { dbg_mark[0]=98; write(2,dbg_mark,0,1); return 0; }
     rw_end=now_+15000000000;
-    try let pid=spawn(rw_spec,n,80,rw_fds) else { return 0; }
-    return rw_finish(pid,form_transfer(confirm));
+    try let pid=spawn(rw_spec,n,80,rw_fds) else { dbg_mark[0]=99; write(2,dbg_mark,0,1); return 0; }
+    let ftx=form_transfer(confirm);
+    dbg_mark[0]=116+ftx;
+    write(2,dbg_mark,0,1);
+    return rw_finish(pid,ftx);
   }
