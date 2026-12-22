@@ -70,3 +70,9 @@ copy what you use into `kern/` and build it from there.
   launches but exits immediately). Viewer needs store path as first arg but
   bare tui does not provide it yet. Next: resolve store path from
   TASTO_HOME and add it to launch_spec for bare tui commands.
+
+## 2026-12-21 19:00 - bare tui store path fix
+
+fixed `tui_args()` to detect bare mode (`argc()==3` and `bare_store_` set) and copy the store path into `launch_spec` before the thread id. the store path is resolved in `main()` via `home_()` and stored in the global `bare_store_` buffer.
+
+package builds successfully. terminal test still fails with I/O error, likely because the viewer is not receiving the correct arguments or is crashing immediately. next step: debug the launch_spec contents and verify the viewer is launched with the correct store and thread arguments.
