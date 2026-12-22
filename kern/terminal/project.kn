@@ -215,8 +215,8 @@
     form_paths=dir_n+1;
     form_preview();
     if form_exchange(1)==0 { fail("debug: form_exchange failed"); }
-    picking=0;
     open_thread(1);
     snapshot(0);
+    picking=0;
     return 1;
   }
