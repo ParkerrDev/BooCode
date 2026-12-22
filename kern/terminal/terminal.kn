@@ -14,7 +14,6 @@ task {
   var dir_n;
   buf query[1024];
   buf head[16];
-  buf dbg[4];
   var view_fd;
   # A managed launch reports format errors before the adapter enters
   # terminal mode. Existing direct readers still use the frame protocol.
@@ -402,7 +401,6 @@ task {
   var seq_n;
   var paste_n;
   buf paste_end[6];
-  buf dbg_mark[8];
   buf pending[4];
   var pending_n;
   include "forms/native/log.kn"
@@ -560,17 +558,15 @@ task {
     init_width();
     crc_init();
     if args_end==3 && is(query,arg(2,query),"--new-workspace") {
-      auto_create();
+      form_open(1);
     } else {
       session_args();
-      auto_create();
+      snapshot(1);
     }
-    dbg[0]=65; write(2,dbg,0,1);
     if tty_output>0 {
       # Wait for raw mode only after releasing the workspace lock.
       if read(0,packet,0,1)!=1 || packet[0]!=1 { finish_slot(); fail("terminal: startup cancelled"); }
     }
-    dbg[0]=66; write(2,dbg,0,1);
     var first_frame=1;
     while true {
       let events=next_event();
