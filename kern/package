@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Build BooCode from the Metal sources in this repository into OUT:
+#   boocode           the launcher (kern/cli/boocode.metl)
+#   boocode-remote    the remote server (kern/remote/omarchycode-remote.metl)
+#   boocode-desktop   the desktop (kern/desktop), with its data files
+# and the workers they start, side by side. Only the Metal compiler and
+# Python build scripts run: no Rust toolchain.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=env.sh
+source "$here/env.sh"
+out=${1:?usage: kern/package OUT}
+mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+build() { # SOURCE OUTPUT FLAG...
+  local source=$1 output=$2
+  shift 2
+  "$KERN" build "$source" --include "$KERN_TREE" "$@" -o "$output"
+}
+
+build "$here/cli/boocode.metl" "$out/boocode" --io --spawn
+build "$here/remote/omarchycode-remote.metl" "$out/boocode-remote" --io --files
+# The launcher starts the remote by its older name.
+cp "$out/boocode-remote" "$out/omarchycode-remote"
+
+# The desktop build reads the Inter faces from a Rune checkout; the ones it
+# needs are kept in kern/assets so the build needs no Cargo cache.
+P3_RUNE_ROOT="$here/assets/rune" python3 -B "$here/desktop/build.py" --out "$work/desktop"
+for file in "$work"/desktop/*; do
+  name=${file##*/}
+  case $name in
+    *.kn) ;;                                    # generated source, not shipped
+    desktop) cp "$file" "$out/boocode-desktop" ;;
+    desktop.*) cp "$file" "$out/boocode-desktop.${name#desktop.}" ;;
+    *) [[ -e $out/$name ]] || cp "$file" "$out/$name" ;;
+  esac
+done

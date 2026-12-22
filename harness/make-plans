@@ -74,13 +74,18 @@ if kind in ('agent-step', 'gate-step'):
         argv += ['--bind', mine, mine]
         boocode = f'{home}/.local/bin/boocode'
         db = f'{home}/.local/share/omarchycode/state.db'
+        # A turn that ends without a commit is named in the next follow-up:
+        # HEAD is recorded when each turn starts and compared at the next.
         script = (
+            f'h=$(git -C {w} rev-parse HEAD); p=$(cat {mine}/head 2>/dev/null); echo "$h" > {mine}/head; '
+            f'n=; [ "$p" = "$h" ] && n="Your last turn ended without a commit, which is not allowed: '
+            f'reading and planning alone do not count. Write code now, build it, and commit before you reply. "; '
             f't=$(cat {mine}/thread 2>/dev/null); case "$t" in ""|*[!0-9]*) t=;; esac; '
             f'if [ -n "$t" ] && [ "$(sqlite3 -readonly {db} "select status from threads where id=$t")" = idle ]; then '
             f'g=$(grep "^GATE" {state}/report.txt | tail -n 1); g=${{g:-the gate did not finish}}; '
-            f'printf "The harness ran the gate after your last turn: %s. You are not done and may not stop. '
+            f'printf "%sThe harness ran the gate after your last turn: %s. You are not done and may not stop. '
             f'Read {state}/report.txt in slices, fix the first failing step, run its check yourself, '
-            f'commit with a lowercase message, update docs/metal-port-log.md and keep going.\\n" "$g" > /tmp/turn.txt; '
+            f'commit with a lowercase message, update docs/metal-port-log.md and keep going.\\n" "$n" "$g" > /tmp/turn.txt; '
             f'else t=$({boocode} new {project} Brainshell) && '
             f'{boocode} model "$t" local/qwen4-35b-a3b >/dev/null && '
             f'echo "$t" > {mine}/thread && cp {h}/turn.txt /tmp/turn.txt || exit 1; fi; '
@@ -119,7 +124,10 @@ if kind == 'gate':
         sh('parity: boocode help equals the Rust help byte for byte', 120,
            f'diff <({app} help 2>&1) {h}/reference/help.txt'),
         sh('parity: no preview or unavailable markers in the CLI', 120,
-           f'! {app} help 2>&1 | grep -iE "preview|unavailable|not yet|offline subset"'),
+           # The Rust help itself says "Preview a local match", so only
+           # lines that are not the reference's own can carry a marker.
+           f'! {app} help 2>&1 | grep -vxF -f {h}/reference/help.txt '
+           f'| grep -iE "preview|unavailable|not yet|offline subset"'),
     ]
 tests = [
     ('terminal rewind', ['python3', 'tests/terminal.py', app, '--rewind-only']),

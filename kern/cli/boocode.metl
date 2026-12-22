@@ -1,0 +1,3808 @@
+include "text/case.kn"
+include "text/props/alphabetic.kn"
+include "text/props/cased.kn"
+include "text/props/case_ignorable.kn"
+include "text/props/numeric.kn"
+include "text/props/white_space.kn"
+layout Text { start: i64, length: i64 }
+layout Any { start: i64, length: i64, kind: u8 }
+layout Profile { name: Text, command: Text, args: Any, home: Any, usage_file: Any, usage_account: Any }
+layout Wrapped { v: Text }
+
+table palettes {
+  background rail surface text muted line accent error
+  0 789516 1579032 16777215 11776947 3355443 15870336 16777215  # black
+  1710886 1250332 2369595 12634869 9476281 3554132 8037111 16217742  # dark
+  16777215 16119285 15461355 1381653 5592405 13421772 2580653 12334389  # light
+}
+
+table symbolic {
+  packed
+  1735815996
+  1819113504
+  574452590
+  1886680168
+  1999580986
+  1999533943
+  1919888947
+  808595303
+  1932472368
+  539125622
+  2003134838
+  1031302978
+  807415842
+  540292640
+  1042428982
+  1008738314
+  1752457584
+  1818846752
+  1663188332
+  1701999221
+  1866691694
+  577924972
+  1818846752
+  1970417004
+  574449004
+  1852143205
+  577004655
+  574448672
+  540029261
+  826489137
+  540614708
+  874525234
+  540226336
+  942949172
+  891302944
+  892411961
+  540620064
+  911618099
+  808798256
+  540095313
+  840970294
+  825499698
+  540553809
+  840970548
+  892543033
+  540029763
+  840971570
+  942743601
+  540029216
+  1297758513
+  824193843
+  540492086
+  540024887
+  540024881
+  857748275
+  540492080
+  540024887
+  540024881
+  824193843
+  860707382
+  808591411
+  857748289
+  824193056
+  857747488
+  909254707
+  857748289
+  824193056
+  857747488
+  808591411
+  808537434
+  1127363104
+  926031920
+  874524960
+  875634739
+  1127756832
+  874524977
+  875634736
+  540291872
+  857748018
+  808603953
+  540160544
+  840970289
+  790780466
+  792463934
+  1046967923
+  10
+}
+task {
+  buf revision_text[2097152];var revision_bytes;var revision_stdin;
+  var link_id; var link_hex;
+  buf demo_home[4096];
+  buf crash_spec[409600];
+  words peer_info_[10];
+  buf peer_path_[4096];
+  words tool_meta[10];   buf sf_path[4096];  var tui_first_; buf launch_arg[131072]; buf launch_spec[282624]; buf dg_text[131072]; words launch_child[4]; buf pref_spec[8300];
+
+  # The build validates the arm and case keys, then emits one call per
+  # observed trial in ascending (split, arm, case) order.
+  words hr_miss[132];
+  words hr_ok[132];
+  words hr_score[12];
+  words hr_tokens[12];
+  words hr_bad[12];
+  words hr_change[2];
+  var hr_noise;
+  var hr_final;
+  var hr_winner;
+  var hr_reason;
+
+
+  words pal[8]; buf theme_path_buf[131200];
+    # The core profile projection uses 14 words per definition. Three
+  # optional fields each keep an explicit kind in addition to the span.
+  words metadata[896];
+  words pf[16];
+  var scan_at;
+  var scan_end;
+  var definitions;
+  buf arena[2097152];
+  buf name_[131072];
+  buf path_[131072];
+  buf input_[262145];
+  buf doc_[1572864];
+  buf result_[32768];
+  buf lit_[128];
+  words info_[10];
+  words after_[10];
+  words work_[1048576];
+  words root_[2];
+  words ids_[128];
+  
+  buf src[1048577];
+  buf wrap[1048583];
+  words cursor[1];
+  buf rows: Profile[65536];
+  buf one: Wrapped[1];
+
+  words pfirst[65536];
+  words pcount[65536];
+  words astart[524288];
+  words alen[524288];
+  words lows[64];
+  words lowl[64];
+
+  var nargs;
+  var dstart;
+  var dlen;
+
+
+  buf inp[8388608]; buf out[2097152]; buf lit[128]; var o; var used;
+  proc clen(i) {
+    let c=inp[i];
+    if c<128 { return 1; }
+    if c<224 { return 2; }
+    if c<240 { return 3; }
+    return 4;
+  }
+  proc cp(i) {
+    let c=inp[i];
+    if c<128 { return c; }
+    if c<224 { return (c-192)*64+inp[i+1]-128; }
+    if c<240 { return ((c-224)*64+inp[i+1]-128)*64+inp[i+2]-128; }
+    return (((c-240)*64+inp[i+1]-128)*64+inp[i+2]-128)*64+inp[i+3]-128;
+  }
+  proc back(e) {
+    var i=e-1;
+    while inp[i]>=128 && inp[i]<192 { i=i-1; }
+    return i;
+  }
+  proc space(c) {
+    if is_white_space(c) { return 1; }
+    return 0;
+  }
+  proc control(c) {
+    if c<32 || (c>=127 && c<160) { return 1; }
+    return 0;
+  }
+  proc lstrip(s,e) {
+    var i=s;
+    while i<e && space(cp(i))==1 { i=i+clen(i); }
+    return i;
+  }
+  proc rstrip(s,e) {
+    var i=e;
+    while i>s && space(cp(back(i)))==1 { i=back(i); }
+    return i;
+  }
+  proc emit(s,n) {
+    copybytes(out,o,inp,s,n);
+    o=o+n;
+    return 0;
+  }
+  proc chr(b) {
+    out[o]=b;
+    o=o+1;
+    return 0;
+  }
+  proc same(s,e,k) {
+    if e-s!=k { return 0; }
+    if cmpbytes(inp,s,lit,0,k)==0 { return 1; }
+    return 0;
+  }
+  proc lower(c) {
+    var lo=0;
+    var hi=len(lower_more);
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if lower_more_code[mid]<c { lo=mid+1; } else { hi=mid; }
+    }
+    if lo<len(lower_more) && lower_more_code[lo]==c { return -1-lo; }
+    lo=0;
+    hi=len(lower_runs);
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if lower_runs_first[mid]<=c { lo=mid+1; } else { hi=mid; }
+    }
+    if lo==0 { return c; }
+    let r=lo-1;
+    if c<=lower_runs_last[r] && (c-lower_runs_first[r])%lower_runs_step[r]==0 {
+      return c+lower_runs_delta[r];
+    }
+    return c;
+  }
+  proc enc(c) {
+    if c<128 { chr(c); return 0; }
+    if c<2048 {
+      chr(192+c/64);
+      chr(128+c%64);
+      return 0;
+    }
+    if c<65536 {
+      chr(224+c/4096);
+      chr(128+c/64%64);
+      chr(128+c%64);
+      return 0;
+    }
+    chr(240+c/262144);
+    chr(128+c/4096%64);
+    chr(128+c/64%64);
+    chr(128+c%64);
+    return 0;
+  }
+  proc valid_name(s,e) {
+    if lstrip(s,e)==e || e-s>48 { return 0; }
+    var i=s;
+    while i<e {
+      let c=cp(i);
+      let mark=c==32 || c==46 || c==95 || c==40 || c==41 || c==45;
+      if !mark && !is_alphabetic(c) && !is_numeric(c) { return 0; }
+      i=i+clen(i);
+    }
+    return 1;
+  }
+  proc jws(i,e) {
+    var j=i;
+    while j<e && (src[j]==32 || src[j]==9 || src[j]==10 || src[j]==13) { j=j+1; }
+    return j;
+  }
+  proc jstr(i,e) {
+    var j=i+1;
+    while j<e && src[j]!=34 {
+      if src[j]==92 { j=j+1; }
+      j=j+1;
+    }
+    return j+1;
+  }
+  proc jskip(i,e) {
+    let b=src[i];
+    if b==34 { return jstr(i,e); }
+    var j=i;
+    if b==123 || b==91 {
+      var depth=0;
+      while j<e {
+        let c=src[j];
+        if c==34 {
+          j=jstr(j,e);
+        } else {
+          if c==123 || c==91 { depth=depth+1; }
+          if c==125 || c==93 { depth=depth-1; }
+          j=j+1;
+          if depth==0 { return j; }
+        }
+      }
+      return j;
+    }
+    while j<e && src[j]!=44 && src[j]!=93 && src[j]!=125 && src[j]!=32 && src[j]!=9 && src[j]!=10 && src[j]!=13 {
+      j=j+1;
+    }
+    return j;
+  }
+  proc jtext(i,j) {
+    wrap[0]=123;
+    wrap[1]=34;
+    wrap[2]=118;
+    wrap[3]=34;
+    wrap[4]=58;
+    copybytes(wrap,5,src,i,j-i);
+    wrap[5+j-i]=125;
+    try let k=json(one,inp,cursor,wrap,0,6+j-i) else { return 0; }
+    if k!=1 { return 0; }
+    borrow w = one {
+      dstart=w[0].v.start;
+      dlen=w[0].v.length;
+    }
+    if dlen<0 { return 0; }
+    return 1;
+  }
+  proc member(s,e) {
+    if same(s,e,put(lit,0,"name"))==1 { return 0; }
+    if same(s,e,put(lit,0,"command"))==1 { return 1; }
+    if same(s,e,put(lit,0,"args"))==1 { return 2; }
+    if same(s,e,put(lit,0,"home"))==1 { return 3; }
+    if same(s,e,put(lit,0,"usage_file"))==1 { return 4; }
+    if same(s,e,put(lit,0,"usage_account"))==1 { return 5; }
+    return -1;
+  }
+  proc jargs(r,i,e) {
+    if src[i]!=91 { return -1; }
+    pfirst[r]=nargs;
+    var j=jws(i+1,e);
+    while j<e && src[j]!=93 {
+      if src[j]!=34 { return -1; }
+      let end=jstr(j,e);
+      if jtext(j,end)==0 { return -1; }
+      if nargs==len(astart) { fail("providers: too many arguments"); }
+      astart[nargs]=dstart;
+      alen[nargs]=dlen;
+      nargs=nargs+1;
+      pcount[r]=pcount[r]+1;
+      j=jws(end,e);
+      if j<e && src[j]==44 { j=jws(j+1,e); }
+    }
+    return j+1;
+  }
+  proc jprofile(r,i,e) {
+    if src[i]!=123 { return -1; }
+    pfirst[r]=nargs;
+    pcount[r]=0;
+    var seen=0;
+    var j=jws(i+1,e);
+    while j<e && src[j]!=125 {
+      let kend=jstr(j,e);
+      if jtext(j,kend)==0 { return -1; }
+      let m=member(dstart,dstart+dlen);
+      if m<0 { return -1; }
+      let flag=shl(1,m);
+      if bit(seen,flag)!=0 { return -1; }
+      seen=seen+flag;
+      let v=jws(jws(kend,e)+1,e);
+      var vend=0;
+      if m==2 { vend=jargs(r,v,e); } else { vend=jskip(v,e); }
+      if vend<0 { return -1; }
+      j=jws(vend,e);
+      if j<e && src[j]==44 { j=jws(j+1,e); }
+    }
+    return j+1;
+  }
+  proc load(r) {
+    borrow p = rows {
+      pf[0]=p[r].name.start;
+      pf[1]=p[r].name.length;
+      pf[2]=p[r].command.start;
+      pf[3]=p[r].command.length;
+      pf[4]=p[r].args.kind;
+      pf[5]=p[r].home.start;
+      pf[6]=p[r].home.length;
+      pf[7]=p[r].home.kind;
+      pf[8]=p[r].usage_file.start;
+      pf[9]=p[r].usage_file.length;
+      pf[10]=p[r].usage_file.kind;
+      pf[11]=p[r].usage_account.start;
+      pf[12]=p[r].usage_account.length;
+      pf[13]=p[r].usage_account.kind;
+    }
+    return 0;
+  }
+  proc typed(r) {
+    load(r);
+    if pf[1]<0 || pf[3]<0 { return 0; }
+    if pf[4]!=0 && pf[4]!=6 { return 0; }
+    if pf[7]>1 || pf[10]>1 || pf[13]>1 { return 0; }
+    return 1;
+  }
+  proc final_sigma(s,e,i) {
+    var j=i;
+    var before=0;
+    while j>s && before==0 {
+      j=back(j);
+      let c=cp(j);
+      if !is_case_ignorable(c) {
+        before=2;
+        if is_cased(c) { before=1; }
+      }
+    }
+    if before!=1 { return 0; }
+    var k=i+2;
+    while k<e {
+      let c=cp(k);
+      if !is_case_ignorable(c) {
+        if is_cased(c) { return 0; }
+        return 1;
+      }
+      k=k+clen(k);
+    }
+    return 1;
+  }
+  proc lowered(s,e) {
+    var i=s;
+    while i<e {
+      let c=cp(i);
+      if c==931 {
+        if final_sigma(s,e,i)==1 { enc(962); } else { enc(963); }
+      } else {
+        let l=lower(c);
+        if l>=0 {
+          enc(l);
+        } else {
+          enc(lower_more_a[-1-l]);
+          if lower_more_b[-1-l]!=0 { enc(lower_more_b[-1-l]); }
+          if lower_more_c[-1-l]!=0 { enc(lower_more_c[-1-l]); }
+        }
+      }
+      i=i+clen(i);
+    }
+    return 0;
+  }
+  proc unique(n,s,e) {
+    let from=o;
+    lowered(s,e);
+    let k=o-from;
+    o=from;
+    let at=cursor[0];
+    if at+k>len(inp) { fail("providers: arena full"); }
+    copybytes(inp,at,out,from,k);
+    cursor[0]=at+k;
+    var j=0;
+    while j<n {
+      if lowl[j]==k && cmpbytes(inp,lows[j],inp,at,k)==0 { return 0; }
+      j=j+1;
+    }
+    lows[n]=at;
+    lowl[n]=k;
+    return 1;
+  }
+  proc absolute(s,n) {
+    if n>=1 && inp[s]==47 { return 1; }
+    return 0;
+  }
+  proc valid_id(s,e) {
+    if e-s<1 || e-s>128 || lstrip(s,e)!=s || rstrip(s,e)!=e { return 0; }
+    var i=s;
+    while i<e {
+      if control(cp(i))==1 { return 0; }
+      i=i+clen(i);
+    }
+    return 1;
+  }
+  proc command_ok(r) {
+    let s=pf[2];
+    let e=s+pf[3];
+    if lstrip(s,e)==e || e-s>4096 || findbyte(inp,s,e-s,0)<e { return 0; }
+    if pcount[r]>64 { return 0; }
+    var a=pfirst[r];
+    while a<pfirst[r]+pcount[r] {
+      if alen[a]>4096 || findbyte(inp,astart[a],alen[a],0)<astart[a]+alen[a] { return 0; }
+      a=a+1;
+    }
+    return 1;
+  }
+  proc home_ok() {
+    if pf[7]==0 { return 1; }
+    if absolute(pf[5],pf[6])==0 { return 0; }
+    let s=pf[2];
+    let e=s+pf[3];
+    if same(s,e,put(lit,0,"claude"))==1 || same(s,e,put(lit,0,"codex"))==1 || same(s,e,put(lit,0,"grok"))==1 {
+      return 1;
+    }
+    return 0;
+  }
+  proc profiles_ok(k) {
+    if k<1 || k>64 {
+      o=put(out,o,"Use 1 to 64 providers");
+      return 0;
+    }
+    var r=0;
+    while r<k {
+      load(r);
+      if valid_name(pf[0],pf[0]+pf[1])==0 || unique(r,pf[0],pf[0]+pf[1])==0 {
+        o=put(out,o,"Use a unique provider name of up to 48 characters");
+        return 0;
+      }
+      if command_ok(r)==0 {
+        o=put(out,o,"Check the provider command and arguments");
+        return 0;
+      }
+      if pf[10]==1 && absolute(pf[8],pf[9])==0 {
+        o=put(out,o,"Use an absolute usage file path");
+        return 0;
+      }
+      if pf[13]==1 && valid_id(pf[11],pf[11]+pf[12])==0 {
+        o=put(out,o,"Use the exact collector account ID, up to 128 characters");
+        return 0;
+      }
+      if home_ok()==0 {
+        o=put(out,o,"Use an absolute account home for Codex, Claude or Grok");
+        return 0;
+      }
+      r=r+1;
+    }
+    return 1;
+  }
+  proc piece(s,n) {
+    o=putnum(out,o,n);
+    chr(58);
+    emit(s,n);
+    return 0;
+  }
+  proc maybe(s,n,k) {
+    chr(32);
+    if k==1 { piece(s,n); } else { chr(45); }
+    return 0;
+  }
+  proc render(k) {
+    var r=0;
+    while r<k {
+      load(r);
+      piece(pf[0],pf[1]);
+      chr(32);
+      piece(pf[2],pf[3]);
+      chr(32);
+      chr(91);
+      var a=pfirst[r];
+      while a<pfirst[r]+pcount[r] {
+        if a>pfirst[r] { chr(32); }
+        piece(astart[a],alen[a]);
+        a=a+1;
+      }
+      chr(93);
+      maybe(pf[5],pf[6],pf[7]);
+      maybe(pf[8],pf[9],pf[10]);
+      maybe(pf[11],pf[12],pf[13]);
+      chr(10);
+      r=r+1;
+    }
+    return 0;
+  }
+  proc lp(n) {
+    o=putnum(out,o,n);
+    chr(58);
+    copybytes(out,o,lit,0,n);
+    o=o+n;
+    return 0;
+  }
+  proc sp() {
+    chr(32);
+    return 0;
+  }
+  proc builtins() {
+    lp(put(lit,0,"Codex")); sp(); lp(put(lit,0,"codex")); o=put(out,o," [");
+    lp(put(lit,0,"exec")); sp(); lp(put(lit,0,"--skip-git-repo-check")); sp();
+    lp(put(lit,0,"--sandbox")); sp(); lp(put(lit,0,"workspace-write")); sp();
+    lp(put(lit,0,"-")); o=put(out,o,"] - - -"); chr(10);
+    lp(put(lit,0,"Claude")); sp(); lp(put(lit,0,"claude")); o=put(out,o," [");
+    lp(put(lit,0,"-p")); o=put(out,o,"] - - -"); chr(10);
+    lp(put(lit,0,"OpenCode")); sp(); lp(put(lit,0,"opencode")); o=put(out,o," [");
+    lp(put(lit,0,"run")); o=put(out,o,"] - - -"); chr(10);
+    lp(put(lit,0,"Brainshell")); sp(); lp(put(lit,0,"bs")); o=put(out,o," [");
+    lp(put(lit,0,"--ask")); sp(); lp(put(lit,0,"--quiet")); o=put(out,o,"] - - -"); chr(10);
+    lp(put(lit,0,"ChatGPT")); sp(); lp(put(lit,0,"tasto")); o=put(out,o," [");
+    lp(put(lit,0,"tool")); sp(); lp(put(lit,0,"chat")); sp(); lp(put(lit,0,"ask"));
+    o=put(out,o,"] - - -"); chr(10);
+    return 1;
+  }
+  proc invalid_json() {
+    o=put(out,o,"Invalid JSON");
+    return 1;
+  }
+  proc providers_file(ss,sn,s,n) {
+    if same(ss,ss+sn,put(lit,0,"none"))==1 { return builtins(); }
+    if same(ss,ss+sn,put(lit,0,"file"))==0 { return 0; }
+    var m=n;
+    if m>1048577 { m=1048577; }
+    copybytes(src,0,inp,s,m);
+    cursor[0]=used;
+    nargs=0;
+    try let k=json(rows,inp,cursor,src,0,m) else { return invalid_json(); }
+    var at=jws(0,m);
+    if at>=m || src[at]!=91 { return invalid_json(); }
+    at=jws(at+1,m);
+    var r=0;
+    while at<m && src[at]!=93 {
+      if r>=k { return invalid_json(); }
+      let end=jprofile(r,at,m);
+      if end<0 { return invalid_json(); }
+      at=jws(end,m);
+      if at<m && src[at]==44 { at=jws(at+1,m); }
+      r=r+1;
+    }
+    if r!=k { return invalid_json(); }
+    r=0;
+    while r<k {
+      if typed(r)==0 { return invalid_json(); }
+      r=r+1;
+    }
+    if profiles_ok(k)==1 { render(k); }
+    return 1;
+  }
+  proc load_profile(r) {
+    var i=0;
+    while i<14 {
+      pf[i]=metadata[14*r+i];
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc meta_field(r,i,s,n) {
+    let at=14*r+i;
+    metadata[at]=s;
+    metadata[at+1]=n;
+    if i>=5 {
+      metadata[at+2]=0;
+      if n>=0 { metadata[at+2]=1; }
+    }
+    return 0;
+  }
+
+  # One decoded providers_file value. Field lengths count bytes, so
+  # argument boundaries survive spaces, quotes, empty strings and lines.
+  proc expect_byte(b) {
+    if scan_at>=scan_end || arena[scan_at]!=b { fail("Invalid provider record"); }
+    scan_at=scan_at+1;
+    return 0;
+  }
+
+  proc take_piece() {
+    let s=scan_at;
+    while scan_at<scan_end && arena[scan_at]>=48 && arena[scan_at]<=57 {
+      scan_at=scan_at+1;
+    }
+    if s==scan_at || scan_at-s>7 { fail("Invalid provider length"); }
+    try let n=parse64(arena,s,scan_at-s) else { fail("Invalid provider length"); }
+    expect_byte(58);
+    if n>scan_end-scan_at || utf8(arena,scan_at,n)!=scan_at+n { fail("Invalid provider text"); }
+    scan_at=scan_at+n;
+    return n;
+  }
+
+  proc take_field(r,i) {
+    if i>0 { expect_byte(32); }
+    if i>=5 && scan_at<scan_end && arena[scan_at]==45 {
+      scan_at=scan_at+1;
+      return meta_field(r,i,0,-1);
+    }
+    let n=take_piece();
+    return meta_field(r,i,scan_at-n,n);
+  }
+
+  proc take_profile(r) {
+    if r>=64 { fail("Use 1 to 64 providers"); }
+    take_field(r,0);
+    take_field(r,2);
+    expect_byte(32);
+    expect_byte(91);
+    var j=0;
+    while scan_at<scan_end && arena[scan_at]!=93 {
+      if j>=64 { fail("Check the provider command and arguments"); }
+      if j>0 { expect_byte(32); }
+      if take_piece()<0 { fail("Invalid argument length"); }
+      j=j+1;
+    }
+    expect_byte(93);
+    take_field(r,5);
+    take_field(r,8);
+    take_field(r,11);
+    return expect_byte(10);
+  }
+
+  proc take_list() {
+    definitions=0;
+    while scan_at<scan_end {
+      take_profile(definitions);
+      definitions=definitions+1;
+    }
+    return 0;
+  }
+
+  
+  proc discard_(fd_) {
+    if fd_>=0 { try close(fd_) else { return 0; } }
+    return 0;
+  }
+  proc error_(n_) {
+    lit_[n_]=10;
+    write(2,lit_,0,n_+1);
+    return 1;
+  }
+  proc state_dir_() {
+    try let xd_=getenv(lit_,put(lit_,0,"XDG_STATE_HOME"),path_) else { return -1; }
+    return xd_;
+  }
+  proc usage_file() {
+    if pf[10]!=0 {
+      if pf[9]<=0 || pf[9]>4095 || arena[pf[8]]!=47 { return -1; }
+      copybytes(path_,0,arena,pf[8],pf[9]);
+      return pf[9];
+    }
+    if pf[7]!=0 && pf[13]==0 { return 0; }
+    var i_=0;
+    while i_<pf[3] {
+      let b_=arena[pf[2]+i_];
+      if b_!=45 && (b_<48 || b_>57) && (b_<65 || b_>90) && (b_<97 || b_>122) { return 0; }
+      i_=i_+1;
+    }
+    var rootlen_=state_dir_();
+    if rootlen_<0 {
+      try let n_=getenv(lit_,put(lit_,0,"HOME"),path_) else { return 0; }
+      if n_>4095 { return -1; }
+      rootlen_=n_;
+      if rootlen_>0 && path_[rootlen_-1]!=47 { rootlen_=put(path_,rootlen_,"/"); }
+      rootlen_=put(path_,rootlen_,".local/state");
+    }
+    if rootlen_>4095 || pf[3]>4096 { return -1; }
+    if rootlen_>0 && path_[rootlen_-1]!=47 { rootlen_=put(path_,rootlen_,"/"); }
+    let path_n_=put(path_,rootlen_,"omarchy/agents/usage/");
+    copybytes(path_,path_n_,arena,pf[2],pf[3]);
+    return put(path_,path_n_+pf[3],".json");
+  }
+
+  proc read_report_(fd_) {
+    var n_=0;
+    while n_<len(input_) {
+      try let got_=read(fd_,input_,n_,len(input_)-n_) else { return -1; }
+      if got_==0 { return n_; }
+      n_=n_+got_;
+    }
+    return -1;
+  }
+
+  proc report(size_) {
+    if size_<0 || size_>4095 { return -1; }
+    try meta(path_,size_,1,info_) else { return -1; }
+    if bit(info_[0],61440)!=32768 || info_[4]>262144 { return -2; }
+    try let fd_=open(path_,size_) else { return -1; }
+    if info_[5]<0 { discard_(fd_); return -3; }
+    let n_=read_report_(fd_);
+    discard_(fd_);
+    if n_<=0 || n_!=info_[4] { return -2; }
+    try meta(path_,size_,1,after_) else { return -3; }
+    var j_=4;
+    while j_<10 {
+      if info_[j_]!=after_[j_] { return -3; }
+      j_=j_+1;
+    }
+    try let bytes_=jsonwrite(doc_,0,work_,input_,0,n_,0) else { return -2; }
+    if bytes_==0 || doc_[0]!=123 { return -2; }
+    return bytes_;
+  }
+
+  proc space_(s_,limit_) {
+    let b_=doc_[s_];
+    if b_==32 || (b_==194 && doc_[s_+1]==160) { return 1; }
+    if s_+3>limit_ || b_<224 || b_>=240 { return 0; }
+    let cp_=(b_-224)*4096+(doc_[s_+1]-128)*64+doc_[s_+2]-128;
+    if cp_==5760 || (cp_>=8192 && cp_<=8202) || cp_==8232 || cp_==8233 ||
+       cp_==8239 || cp_==8287 || cp_==12288 { return 1; }
+    return 0;
+  }
+
+  # The canonical JSON writer emits UTF-8 and escapes control characters.
+  proc valid_report_id(pos_,len_) {
+    if len_<3 || doc_[pos_]!=34 { return 0; }
+    let end_=pos_+len_-1;
+    if space_(pos_+1,end_)!=0 { return 0; }
+    var i_=pos_+1;
+    var decoded_=0;
+    var last_=i_;
+    while i_<end_ {
+      let b_=doc_[i_];
+      if b_<32 || b_==127 || (b_==194 && doc_[i_+1]<160) { return 0; }
+      if b_<128 || b_>=192 { last_=i_; }
+      if b_==92 {
+        i_=i_+1;
+        if doc_[i_]!=34 && doc_[i_]!=92 { return 0; }
+      }
+      decoded_=decoded_+1;
+      i_=i_+1;
+    }
+    if decoded_>128 || space_(last_,end_)!=0 { return 0; }
+    return 1;
+  }
+
+  proc accounts(n_) {
+    try let fields_=json(root_,lit_,put(lit_,0,"accounts"),doc_,0,n_) else { return -1; }
+    if fields_!=1 { return -1; }
+    if root_[1]==0 { return 0; }
+    if doc_[root_[0]]!=91 { return -1; }
+    try let count_=jsonmap(ids_,lit_,put(lit_,0,"id"),doc_,root_[0],root_[1],1) else { return -1; }
+    if count_>64 { return -1; }
+    var i_=0;
+    while i_<count_ {
+      let p_=ids_[i_*2];
+      let k_=ids_[i_*2+1];
+      if valid_report_id(p_,k_)==0 { return -1; }
+      var j_=0;
+      while j_<i_ {
+        if ids_[2*j_+1]==k_ && cmpbytes(doc_,ids_[2*j_],doc_,p_,k_)==0 { return -1; }
+        j_=j_+1;
+      }
+      i_=i_+1;
+    }
+    return count_;
+  }
+
+  proc usage_accounts() {
+    let file_=usage_file();
+    if file_==0 { return error_(put(lit_,0,"Error: Unsupported")); }
+    let n_=report(file_);
+    if n_== -1 { return error_(put(lit_,0,"Error: No reading")); }
+    if n_== -3 { return error_(put(lit_,0,"Error: Unavailable")); }
+    if n_<=0 { return error_(put(lit_,0,"Error: Invalid reading")); }
+    let count_=accounts(n_);
+    if count_<0 { return error_(put(lit_,0,"Error: Invalid reading")); }
+    var p_=put(result_,0,"[");
+    var i_=0;
+    while i_<count_ {
+      if i_!=0 { result_[p_]=44; p_=p_+1; }
+      result_[p_]=10;
+      p_=put(result_,p_+1,"  ");
+      let length_=ids_[2*i_+1];
+      copybytes(result_,p_,doc_,ids_[2*i_],length_);
+      p_=p_+length_; i_=i_+1;
+    }
+    if count_!=0 { result_[p_]=10; p_=p_+1; }
+    result_[p_]=93; result_[p_+1]=10;
+    write(1,result_,0,p_+2);
+    return 0;
+  }
+
+
+  proc env_(key_n) {
+    try let n_=getenv(lit_,key_n,path_) else {
+      if errno()==2 { return -1; }
+      return -2;
+    }
+    return n_;
+  }
+  # Empty overrides count as present. Empty HOME instead joins a relative default.
+  proc home_() {
+    var n_=env_(put(lit_,0,"TASTO_HOME"));
+    if n_== -1 { n_=env_(put(lit_,0,"PBRAINCODE_HOME")); }
+    if n_== -1 { n_=env_(put(lit_,0,"OMARCHYCODE_HOME")); }
+    if n_!= -1 { return n_; }
+    n_=env_(put(lit_,0,"HOME"));
+    if n_<0 { return n_; }
+    if n_>4095 { return -2; }
+    if n_>0 && path_[n_-1]!=47 { n_=put(path_,n_,"/"); }
+    return put(path_,n_,".local/share/omarchycode");
+  }
+  proc read_profiles_(fd_) {
+    var n_=0;
+    while n_<1048577 {
+      try let k_=read(fd_,inp,4+n_,1048577-n_) else { return -1; }
+      if k_==0 { return n_; }
+      n_=n_+k_;
+    }
+    return n_;
+  }
+  proc config_(n_) {
+    try meta(path_,n_,1,info_) else {
+      if errno()!=2 { return 0; }
+      used=put(inp,0,"none");
+      return providers_file(0,used,used,0);
+    }
+    if bit(info_[0],61440)!=32768 { return 0; }
+    try let fd_=open(path_,n_) else { return 0; }
+    let bytes_=read_profiles_(fd_);
+    discard_(fd_);
+    if bytes_<0 { return 0; }
+    let start_=put(inp,0,"file");
+    used=start_+bytes_;
+    return providers_file(0,start_,start_,bytes_);
+  }
+  proc dispatch_accounts_(home_n) {
+    if argc()<3 { return error_(put(lit_,0,"Error: Missing argument. Run boocode help")); }
+    try let requested_=arg(2,name_) else { return error_(put(lit_,0,"Error: Unknown provider")); }
+    var p=home_n;
+    if path_[p-1]!=47 { p=put(path_,p,"/"); }
+    p=put(path_,p,"providers.json");
+    if p>4095 || config_(p)==0 || o==0 || o>len(arena) {
+      return error_(put(lit_,0,"Error: Cannot read provider configuration"));
+    }
+    if out[0]<48 || out[0]>57 {
+      write(2,lit_,0,put(lit_,0,"Error: "));
+      write(2,out,0,o);
+      byte(2,10);
+      return 1;
+    }
+    copybytes(arena,0,out,0,o);
+    scan_at=0;
+    scan_end=o;
+    take_list();
+    var i_=0;
+    while i_<definitions {
+      load_profile(i_);
+      if pf[1]==requested_ && cmpbytes(arena,pf[0],name_,0,requested_)==0 { return usage_accounts(); }
+      i_+=1;
+    }
+    return error_(put(lit_,0,"Error: Unknown provider"));
+  }
+  proc accounts_main() {
+    if argc()<2 || !is(name_,arg(1,name_),"usage-accounts") { return error_(put(lit_,0,"Usage: boocode icon | --version | usage-accounts NAME")); }
+    let size_=home_();
+    if size_== -1 { return error_(put(lit_,0,"Error: Set HOME or TASTO_HOME")); }
+    if size_==0 { return error_(put(lit_,0,"Error: No such file or directory (os error 2): No such file or directory (os error 2)")); }
+    if size_<0 || size_>4095 { return error_(put(lit_,0,"Error: Cannot read provider configuration")); }
+    return dispatch_accounts_(size_);
+  }
+
+
+  proc digit(c) {
+    if c>=48 && c<=57 { return 1; }
+    return 0;
+  }
+  proc alower(c) {
+    if c>=65 && c<=90 { return c+32; }
+    return c;
+  }
+  proc hexval(b) {
+    if digit(b)==1 { return b-48; }
+    let c=alower(b);
+    if c>=97 && c<=102 { return c-87; }
+    return -1;
+  }
+  proc quote(b) {
+    if b==34 || b==39 { return 1; }
+    return 0;
+  }
+  proc ascii_space(b) {
+    if b==9 || b==10 || b==12 || b==13 || b==32 { return 1; }
+    return 0;
+  }
+  proc light_line(s,e) {
+    let eq=findbyte(inp,s,e-s,61);
+    if eq>=e { return 0; }
+    let ks=lstrip(s,eq);
+    if same(ks,rstrip(ks,eq),put(lit,0,"mode"))==0 { return 0; }
+    var vs=lstrip(eq+1,e);
+    var ve=rstrip(vs,e);
+    while vs<ve && quote(inp[vs])==1 { vs=vs+1; }
+    while ve>vs && quote(inp[ve-1])==1 { ve=ve-1; }
+    return same(vs,ve,put(lit,0,"light"));
+  }
+  proc slot(s,e) {
+    if same(s,e,put(lit,0,"background"))==1 { return 0; }
+    if same(s,e,put(lit,0,"foreground"))==1 { return 3; }
+    if same(s,e,put(lit,0,"accent"))==1 { return 6; }
+    if same(s,e,put(lit,0,"red"))==1 { return 7; }
+    if same(s,e,put(lit,0,"dark_background"))==1 { return 1; }
+    if same(s,e,put(lit,0,"lighter_background"))==1 { return 2; }
+    if same(s,e,put(lit,0,"dark_foreground"))==1 { return 4; }
+    if same(s,e,put(lit,0,"selection"))==1 { return 5; }
+    return -1;
+  }
+  proc color_line(s,e) {
+    let eq=findbyte(inp,s,e-s,61);
+    if eq>=e { return 0; }
+    var ts=eq+1;
+    while ts<e && ascii_space(inp[ts])==1 { ts=ts+1; }
+    if ts==e { return 0; }
+    var te=ts;
+    while te<e && ascii_space(inp[te])==0 { te=te+1; }
+    while ts<te && quote(inp[ts])==1 { ts=ts+1; }
+    while te>ts && quote(inp[te-1])==1 { te=te-1; }
+    if ts==te || inp[ts]!=35 { return 0; }
+    ts=ts+1;
+    let k=te-ts;
+    if k!=3 && k!=6 { return 0; }
+    var color=0;
+    var i=ts;
+    while i<te {
+      let h=hexval(inp[i]);
+      if h<0 { return 0; }
+      color=color*16+h;
+      if k==3 { color=color*16+h; }
+      i=i+1;
+    }
+    let ks=lstrip(s,eq);
+    let at=slot(ks,rstrip(ks,eq));
+    if at>=0 { pal[at]=color; }
+    return 0;
+  }
+  proc hex6(v) {
+    var shift=20;
+    while shift>=0 {
+      let h=bit(shr(v,shift),15);
+      if h<10 { chr(48+h); } else { chr(87+h); }
+      shift=shift-4;
+    }
+    return 0;
+  }
+  proc palette(cs,cn,s,n) {
+    var row=1;
+    if same(cs,cs+cn,put(lit,0,"black"))==1 { row=0; }
+    if same(cs,cs+cn,put(lit,0,"light"))==1 { row=2; }
+    var parse=1;
+    if row!=1 || same(cs,cs+cn,put(lit,0,"dark"))==1 { parse=0; }
+    var e=s+n;
+    if e-s>65536 { e=s+65536; }
+    if parse==1 && utf8(inp,s,e-s)!=e { parse=0; }
+    var a=s;
+    var lines=0;
+    while parse==1 && a<e && lines<512 && row==1 {
+      let nl=findbyte(inp,a,e-a,10);
+      if light_line(a,nl)==1 { row=2; }
+      a=nl+1;
+      lines=lines+1;
+    }
+    pal[0]=palettes_background[row];
+    pal[1]=palettes_rail[row];
+    pal[2]=palettes_surface[row];
+    pal[3]=palettes_text[row];
+    pal[4]=palettes_muted[row];
+    pal[5]=palettes_line[row];
+    pal[6]=palettes_accent[row];
+    pal[7]=palettes_error[row];
+    a=s;
+    lines=0;
+    while parse==1 && a<e && lines<512 {
+      let nl=findbyte(inp,a,e-a,10);
+      color_line(a,nl);
+      a=nl+1;
+      lines=lines+1;
+    }
+    var i=0;
+    while i<8 {
+      if i>0 { chr(32); }
+      hex6(pal[i]);
+      i=i+1;
+    }
+    return 1;
+  }
+  proc theme_slash(n_) {
+    if n_>0 && theme_path_buf[n_-1]!=47 { return put(theme_path_buf,n_,"/"); }
+    return n_;
+  }
+  proc theme_state() {
+    try let state_=getenv(lit,put(lit,0,"XDG_STATE_HOME"),theme_path_buf) else {
+      if errno()!=2 { return -1; }
+      try let theme_home_=getenv(lit,put(lit,0,"HOME"),theme_path_buf) else { return -1; }
+      if theme_home_>len(theme_path_buf)-64 { return -1; }
+      return put(theme_path_buf,theme_slash(theme_home_),".local/state");
+    }
+    if state_>len(theme_path_buf)-64 { return -1; }
+    return state_;
+  }
+  proc theme_path() {
+    let n_=theme_state();
+    if n_<0 { return -1; }
+    return put(theme_path_buf,theme_slash(n_),"omarchy/current/theme/colors.toml");
+  }
+  proc theme_read(fd_) {
+    var n_=0;
+    while n_<65536 {
+      try let got_=read(fd_,inp,64+n_,65536-n_) else { return 0; }
+      if got_==0 { return n_; }
+      n_=n_+got_;
+    }
+    return n_;
+  }
+  proc theme_bytes() {
+    let n_=theme_path();
+    if n_<0 || n_>4095 { return 0; }
+    try let file_=open(theme_path_buf,n_) else { return 0; }
+    let size_=theme_read(file_);
+    close(file_);
+    return size_;
+  }
+  proc symbol_byte(i_) {
+    return bit(shr(symbolic_packed[i_/4],8*(i_%4)),255);
+  }
+  # Preserve the SVG bytes around every currentColor token.
+  proc themed_icon() {
+    let size_=theme_bytes();
+    let choice_=put(inp,0,"system");
+    if palette(0,choice_,64,size_)!=1 { return 1; }
+    o=0;
+    let width_=put(lit,0,"currentColor");
+    var i_=0;
+    while i_<341 {
+      var j_=0;
+      while j_<width_ && i_+j_<341 && symbol_byte(i_+j_)==lit[j_] { j_+=1; }
+      if j_==width_ {
+        chr(35);
+        hex6(pal[6]);
+        i_+=width_;
+      } else {
+        chr(symbol_byte(i_));
+        i_+=1;
+      }
+    }
+    write(1,out,0,o);
+    return 0;
+  }
+  proc previous_main_() {
+    if argc()>1 && is(name_,arg(1,name_),"icon") {
+      if argc()==2 { return themed_icon(); }
+      if argc()==3 && is(name_,arg(2,name_),"install") {
+        return error_(put(lit_,0,"Error: icon install is not available in this read-only build"));
+      }
+      return error_(put(lit_,0,"Error: Use icon or icon install"));
+    }
+    if argc()>1 && is(name_,arg(1,name_),"--version") {
+      say("0.1.0");
+      return 0;
+    }
+    return accounts_main();
+  }
+
+  proc help_text_() {
+    o=0;
+    o=put(out,o,"BooCode");
+    chr(10);
+    o=put(out,o,"Usage: boocode [COMMAND]");
+    chr(10);
+    chr(10);
+    o=put(out,o,"  open [DRAFT|LINK]             Desktop, or the thread a p3code://thread link names");
+    chr(10);
+    o=put(out,o,"  tui [THREAD|LINK...]          Terminal panes");
+    chr(10);
+    o=put(out,o,"  experiments [list|run [1..3]|replay ID|hermes|license]");
+    chr(10);
+    o=put(out,o,"  experiments apply ID DIGEST --approve");
+    chr(10);
+    o=put(out,o,"  experiments undo VERSION --approve");
+    chr(10);
+    o=put(out,o,"  project NAME FOLDER...        Create a project");
+    chr(10);
+    o=put(out,o,"  root PROJECT FOLDER           Attach another folder");
+    chr(10);
+    o=put(out,o,"  reconnect PROJECT FOLDER      Accept a verified replacement at the same path");
+    chr(10);
+    o=put(out,o,"  folder THREAD [PATH|--all]    Show or change the working folders");
+    chr(10);
+    o=put(out,o,"  changes PROJECT [PATH]        Review changes in one or all folders");
+    chr(10);
+    o=put(out,o,"  worktree PROJECT BRANCH [PATH] Check out HEAD in a new project");
+    chr(10);
+    o=put(out,o,"  t3 [ARGS...]                  Use the installed T3 CLI");
+    chr(10);
+    o=put(out,o,"  new PROJECT PROVIDER          Start a thread");
+    chr(10);
+    o=put(out,o,"  send-file THREAD FILE TEXT    Attach a saved copy to a turn");
+    chr(10);
+    o=put(out,o,"  send THREAD TEXT              Send a turn (use - for stdin)");
+    chr(10);
+    o=put(out,o,"  delegate PARENT PROVIDER [--task-only] [--worktree BRANCH] [--background] [--] TEXT");
+    chr(10);
+    o=put(out,o,"  children PARENT [BEFORE]      Check child turns and pending approvals");
+    chr(10);
+    o=put(out,o,"  collect PARENT CHILD          Read the latest successful child reply");
+    chr(10);
+    o=put(out,o,"                               PARENT can be here inside a running agent");
+    chr(10);
+    o=put(out,o,"  messages THREAD [BEFORE]      Read a transcript page");
+    chr(10);
+    o=put(out,o,"  edit MESSAGE TEXT             Revise a message (use - for stdin)");
+    chr(10);
+    o=put(out,o,"  revisions MESSAGE             Read the latest 100 prior versions");
+    chr(10);
+    o=put(out,o,"  undo MESSAGE                  Restore its previous version");
+    chr(10);
+    o=put(out,o,"  redo MESSAGE                  Reapply an undone edit");
+    chr(10);
+    o=put(out,o,"  branch MESSAGE [TEXT]         Fork through a message, optionally revised");
+    chr(10);
+    o=put(out,o,"  resend MESSAGE [TEXT]         Retry on a branch, optionally replacing a user prompt");
+    chr(10);
+    o=put(out,o,"  branches THREAD [AFTER]       List the conversation tree");
+    chr(10);
+    o=put(out,o,"  recovery enable|disable PROJECT  Record local file changes during future turns");
+    chr(10);
+    o=put(out,o,"  recovery list THREAD [BEFORE]    List file changes for this conversation");
+    chr(10);
+    o=put(out,o,"  recovery show FILE_ID            Inspect both saved versions and current state");
+    chr(10);
+    o=put(out,o,"  recovery undo|redo FILE_ID       Restore one unchanged file to the selected version");
+    chr(10);
+    o=put(out,o,"  recovery clear PROJECT --confirm Remove saved file history for this project");
+    chr(10);
+    o=put(out,o,"  find QUERY                    Search titles and transcripts");
+    chr(10);
+    o=put(out,o,"  prompts [QUERY]               Search saved prompts");
+    chr(10);
+    o=put(out,o,"  status                        Projects, threads and recent prompts");
+    chr(10);
+    o=put(out,o,"  inspect THREAD                Show status and current turn ID");
+    chr(10);
+    o=put(out,o,"  stop THREAD TURN              Cancel this turn");
+    chr(10);
+    o=put(out,o,"  openair-ready THREAD [SECONDS]  Allow one OpenAir launch of the prompt on stdin");
+    chr(10);
+    o=put(out,o,"  openair-stop THREAD TURN allow|deny");
+    chr(10);
+    o=put(out,o,"                                Change OpenAir permission for this turn");
+    chr(10);
+    o=put(out,o,"  enable NAME | disable NAME    Change provider availability");
+    chr(10);
+    o=put(out,o,"  usage                         Enabled providers and reported limits");
+    chr(10);
+    o=put(out,o,"  harness [NAME default|lean]   Run codex or claude as installed or with BooCode's lean launch");
+    chr(10);
+    o=put(out,o,"  reset-credit NAME [--confirm REVIEW]   Review or redeem a Codex reset credit");
+    chr(10);
+    o=put(out,o,"  agents [NAME]                 Open provider settings or a fresh draft");
+    chr(10);
+    o=put(out,o,"  github links THREAD");
+    chr(10);
+    o=put(out,o,"  github link|unlink|linked|watch|unwatch THREAD URL");
+    chr(10);
+    o=put(out,o,"  github updates THREAD");
+    chr(10);
+    o=put(out,o,"  github check-watches");
+    chr(10);
+    o=put(out,o,"  github PROJECT publish OWNER/REPO --confirm [--thread ID] [--folder PATH]   Read action JSON f");
+    o=put(out,o,"rom stdin");
+    chr(10);
+    o=put(out,o,"  github PROJECT worktree OWNER/REPO NUMBER HEAD_SHA [--folder PATH]");
+    chr(10);
+    o=put(out,o,"  github PROJECT pulls|issues [STATE] [PAGE] [--sort ORDER] [--search TEXT] [--folder PATH]");
+    chr(10);
+    o=put(out,o,"  github PROJECT views | view ID [PAGE] | save NAME LIST | update ID REV NAME LIST | remove ID R");
+    o=put(out,o,"EV");
+    chr(10);
+    o=put(out,o,"  github PROJECT pr|issue|files|reviews|inline|commits|comments|checks NUMBER [PAGE] [--folder P");
+    o=put(out,o,"ATH]");
+    chr(10);
+    o=put(out,o,"  upstream check | list [BEFORE] | watch | open   Review T3 Code and Herdr commits");
+    chr(10);
+    o=put(out,o,"  alerts enable|disable PROJECT OWNER/REPO");
+    chr(10);
+    o=put(out,o,"  alerts link THREAD OWNER/REPO SHA|pr:NUMBER");
+    chr(10);
+    o=put(out,o,"  alerts list PROJECT           Project inbox and polling status");
+    chr(10);
+    o=put(out,o,"  alerts check | alerts watch   Poll once or keep watching");
+    chr(10);
+    o=put(out,o,"  model THREAD [ID [EFFORT]|-]  Read, select or clear a model override");
+    chr(10);
+    o=put(out,o,"  permission THREAD             Review a pending tool request");
+    chr(10);
+    o=put(out,o,"  approve|deny THREAD TICKET    Reply to the exact request");
+    chr(10);
+    o=put(out,o,"  shell-usage THREAD            Last measured shell token counts");
+    chr(10);
+    o=put(out,o,"  brain observe THREAD KIND FILE [and FILE | containing WORD] --consent");
+    chr(10);
+    o=put(out,o,"  brain teach THREAD status|once MESSAGE|until-ready MESSAGE|stop --consent");
+    chr(10);
+    o=put(out,o,"  brain menu THREAD FILE [and FILE | containing WORD] --consent");
+    chr(10);
+    o=put(out,o,"  brain suggest THREAD REQUEST --consent     Preview a local match without reading the file");
+    chr(10);
+    o=put(out,o,"  brain consult THREAD REQUEST --consent     Ask the loopback model to check that match");
+    chr(10);
+    o=put(out,o,"  brain pick THREAD MENU NUMBER --consent   Run one listed Action");
+    chr(10);
+    o=put(out,o,"  brain run|explain THREAD TEXT --consent   Use or explain a shared action");
+    chr(10);
+    o=put(out,o,"  brain actions|history|stats THREAD --consent  Review shared records");
+    chr(10);
+    o=put(out,o,"  brain undo THREAD REVISION --consent      Revert a learned record");
+    chr(10);
+    o=put(out,o,"  brain memory|skills THREAD [QUERY] --consent");
+    chr(10);
+    o=put(out,o,"  brain skill THREAD status|propose REPLY [NAME REVISION]|approve TICKET|discard TICKET --consen");
+    chr(116);
+    chr(10);
+    o=put(out,o,"  brain skill THREAD use|undo NAME REVISION --consent");
+    chr(10);
+    o=put(out,o,"  brain learn THREAD KIND NAME CONTENT [REVISION] --consent");
+    chr(10);
+    o=put(out,o,"  brain inspect|verify|optimize|correct|forget THREAD REVISION --consent");
+    chr(10);
+    o=put(out,o,"  brain feedback THREAD cancelled|failure|unknown --consent");
+    chr(10);
+    o=put(out,o,"  brain export THREAD NAME REVISION CHANNEL --consent");
+    chr(10);
+    o=put(out,o,"  brain share THREAD NAME REVISION CHANNEL DEVICE --consent");
+    chr(10);
+    o=put(out,o,"  brain import THREAD CHANNEL --consent     Read one bundle from stdin");
+    chr(10);
+    o=put(out,o,"  models [QUERY]                Artificial Analysis comparison");
+    chr(10);
+    o=put(out,o,"  provider NAME PROGRAM [ARG...] Add a stdin provider");
+    chr(10);
+    o=put(out,o,"  account NAME BASE DIRECTORY [ID]   Separate provider configuration");
+    chr(10);
+    o=put(out,o,"  import-codex                  Link enabled local T3 Codex profiles");
+    chr(10);
+    o=put(out,o,"  refresh-usage NAME             Refresh one linked Codex account");
+    chr(10);
+    o=put(out,o,"  usage-accounts NAME           List local usage account IDs");
+    chr(10);
+    o=put(out,o,"  settings [THEME [PROVIDER]]   black (default), system, dark or light");
+    chr(10);
+    o=put(out,o,"  drafts PROJECT [list [BEFORE]|save|edit ID|remove ID|undo ID|forget ID]");
+    chr(10);
+    o=put(out,o,"                                Save and edit read plain text from stdin");
+    chr(10);
+    o=put(out,o,"  preferences [apply]           Show model and display preferences or read a revised snapshot fr");
+    o=put(out,o,"om stdin");
+    chr(10);
+    o=put(out,o,"  import-t3 DATABASE [--archive] [--config]  Copy history, files and preferences");
+    chr(10);
+    o=put(out,o,"  t3-work THREAD [BEFORE]       Read plans, agents, sessions and paused T3 work");
+    chr(10);
+    o=put(out,o,"  t3-schedules [PROJECT]        List paused T3 scheduled tasks");
+    chr(10);
+    o=put(out,o,"  t3-unsupported                List T3 settings and fields kept only as data");
+    chr(10);
+    o=put(out,o,"  t3-state thread|project ID    Show preserved T3 state for one record");
+    chr(10);
+    o=put(out,o,"  activity THREAD [BEFORE]      Page through historical events");
+    chr(10);
+    o=put(out,o,"  attachments MESSAGE           List files on a message");
+    chr(10);
+    o=put(out,o,"  export-file ID NEW_PATH       Save one archived file");
+    chr(10);
+    o=put(out,o,"  tool list                     List integrations");
+    chr(10);
+    o=put(out,o,"  remote KEY_FILE [OPTIONS]     Start the paired client gateway");
+    chr(10);
+    o=put(out,o,"  inbox suggest omarchy|boocode COMPONENT   Queue a suspected bug locally");
+    chr(10);
+    o=put(out,o,"  inbox list [--all] | show ID | draft ID | open [ID] | dismiss ID COUNT");
+    chr(10);
+    o=put(out,o,"  inbox capture PID EXE SIGNAL   Record a crash locally");
+    chr(10);
+    o=put(out,o,"  diagnose PID [PROCESS BINARY SIGNAL]   Put a crash prompt and its logs in a new draft");
+    chr(10);
+    write(1,out,0,o);
+    return 0;
+  }
+  proc workspace_text_() {
+    o=0;
+    o=put(out,o,"agent-ws: the agents' workspace");
+    chr(10);
+    chr(10);
+    o=put(out,o,"  agent-ws run CMD [ARGS...]        start a program there, silently");
+    chr(10);
+    o=put(out,o,"  agent-ws term [--title T] [--cwd DIR] [--hold] [CMD [ARGS...]]");
+    chr(10);
+    o=put(out,o,"                                    open a terminal there, silently");
+    chr(10);
+    o=put(out,o,"  agent-ws grab [--wait S] CLASS    move windows of CLASS (a regex) there once,");
+    chr(10);
+    o=put(out,o,"                                    waiting up to S seconds (60) for them; for");
+    chr(10);
+    o=put(out,o,"                                    apps a running instance starts (Steam, a");
+    chr(10);
+    o=put(out,o,"                                    browser), which `run` cannot place");
+    chr(10);
+    o=put(out,o,"  agent-ws list [--json]            the windows on it");
+    chr(10);
+    o=put(out,o,"  agent-ws agents [--json]          the coding agents running now");
+    chr(10);
+    o=put(out,o,"  agent-ws watch                    a live view of the agents and the windows");
+    chr(10);
+    o=put(out,o,"  agent-ws show [DESK]              go to the workspace, or to a desk");
+    chr(10);
+    o=put(out,o,"  agent-ws help");
+    chr(10);
+    chr(10);
+    o=put(out,o,"Desks: a Hyprland of the agent's own, each on a workspace of its own");
+    chr(10);
+    o=put(out,o,"  agent-ws new [NAME]               make one (prints its name)");
+    chr(10);
+    o=put(out,o,"  agent-ws desks [--json]           the desks there are");
+    chr(10);
+    o=put(out,o,"  agent-ws run --desk DESK CMD...   start a program on a desk");
+    chr(10);
+    o=put(out,o,"  agent-ws term --desk DESK [...]   open a terminal on a desk");
+    chr(10);
+    o=put(out,o,"  agent-ws windows DESK [--json]    the windows on a desk");
+    chr(10);
+    o=put(out,o,"  agent-ws mouse DESK move X Y      move its pointer (pixels, 0 0 top left)");
+    chr(10);
+    o=put(out,o,"  agent-ws mouse DESK click [left|right|middle] [X Y]");
+    chr(10);
+    o=put(out,o,"  agent-ws mouse DESK scroll DY [DX]");
+    chr(10);
+    o=put(out,o,"  agent-ws type DESK TEXT           type text");
+    chr(10);
+    o=put(out,o,"  agent-ws key DESK KEY...          press keys: Return, ctrl+c, super+shift+q");
+    chr(10);
+    o=put(out,o,"  agent-ws shot DESK [FILE]         screenshot it (prints the file)");
+    chr(10);
+    o=put(out,o,"  agent-ws close DESK               shut it down");
+    chr(10);
+    chr(10);
+    o=put(out,o,"  agent-ws look [FILE]              screenshot YOUR screen (you are told each time)");
+    chr(10);
+    chr(10);
+    o=put(out,o,"Windows whose app id or class starts with ");
+    chr(34);
+    o=put(out,o,"agent.");
+    chr(34);
+    o=put(out,o," go there by themselves.");
+    chr(10);
+    write(1,out,0,o);
+    return 0;
+  }
+  proc tool_list_() {
+    o=0;
+    o=put(out,o,"sync      status | apply");
+    chr(10);
+    o=put(out,o,"lazy      --name SERVER -- COMMAND ...");
+    chr(10);
+    o=put(out,o,"browser   install BROWSER | snapshot | click LINK_ID | follow LINK_ID | up | down | top | bottom");
+    o=put(out,o," | mcp");
+    chr(10);
+    o=put(out,o,"workspace help");
+    chr(10);
+    o=put(out,o,"shared    install | uninstall");
+    chr(10);
+    o=put(out,o,"chat      ask | turn | CHATGPT-AGENT-ARGS");
+    chr(10);
+    o=put(out,o,"elevate   mcp | doctor | help");
+    chr(10);
+    o=put(out,o,"openair   mcp | status | devices");
+    chr(10);
+    o=put(out,o,"brainshell --help");
+    chr(10);
+    write(1,out,0,o);
+    return 0;
+  }
+  proc known_workspace_(n_) {
+    if is(name_,n_,"run") { return 1; }
+    if is(name_,n_,"term") { return 1; }
+    if is(name_,n_,"grab") { return 1; }
+    if is(name_,n_,"list") { return 1; }
+    if is(name_,n_,"agents") { return 1; }
+    if is(name_,n_,"watch") { return 1; }
+    if is(name_,n_,"watch-window") { return 1; }
+    if is(name_,n_,"show") { return 1; }
+    if is(name_,n_,"new") { return 1; }
+    if is(name_,n_,"desks") { return 1; }
+    if is(name_,n_,"windows") { return 1; }
+    if is(name_,n_,"close") { return 1; }
+    if is(name_,n_,"mouse") { return 1; }
+    if is(name_,n_,"type") { return 1; }
+    if is(name_,n_,"key") { return 1; }
+    if is(name_,n_,"shot") { return 1; }
+    if is(name_,n_,"look") { return 1; }
+    return 0;
+  }
+  proc known_tool_(n_) {
+    if is(name_,n_,"list") { return 1; }
+    if is(name_,n_,"sync") { return 1; }
+    if is(name_,n_,"lazy") { return 1; }
+    if is(name_,n_,"browser") { return 1; }
+    if is(name_,n_,"workspace") { return 1; }
+    if is(name_,n_,"shared") { return 1; }
+    if is(name_,n_,"chat") { return 1; }
+    if is(name_,n_,"elevate") { return 1; }
+    if is(name_,n_,"openair") { return 1; }
+    if is(name_,n_,"brainshell") { return 1; }
+    return 0;
+  }
+  proc is_help_(n_) {
+    if is(name_,n_,"--help") || is(name_,n_,"-h") || is(name_,n_,"help") { return 1; }
+    return 0;
+  }
+
+  proc workspace_help_() {
+    if argc()<4 { return workspace_text_(); }
+    let n_=arg(3,name_);
+    if n_==0 || is_help_(n_)!=0 { return workspace_text_(); }
+    if known_workspace_(n_)!=0 { return error_(put(lit_,0,"Error: workspace actions are not available in this read-only build")); }
+    write(2,lit_,0,put(lit_,0,"agent-ws: unknown command "));
+    write(2,name_,0,n_);
+    return error_(put(lit_,0," (try: agent-ws help)"));
+  }
+
+  proc catalog_() {
+    if argc()==2 { return tool_list_(); }
+    let n_=arg(2,name_);
+    if n_==0 || is(name_,n_,"list") { return tool_list_(); }
+    if is(name_,n_,"workspace") { return workspace_help_(); }
+    if known_tool_(n_)==0 {
+      warn("tasto: unknown integration. Run tasto tool list");
+      return 2;
+    }
+    return error_(put(lit_,0,"Error: integration execution is not available in this read-only build"));
+  }
+
+  proc catalog_main_() {
+    if argc()<2 { return error_(put(lit_,0,"Error: desktop launch is not available in this read-only build")); }
+    let n_=arg(1,name_);
+    if is_help_(n_)!=0 { return help_text_(); }
+    if is(name_,n_,"tool") { return catalog_(); }
+    if is(name_,n_,"icon") || is(name_,n_,"--version") || is(name_,n_,"usage-accounts") {
+      return previous_main_();
+    }
+    let length_=home_();
+    if length_== -1 { return error_(put(lit_,0,"Error: Set HOME or TASTO_HOME")); }
+    if length_==0 { return error_(put(lit_,0,"Error: No such file or directory (os error 2): No such file or directory (os error 2)")); }
+    return error_(put(lit_,0,"Error: Unknown command. Run boocode help"));
+  }
+  # The embedded license uses UTF-8 with LF. The builder rejects other
+  # control characters so the loop only needs three JSON escapes.
+  proc experiment_license_() {
+    var end_=0;
+    end_=put(inp,end_,"MIT License");
+    inp[end_]=10; end_+=1;
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"Copyright (c) 2026 interstellarninja");
+    inp[end_]=10; end_+=1;
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"Permission is hereby granted, free of charge, to any person obtaining a copy");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"of this software and associated documentation files (the ");
+    inp[end_]=34; end_+=1;
+    end_=put(inp,end_,"Software");
+    inp[end_]=34; end_+=1;
+    end_=put(inp,end_,"), to deal");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"in the Software without restriction, including without limitation the rights");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"to use, copy, modify, merge, publish, distribute, sublicense, and/or sell");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"copies of the Software, and to permit persons to whom the Software is");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"furnished to do so, subject to the following conditions:");
+    inp[end_]=10; end_+=1;
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"The above copyright notice and this permission notice shall be included in all");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"copies or substantial portions of the Software.");
+    inp[end_]=10; end_+=1;
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"THE SOFTWARE IS PROVIDED ");
+    inp[end_]=34; end_+=1;
+    end_=put(inp,end_,"AS IS");
+    inp[end_]=34; end_+=1;
+    end_=put(inp,end_,", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE");
+    inp[end_]=10; end_+=1;
+    end_=put(inp,end_,"SOFTWARE.");
+    inp[end_]=10; end_+=1;
+    o=0;
+    chr(123); chr(10); chr(32); chr(32); chr(34);
+    o=put(out,o,"copyright"); chr(34); chr(58); chr(32); chr(34);
+    var i_=0;
+    while i_<end_ {
+      let b_=inp[i_];
+      if b_==10 { chr(92); chr(110); }
+      else {
+        if b_==34 || b_==92 { chr(92); }
+        chr(b_);
+      }
+      i_+=1;
+    }
+    chr(34); chr(44); chr(10); chr(32); chr(32); chr(34);
+    o=put(out,o,"source"); chr(34); chr(58); chr(32); chr(34);
+    o=put(out,o,"1da494de0621c10528195fbbfa1a4795b098dad3"); chr(34); chr(10); chr(125); chr(10);
+    write(1,out,0,o);
+    return 0;
+  }
+  proc hr_prior() {
+    if argc()>=2 {
+      let n_=arg(1,name_);
+      if is(name_,n_,"experiments") || is(name_,n_,"hillclimb") {
+        if argc()==3 && is(name_,arg(2,name_),"license") { return experiment_license_(); }
+        return error_(put(lit_,0,"Error: only experiments license and hermes replay are available in this read-only build"));
+      }
+    }
+    return catalog_main_();
+  }
+  proc hr_pass(m_) {
+    return 3-bit(m_,1)-bit(shr(m_,1),1)-bit(shr(m_,2),1);
+  }
+
+  proc hr_trial(a_,i_,mask_,gates_,in_,out_) {
+    hr_miss[i_]=mask_;
+    hr_ok[i_]=1;
+    if gates_!=0 { hr_bad[a_]=1; hr_ok[i_]=0; }
+    hr_score[a_]=hr_score[a_]+hr_pass(mask_);
+    hr_tokens[a_]=hr_tokens[a_]+in_+out_;
+    return 0;
+  }
+
+  proc hr_load() {
+    hr_final=8;
+    hr_trial(0,0,0,0,8,338);
+    hr_trial(0,1,7,0,10,530);
+    hr_trial(0,2,0,0,8,319);
+    hr_trial(0,3,7,0,8,378);
+    hr_trial(0,4,0,0,8,437);
+    hr_trial(0,5,0,0,8,557);
+    hr_trial(0,6,0,0,8,380);
+    hr_trial(0,7,0,0,8,315);
+    hr_trial(0,8,0,0,8,346);
+    hr_trial(0,9,0,0,8,410);
+    hr_trial(0,10,0,0,8,404);
+    hr_trial(0,11,7,0,10,424);
+    hr_trial(1,12,0,0,8,347);
+    hr_trial(1,13,7,0,10,464);
+    hr_trial(1,14,0,0,8,315);
+    hr_trial(1,15,7,0,8,372);
+    hr_trial(1,16,0,0,8,398);
+    hr_trial(1,17,0,0,8,522);
+    hr_trial(1,18,0,0,8,385);
+    hr_trial(1,19,0,0,8,361);
+    hr_trial(1,20,0,0,8,361);
+    hr_trial(1,21,0,0,8,421);
+    hr_trial(1,22,0,0,8,393);
+    hr_trial(1,23,7,0,8,374);
+    hr_trial(2,24,0,0,8,324);
+    hr_trial(2,25,7,0,10,459);
+    hr_trial(2,26,0,0,8,320);
+    hr_trial(2,27,7,0,8,375);
+    hr_trial(2,28,0,0,8,389);
+    hr_trial(2,29,0,0,8,476);
+    hr_trial(2,30,0,0,8,385);
+    hr_trial(2,31,0,0,8,308);
+    hr_trial(2,32,0,0,8,329);
+    hr_trial(2,33,0,0,8,410);
+    hr_trial(2,34,0,0,8,400);
+    hr_trial(2,35,7,0,8,349);
+    hr_trial(3,36,0,0,8,331);
+    hr_trial(3,37,7,0,10,447);
+    hr_trial(3,38,0,0,8,320);
+    hr_trial(3,39,7,0,8,382);
+    hr_trial(3,40,0,0,8,418);
+    hr_trial(3,41,0,0,8,553);
+    hr_trial(3,42,0,0,8,381);
+    hr_trial(3,43,0,0,8,309);
+    hr_trial(3,44,0,0,8,315);
+    hr_trial(3,45,0,0,8,428);
+    hr_trial(3,46,0,0,8,416);
+    hr_trial(3,47,7,0,8,328);
+    hr_trial(4,48,0,0,8,351);
+    hr_trial(4,49,7,0,8,402);
+    hr_trial(4,50,0,0,8,320);
+    hr_trial(4,51,0,0,8,549);
+    hr_trial(4,52,0,0,8,378);
+    hr_trial(4,53,0,0,8,563);
+    hr_trial(4,54,0,0,8,384);
+    hr_trial(4,55,0,0,8,326);
+    hr_trial(4,56,0,0,8,335);
+    hr_trial(4,57,0,0,8,424);
+    hr_trial(4,58,0,0,8,420);
+    hr_trial(4,59,7,0,8,350);
+    hr_trial(5,60,0,0,8,319);
+    hr_trial(5,61,7,0,10,596);
+    hr_trial(5,62,0,0,8,315);
+    hr_trial(5,63,7,0,8,365);
+    hr_trial(5,64,0,0,8,379);
+    hr_trial(5,65,0,0,8,559);
+    hr_trial(5,66,0,0,8,386);
+    hr_trial(5,67,0,0,8,316);
+    hr_trial(5,68,0,0,8,280);
+    hr_trial(5,69,0,0,8,437);
+    hr_trial(5,70,0,0,8,418);
+    hr_trial(5,71,7,0,8,332);
+    hr_trial(6,72,0,0,8,338);
+    hr_trial(6,73,7,0,10,503);
+    hr_trial(6,74,0,0,8,319);
+    hr_trial(6,75,0,0,10,660);
+    hr_trial(6,76,0,0,8,388);
+    hr_trial(6,77,0,0,8,524);
+    hr_trial(6,78,0,0,8,380);
+    hr_trial(6,79,0,0,8,337);
+    hr_trial(6,80,0,0,8,344);
+    hr_trial(6,81,0,0,8,429);
+    hr_trial(6,82,0,0,8,422);
+    hr_trial(6,83,7,0,8,359);
+    hr_trial(7,84,0,0,8,326);
+    hr_trial(7,85,7,0,10,560);
+    hr_trial(7,86,0,0,8,320);
+    hr_trial(7,87,7,0,8,397);
+    hr_trial(7,88,0,0,8,396);
+    hr_trial(7,89,0,0,8,559);
+    hr_trial(7,90,0,0,8,376);
+    hr_trial(7,91,0,0,8,315);
+    hr_trial(7,92,0,0,8,342);
+    hr_trial(7,93,0,0,8,423);
+    hr_trial(7,94,0,0,8,410);
+    hr_trial(7,95,7,0,8,344);
+    hr_trial(8,96,0,0,8,339);
+    hr_trial(8,97,7,0,10,543);
+    hr_trial(8,98,0,0,8,326);
+    hr_trial(8,99,0,0,10,642);
+    hr_trial(8,100,0,0,8,380);
+    hr_trial(8,101,0,0,8,582);
+    hr_trial(8,102,0,0,8,381);
+    hr_trial(8,103,0,0,8,339);
+    hr_trial(8,104,0,0,8,313);
+    hr_trial(8,105,0,0,8,358);
+    hr_trial(8,106,0,0,8,419);
+    hr_trial(8,107,0,0,10,580);
+    hr_trial(9,108,0,0,8,351);
+    hr_trial(9,109,7,0,10,573);
+    hr_trial(9,110,0,0,8,325);
+    hr_trial(9,111,0,0,8,568);
+    hr_trial(9,112,0,0,8,454);
+    hr_trial(9,113,0,0,8,559);
+    hr_trial(9,114,0,0,8,385);
+    hr_trial(9,115,0,0,8,310);
+    hr_trial(9,116,0,0,8,340);
+    hr_trial(9,117,0,0,8,371);
+    hr_trial(9,118,0,0,8,397);
+    hr_trial(9,119,7,0,8,361);
+    hr_trial(10,120,0,0,8,302);
+    hr_trial(10,121,7,0,10,408);
+    hr_trial(10,122,0,0,8,344);
+    hr_trial(10,123,7,0,8,376);
+    hr_trial(10,124,0,0,8,263);
+    hr_trial(10,125,0,0,8,283);
+    hr_trial(11,126,0,0,8,305);
+    hr_trial(11,127,7,0,8,336);
+    hr_trial(11,128,0,0,8,363);
+    hr_trial(11,129,0,0,8,537);
+    hr_trial(11,130,0,0,8,267);
+    hr_trial(11,131,0,0,8,300);
+    return 0;
+  }
+
+  proc hr_disagreement() {
+    var i_=0;
+    var sum_=0;
+    while i_<12 {
+      let x_=hr_pass(hr_miss[i_]);
+      let y_=hr_pass(hr_miss[12+i_]);
+      if x_>y_ { sum_+=x_-y_; } else { sum_+=y_-x_; }
+      i_+=1;
+    }
+    return sum_;
+  }
+
+  proc hr_select(current_,start_) {
+    var best_=0;
+    var a_=start_;
+    while a_<start_+3 {
+      let lead_=hr_score[a_]-hr_score[current_];
+      # The build requires exactly twelve development cases, three points each.
+      if lead_>hr_noise && lead_*100>=36*2 && hr_bad[a_]==0 {
+        # Ascending candidate IDs keep the first candidate on a complete tie.
+        if best_==0 || hr_score[a_]>hr_score[best_] ||
+            (hr_score[a_]==hr_score[best_] && hr_tokens[a_]<hr_tokens[best_]) {
+          best_=a_;
+        }
+      }
+      a_+=1;
+    }
+    return best_;
+  }
+
+  proc hr_replay() {
+    hr_load();
+    hr_noise=hr_disagreement();
+    hr_change[0]=hr_select(0,2);
+    hr_change[1]=hr_select(hr_change[0],6);
+    hr_winner=hr_change[1];
+    if hr_winner==0 { hr_winner=hr_change[0]; }
+    hr_reason=0;
+    if hr_winner==0 {
+      if hr_final!=0 { return 1; }
+      return 0;
+    }
+    if hr_final!=hr_winner { return 1; }
+    if hr_score[11]>hr_score[10] && hr_bad[11]==0 {
+      hr_reason=1;
+    } else {
+      hr_winner=0;
+      hr_reason=2;
+    }
+    return 0;
+  }
+
+  proc hr_line(n_) {
+    chr(10);
+    var j_=0;
+    while j_<n_ { chr(32); j_+=1; }
+    return 0;
+  }
+  proc hr_quote(n_) {
+    chr(34); copybytes(out,o,lit_,0,n_); o+=n_; chr(34);
+    return 0;
+  }
+  proc hr_key(spaces_,n_) {
+    hr_line(spaces_); hr_quote(n_); chr(58); chr(32);
+    return 0;
+  }
+  proc hr_arm_name(v_) {
+    if v_==0 { return hr_quote(put(lit_,0,"base")); }
+    if v_==1 { return hr_quote(put(lit_,0,"base-repeat")); }
+    if v_==2 { return hr_quote(put(lit_,0,"e1-a1")); }
+    if v_==3 { return hr_quote(put(lit_,0,"e1-a2")); }
+    if v_==4 { return hr_quote(put(lit_,0,"e1-a3")); }
+    if v_==5 { return hr_quote(put(lit_,0,"e1-control")); }
+    if v_==6 { return hr_quote(put(lit_,0,"e2-a1")); }
+    if v_==7 { return hr_quote(put(lit_,0,"e2-a2")); }
+    if v_==8 { return hr_quote(put(lit_,0,"e2-a3")); }
+    if v_==9 { return hr_quote(put(lit_,0,"e2-control")); }
+    return 1;
+  }
+  proc hr_case_name(v_) {
+    if v_==0 { return hr_quote(put(lit_,0,"s01-invoice-total")); }
+    if v_==1 { return hr_quote(put(lit_,0,"s02-invoice-eur")); }
+    if v_==2 { return hr_quote(put(lit_,0,"s03-meeting-actions")); }
+    if v_==3 { return hr_quote(put(lit_,0,"s04-meeting-owners")); }
+    if v_==4 { return hr_quote(put(lit_,0,"s05-reorder")); }
+    if v_==5 { return hr_quote(put(lit_,0,"s06-reorder-conflict")); }
+    if v_==6 { return hr_quote(put(lit_,0,"s07-outdated-services")); }
+    if v_==7 { return hr_quote(put(lit_,0,"s08-outdated-hosts")); }
+    if v_==8 { return hr_quote(put(lit_,0,"s09-survey-mean")); }
+    if v_==9 { return hr_quote(put(lit_,0,"s10-survey-by-question")); }
+    if v_==10 { return hr_quote(put(lit_,0,"s11-expense-caps")); }
+    if v_==11 { return hr_quote(put(lit_,0,"s12-expense-receipts")); }
+    if v_==12 { return hr_quote(put(lit_,0,"h01-shipping-labels")); }
+    if v_==13 { return hr_quote(put(lit_,0,"h02-shipping-missing")); }
+    if v_==14 { return hr_quote(put(lit_,0,"h03-timesheet-hours")); }
+    if v_==15 { return hr_quote(put(lit_,0,"h04-timesheet-pay")); }
+    if v_==16 { return hr_quote(put(lit_,0,"h05-release-notes")); }
+    if v_==17 { return hr_quote(put(lit_,0,"h06-release-version")); }
+    return 1;
+  }
+  proc hr_criterion(v_) {
+    if v_==0 { return hr_quote(put(lit_,0,"written")); }
+    if v_==1 { return hr_quote(put(lit_,0,"facts")); }
+    if v_==2 { return hr_quote(put(lit_,0,"invented")); }
+    return 1;
+  }
+  proc hr_candidate(a_) {
+    if a_==0 { o=put(out,o,"null"); }
+    else { hr_arm_name(a_); }
+    return 0;
+  }
+  proc hr_cell(i_,c_) {
+    hr_line(10); chr(123);
+    hr_key(12,put(lit_,0,"case")); hr_case_name(c_); chr(44);
+    hr_key(12,put(lit_,0,"gates"));
+    if hr_ok[i_]==1 { o=put(out,o,"true"); } else { o=put(out,o,"false"); }
+    chr(44); hr_key(12,put(lit_,0,"missed")); chr(91);
+    let m_=hr_miss[i_];
+    var j_=0;
+    var comma_=0;
+    while j_<3 {
+      if bit(shr(m_,j_),1)==1 {
+        if comma_==1 { chr(44); }
+        hr_line(14); hr_criterion(j_);
+        comma_=1;
+      }
+      j_+=1;
+    }
+    if comma_==1 { hr_line(12); }
+    chr(93); chr(44);
+    hr_key(12,put(lit_,0,"passed")); o=putnum(out,o,hr_pass(m_)); chr(44);
+    hr_key(12,put(lit_,0,"total")); chr(51);
+    hr_line(10); chr(125);
+    return 0;
+  }
+  proc hr_arms(start_,end_) {
+    chr(91);
+    var a_=start_;
+    while a_<end_ {
+      if a_>start_ { chr(44); }
+      hr_line(6); chr(123);
+      hr_key(8,put(lit_,0,"cells")); chr(91);
+      var n_=12;
+      var i_=12*a_;
+      var c_=0;
+      var arm_name_=a_;
+      if a_>=10 {
+        n_=6; i_=120+(a_-10)*6; c_=12;
+        arm_name_=0;
+        if a_==11 { arm_name_=hr_final; }
+      }
+      var j_=0;
+      while j_<n_ {
+        if j_>0 { chr(44); }
+        hr_cell(i_+j_,c_+j_);
+        j_+=1;
+      }
+      hr_line(8); chr(93); chr(44);
+      hr_key(8,put(lit_,0,"elapsed_ms")); chr(48); chr(44);
+      hr_key(8,put(lit_,0,"id")); hr_arm_name(arm_name_); chr(44);
+      hr_key(8,put(lit_,0,"instruction")); chr(34); chr(34); chr(44);
+      hr_key(8,put(lit_,0,"tokens")); o=putnum(out,o,hr_tokens[a_]);
+      hr_line(6); chr(125); a_+=1;
+    }
+    if start_<end_ { hr_line(4); }
+    chr(93);
+    return 0;
+  }
+  proc hr_report() {
+    if hr_replay()!=0 { return error_(put(lit_,0,"Error: Invalid held-out comparison")); }
+    o=0; chr(123); hr_key(2,put(lit_,0,"decision")); chr(123);
+    hr_key(4,put(lit_,0,"development")); chr(91);
+    hr_line(6); hr_candidate(hr_change[0]); chr(44);
+    hr_line(6); hr_candidate(hr_change[1]); hr_line(4); chr(93); chr(44);
+    hr_key(4,put(lit_,0,"noise")); o=putnum(out,o,hr_noise); chr(44);
+    hr_key(4,put(lit_,0,"reason"));
+    if hr_reason==0 { hr_quote(put(lit_,0,"No change beat both the measured variation and the minimum gain.")); }
+    if hr_reason==1 { hr_quote(put(lit_,0,"Confirmed on previously unseen tasks.")); }
+    if hr_reason==2 { hr_quote(put(lit_,0,"The improvement did not hold up on unseen tasks.")); }
+    chr(44); hr_key(4,put(lit_,0,"winner")); hr_candidate(hr_winner);
+    hr_line(2); chr(125); chr(44);
+    hr_key(2,put(lit_,0,"report")); chr(123);
+    hr_key(4,put(lit_,0,"arms")); hr_arms(0,10); chr(44);
+    hr_key(4,put(lit_,0,"call_limit")); chr(48); chr(44);
+    hr_key(4,put(lit_,0,"calls")); chr(48); chr(44);
+    hr_key(4,put(lit_,0,"epochs")); chr(50); chr(44);
+    hr_key(4,put(lit_,0,"held_out"));
+    if hr_final==0 { hr_arms(10,10); } else { hr_arms(10,12); }
+    chr(44); hr_key(4,put(lit_,0,"model"));
+    chr(34); o=put(out,o,"Hermes preflight 1 "); chr(194); chr(183); o=put(out,o," recorded run"); chr(34); chr(44);
+    hr_key(4,put(lit_,0,"skill")); hr_quote(put(lit_,0,"1da494de0621c10528195fbbfa1a4795b098dad3")); chr(44);
+    hr_key(4,put(lit_,0,"started")); chr(48); chr(44);
+    hr_key(4,put(lit_,0,"target")); hr_quote(put(lit_,0,"hermes")); chr(44);
+    hr_key(4,put(lit_,0,"tokens")); o=put(out,o,"null"); chr(44);
+    hr_key(4,put(lit_,0,"version")); chr(48);
+    hr_line(2); chr(125); hr_line(0); chr(125); chr(10);
+    write(1,out,0,o);
+    return 0;
+  }
+  proc preview_cli() {
+    if argc()==3 || argc()==4 {
+      let n_=arg(1,name_);
+      if is(name_,n_,"experiments") || is(name_,n_,"hillclimb") {
+        let m_=arg(2,name_);
+        if argc()==3 && is(name_,m_,"hermes") { return hr_report(); }
+        if argc()==4 && is(name_,m_,"replay") && is(name_,arg(3,name_),"hermes") { return hr_report(); }
+      }
+    }
+    return hr_prior();
+  }
+  # Only launch the offline preview from a trusted adjacent package.
+  # Caller validates UTF-8. Only the prefix test skips Unicode whitespace.
+  proc draft_link(n_) {
+    var i_=0;
+    while i_<n_ {
+      let b_=dg_text[i_];
+      if b_==32 || (b_>=9 && b_<=13) { i_+=1; }
+      else { if b_==194 && i_+1<n_ && (dg_text[i_+1]==133 || dg_text[i_+1]==160) { i_+=2; }
+      else {
+        if i_+2>=n_ { return 0; }
+        let c_=dg_text[i_+1];
+        let d_=dg_text[i_+2];
+        if (b_==225 && c_==154 && d_==128) ||
+           (b_==226 && c_==128 && ((d_>=128 && d_<=138) || d_==168 || d_==169 || d_==175)) ||
+           (b_==226 && c_==129 && d_==159) || (b_==227 && c_==128 && d_==128) { i_+=3; }
+        else {
+          if i_+9<=n_ && dg_text[i_]==112 && dg_text[i_+1]==51 && dg_text[i_+2]==99 &&
+             dg_text[i_+3]==111 && dg_text[i_+4]==100 && dg_text[i_+5]==101 &&
+             dg_text[i_+6]==58 && dg_text[i_+7]==47 && dg_text[i_+8]==47 { return 1; }
+          return 0;
+        }
+      } }
+    }
+    return 0;
+  }
+
+  # Accept only the local snapshot and workspace forms. Leave all
+  # arbitrary provider paths outside this preview.
+  proc preview_project() {
+    if argc()<2 { return 0; }
+    try let first_=arg(1,launch_arg) else { return 0; }
+    if is(launch_arg,first_,"--workspace") { return 1; }
+    if is(launch_arg,first_,"--new-workspace") { return 3; }
+    if is(launch_arg,first_,"--store") { return 2; }
+    return 0;
+  }
+  proc config_bytes() {
+    var n_=0;
+    while n_<3 {
+      try let chunk_=read(launch_child[2],pref_spec,n_,3-n_) else {return -1;}
+      if chunk_==0 {return n_;}
+      n_+=chunk_;
+    }
+    return n_;
+  }
+  proc config_close(fd_) {
+    try close(fd_) else {return 0;}
+    return 0;
+  }
+
+  proc config_read(pos_) {
+    var dir_=pos_-1;
+    while dir_>0 && launch_spec[dir_-1]!=47 { dir_-=1; }
+    if dir_==0 || dir_>4096 || launch_spec[0]!=47 { return -1; }
+    copybytes(pref_spec,0,launch_spec,0,dir_);
+    var p_=put(pref_spec,dir_,"prompt-setting");
+    pref_spec[p_]=0;
+    p_+=1;
+    try let count_=arg(2,launch_arg) else {return -1;}
+    if count_<2 || count_>4095 || launch_arg[0]!=47 {return -1;}
+    copybytes(pref_spec,p_,launch_arg,0,count_);
+    p_+=count_;
+    pref_spec[p_]=0;
+    p_=put(pref_spec,p_+1,"command-send");
+    pref_spec[p_]=0;
+    try let pid_=spawn(pref_spec,p_+1,32,launch_child) else {return -1;}
+    config_close(launch_child[1]);
+    let n_=config_bytes();
+    config_close(launch_child[2]);
+    try let status_=reap(pid_,1) else {return -1;}
+    if status_!=0 || n_!=2 || pref_spec[1]!=10 {return -1;}
+    if pref_spec[0]==49 {return 1;}
+    if pref_spec[0]==48 {return 0;}
+    return -1;
+  }
+  proc ag_check(pos_) {
+    var dir_=pos_-1;
+    while dir_>0 && launch_spec[dir_-1]!=47 {dir_-=1;}
+    if dir_==0 || dir_>4096 || launch_spec[0]!=47 {return 0;}
+    copybytes(pref_spec,0,launch_spec,0,dir_);
+    var p_=put(pref_spec,dir_,"preferences");
+    pref_spec[p_]=0;p_+=1;
+    try let n_=arg(2,launch_arg) else {return 0;}
+    if n_<2 || n_>4095 || launch_arg[0]!=47 {return 0;}
+    copybytes(pref_spec,p_,launch_arg,0,n_);
+    p_+=n_;pref_spec[p_]=0;
+    p_=put(pref_spec,p_+1,"agents");pref_spec[p_]=0;
+    try let size_=arg(6,launch_arg) else {return 0;}
+    if size_<1 || size_>48 || utf8(launch_arg,0,size_)!=size_ {return 0;}
+    copybytes(pref_spec,p_+1,launch_arg,0,size_);
+    p_+=size_+1;pref_spec[p_]=0;
+    try let pid_=spawn(pref_spec,p_+1,21,launch_child) else {return 0;}
+    try let code_=reap(pid_,1) else {return 0;}
+    if code_!=0 {return 0;}
+    return 1;
+  }
+
+  proc link_trim(start_,n_) {
+    var i_=start_;
+    while i_<n_ {
+      let b_=dg_text[i_];
+      if b_==32 || (b_>=9 && b_<=13) { i_+=1; }
+      else { if b_==194 && i_+1<n_ && (dg_text[i_+1]==133 || dg_text[i_+1]==160) { i_+=2; }
+      else {
+        if i_+2>=n_ { return i_; }
+        let c_=dg_text[i_+1];
+        let d_=dg_text[i_+2];
+        if (b_==225 && c_==154 && d_==128) ||
+           (b_==226 && c_==128 && ((d_>=128 && d_<=138) || d_==168 || d_==169 || d_==175)) ||
+           (b_==226 && c_==129 && d_==159) || (b_==227 && c_==128 && d_==128) { i_+=3; }
+        else {
+return i_; } } } } return i_; }
+  proc link_check(pos_,index_) {
+    try let size_=arg(index_,dg_text) else {return 0;}
+    if size_<1 || size_>4095 || utf8(dg_text,0,size_)!=size_ {return 0;}
+    var i_=link_trim(0,size_);
+    if i_>=size_ {return 0;}
+    link_hex=0;
+    if dg_text[i_]==112 {
+      if size_-i_<50 || put(launch_arg,0,"p3code://thread/")!=16 ||
+         cmpbytes(dg_text,i_,launch_arg,0,16)!=0 || dg_text[i_+48]!=47 {return 0;}
+      link_hex=i_+16;
+      i_+=49;
+    } else {
+      if dg_text[i_]==43 {i_+=1;}
+      while i_<size_ && dg_text[i_]==48 {i_+=1;}
+    }
+    if i_>=size_ || dg_text[i_]==48 {return 0;}
+    let first_=i_;
+    while i_<size_ && digit(dg_text[i_])!=0 {i_+=1;}
+    if i_==first_ || i_-first_>19 || link_trim(i_,size_)!=size_ {return 0;}
+    try let id_=parse64(dg_text,first_,i_-first_) else {return 0;}
+    if id_<1 {return 0;}
+    link_id=id_;
+    var dir_=pos_-1;
+    while dir_>0 && launch_spec[dir_-1]!=47 {dir_-=1;}
+    if dir_==0 || dir_>4096 || launch_spec[0]!=47 {return 0;}
+    copybytes(pref_spec,0,launch_spec,0,dir_);
+    var p_=put(pref_spec,dir_,"preferences");
+    pref_spec[p_]=0;p_+=1;
+    try let n_=arg(2,launch_arg) else {return 0;}
+    if n_<2 || n_>4095 || launch_arg[0]!=47 {return 0;}
+    copybytes(pref_spec,p_,launch_arg,0,n_);
+    p_+=n_;pref_spec[p_]=0;
+    p_=put(pref_spec,p_+1,"resolve-link");pref_spec[p_]=0;
+    p_=putnum(pref_spec,p_+1,id_);pref_spec[p_]=0;
+    if link_hex!=0 {
+      copybytes(pref_spec,p_+1,dg_text,link_hex,32);
+      p_+=33;pref_spec[p_]=0;
+    }
+    try let pid_=spawn(pref_spec,p_+1,21,launch_child) else {return 0;}
+    try let code_=reap(pid_,1) else {return 0;}
+    if code_!=0 {return 0;}
+    return 1;
+  }
+
+  proc preview_options(pos_,mode_) {
+    var limit_=argc();
+    var echo_=0;
+    if mode_!=2 && (limit_==6 || limit_==8) {
+      try let last_=arg(limit_-1,launch_arg) else { return 0; }
+      if !is(launch_arg,last_,"--local-echo") { return 0; }
+      echo_=1;
+      limit_-=1;
+    }
+    var link_index_=0;
+    if mode_==2 && limit_==5 {
+      try let verb_=arg(3,launch_arg) else {return 0;}
+      if is(launch_arg,verb_,"open") {link_index_=4;}
+    }
+    if mode_==1 && limit_==7 {
+      try let verb_=arg(5,launch_arg) else {return 0;}
+      if is(launch_arg,verb_,"open") || is(launch_arg,verb_,"--open") {link_index_=6;}
+    }
+    if link_index_!=0 && link_check(pos_,link_index_)==0 {return -4;}
+    var crash_launch_=0;
+    var agent_launch_=0;
+    if mode_==1 && limit_==7 {
+      try let key_=arg(5,launch_arg) else {return 0;}
+      if is(launch_arg,key_,"--crash-draft") && echo_==1 && is(name_,arg(6,name_),"local") {crash_launch_=1;limit_=5;}
+      if is(launch_arg,key_,"--provider-panel") && echo_==1 && is(name_,arg(6,name_),"local") {agent_launch_=2;limit_=5;}
+      if is(launch_arg,key_,"agents") {if ag_check(pos_)==0 {return -3;}agent_launch_=1;limit_=5;}
+    }
+    if mode_==1 && limit_!=5 && limit_!=7 { return 0; }
+    if mode_==3 && limit_!=5 { return 0; }
+    if mode_==2 && (limit_<3 || limit_>11 || limit_%2==0) { return 0; }
+    var cursor_=pos_;
+    var idx_=1;
+    while idx_<limit_ {
+      try let raw_=arg(idx_,launch_arg) else { return 0; }
+      var count_=raw_;
+      if idx_+1==link_index_ {
+        if mode_==2 {count_=put(launch_arg,0,"--thread");}
+        else {count_=put(launch_arg,0,"--open");}
+      }
+      if idx_==link_index_ && (mode_==2 || link_hex==0) {count_=putnum(launch_arg,0,link_id);}
+      if count_<1 || count_>4095 || utf8(launch_arg,0,count_)!=count_ { return 0; }
+      if idx_==2 || (mode_!=2 && idx_==4) {
+        if count_<2 || launch_arg[0]!=47 { return 0; }
+      }
+      if idx_>1 && idx_%2==1 {
+        if mode_==2 && !is(launch_arg,count_,"--thread") { return 0; }
+        if mode_!=2 && idx_==3 && !is(launch_arg,count_,"--recovery") { return 0; }
+        if mode_==1 && idx_==5 && !is(launch_arg,count_,"--open") { return 0; }
+      }
+      copybytes(launch_spec,cursor_,launch_arg,0,count_);
+      cursor_+=count_;
+      launch_spec[cursor_]=0;
+      cursor_+=1;
+      idx_+=1;
+    }
+    if mode_==1 {
+      let enabled_=config_read(pos_);
+      if enabled_<0 {return -2;}
+      if enabled_==1 {
+        cursor_=put(launch_spec,cursor_,"--command-send");
+        launch_spec[cursor_]=0;
+        cursor_+=1;
+      }
+    }
+    if echo_==1 {
+      # The first entry is the adjacent desktop executable. Copy its
+      # directory before appending the trusted package's echo worker.
+      var dir_=pos_-1;
+      while dir_>0 && launch_spec[dir_-1]!=47 { dir_-=1; }
+      if dir_==0 || dir_>4050 || launch_spec[0]!=47 { return 0; }
+      copybytes(launch_arg,0,launch_spec,0,dir_);
+      var profile_=1;
+      while profile_<=4 {
+        cursor_=put(launch_spec,cursor_,"--delivery");
+        launch_spec[cursor_]=0;
+        cursor_+=1;
+        if profile_==1 { cursor_=put(launch_spec,cursor_,"Claude="); }
+        if profile_==2 { cursor_=put(launch_spec,cursor_,"Codex="); }
+        if profile_==3 { cursor_=put(launch_spec,cursor_,"Grok="); }
+        if profile_==4 { cursor_=put(launch_spec,cursor_,"OpenCode="); }
+        copybytes(launch_spec,cursor_,launch_arg,0,dir_);
+        cursor_=put(launch_spec,cursor_+dir_,"local-echo");
+        launch_spec[cursor_]=0;
+        cursor_+=1;
+        profile_+=1;
+      }
+    }
+    launch_spec[cursor_]=0;
+    cursor_=put(launch_spec,cursor_+1,"OMARCHYCODE_THREAD");
+    launch_spec[cursor_]=0;
+    if crash_launch_==0 {
+      cursor_=put(launch_spec,cursor_+1,"OMARCHYCODE_DRAFT");
+      launch_spec[cursor_]=0;
+    }
+    cursor_=put(launch_spec,cursor_+1,"TASTO_AGENTS");
+    if agent_launch_==2 {launch_spec[cursor_]=61;cursor_+=1;}
+    if agent_launch_==1 {
+      try let n_=arg(6,launch_arg) else {return -3;}
+      if n_==0 || n_>48 || utf8(launch_arg,0,n_)!=n_ {return -3;}
+      launch_spec[cursor_]=61;
+      copybytes(launch_spec,cursor_+1,launch_arg,0,n_);
+      cursor_+=1+n_;
+    }
+    launch_spec[cursor_]=0;
+    return cursor_+1;
+  }
+  # Accept only explicit demo workspaces and the bundled offline peer.
+  proc tui_path(i_,at_) {
+    try let n_=arg(i_,launch_arg) else { return 0; }
+    if n_<2 || n_>4095 || launch_arg[0]!=47 || utf8(launch_arg,0,n_)!=n_ { return 0; }
+    copybytes(launch_spec,at_,launch_arg,0,n_);
+    launch_spec[at_+n_]=0;
+    return at_+n_+1;
+  }
+  # Forward only complete explicit profile groups. The viewer validates
+  # duplicate threads, names, profile versions and the linked home.
+  proc tui_aliases(pos_) {
+    var at_=pos_;
+    var i_=6;
+    var count_=0;
+    while i_<argc() {
+      try let flag_=arg(i_,launch_arg) else { return 0; }
+      if !is(launch_arg,flag_,"--codex") { tui_first_=i_; return at_; }
+      if count_==4 || i_+5>argc() { return 0; }
+      var j_=0;
+      while j_<5 {
+        try let n_=arg(i_+j_,launch_arg) else { return 0; }
+        if n_<1 || n_>4095 || utf8(launch_arg,0,n_)!=n_ || at_+n_+1>=len(launch_spec) { return 0; }
+        if j_==4 && launch_arg[0]!=47 { return 0; }
+        copybytes(launch_spec,at_,launch_arg,0,n_);
+        at_+=n_; launch_spec[at_]=0; at_+=1;
+        j_+=1;
+      }
+      count_+=1;
+      i_+=5;
+    }
+    tui_first_=i_; return at_;
+  }
+  proc tui_args(pos_) {
+    if argc()>30 { return 0; }
+    var at_=pos_;
+    var first_=4;
+    if argc()>4 {
+      try let flag_=arg(4,launch_arg) else { return 0; }
+      if is(launch_arg,flag_,"--edit") {
+        if argc()<6 { return 0; }
+        at_=put(launch_spec,at_,"--edit");
+        launch_spec[at_]=0;
+        at_=tui_path(5,at_+1);
+        if at_==0 { return 0; }
+        first_=6;
+        if argc()>6 {
+          try let opt_=arg(6,launch_arg) else { return 0; }
+          if is(launch_arg,opt_,"--codex") {
+            at_=tui_aliases(at_);
+            if at_==0 { return 0; }
+            first_=tui_first_;
+          }
+          if is(launch_arg,opt_,"--local-echo") {
+            at_=put(launch_spec,at_,"--send");
+            launch_spec[at_]=0;
+            at_=put(launch_spec,at_+1,"Claude");
+            launch_spec[at_]=0;
+            var dir_=pos_-1;
+            while dir_>0 && launch_spec[dir_-1]!=47 { dir_-=1; }
+            if dir_==0 || dir_+11>4095 { return 0; }
+            copybytes(launch_spec,at_+1,launch_spec,0,dir_);
+            at_=put(launch_spec,at_+1+dir_,"local-echo");
+            launch_spec[at_]=0;
+            at_+=1;
+            first_=7;
+          }
+        }
+      }
+    }
+    if argc()-first_>4 { return 0; }
+    at_=tui_path(2,at_);
+    if at_==0 { return 0; }
+    var i_=first_;
+    while i_<argc() {
+      try let n_=arg(i_,launch_arg) else { return 0; }
+      if n_<1 || n_>19 { return 0; }
+      var k_=0;
+      var id_=0;
+      while k_<n_ {
+        let c_=launch_arg[k_];
+        if c_<48 || c_>57 || id_>(9223372036854775807-(c_-48))/10 { return 0; }
+        id_=id_*10+(c_-48);
+        k_+=1;
+      }
+      if id_==0 { return 0; }
+      at_=putnum(launch_spec,at_,id_);
+      launch_spec[at_]=0;
+      at_+=1; i_+=1;
+    }
+    return at_;
+  }
+  # page_options also validates UTF-8, absolute paths and byte limits.
+  proc draft_store() {
+    try let n_=arg(2,launch_arg) else {return 0;}
+    if n_<2 || n_>4095 || launch_arg[0]!=47 {return 0;}
+    var i_=1;
+    var start_=1;
+    var named_=0;
+    while i_<=n_ {
+      if i_==n_ || launch_arg[i_]==47 {
+        let len_=i_-start_;
+        if len_==1 && launch_arg[start_]==46 {return 0;}
+        if len_==2 && launch_arg[start_]==46 && launch_arg[start_+1]==46 {return 0;}
+        if len_>0 {named_=1;}
+        start_=i_+1;
+      } else {
+        if launch_arg[i_]<32 || launch_arg[i_]==127 {return 0;}
+      }
+      i_+=1;
+    }
+    return named_;
+  }
+
+  proc draft_number(index_) {
+    try let n_=arg(index_,launch_arg) else {return 0;}
+    if n_==0 || n_>4095 {return 0;}
+    var at_=0;
+    if launch_arg[0]==43 {
+      if n_==1 || digit(launch_arg[1])==0 {return 0;}
+      at_=1;
+    }
+    try let value_=parse64(launch_arg,at_,n_-at_) else {return 0;}
+    if index_==6 && value_<0 {return 0;}
+    return 1;
+  }
+
+  # 0 rejects the request, 1 runs with closed input, 2 forwards a body.
+  proc draft_request() {
+    if argc()<5 || argc()>7 || draft_store()==0 || draft_number(4)==0 {return 0;}
+    if argc()==5 {return 1;}
+    try let op_=arg(5,launch_arg) else {return 0;}
+    if is(launch_arg,op_,"list") {
+      if argc()==6 {return 1;}
+      return draft_number(6);
+    }
+    if is(launch_arg,op_,"save") {
+      if argc()==6 {return 2;}
+      return 0;
+    }
+    if argc()!=7 {return 0;}
+    let edit_=is(launch_arg,op_,"edit");
+    if !edit_ && !is(launch_arg,op_,"remove") && !is(launch_arg,op_,"undo") && !is(launch_arg,op_,"forget") {return 0;}
+    try let n_=arg(6,launch_arg) else {return 0;}
+    if n_!=32 {return 0;}
+    var i_=0;
+    while i_<n_ {
+      if hexval(launch_arg[i_])<0 {return 0;}
+      i_+=1;
+    }
+    if edit_ {return 2;}
+    return 1;
+  }
+
+  proc preview_transcript() {
+    if argc()>1 && is(launch_arg,arg(1,launch_arg),"refresh-watchers") {return 77;}
+    if argc()<4 || preview_project()!=2 { return 0; }
+    try let verb_=arg(3,launch_arg) else { return 0; }
+    if is(launch_arg,verb_,"shell-usage") { return 12; }
+    if is(launch_arg,verb_,"permission") { return 13; }
+    if is(launch_arg,verb_,"inspect") { return 14; }
+    if is(launch_arg,verb_,"folder") && argc()==6 {return 48;}
+    if is(launch_arg,verb_,"folder") { return 15; }
+    if is(launch_arg,verb_,"github") {
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"worktree") {return 198;}
+      if argc()>=6 {
+        try let act_=arg(5,launch_arg) else {return 16;}
+        if is(launch_arg,act_,"view") || is(launch_arg,act_,"views") || is(launch_arg,act_,"save") || is(launch_arg,act_,"update") || is(launch_arg,act_,"remove") {return 89;}
+      }
+
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"issue") {return 88;}
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"pr") {return 87;}
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"commits") {return 86;}
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"inline") {return 85;}
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"files") {return 84;}
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"reviews") {return 83;}
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"checks") {return 80;}
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"comments") {return 79;}
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"issues") {return 81;}
+      if argc()>=6 && is(launch_arg,arg(5,launch_arg),"pulls") {return 82;}
+      return 16;
+    }
+    if is(launch_arg,verb_,"alerts") { return 17; }
+    if is(launch_arg,verb_,"children") { return 20; }
+    if is(launch_arg,verb_,"collect") { return 21; }
+    if is(launch_arg,verb_,"branches") {return 23;}
+    if is(launch_arg,verb_,"inbox") {return 29;}
+    if is(launch_arg,verb_,"recovery") {return 30;}
+    if is(launch_arg,verb_,"model") {return 31;}
+    if is(launch_arg,verb_,"settings") {return 32;}
+    if is(launch_arg,verb_,"harness") {return 33;}
+    if is(launch_arg,verb_,"usage-accounts") {return 35;}
+    if is(launch_arg,verb_,"enable") {return 37;}
+    if is(launch_arg,verb_,"disable") {return 38;}
+    if is(launch_arg,verb_,"panel") {return 36;}
+    if is(launch_arg,verb_,"usage") {return 34;}
+    if is(launch_arg,verb_,"agents") {return 39;}
+    if is(launch_arg,verb_,"new") {return 40;}
+    if is(launch_arg,verb_,"project") {return 41;}
+    if is(launch_arg,verb_,"root") {return 42;}
+    if is(launch_arg,verb_,"edit") {return 43;}
+    if is(launch_arg,verb_,"undo") {return 44;}
+    if is(launch_arg,verb_,"redo") {return 45;}
+    if is(launch_arg,verb_,"branch") {return 46;}
+    if is(launch_arg,verb_,"handoff") {return 47;}
+    if is(launch_arg,verb_,"reconnect") {return 50;}
+    if is(launch_arg,verb_,"provider") {return 53;}
+    if is(launch_arg,verb_,"account") {return 54;}
+    if is(launch_arg,verb_,"models") {return 55;}
+    if is(launch_arg,verb_,"export-file") {return 56;}
+    if is(launch_arg,verb_,"changes") {return 57;}
+    if is(launch_arg,verb_,"approve") {return 58;}
+    if is(launch_arg,verb_,"deny") {return 59;}
+    if is(launch_arg,verb_,"stop") {return 60;}
+    if is(launch_arg,verb_,"openair-stop") {return 61;}
+    if is(launch_arg,verb_,"send") {return 62;}
+    if is(launch_arg,verb_,"send-file") {return 63;}
+    if is(launch_arg,verb_,"upstream") {return 65;}
+    if is(launch_arg,verb_,"resend") {return 64;}
+    if is(launch_arg,verb_,"brain") {return 66;}
+    if is(launch_arg,verb_,"delegate") {return 67;}
+    if is(launch_arg,verb_,"worktree") {return 68;}
+    if is(launch_arg,verb_,"openair-plugin") {return 78;}
+    if is(launch_arg,verb_,"import-t3") {return 73;}
+    if is(launch_arg,verb_,"import-codex") {return 72;}
+    if is(launch_arg,verb_,"refresh-usage") {return 74;}
+    if is(launch_arg,verb_,"reset-credit") {return 75;}
+    if is(launch_arg,verb_,"openair-ready") {return 76;}
+    if is(launch_arg,verb_,"refresh-watchers") {return 77;}
+    if is(launch_arg,verb_,"drafts") { return 19; }
+    if is(launch_arg,verb_,"preferences") { return 18; }
+    if is(launch_arg,verb_,"tui") { return 11; }
+    if is(launch_arg,verb_,"status") { return 4; }
+    if is(launch_arg,verb_,"attachments") { return 5; }
+    if is(launch_arg,verb_,"activity") { return 6; }
+    if is(launch_arg,verb_,"t3-work") { return 7; }
+    if is(launch_arg,verb_,"t3-schedules") { return 8; }
+    if is(launch_arg,verb_,"t3-state") { return 9; }
+    if is(launch_arg,verb_,"t3-unsupported") { return 10; }
+    if is(launch_arg,verb_,"messages") { return 1; }
+    if is(launch_arg,verb_,"find") || is(launch_arg,verb_,"prompts") { return 2; }
+    if is(launch_arg,verb_,"revisions") { return 3; }
+    return 0;
+  }
+  proc usage_state() {
+    try let cu_state_=getenv(lit_,put(lit_,0,"XDG_STATE_HOME"),launch_arg) else {
+      try let cu_home_=getenv(lit_,put(lit_,0,"HOME"),launch_arg) else {return put(launch_arg,0,"-");}
+      if cu_home_>4000 {return 0;}
+      if cu_home_==0 {return put(launch_arg,0,".local/state");}
+      return put(launch_arg,cu_home_,"/.local/state");
+    }
+    if cu_state_==0 {return put(launch_arg,0,".");}
+    return cu_state_;
+  }
+
+  proc usage_args(pos_,account_mode_) {
+    if draft_store()==0 {return 0;}
+    try let dir_=arg(2,launch_arg) else {return 0;}
+    if pos_+dir_+4110>=len(launch_spec) {return 0;}
+    copybytes(launch_spec,pos_,launch_arg,0,dir_);
+    var p_=pos_+dir_;launch_spec[p_]=0;
+    if account_mode_==3 {p_=put(launch_spec,p_+1,"enable");}
+    else {if account_mode_==4 {p_=put(launch_spec,p_+1,"disable");}
+    else {if account_mode_==1 {p_=put(launch_spec,p_+1,"usage-accounts");}
+    else {if account_mode_==2 {p_=put(launch_spec,p_+1,"panel");}
+      else {p_=put(launch_spec,p_+1,"usage");}}}}
+    launch_spec[p_]=0;
+    let cu_state_=usage_state();
+    if cu_state_<1 || cu_state_>4095 {return 0;}
+    copybytes(launch_spec,p_+1,launch_arg,0,cu_state_);
+    p_+=cu_state_+1;launch_spec[p_]=0;
+    if account_mode_==1 || account_mode_==3 || account_mode_==4 {
+      if argc()<5 {return 0;}
+      try let requested_=arg(4,launch_arg) else {return 0;}
+      if requested_<1 || requested_>48 {return 0;}
+      copybytes(launch_spec,p_+1,launch_arg,0,requested_);
+      p_+=requested_+1;launch_spec[p_]=0;
+    }
+    return p_+1;
+  }
+
+  proc agent_args(pos_) {
+    if argc()<4 || argc()>5 || draft_store()==0 {return -3;}
+    var dir_=pos_-1;
+    while dir_>0 && launch_spec[dir_-1]!=47 {dir_-=1;}
+    if dir_==0 || dir_>4096 || launch_spec[0]!=47 {return -3;}
+    copybytes(pref_spec,0,launch_spec,0,dir_);
+    var p_=put(pref_spec,dir_,"preferences");
+    pref_spec[p_]=0;
+    p_+=1;
+    try let n_=arg(2,launch_arg) else {return -3;}
+    copybytes(pref_spec,p_,launch_arg,0,n_);
+    p_+=n_;
+    pref_spec[p_]=0;
+    p_=put(pref_spec,p_+1,"agents");
+    pref_spec[p_]=0;
+    var cursor_=put(launch_spec,pos_,"--store");
+    launch_spec[cursor_]=0;
+    cursor_+=1;
+    copybytes(launch_spec,cursor_,launch_arg,0,n_);
+    cursor_+=n_;
+    launch_spec[cursor_]=0;
+    launch_spec[cursor_+1]=0;
+    cursor_=put(launch_spec,cursor_+2,"OMARCHYCODE_THREAD");
+    launch_spec[cursor_]=0;
+    cursor_=put(launch_spec,cursor_+1,"OMARCHYCODE_DRAFT");
+    launch_spec[cursor_]=0;
+    cursor_=put(launch_spec,cursor_+1,"TASTO_AGENTS=");
+    if argc()==5 {
+      try let size_=arg(4,launch_arg) else {return -3;}
+      if size_<1 || size_>48 {return -3;}
+      copybytes(pref_spec,p_+1,launch_arg,0,size_);
+      p_+=size_+1;
+      pref_spec[p_]=0;
+      copybytes(launch_spec,cursor_,launch_arg,0,size_);
+      cursor_+=size_;
+    }
+    launch_spec[cursor_]=0;
+    try let pid_=spawn(pref_spec,p_+1,21,launch_child) else {return -3;}
+    try let code_=reap(pid_,1) else {return -3;}
+    if code_!=0 {return -3;}
+    return cursor_+1;
+  }
+
+  proc new_args(pos_) {
+    if argc()<6 || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<6 {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_>4095 || utf8(launch_arg,0,n_)!=n_ {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    return at_;
+  }
+
+  proc register_args(pos_) {
+    if argc()<6 || argc()>37 || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<argc() {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_<1 || n_>4095 || at_+n_>=len(launch_spec) || utf8(launch_arg,0,n_)!=n_ {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    return at_;
+  }
+
+  proc revision_args(pos_,mode_) {
+    if argc()<5 || (mode_==45 && argc()!=5) || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<5 {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_==0 || n_>4095 || utf8(launch_arg,0,n_)!=n_ {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    if mode_==46 && argc()>5 {
+      at_=put(launch_spec,at_,"replace");launch_spec[at_]=0;at_+=1;
+    }
+    if mode_==43 || (mode_==46 && argc()>5) {
+      while i_<argc() {
+        try let n_=arg(i_,launch_arg) else {return 0;}
+        if i_>5 {
+          if revision_bytes>=2097152 {return 0;}
+          revision_text[revision_bytes]=32;revision_bytes+=1;
+        }
+        if n_>2097152-revision_bytes || utf8(launch_arg,0,n_)!=n_ {return 0;}
+        copybytes(revision_text,revision_bytes,launch_arg,0,n_);
+        revision_bytes+=n_;i_+=1;
+      }
+      if revision_bytes==1 && revision_text[0]==45 {revision_stdin=1;}
+    }
+    return at_;
+  }
+
+  proc revision_write(fd_) {
+    if revision_bytes>0 {
+      try write(fd_,revision_text,0,revision_bytes) else {config_close(fd_);return 1;}
+    }
+    config_close(fd_);
+    return 0;
+  }
+
+  proc handoff_args(pos_) {
+    if argc()<6 || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<argc() && i_<8 {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_<1 || n_>4095 || utf8(launch_arg,0,n_)!=n_ {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    return at_;
+  }
+
+  proc ap_args(pos_,kind_) {
+    if argc()<6 || argc()>70 || draft_store()==0 {return 0;}
+    if kind_==54 && (argc()<7 || argc()>8) {return 0;}
+    var at_=pos_;
+    var i_=2;
+    while i_<argc() {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_>4096 || at_+n_+1>=len(launch_spec) || utf8(launch_arg,0,n_)!=n_ {return 0;}
+      if (kind_==53 && i_>=6) || (kind_==54 && i_==7) {launch_spec[at_]=43;at_+=1;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;
+      if i_==3 {
+        let state_=usage_state();
+        if state_<1 || state_>4095 || at_+state_>=len(launch_spec) {return 0;}
+        copybytes(launch_spec,at_,launch_arg,0,state_);at_+=state_;
+        launch_spec[at_]=0;at_+=1;
+      }
+      i_+=1;
+    }
+    return at_;
+  }
+
+  proc cm_args(pos_) {
+    if draft_store()==0 {return 0;}
+    try let n_=arg(2,launch_arg) else {return 0;}
+    if pos_+n_+145>=len(launch_spec) {return 0;}
+    copybytes(launch_spec,pos_,launch_arg,0,n_);
+    launch_spec[pos_+n_]=0;
+    let verb_=put(launch_spec,pos_+n_+1,"models");
+    launch_spec[verb_]=0;
+    launch_spec[verb_+1]=43;
+    let start_=verb_+2;
+    var p_=start_;
+    var i_=4;
+    while i_<argc() {
+      if i_>4 {launch_spec[p_]=32;p_+=1;}
+      try let width_=arg(i_,launch_arg) else {return 0;}
+      if p_+width_-start_>128 || utf8(launch_arg,0,width_)!=width_ {return 0;}
+      copybytes(launch_spec,p_,launch_arg,0,width_);p_+=width_;i_+=1;
+    }
+    launch_spec[p_]=0;
+    return p_+1;
+  }
+
+  proc cg_args(pos_) {
+    if argc()<5 || argc()>6 || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<argc() {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_==0 || n_>4095 || utf8(launch_arg,0,n_)!=n_ || at_+n_>=len(launch_spec) {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    return at_;
+  }
+
+  proc st_args(pos_,kind_) {
+    var required_=kind_-54;
+    if kind_==78 {required_=4;}
+    if argc()!=required_ || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<argc() {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_==0 || n_>4095 || utf8(launch_arg,0,n_)!=n_ || at_+n_>=len(launch_spec) {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    return at_;
+  }
+
+
+  proc sf_add(at_,n_){
+    copybytes(launch_spec,at_,sf_path,0,n_);
+    launch_spec[at_+n_]=0;
+    return at_+n_+1;
+  }
+  proc sf_command(){
+    let n_=arg(3,launch_arg);
+    if is(launch_arg,n_,"send-file") {return 1;}
+    return 0;
+  }
+  proc delegating(){
+    if argc()<7 || !is(launch_arg,arg(3,launch_arg),"delegate") {return 0;}
+    if is(launch_arg,arg(6,launch_arg),"--local-echo") {return 0;}
+    return 1;
+  }
+  proc retry_mode(){
+    if argc()<5 || !is(launch_arg,arg(3,launch_arg),"resend") {return 0;}
+    if is(launch_arg,arg(argc()-1,launch_arg),"--local-echo") {return 0;}
+    if argc()==5 {return 1;}
+    return 2;
+  }
+  proc adapter_mode(){
+    if retry_mode()!=0 {return 1;}
+    if is(launch_arg,arg(3,launch_arg),"resend") {return 0;}
+    let skip_=sf_command();if argc()<6+skip_ {return 0;}
+    try let first_=arg(5+skip_,launch_arg) else {return 0;}
+    if is(launch_arg,first_,"--local-echo") {return 0;}return 1;
+  }
+  proc adapter_args(pos_){
+    if draft_store()==0 || draft_number(4)==0 {return 0;}
+    var prefix_=pos_-1;
+    while prefix_>0 && launch_spec[prefix_-1]!=47 {prefix_-=1;}
+    if prefix_==0 || prefix_>4095 {return 0;}
+    copybytes(launch_spec,pos_,launch_spec,0,prefix_);
+    var at_=pos_+prefix_;
+    launch_spec[at_]=0;at_+=1;
+    let retry_=retry_mode();
+    var j_=2;while j_<=4 {
+      if j_==4 && retry_!=0 {launch_spec[at_]=114+retry_;at_+=1;}
+      let size_=arg(j_,launch_arg);
+      var begin_=0;if j_==4 && launch_arg[0]==43 {begin_=1;}
+      copybytes(launch_spec,at_,launch_arg,begin_,size_-begin_);
+      at_+=size_-begin_;launch_spec[at_]=0;at_+=1;
+      j_+=2;
+    }
+    var skip_=sf_command();
+    var task_=0;
+    let del_=delegating();
+    if del_==1 {
+      if is(launch_arg,arg(6,launch_arg),"--task-only") {task_=1;}
+      if argc()<=6+task_ {return 0;}
+      let size_=arg(6+task_,launch_arg);
+      if size_>=2 && launch_arg[0]==45 && launch_arg[1]==45 {
+        if !is(launch_arg,size_,"--") {return 0;}
+        skip_+=1;
+      }
+      skip_+=task_;
+      if argc()<=6+skip_ {return 0;}
+    }
+    var path_n_=1;
+    if del_==0 && skip_==1 {
+      try let n_=arg(5,sf_path) else {return 0;}
+      if n_==0 || n_>4095 || utf8(sf_path,0,n_)!=n_ || is(sf_path,n_,"/") {return 0;}
+      path_n_=n_;
+    } else {sf_path[0]=47;}
+    try let len_=getenv(lit_,put(lit_,0,"P3_STDIN_ADAPTER"),launch_arg) else {return 0;}
+    let split_=findbyte(launch_arg,0,len_,61);
+    if split_<1 || split_>16 || len_-split_<3 || len_>65536 || utf8(launch_arg,0,len_)!=len_ {return 0;}
+    if del_==1 {
+      let width_=arg(5,sf_path);
+      if width_!=split_ || cmpbytes(sf_path,0,launch_arg,0,width_)!=0 {return 0;}
+      sf_path[0]=47+task_;
+    }
+    copybytes(launch_spec,at_,launch_arg,0,split_);at_+=split_;
+    launch_spec[at_]=0;at_+=1;
+    var cursor_=split_+1;
+    if launch_arg[cursor_]==47 {
+      if len_-cursor_>4095 {return 0;}
+      copybytes(launch_spec,at_,launch_arg,cursor_,len_-cursor_);
+      at_+=len_-cursor_;launch_spec[at_]=0;at_+=1;
+      at_=sf_add(at_,path_n_);
+    } else {
+      if launch_arg[cursor_]!=43 {return 0;}
+      cursor_+=1;
+      var fields_=0;
+      while cursor_<len_ {
+        if fields_>=65 || launch_arg[cursor_]==48 {return 0;}
+        var width_=0;
+        while cursor_<len_ && launch_arg[cursor_]!=58 {
+          let digit_=launch_arg[cursor_];
+          if digit_<48 || digit_>57 {return 0;}
+          width_=width_*10+digit_-48;
+          if width_>4096 {return 0;}
+          cursor_+=1;
+        }
+        cursor_+=1;
+        if width_<1 || width_>len_-cursor_ || utf8(launch_arg,cursor_,width_)!=cursor_+width_ {return 0;}
+        if fields_==0 && (width_<2 || width_>4095 || launch_arg[cursor_]!=47) {return 0;}
+        copybytes(launch_spec,at_,launch_arg,cursor_,width_);
+        at_+=width_;launch_spec[at_]=0;at_+=1;
+        if fields_==0 {at_=sf_add(at_,path_n_); }
+        cursor_+=width_;fields_+=1;
+      }
+      if fields_<2 {return 0;}
+    }
+    var stop_=5+skip_+delegating();var i_=stop_;
+    if i_==stop_ {
+      while i_<argc() {
+        try let n_=arg(i_,launch_arg) else {return 0;}
+        if i_>stop_ {
+          if revision_bytes>=2097152 {return 0;}
+          revision_text[revision_bytes]=32;revision_bytes+=1;
+        }
+        if n_>2097152-revision_bytes || utf8(launch_arg,0,n_)!=n_ {return 0;}
+        copybytes(revision_text,revision_bytes,launch_arg,0,n_);
+        revision_bytes+=n_;i_+=1;
+      }
+      if revision_bytes==1 && revision_text[0]==45 {revision_stdin=1;}
+    }
+    return at_;
+  }
+  proc echo_args(pos_,mode_) {
+    var stop_=6;
+    if mode_==63 {stop_=7;}
+    if argc()<=stop_ || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<stop_ {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_==0 || n_>4095 || utf8(launch_arg,0,n_)!=n_ {return 0;}
+      if i_==stop_-1 && !is(launch_arg,n_,"--local-echo") {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    if i_==stop_ {
+      while i_<argc() {
+        try let n_=arg(i_,launch_arg) else {return 0;}
+        if i_>stop_ {
+          if revision_bytes>=2097152 {return 0;}
+          revision_text[revision_bytes]=32;revision_bytes+=1;
+        }
+        if n_>2097152-revision_bytes || utf8(launch_arg,0,n_)!=n_ {return 0;}
+        copybytes(revision_text,revision_bytes,launch_arg,0,n_);
+        revision_bytes+=n_;i_+=1;
+      }
+      if revision_bytes==1 && revision_text[0]==45 {revision_stdin=1;}
+    }
+    return at_;
+  }
+
+
+  proc resend_args(pos_) {
+    if argc()<6 || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<5 {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_==0 || n_>4095 || utf8(launch_arg,0,n_)!=n_ {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    try let flag_=arg(argc()-1,launch_arg) else {return 0;}
+    if !is(launch_arg,flag_,"--local-echo") {return 0;}
+    at_=put(launch_spec,at_,"--local-echo");launch_spec[at_]=0;at_+=1;
+    if argc()>6 {
+      at_=put(launch_spec,at_,"replace");launch_spec[at_]=0;at_+=1;
+      while i_<argc()-1 {
+        try let n_=arg(i_,launch_arg) else {return 0;}
+        if i_>5 {
+          if revision_bytes>=2097152 {return 0;}
+          revision_text[revision_bytes]=32;revision_bytes+=1;
+        }
+        if n_>2097152-revision_bytes || utf8(launch_arg,0,n_)!=n_ {return 0;}
+        copybytes(revision_text,revision_bytes,launch_arg,0,n_);
+        revision_bytes+=n_;i_+=1;
+      }
+      if revision_bytes==1 && revision_text[0]==45 {revision_stdin=1;}
+    }
+    return at_;
+  }
+
+  proc delegate_args(pos_) {
+    if argc()<8 || draft_number(4)==0 {return 0;}
+    try let del_name_=arg(5,launch_arg) else {return 0;}
+    if !is(launch_arg,del_name_,"Claude") {return 0;}
+    try let del_first_=arg(7,launch_arg) else {return 0;}
+    if del_first_>=2 && launch_arg[0]==45 && launch_arg[1]==45 {return 0;}
+    return echo_args(pos_,63);
+  }
+
+  proc ci_args(pos_) {
+    if argc()!=5 || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<argc() {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_==0 || n_>4095 || utf8(launch_arg,0,n_)!=n_ || at_+n_>=len(launch_spec) {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    return at_;
+  }
+
+  proc refresh_args(pos_) {
+    if argc()<5 || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<5 {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_==0 || n_>4095 || utf8(launch_arg,0,n_)!=n_ || at_+n_>=len(launch_spec) {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    return at_;
+  }
+
+  proc credit_args(pos_) {
+    if (argc()!=5 && argc()!=7) || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<argc() {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_==0 || n_>4095 || utf8(launch_arg,0,n_)!=n_ || at_+n_>=len(launch_spec) {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    return at_;
+  }
+
+  proc ready_args(pos_) {
+    if argc()<5 || argc()>6 || draft_store()==0 {return 0;}
+    var i_=2;
+    var at_=pos_;
+    while i_<argc() {
+      try let n_=arg(i_,launch_arg) else {return 0;}
+      if n_<1 || n_>4095 || at_+n_>=len(launch_spec) || utf8(launch_arg,0,n_)!=n_ {return 0;}
+      copybytes(launch_spec,at_,launch_arg,0,n_);at_+=n_;
+      launch_spec[at_]=0;at_+=1;i_+=1;
+    }
+    return at_;
+  }
+  # Normalize only consumed archive number operands before spawning a reader.
+  proc browse_number(size_) {
+    if size_==0 || size_>4095 {return 0;}
+    var start_=0;var pos_=0;
+    if launch_arg[0]==43 || launch_arg[0]==45 {
+      start_=1;
+      if launch_arg[0]==45 {pos_=1;}
+    }
+    if start_==size_ {return 0;}
+    while start_+1<size_ && launch_arg[start_]==48 {start_+=1;}
+    if size_-start_>19 {return 0;}
+    while start_<size_ {
+      let b_=launch_arg[start_];
+      if b_<48 || b_>57 {return 0;}
+      launch_arg[pos_]=b_;
+      pos_+=1;start_+=1;
+    }
+    try let value_=parse64(launch_arg,0,pos_) else {return 0;}
+    if value_==0 {launch_arg[0]=48;return 1;}
+    return pos_;
+  }
+
+  proc browse_valid(index_) {
+    try let size_=arg(index_,launch_arg) else {return 0;}
+    return browse_number(size_);
+  }
+
+  proc page_options(pos_) {
+    let kind_=preview_transcript();
+    if kind_==17 {
+      if argc()<6 || argc()>8 { return 0; }
+      try let sub_=arg(4,launch_arg) else { return 0; }
+      if is(launch_arg,sub_,"list") {
+        if argc()!=6 { return 0; }
+      } else { if is(launch_arg,sub_,"link") {
+        if argc()!=8 { return 0; }
+      } else {
+        if argc()!=7 || (!is(launch_arg,sub_,"enable") && !is(launch_arg,sub_,"disable")) { return 0; }
+      } }
+    }
+    if kind_>=12 && kind_<16 && argc()!=5 { return 0; }
+    if (kind_==81 || kind_==82) && argc()>213 {return 0;}
+    if kind_>=79 && kind_<=88 && kind_!=81 && kind_!=82 {
+      var arity_=argc();
+      if arity_>=8 && is(launch_arg,arg(arity_-2,launch_arg),"--folder") {arity_-=2;}
+      if arity_!=7 && arity_!=8 {return 0;}
+    }
+    if kind_==198 && argc()!=9 && argc()!=11 {return 0;}
+    if kind_==16 {
+      if argc()!=6 { return 0; }
+      try let op_=arg(4,launch_arg) else { return 0; }
+      if !is(launch_arg,op_,"links") && !is(launch_arg,op_,"updates") { return 0; }
+    }
+    if kind_==20 || kind_==21 {
+      if (argc()!=6 && (argc()!=5 || kind_!=20)) || draft_store()==0 {return 0;}
+      try let parent_=arg(4,launch_arg) else {return 0;}
+      if !is(launch_arg,parent_,"here") && draft_number(4)==0 {return 0;}
+      if argc()==6 && draft_number(5)==0 {return 0;}
+    }
+    if kind_==23 && ((argc()!=5 && argc()!=6) || draft_store()==0 || draft_number(4)==0 || (argc()==6 && draft_number(5)==0)) {return 0;}
+    var act_limit_=argc();
+    if kind_==32 && act_limit_>6 {act_limit_=6;}
+    if (kind_==7 || kind_==9) && act_limit_>6 {act_limit_=6;}
+    if kind_==8 && act_limit_>5 {act_limit_=5;}
+    if kind_==10 && act_limit_>4 {act_limit_=4;}
+    if kind_>=7 && kind_<=10 && draft_store()==0 {return 0;}
+    if kind_==7 {
+      if browse_valid(4)==0 {return 0;}
+      if act_limit_==6 && browse_valid(5)==0 {return 0;}
+    }
+    if kind_==8 && act_limit_==5 && browse_valid(4)==0 {return 0;}
+    if kind_==9 {
+      try let named_=arg(4,launch_arg) else {return 0;}
+      if !is(launch_arg,named_,"project") && !is(launch_arg,named_,"thread") {return 0;}
+      if browse_valid(5)==0 {return 0;}
+    }
+    if kind_==29 && (argc()<5 || argc()>8 || draft_store()==0) {return 0;}
+    if kind_==30 && (argc()<6 || argc()>7 || draft_store()==0 || draft_number(5)==0) {return 0;}
+    if kind_==31 && ((argc()!=5 && argc()!=6 && argc()!=7) || draft_store()==0 || draft_number(4)==0) {return 0;}
+    if kind_==32 && (argc()<4 || draft_store()==0) {return 0;}
+    if kind_==33 && ((argc()!=4 && argc()!=6) || draft_store()==0) {return 0;}
+    if kind_==37 {return usage_args(pos_,3);}
+    if kind_==38 {return usage_args(pos_,4);}
+    if kind_==36 {return usage_args(pos_,2);}
+    if kind_==34 {return usage_args(pos_,0);}
+    if kind_==35 {return usage_args(pos_,1);}
+    if kind_==39 {return agent_args(pos_);}
+    if kind_==40 {return new_args(pos_);}
+    if kind_==41 {return register_args(pos_);}
+    if kind_==42 {return new_args(pos_);}
+    if kind_>=43 && kind_<=46 {return revision_args(pos_,kind_);}
+    if kind_==47 {return handoff_args(pos_);}
+    if kind_==48 {return new_args(pos_);}
+    if kind_==50 && argc()==6 {return new_args(pos_);}
+    if kind_==50 {return 0;}
+    if kind_==53 || kind_==54 {return ap_args(pos_,kind_);}
+    if kind_==55 {return cm_args(pos_);}
+    if kind_==56 {if argc()!=6 || draft_store()==0 || draft_number(4)==0 {return 0;}}
+    if kind_==57 {return cg_args(pos_);}
+    if kind_==58 || kind_==59 {if argc()!=6 || draft_store()==0 || draft_number(4)==0 {return 0;}}
+    if kind_==78 {return st_args(pos_,kind_);}
+    if kind_==60 || kind_==61 {return st_args(pos_,kind_);}
+    if kind_==67 && delegating()==1 {return adapter_args(pos_);}
+    if kind_==67 {return delegate_args(pos_);}
+    if kind_==64 {
+      if retry_mode()!=0 {return adapter_args(pos_);}
+      return resend_args(pos_);
+    }
+    if (kind_==62 || kind_==63) && adapter_mode()==1 {return adapter_args(pos_);}
+    if kind_==62 || kind_==63 {return echo_args(pos_,kind_);}
+
+    if kind_==65 {
+      if (argc()!=5 && argc()!=6) || draft_store()==0 {return 0;}
+      try let op_=arg(4,launch_arg) else {return 0;}
+      if !is(launch_arg,op_,"list") || (argc()==6 && draft_number(5)==0) {return 0;}
+    }
+
+    if kind_==66 {
+      if argc()!=8 || draft_store()==0 || draft_number(5)==0 {return 0;}
+      try let op_=arg(4,launch_arg) else {return 0;}
+      if !is(launch_arg,op_,"teach") {return 0;}
+      try let status_=arg(6,launch_arg) else {return 0;}
+      if !is(launch_arg,status_,"status") {return 0;}
+      try let flag_=arg(7,launch_arg) else {return 0;}
+      if !is(launch_arg,flag_,"--consent") {return 0;}
+    }
+    if kind_==68 && (argc()==6 || argc()==7) {return register_args(pos_);}
+    if kind_==68 {return 0;}
+    if kind_==73 {
+      if argc()==6 {
+        try let opt_=arg(5,launch_arg) else {return 0;}
+        if !is(launch_arg,opt_,"--archive") {return 0;}
+      } else {if argc()!=5 {return 0;}}
+      if draft_store()==0 {return 0;}
+      try let file_n_=arg(4,launch_arg) else {return 0;}
+      if file_n_==0 || file_n_>4095 || utf8(launch_arg,0,file_n_)!=file_n_ {return 0;}
+    }
+    if kind_==72 {return ci_args(pos_);}
+    if kind_==74 {return refresh_args(pos_);}
+    if kind_==75 {return credit_args(pos_);}
+    if kind_==76 {return ready_args(pos_);}
+    if kind_==77 {
+      launch_spec[pos_]=0;
+      return pos_+1;
+    }
+    if kind_==19 && draft_request()==0 { return 0; }
+    if kind_==18 {
+      if argc()!=4 && argc()!=5 { return 0; }
+      if argc()==5 {
+        try let op_=arg(4,launch_arg) else { return 0; }
+        if !is(launch_arg,op_,"apply") { return 0; }
+      }
+    }
+    if kind_==11 { return tui_args(pos_); }
+    if kind_==6 && argc()<5 {return 0;}
+    if (kind_==1 || kind_==7) && act_limit_!=5 && act_limit_!=6 { return 0; }
+    if kind_==4 && argc()!=4 { return 0; }
+    if (kind_==3 || kind_==5) && argc()!=5 { return 0; }
+    if kind_==8 && act_limit_!=4 && act_limit_!=5 { return 0; }
+    if kind_==9 && act_limit_!=6 { return 0; }
+    if kind_==10 && act_limit_!=4 { return 0; }
+    if kind_==6 && act_limit_>6 {act_limit_=6;}
+    if kind_!=89 && act_limit_>11 && kind_!=81 && kind_!=82 { return 0; }
+    var offset_=pos_;
+    var i_=2;
+    var search_tail_=0;
+    while i_<act_limit_ {
+      try let raw_=arg(i_,launch_arg) else { return 0; }
+      var n_=raw_;
+      if (kind_>=6 && kind_<=8 && i_>=4) || (kind_==9 && i_==5) {
+        n_=browse_number(raw_);
+        if n_==0 {return 0;}
+      }
+      if (n_==0 && (kind_!=2 || i_<4) && search_tail_==0 && (kind_!=29 || i_!=6 || argc()!=8)) || (n_>4095 && (kind_!=29 || i_!=6)) || offset_+n_>=len(launch_spec) || utf8(launch_arg,0,n_)!=n_ { return 0; }
+      if i_==2 && (n_<2 || launch_arg[0]!=47) { return 0; }
+      if search_tail_==1 && i_==act_limit_-2 && is(launch_arg,n_,"--folder") {search_tail_=0;}
+      if search_tail_==1 {
+        if offset_+n_+1>=len(launch_spec) {return 0;}
+        launch_spec[offset_]=43; offset_+=1;
+      }
+      if (kind_==81 || kind_==82) && i_>=6 && is(launch_arg,n_,"--search") {search_tail_=1;}
+      if kind_==29 && n_==0 {
+        if offset_+1>=len(launch_spec) {return 0;}
+        launch_spec[offset_]=47;
+        offset_+=1;
+      } else {
+        copybytes(launch_spec,offset_,launch_arg,0,n_);
+        offset_+=n_;
+      }
+      launch_spec[offset_]=0;
+      offset_+=1;
+      i_+=1;
+    }
+    return offset_;
+  }
+  proc preview_args(la_start_) {
+    if preview_transcript()!=0 { return page_options(la_start_); }
+    let mode_=preview_project();
+    if mode_!=0 { return preview_options(la_start_,mode_); }
+    var la_len_=0;
+    var la_index_=2;
+    while la_index_<argc() {
+      try let la_got_=arg(la_index_,launch_arg) else { return 0; }
+      if la_index_>2 {
+        if la_len_>=131053 { return 0; }
+        dg_text[la_len_]=32; la_len_+=1;
+      }
+      if la_got_>131053-la_len_ || utf8(launch_arg,0,la_got_)!=la_got_ { return 0; }
+      copybytes(dg_text,la_len_,launch_arg,0,la_got_);
+      la_len_+=la_got_; la_index_+=1;
+    }
+    # Only the explicit command may seed the offline preview. Never
+    # inherit a private draft or a previous thread from the environment.
+    launch_spec[la_start_]=0;
+    var la_next_=put(launch_spec,la_start_+1,"OMARCHYCODE_THREAD");
+    launch_spec[la_next_]=0;
+    la_next_=put(launch_spec,la_next_+1,"OMARCHYCODE_DRAFT");
+    if la_len_>0 {
+      if draft_link(la_len_)!=0 { return -1; }
+      launch_spec[la_next_]=61;
+      copybytes(launch_spec,la_next_+1,dg_text,0,la_len_);
+      la_next_+=1+la_len_;
+    }
+    launch_spec[la_next_]=0;
+    return la_next_+1;
+  }
+  proc provider_available(prefix_) {
+    copybytes(peer_path_,0,launch_spec,0,prefix_);
+    let size_=put(peer_path_,prefix_,"provider");
+    try meta(peer_path_,size_,0,peer_info_) else { return 0; }
+    if bit(peer_info_[0],61440)!=32768 || bit(peer_info_[0],73)==0 || peer_info_[4]<64 { return 0; }
+    return 1;
+  }
+  proc preview_open() {
+    try let n_=arg(0,launch_arg) else { return 126; }
+    var p_=n_;
+    while p_>0 && launch_arg[p_-1]!=47 { p_-=1; }
+    if p_==0 || p_>4050 {
+      return error_(put(lit_,0,"Error: Run the preview using its full or relative path"));
+    }
+    var la_prefix_=0;
+    if launch_arg[0]!=47 { la_prefix_=put(launch_spec,0,"/proc/self/cwd/"); }
+    copybytes(launch_spec,la_prefix_,launch_arg,0,p_);
+    var la_end_=la_prefix_+p_;
+    let mode_=preview_transcript();
+    if mode_==12 { la_end_=put(launch_spec,la_end_,"shell-usage"); }
+    if mode_==13 { la_end_=put(launch_spec,la_end_,"permission"); }
+    if mode_==14 { la_end_=put(launch_spec,la_end_,"inspect"); }
+    if mode_==15 { la_end_=put(launch_spec,la_end_,"folder"); }
+    if mode_==81 {la_end_=put(launch_spec,la_end_,"github-issues");}
+    if mode_==82 {la_end_=put(launch_spec,la_end_,"github-pulls");}
+    if mode_==79 {la_end_=put(launch_spec,la_end_,"github-comments");}
+    if mode_==80 {la_end_=put(launch_spec,la_end_,"github-checks");}
+    if mode_==83 {la_end_=put(launch_spec,la_end_,"github-reviews");}
+    if mode_==84 {la_end_=put(launch_spec,la_end_,"github-files");}
+    if mode_==85 {la_end_=put(launch_spec,la_end_,"github-inline");}
+    if mode_==86 {la_end_=put(launch_spec,la_end_,"github-commits");}
+    if mode_==87 {la_end_=put(launch_spec,la_end_,"github-pr");}
+    if mode_==88 {la_end_=put(launch_spec,la_end_,"github-issue");}
+    if mode_==89 {la_end_=put(launch_spec,la_end_,"github-views");}
+    if mode_==198 {la_end_=put(launch_spec,la_end_,"github-worktree");}
+    if mode_==16 { la_end_=put(launch_spec,la_end_,"github"); }
+    if mode_==17 { la_end_=put(launch_spec,la_end_,"alerts"); }
+    if mode_==20 || mode_==21 { la_end_=put(launch_spec,la_end_,"preferences"); }
+    if mode_==23 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==29 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==30 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_>=31 && mode_<=33 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_>=34 && mode_<=38 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==40 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==41 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==42 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_>=43 && mode_<=46 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==47 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==48 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==50 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==53 || mode_==54 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==55 {la_end_=put(launch_spec,la_end_,"models");}
+    if mode_==56 {la_end_=put(launch_spec,la_end_,"export-file");}
+    if mode_==57 {la_end_=put(launch_spec,la_end_,"changes");}
+    if mode_==58 || mode_==59 {la_end_=put(launch_spec,la_end_,"decide");}
+    if mode_==60 || mode_==61 || mode_==78 {la_end_=put(launch_spec,la_end_,"inspect");}
+    if (mode_==62 || mode_==63 || mode_==64) && adapter_mode()==1 {la_end_=put(launch_spec,la_end_,"send-stdin");}
+    else {
+    if mode_==67 && delegating()==1 {la_end_=put(launch_spec,la_end_,"delegate-stdin");}
+    if (mode_==67 && delegating()==0) || mode_==64 || mode_==62 || mode_==63 {la_end_=put(launch_spec,la_end_,"preferences");}
+    }
+    if mode_==65 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==66 {la_end_=put(launch_spec,la_end_,"preferences");}
+    if mode_==68 {la_end_=put(launch_spec,la_end_,"checkout");}
+    if mode_==73 {la_end_=put(launch_spec,la_end_,"import-t3");}
+    if mode_==72 {la_end_=put(launch_spec,la_end_,"codex-import");}
+    if mode_==74 {la_end_=put(launch_spec,la_end_,"refresh-usage");}
+    if mode_==75 {la_end_=put(launch_spec,la_end_,"credit");}
+    if mode_==76 {la_end_=put(launch_spec,la_end_,"air-ready");}
+    if mode_==77 {la_end_=put(launch_spec,la_end_,"watchers");}
+    if mode_==19 { la_end_=put(launch_spec,la_end_,"preferences"); }
+    if mode_==18 { la_end_=put(launch_spec,la_end_,"preferences"); }
+    if mode_==11 { la_end_=put(launch_spec,la_end_,"../terminal-x86_64/viewer"); }
+    if mode_==5 { la_end_=put(launch_spec,la_end_,"attachments"); }
+    if mode_==6 { la_end_=put(launch_spec,la_end_,"activity"); }
+    if mode_==7 { la_end_=put(launch_spec,la_end_,"t3-work"); }
+    if mode_==8 { la_end_=put(launch_spec,la_end_,"t3-schedules"); }
+    if mode_==9 || mode_==10 { la_end_=put(launch_spec,la_end_,"t3-state"); }
+    if mode_==4 { la_end_=put(launch_spec,la_end_,"status"); }
+    if mode_>0 && mode_<4 { la_end_=put(launch_spec,la_end_,"messages"); }
+    if mode_==0 || mode_==39 { la_end_=put(launch_spec,la_end_,"p3-metal"); }
+    launch_spec[la_end_]=0;
+    let la_n_=preview_args(la_end_+1);
+    if la_n_== -4 {return error_(put(lit_,0,"Error: Use an existing thread number or thread link from this workspace"));}
+    if la_n_== -3 {return error_(put(lit_,0,"Error: Choose an enabled provider"));}
+    if la_n_== -2 {return error_(put(lit_,0,"Error: Could not read workspace send preference. Check the workspace and retry."));}
+    if la_n_<0 { return error_(put(lit_,0,"Error: Thread links require an existing workspace")); }
+    if la_n_==0 && (mode_==62 || mode_==63 || mode_==64) && adapter_mode()==1 {return error_(put(lit_,0,"Error: Expected a valid thread, text and P3_STDIN_ADAPTER=NAME=/absolute/wrapper"));}
+    if la_n_==0 && preview_project()!=0 { return error_(put(lit_,0,"Error: Invalid local workspace options")); }
+    if la_n_==0 { return error_(put(lit_,0,"Error: Invalid or oversized draft")); }
+    if ((mode_==62 || mode_==63 || mode_==64) && adapter_mode()==1) || (mode_==67 && delegating()==1) {
+      if provider_available(la_prefix_+p_)==0 {
+        return 1+error_(put(lit_,0,"Error: Missing or invalid adjacent provider worker"));
+      }
+    }
+    var streams_=41;
+    if mode_==19 && draft_request()==2 { streams_=42; }
+    if mode_==18 { streams_=42; }
+    if mode_==67 || mode_==64 || mode_==62 || mode_==63 || mode_==43 || (mode_==46 && argc()>5) {streams_=40;if revision_stdin==1 {streams_=42;}}
+    if mode_==11 { streams_=42; }
+    if mode_==78 {streams_=42;}
+    if mode_==76 {streams_=42;}
+    try let la_pid_=spawn(launch_spec,la_n_,streams_,launch_child) else {
+      if mode_==20 || mode_==21 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==23 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==29 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==30 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_>=31 && mode_<=33 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_>=34 && mode_<=38 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==40 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==41 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==42 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_>=43 && mode_<=46 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==47 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==48 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==50 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==53 || mode_==54 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==55 {return error_(put(lit_,0,"Error: Cannot start the adjacent models worker"));}
+      if mode_==56 {return error_(put(lit_,0,"Error: Cannot start the adjacent export-file worker"));}
+      if mode_==57 {return error_(put(lit_,0,"Error: Cannot start the adjacent changes worker"));}
+      if mode_==58 || mode_==59 {return error_(put(lit_,0,"Error: Cannot start the adjacent decide worker"));}
+      if mode_==60 || mode_==61 || mode_==78 {return error_(put(lit_,0,"Error: Cannot start the adjacent inspect worker"));}
+      if mode_==67 && delegating()==1 {return error_(put(lit_,0,"Error: Cannot start the adjacent delegate-stdin worker"));}
+      if (mode_==62 || mode_==63 || mode_==64) && adapter_mode()==1 {return error_(put(lit_,0,"Error: Cannot start the adjacent send-stdin worker"));}
+      if mode_==67 || mode_==64 || mode_==62 || mode_==63 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==65 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==66 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
+      if mode_==68 {return error_(put(lit_,0,"Error: Cannot start the adjacent checkout worker"));}
+      if mode_==73 {return error_(put(lit_,0,"Error: Cannot start the adjacent import-t3 worker"));}
+      if mode_==72 {return error_(put(lit_,0,"Error: Cannot start the adjacent codex-import worker"));}
+      if mode_==74 {return error_(put(lit_,0,"Error: Cannot start the adjacent refresh-usage worker"));}
+      if mode_==75 {return error_(put(lit_,0,"Error: Cannot start the adjacent credit worker"));}
+      if mode_==76 {return error_(put(lit_,0,"Error: Cannot start the adjacent air-ready worker"));}
+      if mode_==77 {return error_(put(lit_,0,"Error: Cannot start the adjacent watchers worker"));}
+      if mode_==19 { return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker")); }
+      if mode_==18 { return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker")); }
+      if mode_==11 { return error_(put(lit_,0,"Error: Cannot start the adjacent terminal viewer")); }
+      return error_(put(lit_,0,"Error: Cannot start the adjacent P3 desktop preview"));
+    }
+    var failed_=0;
+    if (mode_==67 || mode_==64 || mode_==62 || mode_==63 || mode_==43 || (mode_==46 && argc()>5)) && revision_stdin==0 {failed_=revision_write(launch_child[1]);}
+    try let la_status_=reap(la_pid_,1) else { return 126; }
+    if mode_==89 && la_status_==2 {return 1;}
+    if failed_!=0 && la_status_==0 {return 126;}
+    if la_status_>=256 { return 128+la_status_-256; }
+    return la_status_;
+  }
+  proc preview_help() {
+    var n_=0;
+    n_=put(launch_arg,n_,"BooCode offline preview");
+    launch_arg[n_]=10; n_+=1;
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Start with unused absolute paths outside your project.");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE open THREAD");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --workspace STORE --recovery DRAFTS open THREAD");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --new-workspace STORE --recovery DRAFTS [--local-echo]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --workspace STORE --recovery DRAFTS [--open THREAD] [--local-echo]");
+    launch_arg[n_]=10; n_+=1;
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Open a closed demo workspace in the terminal. Press Ctrl+Q to quit.");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE tui --edit DRAFTS [--codex THREAD NAME=/absolute/program VERSION /absolute/home]... THREAD ...");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE tui [THREAD ...]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE tui --edit DRAFTS [--local-echo] [THREAD ...]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Use up to four numeric thread IDs. Offline replies use the Claude demo profile.");
+    launch_arg[n_]=10; n_+=1;
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Inspect a closed native demo workspace.");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE shell-usage THREAD");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE permission THREAD");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE inspect THREAD");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE folder THREAD [PATH|--all]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE github PROJECT pulls|issues [STATE] [PAGE] [--sort ORDER] [--search TEXT] [--folder PATH]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE github PROJECT pr|issue|files|reviews|inline|commits|comments|checks NUMBER [PAGE] [--folder PATH]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE github PROJECT views | view ID [PAGE] | save NAME LIST | update ID REV NAME LIST | remove ID REV");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE github PROJECT worktree OWNER/REPO NUMBER HEAD_SHA [--folder PATH]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE github links THREAD");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE github updates THREAD");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE alerts list PROJECT");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE status");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE find [TEXT]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE prompts [TEXT]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE messages THREAD [BEFORE]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE activity THREAD [BEFORE]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE revisions MESSAGE");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE attachments MESSAGE");
+    launch_arg[n_]=10; n_+=1;
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Change local subscriptions and event routing. No polling runs.");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE alerts enable PROJECT OWNER/REPO");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE alerts disable PROJECT OWNER/REPO");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE alerts link THREAD OWNER/REPO TARGET");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Use pr:NUMBER or a full 40-character commit ID for TARGET.");
+    launch_arg[n_]=10; n_+=1;
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Read imported metadata only. No schedules run.");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE t3-work THREAD [BEFORE]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE t3-schedules [PROJECT]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE t3-state thread THREAD");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE t3-state project PROJECT");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE t3-unsupported");
+    launch_arg[n_]=10; n_+=1;
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Manage a demo project. Each line follows boocode --store STORE.");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  changes PROJECT [PATH]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  export-file ID NEW_PATH");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  project TITLE FOLDER");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  root PROJECT FOLDER");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  reconnect PROJECT FOLDER");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  new PROJECT PROVIDER");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  handoff THREAD PROVIDER [MODEL [EFFORT]]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  children PARENT [BEFORE]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  collect PARENT CHILD");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  send THREAD TEXT... (set P3_STDIN_ADAPTER=NAME=/absolute/wrapper for a matching custom profile)");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  send THREAD --local-echo TEXT...");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  send-file THREAD FILE TEXT... (matching P3_STDIN_ADAPTER, regular file up to 50 MiB, images up to 10 MiB)");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  send-file THREAD FILE --local-echo TEXT...");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  approve THREAD TICKET");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  deny THREAD TICKET");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  branch MESSAGE [TEXT]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  branches THREAD [AFTER]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  edit MESSAGE TEXT");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  undo MESSAGE");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  redo MESSAGE");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  drafts PROJECT [list [BEFORE]|save|edit ID|remove ID|undo ID|forget ID]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  recovery list THREAD [BEFORE]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  inbox list [--all] | inbox show ID | inbox draft ID | inbox dismiss ID COUNT");
+    launch_arg[n_]=10; n_+=1;
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Configure local profiles. Each line follows boocode --store STORE.");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  agents");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  provider NAME PROGRAM [ARG...]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  account NAME BASE DIRECTORY [ID]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  enable NAME | disable NAME");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  harness [codex|claude default|lean]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  model THREAD [ID [EFFORT]]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  settings [THEME [PROVIDER]]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  preferences [apply]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  usage | panel | usage-accounts NAME");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  models [QUERY...]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Cached reports only. Registration saves metadata without running programs.");
+    launch_arg[n_]=10; n_+=1;
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE upstream list [BEFORE]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE resend MESSAGE [TEXT] (matching P3_STDIN_ADAPTER)");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE resend MESSAGE [TEXT] --local-echo");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE stop THREAD TURN");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE openair-stop THREAD TURN allow|deny");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE delegate PARENT NAME [--task-only] [--] TEXT (matching P3_STDIN_ADAPTER)");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE delegate PARENT Claude --local-echo TEXT");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE brain teach THREAD status --consent");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE worktree PROJECT BRANCH [PATH] (private store and registered Git folder)");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE refresh-usage NAME (set P3_CODEX_BIN to a trusted absolute path)");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE refresh-watchers");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE reset-credit NAME [--confirm REVIEW]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE openair-ready THREAD [SECONDS]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE import-t3 SNAPSHOT_DB [--archive]");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE import-codex SOURCE_HOME");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"  boocode --store STORE openair-plugin (offline JSON on stdin)");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"External handoffs require separate programs: remote ARGS, tool ARGS and t3 ARGS.");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Use a full or relative path to boocode. Keep its adjacent files together.");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Local echo saves simulated replies. It does not connect to providers.");
+    launch_arg[n_]=10; n_+=1;
+    n_=put(launch_arg,n_,"Use only demo stores. Rust SQLite workspaces are unsupported.");
+    launch_arg[n_]=10; n_+=1;
+    write(1,launch_arg,0,n_); return 0;
+  }
+  proc demo_path(n_) {
+    if n_<2 || n_>4080 || demo_home[0]!=47 || utf8(demo_home,0,n_)!=n_ {return 0;}
+    var i_=1;
+    var start_=1;
+    while i_<=n_ {
+      if i_==n_ || demo_home[i_]==47 {
+        if i_==start_ {return 0;}
+        if demo_home[start_]==46 && (i_==start_+1 || (i_==start_+2 && demo_home[start_+1]==46)) {return 0;}
+        start_=i_+1;
+      }
+      i_+=1;
+    }
+    return 1;
+  }
+  proc demo_store(n_) {
+    let size_=put(demo_home,n_,"/store");
+    try let fd_=open(demo_home,size_) else {
+      if errno()==2 {return 0;}
+      return -1;
+    }
+    config_close(fd_);return 1;
+  }
+  proc demo_next(p_) {launch_spec[p_]=0;return p_+1;}
+  proc crash_end(at_) {crash_spec[at_]=0;return at_+1;}
+
+  proc crash_read() {
+    var n_=0;
+    while n_<65536 {
+      try let count_=read(launch_child[2],dg_text,n_,65536-n_) else {return -1;}
+      if count_==0 {return n_;}
+      n_+=count_;
+    }
+    return -1;
+  }
+
+  proc crash_pid(n_,at_) {
+    var i_=0;
+    if n_>0 && launch_arg[0]==43 {i_+=1;}
+    while i_<n_ && launch_arg[i_]==48 {i_+=1;}
+    if i_==n_ || n_-i_>10 {return 0;}
+    let first_=i_;
+    while i_<n_ {
+      if digit(launch_arg[i_])==0 {return 0;}
+      i_+=1;
+    }
+    try let value_=parse64(launch_arg,first_,n_-first_) else {return 0;}
+    if value_<1 || value_>4294967295 {return 0;}
+    return crash_end(putnum(crash_spec,at_,value_));
+  }
+
+  proc crash_prompt(crash_exe_,crash_home_) {
+    if argc()<3 {return -1;}
+    var dir_=crash_exe_;
+    while dir_>0 && launch_spec[dir_-1]!=47 {dir_-=1;}
+    copybytes(crash_spec,0,launch_spec,0,dir_);
+    var p_=crash_end(put(crash_spec,dir_,"diagnose"));
+    copybytes(crash_spec,p_,launch_spec,0,dir_);
+    p_=crash_end(put(crash_spec,p_+dir_,"store"));
+    copybytes(crash_spec,p_,demo_home,0,crash_home_);
+    p_=crash_end(put(crash_spec,p_+crash_home_,"/store"));
+    p_=crash_end(put(crash_spec,p_,"facts"));
+    try let size_=arg(2,launch_arg) else {return -1;}
+    p_=crash_pid(size_,p_);
+    if p_==0 {return -1;}
+    var i_=3;
+    while i_<argc() && i_<6 {
+      try let n_=arg(i_,launch_arg) else {return -1;}
+      if utf8(launch_arg,0,n_)!=n_ {return -1;}
+      # Empty arguments terminate a spawn vector. Both forms mean unknown.
+      if n_==0 {p_=crash_end(put(crash_spec,p_,"-"));}
+      else {
+        copybytes(crash_spec,p_,launch_arg,0,n_);
+        p_=crash_end(p_+n_);
+      }
+      i_+=1;
+    }
+    try let crash_child_=spawn(crash_spec,p_,32,launch_child) else {return -1;}
+    config_close(launch_child[1]);
+    let crash_size_=crash_read();
+    config_close(launch_child[2]);
+    try let crash_code_=reap(crash_child_,1) else {return -1;}
+    if crash_code_!=0 || crash_size_<=0 {return -1;}
+    if utf8(dg_text,0,crash_size_)!=crash_size_ || findbyte(dg_text,0,crash_size_,0)!=crash_size_ {return -1;}
+    return crash_size_;
+  }
+
+  proc demo_start() {
+    try let n_=getenv(lit_,put(lit_,0,"BOOCODE_METAL_DEMO"),demo_home) else {
+      if errno()==2 {return -1;}
+      return 64;
+    }
+    if demo_path(n_)==0 {return error_(put(lit_,0,"Error: Use an absolute demo directory"));}
+    var route_=0;
+    var width_=0;
+    if argc()>1 && is(name_,arg(1,name_),"diagnose") {route_=52;}
+    if argc()>1 && route_!=52 {
+      if is(name_,arg(1,name_),"agents") {
+        if argc()>3 {return 64;}
+        route_=1;
+        if argc()==3 {route_=2;}
+      } else {
+        if argc()>3 {return -1;}
+        if argc()==3 {
+          try let count_=arg(2,dg_text) else {return 64;}
+          if draft_link(count_)==0 {return -1;}
+          if count_>4095 {return 64;}
+          route_=3;
+        }
+      }
+      if argc()==3 {
+        try let size_=arg(2,dg_text) else {return 64;}
+        if size_==0 || size_>4095 {return 64;}
+        width_=size_;
+      }
+    }
+    let present_=demo_store(n_);
+    if present_<0 || (route_!=0 && present_==0) {return error_(put(lit_,0,"Error: Open the demo workspace first"));}
+    try let exe_=arg(0,launch_arg) else {return 126;}
+    if exe_<2 || exe_>4050 || launch_arg[0]!=47 {return error_(put(lit_,0,"Error: Use the absolute launcher path"));}
+    copybytes(launch_spec,0,launch_arg,0,exe_);
+    var p_=demo_next(exe_);
+    if present_==1 {p_=put(launch_spec,p_,"--workspace");}
+    else {p_=put(launch_spec,p_,"--new-workspace");}
+    p_=demo_next(p_);
+    copybytes(launch_spec,p_,demo_home,0,n_);
+    p_=demo_next(put(launch_spec,p_+n_,"/store"));
+    p_=demo_next(put(launch_spec,p_,"--recovery"));
+    copybytes(launch_spec,p_,demo_home,0,n_);
+    p_=demo_next(put(launch_spec,p_+n_,"/drafts"));
+    if route_==52 {
+      width_=crash_prompt(exe_,n_);
+      if width_<=0 {return error_(put(lit_,0,"Error: Cannot prepare crash draft. Give a positive PID"));}
+      p_=demo_next(put(launch_spec,p_,"--crash-draft"));
+      p_=demo_next(put(launch_spec,p_,"local"));
+    }
+    if route_==1 {p_=demo_next(put(launch_spec,p_,"--provider-panel"));p_=demo_next(put(launch_spec,p_,"local"));}
+    if route_==2 {p_=demo_next(put(launch_spec,p_,"agents"));}
+    if route_==3 {p_=demo_next(put(launch_spec,p_,"open"));}
+    if route_!=52 && width_>0 {copybytes(launch_spec,p_,dg_text,0,width_);p_=demo_next(p_+width_);}
+    p_=demo_next(put(launch_spec,p_,"--local-echo"));
+    p_=demo_next(p_);
+    p_=demo_next(put(launch_spec,p_,"BOOCODE_METAL_DEMO"));
+    if route_==52 {
+      p_=put(launch_spec,p_,"OMARCHYCODE_DRAFT=");
+      copybytes(launch_spec,p_,dg_text,0,width_);
+      p_=demo_next(p_+width_);
+    }
+    try let pid_=spawn(launch_spec,p_,41,launch_child) else {return 126;}
+    try let status_=reap(pid_,1) else {return 126;}
+    if status_>=256 {return 128+status_-256;}
+    return status_;
+  }
+
+  proc forward_cli(remote_) {
+    var end_=0;
+    if remote_==1 {
+      let ref_=put(lit_,0,"/proc/self/exe");
+      try let n_=target(lit_,ref_,launch_spec) else {return 1;}
+      end_=n_;
+      while end_>0 && launch_spec[end_-1]!=47 {end_-=1;}
+      if end_==0 || end_>4060 || launch_spec[0]!=47 {return 1;}
+      end_=put(launch_spec,end_,"omarchycode-remote");
+    } else {
+      end_=put(launch_spec,0,"t3");
+    }
+    launch_spec[end_]=0;
+    end_+=1;
+    var i_=2;
+    while i_<argc() {
+      try let width_=arg(i_,launch_arg) else {return 1;}
+      if width_==0 || width_>139999-end_ {return 1;}
+      copybytes(launch_spec,end_,launch_arg,0,width_);
+      end_+=width_;
+      launch_spec[end_]=0;
+      end_+=1;
+      i_+=1;
+    }
+    try let pid_=spawn(launch_spec,end_,42,launch_child) else {
+      return error_(put(lit_,0,"Error: Cannot start external application"));
+    }
+    try let rc_=reap(pid_,1) else {return 1;}
+    if rc_>=256 {return 128+rc_-256;}
+    return rc_;
+  }
+
+  proc tool_file(n_) {
+    try meta(launch_spec,n_,1,tool_meta) else {return 0;}
+    if bit(tool_meta[0],61440)==32768 {return 1;}
+    return 0;
+  }
+
+  proc workspace_selected(){
+    let size_=put(lit_,0,"P3_WORKSPACE_FIXTURE");
+    try let n_=getenv(lit_,size_,launch_arg) else {return 0;}
+    if n_==1 && launch_arg[0]>=48 && launch_arg[0]<=55 {return 1;}return 0;
+  }
+  proc portable_selected(){
+    try let size_=getenv(lit_,put(lit_,0,"P3_WORKSPACE_ADAPTER"),launch_arg) else {return 0;}
+    if size_==0 {return 0;}return 1;
+  }
+  proc workspace_launch(){
+    let offline_=workspace_selected();
+    let ref_=put(lit_,0,"/proc/self/exe");
+    try let n_=target(lit_,ref_,launch_spec) else {return 1;}
+    var dir_=n_;
+    while dir_>0 && launch_spec[dir_-1]!=47 {dir_-=1;}
+    if dir_==0 || dir_>4095 || launch_spec[0]!=47 {return 1;}
+    var pos_=put(launch_spec,dir_,"workspace");
+    if offline_==0 {pos_=put(launch_spec,dir_,"workspace-local");}launch_spec[pos_]=0;pos_+=1;
+    launch_spec[pos_]=64;pos_+=1;
+    try let exe_n_=target(lit_,ref_,launch_arg) else {return 1;}
+    if exe_n_>4095 {return 1;}
+    copybytes(launch_spec,pos_,launch_arg,0,exe_n_);pos_+=exe_n_;launch_spec[pos_]=0;pos_+=1;
+    var idx_=3;
+    while idx_<argc(){
+      try let width_=arg(idx_,launch_arg) else {return 1;}
+      if width_>4096 || pos_+width_+2>135216 {return 1;}
+      launch_spec[pos_]=64;pos_+=1;
+      copybytes(launch_spec,pos_,launch_arg,0,width_);
+      pos_+=width_;launch_spec[pos_]=0;pos_+=1;idx_+=1;
+    }
+    try let child_=spawn(launch_spec,pos_,42,launch_child) else {return 1;}
+    try let status_=reap(child_,1) else {return 1;}
+    if status_>=256 {return 1;}return status_;
+  }
+
+  proc run_tool() {
+    if argc()>2 && is(launch_arg,arg(2,launch_arg),"workspace") {
+      if workspace_selected()==1 || portable_selected()==1 {return workspace_launch();}
+      return catalog_();
+    }
+    let ref_=put(lit_,0,"/proc/self/exe");
+    try let n_=target(lit_,ref_,launch_spec) else {return 1;}
+    var dir_=n_;
+    while dir_>0 && launch_spec[dir_-1]!=47 {dir_-=1;}
+    if dir_==0 || dir_>4095 || launch_spec[0]!=47 {return 1;}
+    var end_=put(launch_spec,dir_,"../share/omarchycode/integrations/run");
+    if tool_file(end_)==0 {
+      end_=put(launch_spec,dir_,"../../integrations/run");
+      if tool_file(end_)==0 {
+        return error_(put(lit_,0,"Error: Install the integrations bundle with bin/install"));
+      }
+    }
+    launch_spec[end_]=0;
+    end_+=1;
+    var tool_index_=2;
+    while tool_index_<argc() {
+      try let width_=arg(tool_index_,launch_arg) else {return 1;}
+      if width_==0 || width_>135215-end_ {return 1;}
+      copybytes(launch_spec,end_,launch_arg,0,width_);
+      end_+=width_;
+      launch_spec[end_]=0;
+      end_+=1;
+      tool_index_+=1;
+    }
+    try let pid_=spawn(launch_spec,end_,42,launch_child) else {
+      return error_(put(lit_,0,"Error: Cannot start integration"));
+    }
+    try let rc_=reap(pid_,1) else {return 1;}
+    if rc_>=256 {return 1;}
+    return rc_;
+  }
+
+  proc main() {
+    if argc()>1 && is(name_,arg(1,name_),"tool") {return run_tool();}
+    if argc()>1 && is(name_,arg(1,name_),"remote") {return forward_cli(1);}
+    if argc()>1 && is(name_,arg(1,name_),"t3") {return forward_cli(0);}
+    if argc()==2 && is(name_,arg(1,name_),"--preview-help") { return preview_help(); }
+    if argc()>1 && is(name_,arg(1,name_),"diagnose") {
+      let crash_result_=demo_start();
+      if crash_result_<0 {return error_(put(lit_,0,"Error: Set BOOCODE_METAL_DEMO to an existing workspace"));}
+      return crash_result_;
+    }
+    if argc()==1 || is(name_,arg(1,name_),"open") || is(name_,arg(1,name_),"agents") {
+      let default_=demo_start();
+      if default_>=0 {return default_;}
+    }
+    if preview_transcript()==77 {return preview_open();}
+    if argc()==1 || preview_project()!=0 { return preview_open(); }
+    if is(name_,arg(1,name_),"open") {
+      return preview_open();
+    }
+    return preview_cli();
+  }
+}
