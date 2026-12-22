@@ -218,6 +218,7 @@
     notice=100;
     if form_exchange(1)==0 { fail("debug: form_exchange failed"); }
     open_thread(1);
+    picking=0;
     snapshot(0);
     return 1;
   }
