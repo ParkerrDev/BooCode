@@ -3359,6 +3359,8 @@ return i_; } } } } return i_; }
     if mode_==11 { streams_=42; }
     if mode_==78 {streams_=42;}
     if mode_==76 {streams_=42;}
+    if mode_==11 { write(2,lit_,0,put(lit_,0,"TUI_SPAWN")); }
+    if mode_==11 { write(2,launch_spec,0,la_n_); }
     try let la_pid_=spawn(launch_spec,la_n_,streams_,launch_child) else {
       if mode_==20 || mode_==21 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
       if mode_==23 {return error_(put(lit_,0,"Error: Cannot start the adjacent preferences worker"));}
