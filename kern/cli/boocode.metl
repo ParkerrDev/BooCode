@@ -2266,6 +2266,19 @@ return i_; } } } } return i_; }
     if argc()>30 { return 0; }
     var at_=pos_;
     var first_=4;
+    if argc()==3 && bare_store_[0]!=0 {
+      var i_=0;
+      while i_<4096 && bare_store_[i_]!=0 { i_+=1; }
+      copybytes(launch_spec,at_,bare_store_,0,i_);
+      at_+=i_;
+      launch_spec[at_]=0;
+      at_+=1;
+      let tid_len_=arg(2,launch_arg);
+      copybytes(launch_spec,at_,launch_arg,0,tid_len_);
+      at_+=tid_len_;
+      launch_spec[at_]=0;
+      return at_;
+    }
     if argc()>4 {
       try let flag_=arg(4,launch_arg) else { return 0; }
       if is(launch_arg,flag_,"--edit") {
@@ -3866,7 +3879,7 @@ return i_; } } } } return i_; }
     if is(name_,arg(1,name_),"open") {
       return preview_open();
     }
-    if argc()==3 && is(name_,arg(1,name_),"tui") { let home_len_=home_(bare_store_,4096); if home_len_>0 { bare_store_[home_len_]=0; } }
+    if argc()==3 && is(name_,arg(1,name_),"tui") { let home_len_=home_(); if home_len_>0 && home_len_<4096 { bare_store_[home_len_]=0; copybytes(bare_store_,0,path_,0,home_len_); } }
     # Bare commands: tui, provider, status, etc. dispatch to preview_open.
     if argc()>1 && preview_transcript()!=0 { return preview_open(); }
     return preview_cli();
