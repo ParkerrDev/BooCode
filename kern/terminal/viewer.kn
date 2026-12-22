@@ -469,8 +469,8 @@ task {
       copybytes(workspace,0,header,0,32);
       return 1;
     }
-    if receive(5,now+15000000000)==0 { return 0; }
-    if header[4]!=10 || !is(header,4,"view") { return 0; }
+    if receive(5,now+15000000000)==0 { dbg_mark[0]=71; write(2,dbg_mark,0,1); return 0; }
+    if header[4]!=10 || !is(header,4,"view") { dbg_mark[0]=72; write(2,dbg_mark,0,1); return 0; }
     return 1;
   }
 
@@ -493,6 +493,7 @@ task {
   include "relay.kn"
 
   proc interact(creating) {
+    dbg_mark[0]=73; write(2,dbg_mark,0,1);
     if active==0 {
       try ttyset(raw_mode) else { return 0; }
       active=1;
@@ -568,7 +569,7 @@ task {
     dbg_mark[0]=82; write(2,dbg_mark,0,1);
     write(2,spec,0,n); dbg_mark[0]=10; write(2,dbg_mark,0,1);
     dbg_mark[0]=90; write(2,dbg_mark,0,1);
-    try let pid=spawn(spec,n,0,child) else { dbg_mark[0]=83; write(2,dbg_mark,0,1); return 0; }
+    try let pid=spawn(spec,n,32,child) else { dbg_mark[0]=83; write(2,dbg_mark,0,1); return 0; }
     dbg_mark[0]=84+pid; write(2,dbg_mark,0,1);
     listeners[1]=child[2];
     var ok=0;

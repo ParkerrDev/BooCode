@@ -14,6 +14,7 @@ task {
   var dir_n;
   buf query[1024];
   buf head[16];
+  buf dbg[4];
   var view_fd;
   # A managed launch reports format errors before the adapter enters
   # terminal mode. Existing direct readers still use the frame protocol.
@@ -564,10 +565,12 @@ task {
       session_args();
       auto_create();
     }
+    dbg[0]=65; write(2,dbg,0,1);
     if tty_output>0 {
       # Wait for raw mode only after releasing the workspace lock.
       if read(0,packet,0,1)!=1 || packet[0]!=1 { finish_slot(); fail("terminal: startup cancelled"); }
     }
+    dbg[0]=66; write(2,dbg,0,1);
     var first_frame=1;
     while true {
       let events=next_event();
