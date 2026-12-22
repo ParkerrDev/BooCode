@@ -209,7 +209,7 @@
   }
 
   proc auto_create() {
-    form_open(1);
+    notice=600;
     notice=200;
     notice=101;
     copybytes(form_fields,136,path,0,dir_n);
