@@ -68,28 +68,28 @@
 
   proc form_preview() {
     dbg_mark[0]=80+form_paths;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     var at=136;
     var count=0;
     while at<136+form_paths {
       
       let end=findbyte(form_fields,at,136+form_paths-at,10);
       dbg_mark[0]=69+end;
-      write(tty_output,dbg_mark,0,1);
+      write(2,dbg_mark,0,1);
       
       dbg_mark[0]=form_fields[at];
-      write(tty_output,dbg_mark,0,1);
-      if form_fields[at]!=47 || end-at>4095 || count==32 { form_problem=2; dbg_mark[0]=81; write(tty_output,dbg_mark,0,1); return 0; }
+      write(2,dbg_mark,0,1);
+      if form_fields[at]!=47 || end-at>4095 || count==32 { form_problem=2; dbg_mark[0]=81; write(2,dbg_mark,0,1); return 0; }
       count=count+1;
       at=end+1;
     }
     
     dbg_mark[0]=67+count;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     if count==0 { form_problem=2;  return 0; }
     var ex=form_exchange(0);
     dbg_mark[0]=89+ex;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     if ex==0 { form_size=0; form_problem=3; 
       form_size=0; form_problem=3; 
       return 0;
@@ -224,10 +224,10 @@
 
   proc auto_create() {
     dbg_mark[0]=65;
-    write(tty_output,dbg_mark,0,1);
-    if form_open(1)==0 { dbg_mark[0]=70; write(tty_output,dbg_mark,0,1); return 0; }
+    write(2,dbg_mark,0,1);
+    if form_open(1)==0 { dbg_mark[0]=70; write(2,dbg_mark,0,1); return 0; }
     dbg_mark[0]=79;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     
     copybytes(form_fields,136,path,0,dir_n);
     
@@ -236,11 +236,11 @@
     
     let pv=form_preview();
     dbg_mark[0]=80+pv;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     if pv==0 { return 0; }
     let ex=form_exchange(1);
     dbg_mark[0]=69+ex;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     if ex==0 { return 0; }
     open_thread(1);
     picking=0;

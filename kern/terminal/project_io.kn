@@ -2,15 +2,15 @@
   # folders and the normalized transaction travel through private pipes.
   proc form_command(confirm) {
     notice=401;
-    try let sz=arg(0,rw_path) else { dbg_mark[0]=200; write(tty_output,dbg_mark,0,1); return 0; }
+    try let sz=arg(0,rw_path) else { dbg_mark[0]=200; write(2,dbg_mark,0,1); return 0; }
     dbg_mark[0]=rw_path[0];
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     if sz<50 { dbg_mark[0]=201+sz; } else { dbg_mark[0]=250; }
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     let stop=rw_path_arg(0,0);
     notice=402;
     if stop<50 { dbg_mark[0]=202+stop; } else { dbg_mark[0]=251; }
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
 
     if stop<1 { return 0; }
     var n=stop;
@@ -19,14 +19,14 @@
     if n<1 || n+8>4095 { return 0; }
     n=rw_path_arg(rw_next(put(rw_spec,n,"projects")),1);
     dbg_mark[0]=82+n;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
 
     if n<0 { return 0; }
     dbg_mark[0]=83;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     if form_init==1 {
       dbg_mark[0]=84+confirm;
-      write(tty_output,dbg_mark,0,1);
+      write(2,dbg_mark,0,1);
      
       if confirm==0 {
         var p=put(rw_spec,n,"plan-init");
@@ -35,19 +35,19 @@
       }
       var result=put(rw_spec,n,"save-init");
       dbg_mark[0]=87+result;
-      write(tty_output,dbg_mark,0,1);
+      write(2,dbg_mark,0,1);
       var next_result=rw_next(result);
       dbg_mark[0]=88+next_result;
-      write(tty_output,dbg_mark,0,1);
+      write(2,dbg_mark,0,1);
       dbg_mark[0]=91;
-      write(tty_output,dbg_mark,0,1);
+      write(2,dbg_mark,0,1);
       return next_result;
     }
     if confirm==0 { n=rw_next(put(rw_spec,n,"plan-open")); }
     else { n=rw_next(put(rw_spec,n,"save-open")); }
     var i=0;
     dbg_mark[0]=90+pane_count;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     while i<pane_count {
       n=rw_next(putnum(rw_spec,n,ids[i]));
       i=i+1;
@@ -69,12 +69,12 @@
 
   proc form_transfer(confirm) {
     dbg_mark[0]=71;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     store32(form_fields,0,form_name);
     store32(form_fields,4,form_paths);
     dbg_mark[0]=72;
-    write(tty_output,dbg_mark,0,1);
-    if form_send(0,8+form_name)==0 || form_send(136,form_paths)==0 { dbg_mark[0]=73; write(tty_output,dbg_mark,0,1); return 0; }
+    write(2,dbg_mark,0,1);
+    if form_send(0,8+form_name)==0 || form_send(136,form_paths)==0 { dbg_mark[0]=73; write(2,dbg_mark,0,1); return 0; }
 
     var count=0;
     var plan_end=4;
@@ -82,12 +82,12 @@
     while count<plan_end {
       let n=rw_read(count,plan_end);
       dbg_mark[0]=74+n;
-      write(tty_output,dbg_mark,0,1);
-      if n<=0 { if n==0 { dbg_mark[0]=75; write(tty_output,dbg_mark,0,1); } else { dbg_mark[0]=76; write(tty_output,dbg_mark,0,1); } return 0; }
+      write(2,dbg_mark,0,1);
+      if n<=0 { if n==0 { dbg_mark[0]=75; write(2,dbg_mark,0,1); } else { dbg_mark[0]=76; write(2,dbg_mark,0,1); } return 0; }
       count=count+n;
       if count==4 {
         plan_end=load32(rw_result,0);
-        if plan_end<56 || plan_end>len(form_plan) { dbg_mark[0]=77; write(tty_output,dbg_mark,0,1); return 0; }
+        if plan_end<56 || plan_end>len(form_plan) { dbg_mark[0]=77; write(2,dbg_mark,0,1); return 0; }
       }
     }
 
@@ -96,21 +96,21 @@
     let id=bitcast_i64(load64(rw_result,4));
     let thread=bitcast_i64(load64(rw_result,12));
     if shown_n<1 || shown_n>140000 || start+shown_n>=count || id<1 || thread<1 ||
-       utf8(rw_result,start,shown_n)!=start+shown_n { dbg_mark[0]=78; write(tty_output,dbg_mark,0,1); return 0; }
+       utf8(rw_result,start,shown_n)!=start+shown_n { dbg_mark[0]=78; write(2,dbg_mark,0,1); return 0; }
     if form_init==1 {
-      if id!=1 || thread!=1 { dbg_mark[0]=79; write(tty_output,dbg_mark,0,1); return 0; }
+      if id!=1 || thread!=1 { dbg_mark[0]=79; write(2,dbg_mark,0,1); return 0; }
     } else {
-      if cmpbytes(workspace,0,rw_result,48,32)!=0 || lookup(thread_table,thread)>=0 { dbg_mark[0]=80; write(tty_output,dbg_mark,0,1); return 0; }
+      if cmpbytes(workspace,0,rw_result,48,32)!=0 || lookup(thread_table,thread)>=0 { dbg_mark[0]=80; write(2,dbg_mark,0,1); return 0; }
     }
     if confirm==0 {
-      if rw_read(0,1)!=0 { dbg_mark[0]=81; write(tty_output,dbg_mark,0,1); return 0; }
+      if rw_read(0,1)!=0 { dbg_mark[0]=81; write(2,dbg_mark,0,1); return 0; }
       copybytes(form_plan,0,rw_result,0,count);
       form_size=count;
 
       return 1;
     }
     if count!=form_size || cmpbytes(form_plan,0,rw_result,0,count)!=0 ||
-       rw_ready(rw_fds[1],1)!=1 { dbg_mark[0]=82; write(tty_output,dbg_mark,0,1); return 0; }
+       rw_ready(rw_fds[1],1)!=1 { dbg_mark[0]=82; write(2,dbg_mark,0,1); return 0; }
     rw_ack=5;
     rw_result[0]=1;
     try write(rw_fds[1],rw_result,0,1) else { return 0; }
@@ -120,17 +120,17 @@
 
   proc form_exchange(confirm) {
     dbg_mark[0]=92;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
     let n=form_command(confirm);
     dbg_mark[0]=93+n;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
 
     if n==0 { return 0; }
     try let now_=monotonic() else { return 0; }
     rw_end=now_+15000000000;
-    try let pid=spawn(rw_spec,n,80,rw_fds) else { dbg_mark[0]=94; write(tty_output,dbg_mark,0,1); return 0; }
+    try let pid=spawn(rw_spec,n,80,rw_fds) else { dbg_mark[0]=94; write(2,dbg_mark,0,1); return 0; }
     dbg_mark[0]=95;
-    write(tty_output,dbg_mark,0,1);
+    write(2,dbg_mark,0,1);
 
     let ftx=form_transfer(confirm);
 
