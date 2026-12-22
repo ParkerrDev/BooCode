@@ -2384,6 +2384,68 @@ return i_; } } } } return i_; }
 
   proc preview_transcript() {
     if argc()>1 && is(launch_arg,arg(1,launch_arg),"refresh-watchers") {return 77;}
+    // bare command: verb is arg(1)
+    if argc()>=2 && preview_project()==0 {
+      try let verb_=arg(1,launch_arg) else { return 0; }
+      if is(launch_arg,verb_,"tui") { return 11; }
+      if is(launch_arg,verb_,"provider") { return 53; }
+      if is(launch_arg,verb_,"status") { return 4; }
+      if is(launch_arg,verb_,"messages") { return 1; }
+      if is(launch_arg,verb_,"attachments") { return 5; }
+      if is(launch_arg,verb_,"activity") { return 6; }
+      if is(launch_arg,verb_,"drafts") { return 19; }
+      if is(launch_arg,verb_,"new") { return 40; }
+      if is(launch_arg,verb_,"send") { return 62; }
+      if is(launch_arg,verb_,"edit") { return 43; }
+      if is(launch_arg,verb_,"undo") { return 44; }
+      if is(launch_arg,verb_,"redo") { return 45; }
+      if is(launch_arg,verb_,"branch") { return 46; }
+      if is(launch_arg,verb_,"export-file") { return 56; }
+      if is(launch_arg,verb_,"changes") { return 57; }
+      if is(launch_arg,verb_,"approve") { return 58; }
+      if is(launch_arg,verb_,"deny") { return 59; }
+      if is(launch_arg,verb_,"stop") { return 60; }
+      if is(launch_arg,verb_,"handoff") { return 47; }
+      if is(launch_arg,verb_,"reconnect") { return 50; }
+      if is(launch_arg,verb_,"account") { return 54; }
+      if is(launch_arg,verb_,"models") { return 55; }
+      if is(launch_arg,verb_,"settings") { return 32; }
+      if is(launch_arg,verb_,"model") { return 31; }
+      if is(launch_arg,verb_,"preferences") { return 18; }
+      if is(launch_arg,verb_,"panel") { return 36; }
+      if is(launch_arg,verb_,"usage") { return 34; }
+      if is(launch_arg,verb_,"harness") { return 33; }
+      if is(launch_arg,verb_,"enable") { return 37; }
+      if is(launch_arg,verb_,"disable") { return 38; }
+      if is(launch_arg,verb_,"alerts") { return 17; }
+      if is(launch_arg,verb_,"children") { return 20; }
+      if is(launch_arg,verb_,"collect") { return 21; }
+      if is(launch_arg,verb_,"branches") { return 23; }
+      if is(launch_arg,verb_,"inbox") { return 29; }
+      if is(launch_arg,verb_,"recovery") { return 30; }
+      if is(launch_arg,verb_,"agents") { return 39; }
+      if is(launch_arg,verb_,"project") { return 41; }
+      if is(launch_arg,verb_,"root") { return 42; }
+      if is(launch_arg,verb_,"openair-stop") { return 61; }
+      if is(launch_arg,verb_,"send-file") { return 63; }
+      if is(launch_arg,verb_,"upstream") { return 65; }
+      if is(launch_arg,verb_,"resend") { return 64; }
+      if is(launch_arg,verb_,"brain") { return 66; }
+      if is(launch_arg,verb_,"delegate") { return 67; }
+      if is(launch_arg,verb_,"worktree") { return 68; }
+      if is(launch_arg,verb_,"openair-plugin") { return 78; }
+      if is(launch_arg,verb_,"import-t3") { return 73; }
+      if is(launch_arg,verb_,"import-codex") { return 72; }
+      if is(launch_arg,verb_,"refresh-usage") { return 74; }
+      if is(launch_arg,verb_,"reset-credit") { return 75; }
+      if is(launch_arg,verb_,"openair-ready") { return 76; }
+      if is(launch_arg,verb_,"shell-usage") { return 12; }
+      if is(launch_arg,verb_,"permission") { return 13; }
+      if is(launch_arg,verb_,"inspect") { return 14; }
+      if is(launch_arg,verb_,"folder") { return 15; }
+      if is(launch_arg,verb_,"github") { return 16; }
+      return 0;
+    }
     if argc()<4 || preview_project()!=2 { return 0; }
     try let verb_=arg(3,launch_arg) else { return 0; }
     if is(launch_arg,verb_,"shell-usage") { return 12; }
@@ -3240,7 +3302,7 @@ return i_; } } } } return i_; }
     if mode_==77 {la_end_=put(launch_spec,la_end_,"watchers");}
     if mode_==19 { la_end_=put(launch_spec,la_end_,"preferences"); }
     if mode_==18 { la_end_=put(launch_spec,la_end_,"preferences"); }
-    if mode_==11 { la_end_=put(launch_spec,la_end_,"../terminal-x86_64/viewer"); }
+    if mode_==11 { la_end_=put(launch_spec,la_end_,"terminal-x86_64/viewer"); }
     if mode_==5 { la_end_=put(launch_spec,la_end_,"attachments"); }
     if mode_==6 { la_end_=put(launch_spec,la_end_,"activity"); }
     if mode_==7 { la_end_=put(launch_spec,la_end_,"t3-work"); }
@@ -3803,6 +3865,8 @@ return i_; } } } } return i_; }
     if is(name_,arg(1,name_),"open") {
       return preview_open();
     }
+    # Bare commands: tui, provider, status, etc. dispatch to preview_open.
+    if argc()>1 && preview_transcript()!=0 { return preview_open(); }
     return preview_cli();
   }
 }

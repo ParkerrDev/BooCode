@@ -25,6 +25,9 @@ build "$here/remote/omarchycode-remote.metl" "$out/boocode-remote" --io --files
 # The launcher starts the remote by its older name.
 cp "$out/boocode-remote" "$out/omarchycode-remote"
 
+# The terminal viewer and the workers it starts (boocode tui).
+python3 -B "$here/terminal/build.py" "$out/terminal-x86_64/terminal"
+
 # The desktop build reads the Inter faces from a Rune checkout; the ones it
 # needs are kept in kern/assets so the build needs no Cargo cache.
 P3_RUNE_ROOT="$here/assets/rune" python3 -B "$here/desktop/build.py" --out "$work/desktop"
