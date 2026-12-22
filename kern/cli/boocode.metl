@@ -3253,15 +3253,27 @@ return i_; } } } } return i_; }
     return 1;
   }
   proc preview_open() {
-    try let n_=arg(0,launch_arg) else { return 126; }
+    try let n_=arg(0,name_) else { return 126; }
     var p_=n_;
-    while p_>0 && launch_arg[p_-1]!=47 { p_-=1; }
-    if p_==0 || p_>4050 {
-      return error_(put(lit_,0,"Error: Run the preview using its full or relative path"));
+    if p_==0 || name_[0]!=47 {
+      # Program path is relative or empty; resolve via /proc/self/exe
+      let exe_label_=put(launch_spec,0,"/proc/self/exe");
+      try let exe_n_=target(launch_spec,exe_label_,launch_arg) else { return 126; }
+      if exe_n_>4095 { return 126; }
+      p_=exe_n_;
+      while p_>0 && launch_arg[p_-1]!=47 { p_-=1; }
+      if p_==0 || p_>4050 {
+        return error_(put(lit_,0,"Error: Run the preview using its full or relative path"));
+      }
+      copybytes(launch_spec,0,launch_arg,0,p_);
+    } else {
+      while p_>0 && name_[p_-1]!=47 { p_-=1; }
+      if p_==0 || p_>4050 {
+        return error_(put(lit_,0,"Error: Run the preview using its full or relative path"));
+      }
+      copybytes(launch_spec,0,name_,0,p_);
     }
     var la_prefix_=0;
-    if launch_arg[0]!=47 { la_prefix_=put(launch_spec,0,"/proc/self/cwd/"); }
-    copybytes(launch_spec,la_prefix_,launch_arg,0,p_);
     var la_end_=la_prefix_+p_;
     let mode_=preview_transcript();
     if mode_==12 { la_end_=put(launch_spec,la_end_,"shell-usage"); }
