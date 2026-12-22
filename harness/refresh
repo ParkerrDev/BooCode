@@ -8,13 +8,12 @@ set -euo pipefail
 w=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 h=${1:-$HOME/.local/share/boocode-harness}
 state=${2:-$HOME/.local/state/boocode-harness/run}
-: "${BOOCODE_PORT_PROJECT:?set BOOCODE_PORT_PROJECT to the BooCode project id}"
-files=(goal.md turn.txt actionshell.json agent-turn)
+files=(goal.md turn.txt actionshell.json actionshell-nim.json lanes.json lanes)
 
 chmod -R u+w "$h"
 trap 'chmod -R a-w "$h"' EXIT
 for f in "${files[@]}"; do install -m 644 "$w/harness/$f" "$h/$f"; done
-chmod 755 "$h/agent-turn"
+chmod 755 "$h/lanes"; rm -f "$h/agent-turn"
 mkdir -p "$h/pristine/harness"
 for f in "$w"/harness/*; do install -m 644 "$f" "$h/pristine/harness/"; done
 

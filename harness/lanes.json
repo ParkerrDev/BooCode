@@ -1,0 +1,62 @@
+{
+  "lanes": [
+    {
+      "name": "lane-1",
+      "project": 63
+    },
+    {
+      "name": "lane-2",
+      "project": 64
+    },
+    {
+      "name": "lane-3",
+      "project": 65
+    }
+  ],
+  "lanes_dir": "~/.t3/projects/boocode-metal-port-lanes",
+  "main_branch": "metal-port-qwen",
+  "turn_seconds": 5400,
+  "stall_turns": 3,
+  "providers": [
+    {
+      "id": "nim-nemotron",
+      "label": "NVIDIA NIM, Nemotron 3 Ultra",
+      "profile": "Brainshell",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "overlay": "actionshell-nim.json",
+      "slots": 1
+    },
+    {
+      "id": "nim-glm",
+      "label": "NVIDIA NIM, GLM 5.3 Flash",
+      "profile": "Brainshell",
+      "model": "nvidia/glm-5.3-flash",
+      "overlay": "actionshell-nim.json",
+      "slots": 1
+    },
+    {
+      "id": "chatgpt-free",
+      "label": "ChatGPT free plan, GPT-6 Luna",
+      "profile": "ChatGPT free harness",
+      "model": "gpt-6-luna",
+      "effort": "xhigh",
+      "slots": 1
+    },
+    {
+      "id": "opencode-free",
+      "label": "OpenCode free, DeepSeek V4.1 Flash",
+      "profile": "OpenCode harness",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "slots": 2,
+      "env": {
+        "OPENCODE_PTY_SOCKET_DIR": "/tmp/opencode-pty"
+      }
+    },
+    {
+      "id": "antigravity",
+      "label": "Antigravity free plan",
+      "profile": "Antigravity harness",
+      "slots": 1
+    }
+  ]
+}

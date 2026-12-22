@@ -1,6 +1,10 @@
 # Goal: finish porting BooCode to Metal
 
-You work in `/home/aphunt/.t3/projects/boocode-metal-port` (git branch `metal-port-qwen`).
+The repository is `/home/aphunt/.t3/projects/boocode-metal-port` (branch
+`metal-port-qwen`). Several agents work on it at once, each in its own git
+worktree and branch under `/home/aphunt/.t3/projects/boocode-metal-port-lanes`;
+your turn message names yours. Work and commit only there. After every round
+the harness merges each lane into `metal-port-qwen` and runs the gate on it.
 BooCode is the coding-agent desktop app. Its working reference implementation is
 Rust (`src/`, `desktop/`, `remote/`). Your job is to make a BooCode built only
 with the Metal compiler that behaves exactly like the Rust one, then keep going
@@ -70,16 +74,14 @@ the first failing step.
 - Keep a short running log of what you did and what is next in
   `docs/metal-port-log.md` so the next turn can continue.
 - No em dashes anywhere.
-- You run at maximum reasoning effort. Your working window is about 90,000
-  tokens of conversation plus up to 40,000 tokens for each reply (thinking
-  included); older tool output is pruned and the conversation is compacted
-  when it fills. Never print a whole log or a large file: read slices with
+- You run at the highest reasoning effort your model offers. Your context
+  is limited; older tool output may be pruned or the conversation compacted. Never print a whole log or a large file: read slices with
   `grep -n`, `tail -n 80` or `sed -n 'A,Bp'`, and pipe long command output
   through `tail -n 60`.
 - Debugging: read the Rust source for the behavior a test expects before
   you change Metal code, then reproduce the failure with the smallest
   command you can. Never commit debug output (stray writes to stderr,
   marker bytes, `.orig` or `.rej` files).
-- If the gate's count of passing steps does not rise for three turns, the
-  harness replaces your thread with a fresh one and says so. Your log and
+- If your area's first step still fails after three turns, the harness
+  replaces your thread with a fresh one and says so. Your log and
   your commits are what carry over.

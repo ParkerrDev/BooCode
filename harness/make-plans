@@ -54,30 +54,31 @@ if kind in ('agent-step', 'gate-step'):
             '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
             '--tmpfs', '/tmp', '--tmpfs', '/var/tmp']
     if kind == 'agent-step':
-        # Each turn runs in a BooCode thread of the BooCode Metal port
-        # project, so it is visible live in the app. BooCode starts
-        # ActionShell (bs rpc, our own agent, on the local Qwen) inside this
-        # sandbox, so the model can write only the worktree.
-        project = os.environ['BOOCODE_PORT_PROJECT']
-        argv = base + ['--bind', w, w]
+        # Each round runs harness/lanes: several agents in parallel, each in
+        # its own git worktree and BooCode project (visible live in the app),
+        # on the providers lanes.json lists in order, falling back down the
+        # list. Only the worktrees, the agents' own state folders and the
+        # harness state are writable.
+        import json
+        lanes = json.loads(Path(h, 'lanes.json').read_text())
+        lanes_dir = os.path.expanduser(lanes['lanes_dir'])
+        os.makedirs(lanes_dir, exist_ok=True)
+        argv = base + ['--bind', w, w, '--bind', lanes_dir, lanes_dir]
         for d in ('.local/share/omarchycode', '.cache/omarchycode',
                   '.local/share/actionshell', '.local/share/brainshell',
                   '.cache/actionshell', '.cache/brainshell',
-                  '.local/state/actionshell', '.local/state/brainshell', '.config/brainshell'):
+                  '.local/state/actionshell', '.local/state/brainshell', '.config/brainshell',
+                  '.codex', '.local/share/opencode', '.local/state/opencode',
+                  '.cache/opencode', '.config/opencode', '.gemini', '.config/antigravity'):
             # A symlinked folder is reached through its bound target.
             if not os.path.islink(f'{home}/{d}'):
                 argv += ['--bind-try', f'{home}/{d}', f'{home}/{d}']
-        mine = f'{state}/agent'
-        os.makedirs(mine, exist_ok=True)
-        argv += ['--bind', mine, mine]
-        # The turn itself (thread choice, follow-up, stall reset, wip commit)
-        # is the pinned harness/agent-turn. ActionShell reads the pinned
-        # overlay over the user's own settings: max effort and the full
-        # server window, for this sandbox only. Up to 250 steps a turn.
-        argv += ['--setenv', 'TMPDIR', '/tmp', '--setenv', 'BS_MAX_STEPS', '250',
+        os.makedirs(f'{state}/lanes', exist_ok=True)
+        argv += ['--bind', f'{state}/lanes', f'{state}/lanes',
+                 '--setenv', 'TMPDIR', '/tmp', '--setenv', 'BS_MAX_STEPS', '250',
                  '--setenv', 'BS_OVERLAY', f'{h}/actionshell.json',
-                 '--chdir', w, '--', '/bin/bash', f'{h}/agent-turn', w, state, h, project]
-        line = step('agent turn', 21600, argv)
+                 '--chdir', w, '--', '/usr/bin/python3', f'{h}/lanes', h, w, state]
+        line = step('agent round', 21600, argv)
     else:
         argv = base[:1] + ['--unshare-net'] + base[1:] + [
             '--overlay-src', home, '--tmp-overlay', home]
