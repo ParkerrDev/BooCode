@@ -1,7 +1,9 @@
   # Only the fixed helper and workspace path go through argv. The name,
   # folders and the normalized transaction travel through private pipes.
   proc form_command(confirm) {
+    notice=401;
     let stop=rw_path_arg(0,0);
+    notice=402;
     if stop<1 { return 0; }
     var n=stop;
     while n>0 && rw_spec[n-1]!=47 { n=n-1; }

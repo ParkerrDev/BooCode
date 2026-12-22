@@ -209,14 +209,11 @@
   }
 
   proc auto_create() {
-    notice=600;
-    notice=200;
-    notice=101;
+    notice=49;
     copybytes(form_fields,136,path,0,dir_n);
     form_fields[136+dir_n]=10;
     form_preview();
     notice=99;
-    notice=100;
     if form_exchange(1)==0 { fail("debug: form_exchange failed"); }
     open_thread(1);
     picking=0;
