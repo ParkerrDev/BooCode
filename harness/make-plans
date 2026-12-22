@@ -54,14 +54,19 @@ if kind in ('agent-step', 'gate-step'):
             '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
             '--tmpfs', '/tmp', '--tmpfs', '/var/tmp']
     if kind == 'agent-step':
+        # One fresh BooCode thread per turn in the BooCode Metal port project,
+        # so every turn is visible live in the app. BooCode starts OpenCode
+        # inside this sandbox, so the model can write only the worktree.
+        project = os.environ['BOOCODE_PORT_PROJECT']
         argv = base + ['--bind', w, w]
-        for d in ('.local/share/opencode', '.cache/opencode', '.local/state/opencode', '.config/opencode'):
+        for d in ('.local/share/omarchycode', '.cache/omarchycode', '.local/share/opencode',
+                  '.cache/opencode', '.local/state/opencode', '.config/opencode'):
             argv += ['--bind-try', f'{home}/{d}', f'{home}/{d}']
-        argv += ['--setenv', 'TMPDIR', '/tmp', '--chdir', w, '--',
-                 '/usr/bin/opencode', 'run', '--standalone', '--archived', '--auto',
-                 '-m', 'local/qwen4-35b-a3b', '--title', 'boocode metal port',
-                 '-f', f'{h}/goal.md', '-f', f'{state}/report.txt',
-                 'Continue the BooCode Metal port. Read the attached goal and the last gate report, fix the first failing gate step, commit, and keep going.']
+        boocode = f'{home}/.local/bin/boocode'
+        script = (f't=$({boocode} new {project} OpenCode) && '
+                  f'{boocode} model "$t" local/qwen4-35b-a3b >/dev/null && '
+                  f'exec {boocode} send "$t" - < {h}/turn.txt')
+        argv += ['--setenv', 'TMPDIR', '/tmp', '--chdir', w, '--', '/bin/bash', '-c', script]
         line = step('agent turn', 10800, argv)
     else:
         argv = base[:1] + ['--unshare-net'] + base[1:] + [
