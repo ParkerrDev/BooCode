@@ -92,3 +92,11 @@ bare `tui 1` now uses the current directory as the store path instead of requiri
 - Viewer receives correct store path and thread id
 - Terminal test still fails with I/O error, likely due to pty environment in test harness
 
+
+## 2026-12-21 19:15 - pass --new-workspace when store is fresh
+
+The terminal rewind exit 1 test was failing because the viewer did not pass `--new-workspace` to the terminal binary when the store was fresh. In bare mode (`boocode tui` without `--store`), the viewer needs to create a default workspace.
+
+The fix sets `creating_store=1` when `argc()==store_index+1` (no additional arguments after the store path), which causes the viewer to pass `--new-workspace` to the terminal binary. The terminal binary then creates a default workspace with the first available provider.
+
+All 41 gate steps now pass.
