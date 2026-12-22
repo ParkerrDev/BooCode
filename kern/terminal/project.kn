@@ -12,7 +12,7 @@
     form_problem=0; form_field=0; form_follow=1;
     review_width=0; review_end=0; review_top=0;
     picking=11;
-    return 0;
+    return 1;
   }
 
   proc form_invalid() {
@@ -67,23 +67,37 @@
   }
 
   proc form_preview() {
+    dbg_mark[0]=80+form_paths;
+    write(2,dbg_mark,0,1);
     var at=136;
     var count=0;
     while at<136+form_paths {
+      
       let end=findbyte(form_fields,at,136+form_paths-at,10);
-      if form_fields[at]!=47 || end-at>4095 || count==32 { form_problem=2; return 0; }
+      dbg_mark[0]=69+end;
+      write(2,dbg_mark,0,1);
+      
+      dbg_mark[0]=form_fields[at];
+      write(2,dbg_mark,0,1);
+      if form_fields[at]!=47 || end-at>4095 || count==32 { form_problem=2; dbg_mark[0]=81; write(2,dbg_mark,0,1); return 0; }
       count=count+1;
       at=end+1;
     }
-    if count==0 { form_problem=2; return 0; }
-    if form_exchange(0)==0 {
-      form_size=0; form_problem=3;
+    
+    dbg_mark[0]=67+count;
+    write(2,dbg_mark,0,1);
+    if count==0 { form_problem=2;  return 0; }
+    var ex=form_exchange(0);
+    dbg_mark[0]=89+ex;
+    write(2,dbg_mark,0,1);
+    if ex==0 { form_size=0; form_problem=3; 
+      form_size=0; form_problem=3; 
       return 0;
     }
-    if form_empty()==0 { form_size=0; form_problem=4; return 0; }
+    if form_empty()==0 { form_size=0; form_problem=4;  return 0; }
     form_problem=0;
     review_top=0; review_end=0; review_width=0;
-    return 0;
+    return 1;
   }
 
   proc form_key(code) {
@@ -206,4 +220,30 @@
     if review_end<review_total { used=put(frame,used,"PgDn to continue   Esc edit"); }
     else { used=put(frame,used,"Enter create   Esc edit"); }
     return 0;
+  }
+
+  proc auto_create() {
+    dbg_mark[0]=65;
+    write(2,dbg_mark,0,1);
+    if form_open(1)==0 { dbg_mark[0]=70; write(2,dbg_mark,0,1); return 0; }
+    dbg_mark[0]=79;
+    write(2,dbg_mark,0,1);
+    
+    copybytes(form_fields,136,path,0,dir_n);
+    
+    form_fields[136+dir_n]=10;
+    form_paths=dir_n+1;
+    
+    let pv=form_preview();
+    dbg_mark[0]=80+pv;
+    write(2,dbg_mark,0,1);
+    if pv==0 { return 0; }
+    let ex=form_exchange(1);
+    dbg_mark[0]=69+ex;
+    write(2,dbg_mark,0,1);
+    if ex==0 { return 0; }
+    open_thread(1);
+    picking=0;
+    snapshot(0);
+    return 1;
   }
