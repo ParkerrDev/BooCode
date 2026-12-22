@@ -138,3 +138,10 @@ auto_create() is being called but the project is not being created or the store 
 - Terminal appears to exit immediately after auto_create() is called
 - The form is being closed (no longer showing "New workspace" picker), but terminal exits before rendering thread list
 - Need to investigate why terminal exits after picking=0 or if form_exchange is causing the exit
+
+## 2026-12-21: Set rw_path during initialization
+
+- Added copybytes to set rw_path from path buffer after dir_n is set
+- This should allow form_exchange to find the workspace path
+- Terminal still exits with I/O error, suggesting the issue is elsewhere
+- Need to investigate why terminal exits before rendering thread list
