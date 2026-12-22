@@ -560,6 +560,7 @@ task {
     if args_end==3 && is(query,arg(2,query),"--new-workspace") {
       auto_create();
     } else {
+      auto_create();
       session_args();
       snapshot(1);
     }
