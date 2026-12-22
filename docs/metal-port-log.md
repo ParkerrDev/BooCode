@@ -28,6 +28,15 @@ this repository.
 
 ## What is next
 
+First concrete task: the four `black-box: terminal ...` tests run
+`boocode tui THREAD...` in a PTY. The launcher sends `tui` to
+`../terminal-x86_64/viewer` (line ~3243 of `kern/cli/boocode.metl`), the
+old bundle's two-folder layout, and the package builds no terminal programs
+yet, so the child exits at once and the test reads EIO. Build the terminal
+programs from `kern/terminal` (see `kern/terminal/build.py`) into the
+package, point the launcher at them in its own folder, and rerun
+`python3 tests/terminal.py /tmp/boocode-pkg/boocode`.
+
 The first failing gate steps are the black-box tests. Each one runs a test
 from `tests/` against `/tmp/boocode-pkg/boocode`. Run one by hand, read the
 first failure, and find which command or worker it needs:
