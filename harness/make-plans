@@ -63,7 +63,9 @@ if kind in ('agent-step', 'gate-step'):
                   '.local/share/actionshell', '.local/share/brainshell',
                   '.cache/actionshell', '.cache/brainshell',
                   '.local/state/actionshell', '.local/state/brainshell', '.config/brainshell'):
-            argv += ['--bind-try', f'{home}/{d}', f'{home}/{d}']
+            # A symlinked folder is reached through its bound target.
+            if not os.path.islink(f'{home}/{d}'):
+                argv += ['--bind-try', f'{home}/{d}', f'{home}/{d}']
         boocode = f'{home}/.local/bin/boocode'
         script = (f't=$({boocode} new {project} Brainshell) && '
                   f'{boocode} model "$t" local/qwen4-35b-a3b >/dev/null && '
