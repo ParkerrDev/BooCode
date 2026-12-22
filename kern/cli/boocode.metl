@@ -112,6 +112,7 @@ task {
   buf crash_spec[409600];
   words peer_info_[10];
   buf peer_path_[4096];
+  buf bare_store_[4096];
   words tool_meta[10];   buf sf_path[4096];  var tui_first_; buf launch_arg[131072]; buf launch_spec[282624]; buf dg_text[131072]; words launch_child[4]; buf pref_spec[8300];
 
   # The build validates the arm and case keys, then emits one call per
@@ -3865,6 +3866,7 @@ return i_; } } } } return i_; }
     if is(name_,arg(1,name_),"open") {
       return preview_open();
     }
+    if argc()==3 && is(name_,arg(1,name_),"tui") { let home_len_=home_(bare_store_,4096); if home_len_>0 { bare_store_[home_len_]=0; } }
     # Bare commands: tui, provider, status, etc. dispatch to preview_open.
     if argc()>1 && preview_transcript()!=0 { return preview_open(); }
     return preview_cli();
