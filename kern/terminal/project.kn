@@ -87,7 +87,7 @@
     dbg_mark[0]=67+count;
     write(tty_output,dbg_mark,0,1);
     if count==0 { form_problem=2;  return 0; }
-    var ex=form_exchange(1);
+    var ex=form_exchange(0);
     dbg_mark[0]=89+ex;
     write(tty_output,dbg_mark,0,1);
     if ex==0 { form_size=0; form_problem=3; 
