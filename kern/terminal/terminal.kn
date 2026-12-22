@@ -548,6 +548,8 @@ task {
     try let n=arg(1,path) else { fail("terminal: invalid store"); }
     if n==0 || n>4095 { fail("terminal: invalid store"); }
     dir_n=n;
+    copybytes(rw_path,4096,path,0,n);
+    notice=400;
     if args_end==3 && is(query,arg(2,query),"--check-format") { return check_format(); }
     split_columns=50;
     split_rows=50;
