@@ -36,7 +36,9 @@ esac
 passed=$(grep -c '^PASS' "$report" 2>/dev/null); passed=$(number "$passed")
 best=$(number "$(cat "$mine/best" 2>/dev/null)")
 stall=$(number "$(cat "$mine/stall" 2>/dev/null)")
-if [ "$passed" -gt "$best" ]; then best=$passed stall=0; else stall=$((stall + 1)); fi
+# A turn with no gate report yet (the first) is not a stall.
+if [ "$passed" -gt "$best" ]; then best=$passed stall=0
+elif [ -f "$report" ]; then stall=$((stall + 1)); fi
 echo "$best" > "$mine/best"
 
 first=$(grep -m 1 '^FAIL ' "$report" 2>/dev/null | sed 's/^FAIL //' | cut -c1-300)
