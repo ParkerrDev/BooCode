@@ -80,6 +80,8 @@ if kind in ('agent-step', 'gate-step'):
             f'h=$(git -C {w} rev-parse HEAD); p=$(cat {mine}/head 2>/dev/null); echo "$h" > {mine}/head; '
             f'n=; [ "$p" = "$h" ] && n="Your last turn ended without a commit, which is not allowed: '
             f'reading and planning alone do not count. Write code now, build it, and commit before you reply. "; '
+            f'case "$(git -C {w} log -1 --format=%s)" in wip:*) n="${{n}}The harness saved your unfinished '
+            f'changes as a wip commit when your last turn ended. Finish them, build, and commit. ";; esac; '
             f't=$(cat {mine}/thread 2>/dev/null); case "$t" in ""|*[!0-9]*) t=;; esac; '
             f'if [ -n "$t" ] && [ "$(sqlite3 -readonly {db} "select status from threads where id=$t")" = idle ]; then '
             f'g=$(grep "^GATE" {state}/report.txt | tail -n 1); g=${{g:-the gate did not finish}}; '
@@ -89,8 +91,17 @@ if kind in ('agent-step', 'gate-step'):
             f'else t=$({boocode} new {project} Brainshell) && '
             f'{boocode} model "$t" local/qwen4-35b-a3b >/dev/null && '
             f'echo "$t" > {mine}/thread && cp {h}/turn.txt /tmp/turn.txt || exit 1; fi; '
-            f'exec {boocode} send "$t" - < /tmp/turn.txt')
-        argv += ['--setenv', 'TMPDIR', '/tmp', '--chdir', w, '--', '/bin/bash', '-c', script]
+            f'{boocode} send "$t" - < /tmp/turn.txt; s=$?; '
+            # Keep what the turn left uncommitted as a wip commit, never a
+            # program: an ELF stays out so the source step cannot fail on it.
+            f'git -C {w} add -A && git -C {w} diff --cached --name-only -z | '
+            f'while IFS= read -r -d "" f; do [ "$(head -c 4 "{w}/$f" 2>/dev/null)" = "$(printf "\\177ELF")" ] '
+            f'&& git -C {w} reset -q -- "$f"; done; '
+            f'git -C {w} diff --cached --quiet || git -C {w} commit -qm '
+            f'"wip: unfinished work saved by the harness at the end of a turn"; exit $s')
+        # Long unattended turns: ActionShell may take up to 250 steps.
+        argv += ['--setenv', 'TMPDIR', '/tmp', '--setenv', 'BS_MAX_STEPS', '250',
+                 '--chdir', w, '--', '/bin/bash', '-c', script]
         line = step('agent turn', 10800, argv)
     else:
         argv = base[:1] + ['--unshare-net'] + base[1:] + [

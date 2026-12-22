@@ -6,3 +6,4 @@
 .netlify/
 
 __pycache__/
+/kern/**/build/
