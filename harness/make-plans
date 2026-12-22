@@ -55,15 +55,17 @@ if kind in ('agent-step', 'gate-step'):
             '--tmpfs', '/tmp', '--tmpfs', '/var/tmp']
     if kind == 'agent-step':
         # One fresh BooCode thread per turn in the BooCode Metal port project,
-        # so every turn is visible live in the app. BooCode starts OpenCode
-        # inside this sandbox, so the model can write only the worktree.
+        # so every turn is visible live in the app. BooCode starts ActionShell
+        # (bs rpc, our own agent, on the local Qwen) inside this sandbox, so the model can write only the worktree.
         project = os.environ['BOOCODE_PORT_PROJECT']
         argv = base + ['--bind', w, w]
-        for d in ('.local/share/omarchycode', '.cache/omarchycode', '.local/share/opencode',
-                  '.cache/opencode', '.local/state/opencode', '.config/opencode'):
+        for d in ('.local/share/omarchycode', '.cache/omarchycode',
+                  '.local/share/actionshell', '.local/share/brainshell',
+                  '.cache/actionshell', '.cache/brainshell',
+                  '.local/state/actionshell', '.local/state/brainshell', '.config/brainshell'):
             argv += ['--bind-try', f'{home}/{d}', f'{home}/{d}']
         boocode = f'{home}/.local/bin/boocode'
-        script = (f't=$({boocode} new {project} OpenCode) && '
+        script = (f't=$({boocode} new {project} Brainshell) && '
                   f'{boocode} model "$t" local/qwen4-35b-a3b >/dev/null && '
                   f'exec {boocode} send "$t" - < {h}/turn.txt')
         argv += ['--setenv', 'TMPDIR', '/tmp', '--chdir', w, '--', '/bin/bash', '-c', script]
