@@ -92,3 +92,26 @@ bare `tui 1` now uses the current directory as the store path instead of requiri
 - Viewer receives correct store path and thread id
 - Terminal test still fails with I/O error, likely due to pty environment in test harness
 
+
+## 2026-12-21 21:20 - auto_create function
+
+added `auto_create()` in `kern/terminal/project.kn` to initialize project 1 and thread 1 on startup. the function opens the form with initial=1, copies the store path, validates with form_preview, creates the project with form_exchange(1), and opens thread 1.
+
+called `auto_create()` in both branches of the tui startup logic in `terminal.kn` (with and without `--new-workspace`).
+
+**Result:**
+- package builds successfully
+- terminal test still fails, showing "New workspace" instead of thread list
+- auto_create may not be creating the project correctly, or form_exchange(1) is failing
+
+**Next:** debug form_exchange(1) and verify project 1 is created in the store.
+
+## 2026-12-21 21:25 - auto_create still not working
+
+removed stale .rej file from boocode.metl. rebuilt package successfully.
+
+terminal test still fails: shows "New workspace" folder picker instead of thread list "Echo  /  1".
+
+auto_create() is being called but the project is not being created or the store is not being initialized. the terminal shows the folder picker, which means the store is empty.
+
+**Next:** debug form_exchange(1) to see if it is creating the project, or check if the store is being opened correctly.
