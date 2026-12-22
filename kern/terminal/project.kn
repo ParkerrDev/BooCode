@@ -213,12 +213,6 @@
     return 0;
   }
 
-  proc store_bare() {
-    let n=put(path,dir_n,"threads.ktb");
-    if format_file(n)==0 { return 1; }
-    return 0;
-  }
-
   proc auto_create() {
     dbg_mark[0]=79; write(2,dbg_mark,0,1);
     form_open(1);
