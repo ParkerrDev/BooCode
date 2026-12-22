@@ -561,11 +561,8 @@ task {
     if args_end==3 && is(query,arg(2,query),"--new-workspace") {
       auto_create();
     } else {
-      dbg_mark[0]=65; write(tty_output,dbg_mark,0,1);
       session_args();
-      dbg_mark[0]=66; write(tty_output,dbg_mark,0,1);
-      auto_create();
-      dbg_mark[0]=67; write(tty_output,dbg_mark,0,1);
+      snapshot(1);
     }
     if tty_output>0 {
       # Wait for raw mode only after releasing the workspace lock.
