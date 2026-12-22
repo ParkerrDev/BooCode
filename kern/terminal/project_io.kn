@@ -11,20 +11,36 @@
 
     if n<1 || n+8>4095 { return 0; }
     n=rw_path_arg(rw_next(put(rw_spec,n,"projects")),1);
+    dbg_mark[0]=82+n;
+    write(tty_output,dbg_mark,0,1);
 
     if n<0 { return 0; }
+    dbg_mark[0]=83;
+    write(tty_output,dbg_mark,0,1);
     if form_init==1 {
+      dbg_mark[0]=84+confirm;
+      write(tty_output,dbg_mark,0,1);
      
       if confirm==0 {
         var p=put(rw_spec,n,"plan-init");
        
         return rw_next(p);
       }
-      return rw_next(put(rw_spec,n,"save-init"));
+      var result=put(rw_spec,n,"save-init");
+      dbg_mark[0]=87+result;
+      write(tty_output,dbg_mark,0,1);
+      var next_result=rw_next(result);
+      dbg_mark[0]=88+next_result;
+      write(tty_output,dbg_mark,0,1);
+      dbg_mark[0]=91;
+      write(tty_output,dbg_mark,0,1);
+      return next_result;
     }
     if confirm==0 { n=rw_next(put(rw_spec,n,"plan-open")); }
     else { n=rw_next(put(rw_spec,n,"save-open")); }
     var i=0;
+    dbg_mark[0]=90+pane_count;
+    write(tty_output,dbg_mark,0,1);
     while i<pane_count {
       n=rw_next(putnum(rw_spec,n,ids[i]));
       i=i+1;
@@ -91,7 +107,11 @@
   }
 
   proc form_exchange(confirm) {
+    dbg_mark[0]=92;
+    write(tty_output,dbg_mark,0,1);
     let n=form_command(confirm);
+    dbg_mark[0]=93+n;
+    write(tty_output,dbg_mark,0,1);
 
     if n==0 { return 0; }
     try let now_=monotonic() else { return 0; }

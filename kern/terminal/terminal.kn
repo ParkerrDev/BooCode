@@ -562,7 +562,7 @@ task {
       auto_create();
     } else {
       session_args();
-      snapshot(1);
+      auto_create();
     }
     if tty_output>0 {
       # Wait for raw mode only after releasing the workspace lock.
