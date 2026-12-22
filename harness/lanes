@@ -95,6 +95,21 @@ def thread_status(thread):
         return None
 
 
+def healthy(probe):
+    """Whether an API model answers a one-line request within 90 seconds."""
+    import urllib.request
+    try:
+        key = Path(os.path.expanduser(probe['key_file'])).read_text().strip()
+        body = json.dumps({'model': probe['model'], 'max_tokens': 16,
+                           'messages': [{'role': 'user', 'content': 'Reply with: ok'}]}).encode()
+        req = urllib.request.Request(probe['url'], data=body, headers={
+            'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
+        with urllib.request.urlopen(req, timeout=90) as r:
+            return bool(json.loads(r.read()).get('choices'))
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 class Pool:
     """Provider slots and cooldowns, shared by the lanes of one round."""
 
@@ -263,6 +278,10 @@ class Lane:
                 self.log('no provider free; skipped')
                 return False
             tried.add(p['id'])
+            if p.get('probe') and not healthy(p['probe']):
+                pool.give(p, OTHER_COOL)
+                self.log(p['id'], 'did not answer a health check; cooling 20 min')
+                continue
             head = git(self.dir, 'rev-parse', 'HEAD').stdout.strip()
             try:
                 thread, msg = self.thread_for(p, gate, text)
