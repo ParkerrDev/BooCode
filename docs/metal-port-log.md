@@ -130,3 +130,11 @@ auto_create() is being called but the project is not being created or the store 
 - Terminal test now gets OSError: [Errno 5] Input/output error instead of "Expected b'Echo  /  1'"
 - Terminal appears to exit immediately after auto_create() is called
 - Need to investigate why terminal exits after picking=0 or if form_exchange is causing the exit
+
+## 2026-12-21: I/O error persists with picking=0
+
+- Added picking=0 after snapshot(0) to close the form
+- Terminal test still gets OSError: [Errno 5] Input/output error
+- Terminal appears to exit immediately after auto_create() is called
+- The form is being closed (no longer showing "New workspace" picker), but terminal exits before rendering thread list
+- Need to investigate why terminal exits after picking=0 or if form_exchange is causing the exit
