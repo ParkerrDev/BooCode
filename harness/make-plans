@@ -66,10 +66,25 @@ if kind in ('agent-step', 'gate-step'):
             # A symlinked folder is reached through its bound target.
             if not os.path.islink(f'{home}/{d}'):
                 argv += ['--bind-try', f'{home}/{d}', f'{home}/{d}']
+        # The agent keeps one thread: after every failed gate it gets a
+        # follow-up there saying it is not done, so it never just stops. A
+        # thread whose last turn failed or was stopped is replaced.
+        mine = f'{state}/agent'
+        os.makedirs(mine, exist_ok=True)
+        argv += ['--bind', mine, mine]
         boocode = f'{home}/.local/bin/boocode'
-        script = (f't=$({boocode} new {project} Brainshell) && '
-                  f'{boocode} model "$t" local/qwen4-35b-a3b >/dev/null && '
-                  f'exec {boocode} send "$t" - < {h}/turn.txt')
+        db = f'{home}/.local/share/omarchycode/state.db'
+        script = (
+            f't=$(cat {mine}/thread 2>/dev/null); case "$t" in ""|*[!0-9]*) t=;; esac; '
+            f'if [ -n "$t" ] && [ "$(sqlite3 -readonly {db} "select status from threads where id=$t")" = idle ]; then '
+            f'g=$(tail -n 1 {state}/report.txt); '
+            f'printf "The harness ran the gate after your last turn: %s. You are not done and may not stop. '
+            f'Read {state}/report.txt in slices, fix the first failing step, run its check yourself, '
+            f'commit with a lowercase message, update docs/metal-port-log.md and keep going.\\n" "$g" > /tmp/turn.txt; '
+            f'else t=$({boocode} new {project} Brainshell) && '
+            f'{boocode} model "$t" local/qwen4-35b-a3b >/dev/null && '
+            f'echo "$t" > {mine}/thread && cp {h}/turn.txt /tmp/turn.txt || exit 1; fi; '
+            f'exec {boocode} send "$t" - < /tmp/turn.txt')
         argv += ['--setenv', 'TMPDIR', '/tmp', '--chdir', w, '--', '/bin/bash', '-c', script]
         line = step('agent turn', 10800, argv)
     else:
@@ -146,7 +161,7 @@ for label, argv in tests:
 if kind == 'gate':
     # Last, because the Rust oracle builds that kern/check needs leave Rust
     # programs in the overlay.
-    steps.append(step('kern/check: every Metal slice check passes against its Rust oracle',
+    steps.append(step('final: kern/check: every Metal slice check passes against its Rust oracle',
                       14400, [f'{w}/kern/check'], w))
 print(f'STEPS\t{len(steps)}')
 print('\n'.join(steps))

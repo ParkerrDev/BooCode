@@ -24,7 +24,9 @@
 # A plan is text. Its first line is STEPS<TAB>N. Every later line is
 # NAME<TAB>SECONDS<TAB>PROGRAM<TAB>ARG... with tabs between spawn fields,
 # so an empty field starts environment edits and a second one the working
-# directory, exactly as in a spawn spec.
+# directory, exactly as in a spawn spec. A step whose name starts with
+# final: runs only when every earlier step passed; otherwise it counts as
+# failed without running, so a slow last check never hides a quick failure.
 task {
   buf plan[4194304];
   buf spec[65536];
@@ -188,7 +190,20 @@ task {
     return 0;
   }
 
+  # 1 when the step at plan[s..e) is named final: and so runs only after
+  # every earlier step passed.
+  proc hfinal(s, e) {
+    if e - s < 6 { return 0; }
+    copybytes(text, 0, plan, s, 6);
+    if is(text, 6, "final:") { return 1; }
+    return 0;
+  }
+
   proc hverdict(fd, status) {
+    if status == 4000 {
+      write(fd, text, 0, put(text, 0, " not run: an earlier step failed"));
+      return 0;
+    }
     if status == 1000 { write(fd, text, 0, put(text, 0, " timeout")); return 0; }
     if status >= 2000 && status < 3000 {
       write(fd, text, 0, put(text, 0, " cannot start, errno "));
@@ -244,7 +259,9 @@ task {
         write(logfd, text, 0, put(text, 0, "== "));
         hname(logfd, s, e);
         byte(logfd, 10);
-        let status = hrun(n, secs, logfd);
+        var status = 4000;
+        tl = 0;
+        if failed == 0 || hfinal(s, e) == 0 { status = hrun(n, secs, logfd); }
         ran = ran + 1;
         if status == 0 {
           write(1, text, 0, put(text, 0, "PASS "));
