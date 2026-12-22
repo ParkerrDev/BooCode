@@ -877,6 +877,51 @@ task {
     if n_>0 && path_[n_-1]!=47 { n_=put(path_,n_,"/"); }
     return put(path_,n_,".local/share/omarchycode");
   }
+  proc tui_default() {
+    let home_n_=home_();
+    if home_n_<0 { return error_(put(lit_,0,"Error: Set HOME or TASTO_HOME")); }
+    if home_n_>4050 { return error_(put(lit_,0,"Error: Home path too long")); }
+    try let n_=arg(0,launch_arg) else { return 126; }
+    var p_=n_;
+    while p_>0 && launch_arg[p_-1]!=47 { p_-=1; }
+    if p_==0 || p_>4050 {
+      return error_(put(lit_,0,"Error: Run the preview using its full or relative path"));
+    }
+    var la_prefix_=0;
+    if launch_arg[0]!=47 { la_prefix_=put(launch_spec,0,"/proc/self/cwd/"); }
+    copybytes(launch_spec,la_prefix_,launch_arg,0,p_);
+    var la_end_=la_prefix_+p_;
+    la_end_=put(launch_spec,la_end_,"../terminal-x86_64/viewer");
+    launch_spec[la_end_]=0;
+    la_end_+=1;
+    copybytes(launch_spec,la_end_,path_,0,home_n_);
+    launch_spec[la_end_+home_n_]=0;
+    la_end_+=home_n_+1;
+    var i_=2;
+    while i_<argc() {
+      try let arg_n_=arg(i_,launch_arg) else { return 0; }
+      if arg_n_<1 || arg_n_>19 { return error_(put(lit_,0,"Error: Invalid or oversized draft")); }
+      var k_=0;
+      var id_=0;
+      while k_<arg_n_ {
+        let c_=launch_arg[k_];
+        if c_<48 || c_>57 || id_>(9223372036854775807-(c_-48))/10 { return error_(put(lit_,0,"Error: Invalid or oversized draft")); }
+        id_=id_*10+(c_-48);
+        k_+=1;
+      }
+      if id_==0 { return error_(put(lit_,0,"Error: Invalid or oversized draft")); }
+      la_end_=putnum(launch_spec,la_end_,id_);
+      launch_spec[la_end_]=0;
+      la_end_+=1; i_+=1;
+    }
+    var streams_=0;
+    try let la_pid_=spawn(launch_spec,la_end_,streams_,launch_child) else {
+      return error_(put(lit_,0,"Error: Cannot start the adjacent terminal viewer"));
+    }
+    try let status_=reap(la_pid_,1) else { return 126; }
+    if status_>=256 { return 128+status_-256; }
+    return status_;
+  }
   proc read_profiles_(fd_) {
     var n_=0;
     while n_<1048577 {
@@ -3781,10 +3826,10 @@ return i_; } } } } return i_; }
     }
     try let rc_=reap(pid_,1) else {return 1;}
     if rc_>=256 {return 1;}
-    return rc_;
-  }
+  return rc_;
+}
 
-  proc main() {
+proc main() {
     if argc()>1 && is(name_,arg(1,name_),"tool") {return run_tool();}
     if argc()>1 && is(name_,arg(1,name_),"remote") {return forward_cli(1);}
     if argc()>1 && is(name_,arg(1,name_),"t3") {return forward_cli(0);}
@@ -3794,6 +3839,7 @@ return i_; } } } } return i_; }
       if crash_result_<0 {return error_(put(lit_,0,"Error: Set BOOCODE_METAL_DEMO to an existing workspace"));}
       return crash_result_;
     }
+    if argc()>1 && is(name_,arg(1,name_),"tui") { return tui_default(); }
     if argc()==1 || is(name_,arg(1,name_),"open") || is(name_,arg(1,name_),"agents") {
       let default_=demo_start();
       if default_>=0 {return default_;}

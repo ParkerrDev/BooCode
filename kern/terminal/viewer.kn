@@ -581,6 +581,12 @@ task {
     return ok;
   }
 
+  proc passfd_or_self(fd) {
+    let x=passfd(fd);
+    if x==0 { return fd; }
+    return x;
+  }
+
   proc main() {
     if options()==0 { return viewer_usage(); }
     if editing==1 && private_location()==0 {
@@ -596,8 +602,8 @@ task {
     modes();
     try let fd=ttywatch() else { fail("Cannot watch terminal signals."); }
     listeners[0]=fd;
-    try let input=passfd(0) else { fail("Cannot pass terminal input."); }
-    try let output=passfd(1) else { fail("Cannot pass terminal output."); }
+    let input=passfd_or_self(0);
+    let output=passfd_or_self(1);
     tty_in=input; tty_out=output;
     let n=arguments(input,output,creating_store);
     if n==0 { return viewer_usage(); }
