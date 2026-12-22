@@ -77,7 +77,7 @@ if kind in ('agent-step', 'gate-step'):
         script = (
             f't=$(cat {mine}/thread 2>/dev/null); case "$t" in ""|*[!0-9]*) t=;; esac; '
             f'if [ -n "$t" ] && [ "$(sqlite3 -readonly {db} "select status from threads where id=$t")" = idle ]; then '
-            f'g=$(tail -n 1 {state}/report.txt); '
+            f'g=$(grep "^GATE" {state}/report.txt | tail -n 1); g=${{g:-the gate did not finish}}; '
             f'printf "The harness ran the gate after your last turn: %s. You are not done and may not stop. '
             f'Read {state}/report.txt in slices, fix the first failing step, run its check yourself, '
             f'commit with a lowercase message, update docs/metal-port-log.md and keep going.\\n" "$g" > /tmp/turn.txt; '
