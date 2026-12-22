@@ -1,7 +1,6 @@
 # Supervise the sibling renderer. Only the child reads keys and paints.
 task {
   buf path[4096];
-  buf dbg_mark[8];
   buf spec[38000];
   buf link_name[64];
   buf leaf_name[256];
@@ -565,18 +564,13 @@ task {
   }
 
   proc supervise(n,creating) {
-    dbg_mark[0]=82; write(2,dbg_mark,0,1);
-    write(2,spec,0,n); dbg_mark[0]=10; write(2,dbg_mark,0,1);
-    dbg_mark[0]=90; write(2,dbg_mark,0,1);
-    try let pid=spawn(spec,n,80,child) else { dbg_mark[0]=83; write(2,dbg_mark,0,1); return 0; }
-    dbg_mark[0]=84+pid; write(2,dbg_mark,0,1);
+    try let pid=spawn(spec,n,0,child) else { return 0; }
     listeners[1]=child[2];
     var ok=0;
     if configured==1 {
       discard(tty_in); discard(tty_out);
     }
-    if creating==1 || greet()==1 { dbg_mark[0]=85; write(2,dbg_mark,0,1); ok=interact(creating); }
-    dbg_mark[0]=89+ok; write(2,dbg_mark,0,1);
+    if creating==1 || greet()==1 { ok=interact(creating); }
     renderer_code= -1;
     ok=finish(pid,ok);
     if configured==1 && shutdown_jobs()==0 { ok=0; }
@@ -588,7 +582,6 @@ task {
   }
 
   proc main() {
-    dbg_mark[0]=86; write(2,dbg_mark,0,1);
     if options()==0 { return viewer_usage(); }
     if editing==1 && private_location()==0 {
       if creating_store==1 { return viewer_usage(); }
@@ -603,16 +596,12 @@ task {
     modes();
     try let fd=ttywatch() else { fail("Cannot watch terminal signals."); }
     listeners[0]=fd;
-    dbg_mark[0]=87; write(2,dbg_mark,0,1);
     try let input=passfd(0) else { fail("Cannot pass terminal input."); }
     try let output=passfd(1) else { fail("Cannot pass terminal output."); }
-    dbg_mark[0]=88; write(2,dbg_mark,0,1);
     tty_in=input; tty_out=output;
     let n=arguments(input,output,creating_store);
-    dbg_mark[0]=78+n; write(2,dbg_mark,0,1);
     if n==0 { return viewer_usage(); }
     var ok=supervise(n,creating_store);
-    dbg_mark[0]=79+ok; write(2,dbg_mark,0,1);
     if ok==1 && created==1 && editing==1 && private_location()==0 { ok=0; }
     if ok==1 && created==1 {
       let next=arguments(input,output,0);

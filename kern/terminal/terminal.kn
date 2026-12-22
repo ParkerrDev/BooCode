@@ -401,7 +401,6 @@ task {
   var seq_n;
   var paste_n;
   buf paste_end[6];
-  buf dbg_mark[8];
   buf pending[4];
   var pending_n;
   include "forms/native/log.kn"
@@ -559,10 +558,10 @@ task {
     init_width();
     crc_init();
     if args_end==3 && is(query,arg(2,query),"--new-workspace") {
-      auto_create();
+      form_open(1);
     } else {
       session_args();
-      auto_create();
+      snapshot(1);
     }
     if tty_output>0 {
       # Wait for raw mode only after releasing the workspace lock.
