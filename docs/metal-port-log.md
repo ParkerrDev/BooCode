@@ -63,3 +63,10 @@ copy what you use into `kern/` and build it from there.
 - 2026-12-21: added `kern/package`, the launcher and remote sources, and the
   Inter faces the desktop build needs (`kern/assets/rune`). Gate steps 4 to 8
   pass.
+
+- 2026-12-21: added terminal build to kern/package, fixed viewer path to
+  terminal-x86_64/viewer. Bare tui commands now dispatch to preview_open.
+  Gate still fails 33 of 41 steps. Terminal tests fail with EIO (viewer
+  launches but exits immediately). Viewer needs store path as first arg but
+  bare tui does not provide it yet. Next: resolve store path from
+  TASTO_HOME and add it to launch_spec for bare tui commands.
