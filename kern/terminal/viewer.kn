@@ -568,7 +568,7 @@ task {
     dbg_mark[0]=82; write(2,dbg_mark,0,1);
     write(2,spec,0,n); dbg_mark[0]=10; write(2,dbg_mark,0,1);
     dbg_mark[0]=90; write(2,dbg_mark,0,1);
-    try let pid=spawn(spec,n,0,child) else { dbg_mark[0]=83; write(2,dbg_mark,0,1); return 0; }
+    try let pid=spawn(spec,n,80,child) else { dbg_mark[0]=83; write(2,dbg_mark,0,1); return 0; }
     dbg_mark[0]=84+pid; write(2,dbg_mark,0,1);
     listeners[1]=child[2];
     var ok=0;
