@@ -1,17 +1,28 @@
   # Only the fixed helper and workspace path go through argv. The name,
   # folders and the normalized transaction travel through private pipes.
   proc form_command(confirm) {
+    dbg_mark[0]=90; write(2,dbg_mark,0,1);
     notice=401;
     let stop=rw_path_arg(0,0);
     notice=402;
+    dbg_mark[0]=91; write(2,dbg_mark,0,1);
     if stop<1 { return 0; }
     var n=stop;
     while n>0 && rw_spec[n-1]!=47 { n=n-1; }
+    dbg_mark[0]=92; write(2,dbg_mark,0,1);
+    dbg_mark[1]=n%10+48; write(2,dbg_mark,1,1);
     if n<1 || n+8>4095 { return 0; }
     n=rw_path_arg(rw_next(put(rw_spec,n,"projects")),1);
+    dbg_mark[0]=93; write(2,dbg_mark,0,1);
+    dbg_mark[1]=n%10+48; write(2,dbg_mark,1,1);
     if n<0 { return 0; }
     if form_init==1 {
-      if confirm==0 { return rw_next(put(rw_spec,n,"plan-init")); }
+      dbg_mark[0]=94; write(2,dbg_mark,0,1);
+      if confirm==0 {
+        var p=put(rw_spec,n,"plan-init");
+        dbg_mark[0]=95; write(2,dbg_mark,0,1);
+        return rw_next(p);
+      }
       return rw_next(put(rw_spec,n,"save-init"));
     }
     if confirm==0 { n=rw_next(put(rw_spec,n,"plan-open")); }
@@ -39,16 +50,16 @@
   proc form_transfer(confirm) {
     store32(form_fields,0,form_name);
     store32(form_fields,4,form_paths);
-    if form_send(0,8+form_name)==0 || form_send(136,form_paths)==0 { return 0; }
+    if form_send(0,8+form_name)==0 || form_send(136,form_paths)==0 { dbg_mark[0]=65; write(2,dbg_mark,0,1); return 0; }
     var count=0;
     var plan_end=4;
     while count<plan_end {
       let n=rw_read(count,plan_end);
-      if n<=0 { return 0; }
+      if n<=0 { dbg_mark[0]=66; write(2,dbg_mark,0,1); return 0; }
       count=count+n;
       if count==4 {
         plan_end=load32(rw_result,0);
-        if plan_end<56 || plan_end>len(form_plan) { return 0; }
+        if plan_end<56 || plan_end>len(form_plan) { dbg_mark[0]=67; write(2,dbg_mark,0,1); return 0; }
       }
     }
     let start=80-32*form_init;
@@ -56,33 +67,36 @@
     let id=bitcast_i64(load64(rw_result,4));
     let thread=bitcast_i64(load64(rw_result,12));
     if shown_n<1 || shown_n>140000 || start+shown_n>=count || id<1 || thread<1 ||
-       utf8(rw_result,start,shown_n)!=start+shown_n { return 0; }
+       utf8(rw_result,start,shown_n)!=start+shown_n { dbg_mark[0]=68; write(2,dbg_mark,0,1); return 0; }
     if form_init==1 {
-      if id!=1 || thread!=1 { return 0; }
+      if id!=1 || thread!=1 { dbg_mark[0]=69; write(2,dbg_mark,0,1); return 0; }
     } else {
-      if cmpbytes(workspace,0,rw_result,48,32)!=0 || lookup(thread_table,thread)>=0 { return 0; }
+      if cmpbytes(workspace,0,rw_result,48,32)!=0 || lookup(thread_table,thread)>=0 { dbg_mark[0]=70; write(2,dbg_mark,0,1); return 0; }
     }
     if confirm==0 {
-      if rw_read(0,1)!=0 { return 0; }
+      if rw_read(0,1)!=0 { dbg_mark[0]=71; write(2,dbg_mark,0,1); return 0; }
       copybytes(form_plan,0,rw_result,0,count);
       form_size=count;
       return 1;
     }
     if count!=form_size || cmpbytes(form_plan,0,rw_result,0,count)!=0 ||
-       rw_ready(rw_fds[1],1)!=1 { return 0; }
+       rw_ready(rw_fds[1],1)!=1 { dbg_mark[0]=72; write(2,dbg_mark,0,1); return 0; }
     rw_ack=5;
     rw_result[0]=1;
-    try write(rw_fds[1],rw_result,0,1) else { return 0; }
-    if rw_read(0,1)!=0 { return 0; }
+    try write(rw_fds[1],rw_result,0,1) else { dbg_mark[0]=73; write(2,dbg_mark,0,1); return 0; }
+    if rw_read(0,1)!=0 { dbg_mark[0]=74; write(2,dbg_mark,0,1); return 0; }
     return 1;
   }
 
   proc form_exchange(confirm) {
+    dbg_mark[0]=96; write(2,dbg_mark,0,1);
     let n=form_command(confirm);
     if n==0 { dbg_mark[0]=97; write(2,dbg_mark,0,1); return 0; }
+    dbg_mark[0]=98; write(2,dbg_mark,0,1);
     try let now_=monotonic() else { dbg_mark[0]=98; write(2,dbg_mark,0,1); return 0; }
     rw_end=now_+15000000000;
     try let pid=spawn(rw_spec,n,80,rw_fds) else { dbg_mark[0]=99; write(2,dbg_mark,0,1); return 0; }
+    dbg_mark[0]=112+pid; write(2,dbg_mark,0,1);
     let ftx=form_transfer(confirm);
     dbg_mark[0]=116+ftx;
     write(2,dbg_mark,0,1);
