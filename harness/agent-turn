@@ -1,0 +1,89 @@
+#!/bin/bash
+# One model turn of the BooCode Metal port, run by the harness inside its
+# sandbox. Usage: agent-turn WORKTREE STATE HARNESS_DIR PROJECT
+#
+# The model keeps one BooCode thread while the gate improves. Each follow-up
+# names the first failing gate step and quotes the end of its output, so the
+# model starts from evidence, not from a summary. When the count of passing
+# steps has not risen for STALL turns, the thread is replaced by a fresh one
+# (a clean context) that is told the old approach stalled. A thread stopped
+# by hand is replaced too.
+set -u
+w=$1 state=$2 h=$3 project=$4
+mine=$state/agent
+boocode=$HOME/.local/bin/boocode
+db=$HOME/.local/share/omarchycode/state.db
+report=$state/report.txt
+log=$state/gate/gate.log
+stall_limit=3
+mkdir -p "$mine"
+
+number() { case "$1" in ''|*[!0-9]*) echo 0;; *) echo "$1";; esac; }
+
+# A turn that ends without a commit is named in the next message.
+head_now=$(git -C "$w" rev-parse HEAD)
+head_was=$(cat "$mine/head" 2>/dev/null)
+echo "$head_now" > "$mine/head"
+note=
+if [ "$head_was" = "$head_now" ]; then
+  note="Your last turn ended without a commit, which is not allowed: reading and planning alone do not count. Write code, build it, and commit before you reply. "
+fi
+case "$(git -C "$w" log -1 --format=%s)" in
+  wip:*) note="${note}The harness saved your unfinished changes as a wip commit when your last turn ended. Finish them, build, and commit. ";;
+esac
+
+# Progress is the number of passing gate steps. No report yet counts as 0.
+passed=$(grep -c '^PASS' "$report" 2>/dev/null); passed=$(number "$passed")
+best=$(number "$(cat "$mine/best" 2>/dev/null)")
+stall=$(number "$(cat "$mine/stall" 2>/dev/null)")
+if [ "$passed" -gt "$best" ]; then best=$passed stall=0; else stall=$((stall + 1)); fi
+echo "$best" > "$mine/best"
+
+first=$(grep -m 1 '^FAIL ' "$report" 2>/dev/null | sed 's/^FAIL //' | cut -c1-300)
+gate=$(grep '^GATE' "$report" 2>/dev/null | tail -n 1)
+gate=${gate:-the gate did not finish}
+
+# The output the gate kept for the first failing step (its last 4 KiB),
+# at most 40 lines of 300 bytes, so one quote never floods the context.
+excerpt() {
+  awk '/^FAIL / && !seen {seen = 1; next} seen && /^--- end ---$/ {exit} seen && !/^--- last output ---$/' \
+    "$report" 2>/dev/null | tail -n 40 | cut -c1-300
+}
+
+thread=$(number "$(cat "$mine/thread" 2>/dev/null)")
+status=
+[ "$thread" -gt 0 ] && status=$(sqlite3 -readonly "$db" "select status from threads where id=$thread")
+msg=/tmp/turn.txt
+if [ "$thread" -gt 0 ] && [ -n "$status" ] && [ "$status" != stopped ] && [ "$stall" -lt "$stall_limit" ]; then
+  {
+    printf '%sThe harness ran the gate after your last turn: %s.\n' "$note" "$gate"
+    if [ -n "$first" ]; then
+      printf 'The first failing step is "%s". The end of its output:\n\n```\n' "$first"
+      excerpt
+      printf '```\n\n'
+    fi
+    printf 'You are not done and may not stop. Fix that step, run its check yourself, commit with a lowercase message, add a short entry to docs/metal-port-log.md and keep going. The full report is %s and the full log %s: read them in slices.\n' "$report" "$log"
+  } > "$msg"
+else
+  thread=$("$boocode" new "$project" Brainshell) || exit 1
+  "$boocode" model "$thread" local/qwen4-35b-a3b > /dev/null || exit 1
+  echo "$thread" > "$mine/thread"
+  cp "$h/turn.txt" "$msg" || exit 1
+  if [ "$stall" -ge "$stall_limit" ]; then
+    printf '\nThis is a fresh thread. The previous one made no gate progress in %s turns (best: %s steps passing; first failing step: "%s"). Do not repeat its approach: read docs/metal-port-log.md, remove any debug code it left, read the Rust source for the behavior the test expects, and try a different way.\n' \
+      "$stall" "$best" "${first:-unknown}" >> "$msg"
+    stall=0
+  fi
+fi
+echo "$stall" > "$mine/stall"
+
+"$boocode" send "$thread" - < "$msg"; s=$?
+
+# Keep what the turn left uncommitted as a wip commit, never a program: an
+# ELF stays out so the source step cannot fail on it.
+git -C "$w" add -A
+git -C "$w" diff --cached --name-only -z | while IFS= read -r -d '' f; do
+  [ "$(head -c 4 "$w/$f" 2>/dev/null)" = "$(printf '\177ELF')" ] && git -C "$w" reset -q -- "$f"
+done
+git -C "$w" diff --cached --quiet || git -C "$w" commit -qm "wip: unfinished work saved by the harness at the end of a turn"
+exit $s

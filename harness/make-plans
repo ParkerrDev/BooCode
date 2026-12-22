@@ -54,9 +54,10 @@ if kind in ('agent-step', 'gate-step'):
             '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
             '--tmpfs', '/tmp', '--tmpfs', '/var/tmp']
     if kind == 'agent-step':
-        # One fresh BooCode thread per turn in the BooCode Metal port project,
-        # so every turn is visible live in the app. BooCode starts ActionShell
-        # (bs rpc, our own agent, on the local Qwen) inside this sandbox, so the model can write only the worktree.
+        # Each turn runs in a BooCode thread of the BooCode Metal port
+        # project, so it is visible live in the app. BooCode starts
+        # ActionShell (bs rpc, our own agent, on the local Qwen) inside this
+        # sandbox, so the model can write only the worktree.
         project = os.environ['BOOCODE_PORT_PROJECT']
         argv = base + ['--bind', w, w]
         for d in ('.local/share/omarchycode', '.cache/omarchycode',
@@ -66,43 +67,17 @@ if kind in ('agent-step', 'gate-step'):
             # A symlinked folder is reached through its bound target.
             if not os.path.islink(f'{home}/{d}'):
                 argv += ['--bind-try', f'{home}/{d}', f'{home}/{d}']
-        # The agent keeps one thread: after every failed gate it gets a
-        # follow-up there saying it is not done, so it never just stops. Only
-        # a thread someone stopped by hand is replaced; a failed turn goes on.
         mine = f'{state}/agent'
         os.makedirs(mine, exist_ok=True)
         argv += ['--bind', mine, mine]
-        boocode = f'{home}/.local/bin/boocode'
-        db = f'{home}/.local/share/omarchycode/state.db'
-        # A turn that ends without a commit is named in the next follow-up:
-        # HEAD is recorded when each turn starts and compared at the next.
-        script = (
-            f'h=$(git -C {w} rev-parse HEAD); p=$(cat {mine}/head 2>/dev/null); echo "$h" > {mine}/head; '
-            f'n=; [ "$p" = "$h" ] && n="Your last turn ended without a commit, which is not allowed: '
-            f'reading and planning alone do not count. Write code now, build it, and commit before you reply. "; '
-            f'case "$(git -C {w} log -1 --format=%s)" in wip:*) n="${{n}}The harness saved your unfinished '
-            f'changes as a wip commit when your last turn ended. Finish them, build, and commit. ";; esac; '
-            f't=$(cat {mine}/thread 2>/dev/null); case "$t" in ""|*[!0-9]*) t=;; esac; '
-            f'if [ -n "$t" ] && [ "$(sqlite3 -readonly {db} "select status from threads where id=$t")" != stopped ]; then '
-            f'g=$(grep "^GATE" {state}/report.txt | tail -n 1); g=${{g:-the gate did not finish}}; '
-            f'printf "%sThe harness ran the gate after your last turn: %s. You are not done and may not stop. '
-            f'Read {state}/report.txt in slices, fix the first failing step, run its check yourself, '
-            f'commit with a lowercase message, update docs/metal-port-log.md and keep going.\\n" "$n" "$g" > /tmp/turn.txt; '
-            f'else t=$({boocode} new {project} Brainshell) && '
-            f'{boocode} model "$t" local/qwen4-35b-a3b >/dev/null && '
-            f'echo "$t" > {mine}/thread && cp {h}/turn.txt /tmp/turn.txt || exit 1; fi; '
-            f'{boocode} send "$t" - < /tmp/turn.txt; s=$?; '
-            # Keep what the turn left uncommitted as a wip commit, never a
-            # program: an ELF stays out so the source step cannot fail on it.
-            f'git -C {w} add -A && git -C {w} diff --cached --name-only -z | '
-            f'while IFS= read -r -d "" f; do [ "$(head -c 4 "{w}/$f" 2>/dev/null)" = "$(printf "\\177ELF")" ] '
-            f'&& git -C {w} reset -q -- "$f"; done; '
-            f'git -C {w} diff --cached --quiet || git -C {w} commit -qm '
-            f'"wip: unfinished work saved by the harness at the end of a turn"; exit $s')
-        # Long unattended turns: ActionShell may take up to 250 steps.
+        # The turn itself (thread choice, follow-up, stall reset, wip commit)
+        # is the pinned harness/agent-turn. ActionShell reads the pinned
+        # overlay over the user's own settings: max effort and the full
+        # server window, for this sandbox only. Up to 250 steps a turn.
         argv += ['--setenv', 'TMPDIR', '/tmp', '--setenv', 'BS_MAX_STEPS', '250',
-                 '--chdir', w, '--', '/bin/bash', '-c', script]
-        line = step('agent turn', 10800, argv)
+                 '--setenv', 'BS_OVERLAY', f'{h}/actionshell.json',
+                 '--chdir', w, '--', '/bin/bash', f'{h}/agent-turn', w, state, h, project]
+        line = step('agent turn', 21600, argv)
     else:
         argv = base[:1] + ['--unshare-net'] + base[1:] + [
             '--overlay-src', home, '--tmp-overlay', home]

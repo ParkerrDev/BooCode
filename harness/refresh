@@ -1,0 +1,46 @@
+#!/bin/bash
+# Install this repository's harness files into the read-only harness folder
+# and rewrite its pins. Run it by hand from the worktree after changing a
+# file under harness/; the model never runs it (the folder is read-only and
+# outside its sandbox's writable paths).
+# Usage: harness/refresh [HARNESS_DIR [STATE_DIR]]
+set -euo pipefail
+w=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+h=${1:-$HOME/.local/share/boocode-harness}
+state=${2:-$HOME/.local/state/boocode-harness/run}
+: "${BOOCODE_PORT_PROJECT:?set BOOCODE_PORT_PROJECT to the BooCode project id}"
+files=(goal.md turn.txt actionshell.json agent-turn)
+
+chmod -R u+w "$h"
+trap 'chmod -R a-w "$h"' EXIT
+for f in "${files[@]}"; do install -m 644 "$w/harness/$f" "$h/$f"; done
+chmod 755 "$h/agent-turn"
+mkdir -p "$h/pristine/harness"
+for f in "$w"/harness/*; do install -m 644 "$f" "$h/pristine/harness/"; done
+
+# Every file under harness/ is pinned in the worktree.
+for f in "$w"/harness/*; do
+  rel=harness/$(basename "$f")
+  grep -qxF "$rel" "$h/pinned.list" || echo "$rel" >> "$h/pinned.list"
+done
+python3 -I - "$w" "$h" <<'EOF'
+import hashlib, sys
+from pathlib import Path
+w, h = Path(sys.argv[1]), Path(sys.argv[2])
+def digest(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+names = [l for l in (h / 'pinned.list').read_text().splitlines() if l]
+(h / 'pinned.sha256').write_text(
+    ''.join(f'{digest(w / n)}  {n}\n' for n in names if (w / n).is_file()))
+EOF
+
+"$w/harness/make-plans" "$h" "$w" "$state" agent-step > "$h/agent.step"
+"$w/harness/make-plans" "$h" "$w" "$state" gate-step > "$h/gate.step"
+"$w/harness/make-plans" "$h" "$w" /tmp/boocode-pkg gate > "$h/gate.plan"
+
+# self.sha256 covers every harness file except the Rust oracle binaries.
+(cd "$h" && find . -type f ! -name self.sha256 ! -path './rust/*' -print0 | sort -z \
+  | xargs -0 sha256sum > self.sha256)
+(cd "$h" && sha256sum --quiet -c self.sha256)
+(cd "$w" && sha256sum --quiet -c "$h/pinned.sha256")
+echo "refreshed $h"

@@ -1,0 +1,10 @@
+{
+  "effort": "max",
+  "budget": 90112,
+  "max_output": 40960,
+  "prune_at": 60,
+  "mask_to": 40,
+  "compact_at": 80,
+  "tool_bytes": 16000,
+  "read_lines": 400
+}
