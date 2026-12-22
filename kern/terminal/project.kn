@@ -210,11 +210,10 @@
 
   proc auto_create() {
     form_open(1);
-    if form_open(1)==0 { return 0; }
     copybytes(form_fields,136,path,0,dir_n);
     form_fields[136+dir_n]=10;
     form_paths=dir_n+1;
-    if form_preview()==0 { return 0; }
+    form_preview();
     if form_exchange(1)==0 { return 0; }
     open_thread(1);
     snapshot(0);
