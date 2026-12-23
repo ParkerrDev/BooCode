@@ -1,0 +1,526 @@
+layout AaText { start: i64, length: i64 }
+layout AaRaw { start: i64, length: i64, kind: u8 }
+
+task(1) {
+  buf aa_path[8192];
+  buf aa_spec[8192];
+  buf aa_line[131072];
+  buf aa_report[65536];
+  buf aa_record[131072];
+  buf aa_query[4096];
+  buf aa_value[8192];
+  buf aa_reason[2048];
+  buf aa_lit[128];
+  buf aa_key_text[128];
+  words aa_ids[4];
+  words aa_fields[16];
+  var aa_query_n;
+  var aa_report_n;
+  var aa_line_n;
+  var aa_reason_n;
+  var aa_wait;
+  var aa_cache_n;
+  var aa_key;
+  var aa_cache_path_n;
+
+  proc aa_find(start, stop, count) {
+    var i=start;
+    while i+count<=stop {
+      if cmpbytes(aa_line,i,aa_lit,0,count)==0 { return i; }
+      i=i+1;
+    }
+    return -1;
+  }
+
+  proc aa_field(start, stop, count) {
+    copybytes(aa_key_text,0,aa_lit,0,count);
+    aa_lit[0]=34;
+    copybytes(aa_lit,1,aa_key_text,0,count);
+    aa_lit[count+1]=34;
+    let found=aa_find(start,stop,count+2);
+    if found<0 { return -1; }
+    var i=found+count+2;
+    while i<stop && (aa_line[i]==32 || aa_line[i]==9 || aa_line[i]==10 || aa_line[i]==13) { i=i+1; }
+    if i>=stop || aa_line[i]!=58 { return -1; }
+    i=i+1;
+    while i<stop && (aa_line[i]==32 || aa_line[i]==9 || aa_line[i]==10 || aa_line[i]==13) { i=i+1; }
+    if i>=stop { return -1; }
+    return i;
+  }
+
+  proc aa_scalar(start, stop, count) {
+    let pos=aa_field(start,stop,count);
+    if pos<0 || aa_line[pos]==110 { return 0; }
+    var end=pos;
+    if aa_line[pos]==34 {
+      end=pos+1;
+      var closed=0;
+      while end<stop && closed==0 {
+        if aa_line[end]==92 { end=end+2; }
+        else { if aa_line[end]==34 { closed=1; } else { end=end+1; } }
+      }
+      if closed==0 { return 0; }
+      var i=pos+1;
+      var o=0;
+      while i<end {
+        if aa_line[i]==92 && i+1<end {
+          i=i+1;
+          if aa_line[i]==110 { aa_value[o]=10; }
+          else { if aa_line[i]==114 { aa_value[o]=13; }
+          else { if aa_line[i]==116 { aa_value[o]=9; } else { aa_value[o]=aa_line[i]; } } }
+          o=o+1;
+        } else { aa_value[o]=aa_line[i]; o=o+1; }
+        i=i+1;
+      }
+      return o;
+    }
+    while end<stop && aa_line[end]!=44 && aa_line[end]!=125 && aa_line[end]!=93 && aa_line[end]!=32 { end=end+1; }
+    if end==pos { return 0; }
+    let n=end-pos;
+    copybytes(aa_value,0,aa_line,pos,n);
+    return n;
+  }
+
+  proc aa_add_value(n) {
+    if n<0 || aa_report_n+n>=len(aa_report) { fail("Model report too long"); }
+    copybytes(aa_report,aa_report_n,aa_value,0,n);
+    aa_report_n=aa_report_n+n;
+    return 0;
+  }
+
+  proc aa_char(value) {
+    if aa_report_n>=len(aa_report) { fail("Model report too long"); }
+    aa_report[aa_report_n]=value;
+    aa_report_n=aa_report_n+1;
+    return 0;
+  }
+
+  proc aa_quote() {
+    aa_line[aa_line_n]=34;
+    aa_line_n=aa_line_n+1;
+    return 0;
+  }
+
+  proc aa_text_field(start, stop, count) {
+    let n=aa_scalar(start,stop,count);
+    if n==0 { aa_report_n=put(aa_report,aa_report_n,"n/a"); return 0; }
+    return aa_add_value(n);
+  }
+
+  proc aa_measure(start, stop, count) {
+    return aa_text_field(start,stop,count);
+  }
+
+  proc aa_percent(start, stop, count) {
+    let n=aa_scalar(start,stop,count);
+    if n==0 { aa_report_n=put(aa_report,aa_report_n,"n/a"); return 0; }
+    var whole=0;
+    var frac=0;
+    var places=0;
+    var decimal=0;
+    var i=0;
+    while i<n {
+      let b=aa_value[i];
+      if b==45 { aa_report_n=put(aa_report,aa_report_n,"n/a"); return 0; }
+      if b==46 { decimal=1; }
+      else { if b>=48 && b<=57 {
+        if decimal==0 { whole=whole*10+b-48; }
+        else { if places<6 { frac=frac*10+b-48; places=places+1; } }
+      } else { aa_report_n=put(aa_report,aa_report_n,"n/a"); return 0; } }
+      i=i+1;
+    }
+    var scale=1;
+    i=0;
+    while i<places { scale=scale*10; i=i+1; }
+    if whole>1 || (whole==1 && frac!=0) { aa_report_n=put(aa_report,aa_report_n,"n/a"); return 0; }
+    let tenths=whole*1000+(frac*1000+scale/2)/scale;
+    if tenths<0 || tenths>1000 { aa_report_n=put(aa_report,aa_report_n,"n/a"); return 0; }
+    aa_report_n=putnum(aa_report,aa_report_n,tenths/10);
+    aa_char(46);
+    aa_report_n=putnum(aa_report,aa_report_n,tenths%10);
+    aa_char(37);
+    return 0;
+  }
+
+  proc aa_report_from_response(start, stop) {
+    let data=aa_field(start,stop,put(aa_lit,0,"structuredContent"));
+    if data<0 || aa_line[data]!=123 { fail("Artificial Analysis returned an incomplete response"); }
+    var models=aa_field(data,stop,put(aa_lit,0,"models"));
+    if models<0 || aa_line[models]!=91 { fail("Missing leaderboard"); }
+    aa_lit[0]=123;
+    let row=aa_find(models+1,stop,1);
+    if row<0 { aa_report_n=0; }
+    else {
+      let values=aa_field(row,stop,put(aa_lit,0,"values"));
+      if values<0 || aa_line[values]!=123 { fail("Missing model measurements"); }
+      aa_report_n=0;
+      aa_report_n=put(aa_report,aa_report_n,"Artificial Analysis · ");
+      aa_text_field(data,stop,put(aa_lit,0,"retrieved_at"));
+      aa_char(10);
+      aa_text_field(data,stop,put(aa_lit,0,"source"));
+      aa_char(10);
+      aa_report_n=put(aa_report,aa_report_n,"Intelligence Index · version ");
+      aa_text_field(data,stop,put(aa_lit,0,"intelligence_index_version"));
+      aa_report_n=put(aa_report,aa_report_n," · performance v3");
+      aa_char(10); aa_char(10);
+      aa_text_field(row,stop,put(aa_lit,0,"name")); aa_char(10);
+      aa_report_n=put(aa_report,aa_report_n,"Index ");
+      aa_measure(values,stop,put(aa_lit,0,"evaluations.artificial_analysis_intelligence_index"));
+      aa_report_n=put(aa_report,aa_report_n," · ");
+      aa_measure(values,stop,put(aa_lit,0,"performance_v3.mean_output_tokens_per_second"));
+      aa_report_n=put(aa_report,aa_report_n," tokens/s · first token ");
+      aa_measure(values,stop,put(aa_lit,0,"performance_v3.mean_time_to_first_token_seconds"));
+      aa_report_n=put(aa_report,aa_report_n," s · first answer ");
+      aa_measure(values,stop,put(aa_lit,0,"performance_v3.mean_time_to_first_answer_token_seconds"));
+      aa_report_n=put(aa_report,aa_report_n," s"); aa_char(10);
+      aa_report_n=put(aa_report,aa_report_n,"USD per 1M tokens, input ");
+      aa_measure(values,stop,put(aa_lit,0,"pricing.price_1m_input_tokens"));
+      aa_report_n=put(aa_report,aa_report_n," / output ");
+      aa_measure(values,stop,put(aa_lit,0,"pricing.price_1m_output_tokens")); aa_char(10);
+      aa_report_n=put(aa_report,aa_report_n,"FrontierCode 2.0 ");
+      aa_percent(values,stop,put(aa_lit,0,"evaluations.frontiercode-2-0"));
+      aa_report_n=put(aa_report,aa_report_n," · Terminal-Bench 4.1 ");
+      aa_percent(values,stop,put(aa_lit,0,"evaluations.terminalbench-4-1")); aa_char(10);
+      aa_text_field(row,stop,put(aa_lit,0,"url"));
+    }
+    return 0;
+  }
+
+  proc aa_json_quote() {
+    var i=0;
+    while i<aa_query_n {
+      let b=aa_query[i];
+      if b==34 || b==92 { aa_line[aa_line_n]=92; aa_line_n=aa_line_n+1; }
+      if b<32 { fail("Invalid model query"); }
+      aa_line[aa_line_n]=b; aa_line_n=aa_line_n+1;
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc aa_request() {
+    aa_line_n=0;
+    aa_line_n=put(aa_line,aa_line_n,"{"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"jsonrpc"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"2.0"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,","); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"id"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":1,"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"method"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"initialize"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,","); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"params"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":{"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"protocolVersion"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"2025-06-18"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,","); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"clientInfo"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":{"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"name"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"boocode"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,","); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"version"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"1"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,"},"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"capabilities"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":{}}}");
+    aa_line[aa_line_n]=10; aa_line_n=aa_line_n+1;
+    aa_line_n=put(aa_line,aa_line_n,"{"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"jsonrpc"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"2.0"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,","); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"method"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"notifications/initialized"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,"}");
+    aa_line[aa_line_n]=10; aa_line_n=aa_line_n+1;
+    aa_line_n=put(aa_line,aa_line_n,"{"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"jsonrpc"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"2.0"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,","); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"id"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":2,"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"method"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"tools/call"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,","); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"params"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":{"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"name"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"query_models"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,","); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"arguments"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":{"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"text"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,":"); aa_quote();
+    aa_json_quote();
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,",");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"limit"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,":50,");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"fields"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,":[");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"evaluations.artificial_analysis_intelligence_index"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,",");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"performance_v3.mean_output_tokens_per_second"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,",");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"performance_v3.mean_time_to_first_token_seconds"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,",");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"performance_v3.mean_time_to_first_answer_token_seconds"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,",");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"pricing.price_1m_input_tokens"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,",");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"pricing.price_1m_output_tokens"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,",");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"evaluations.frontiercode-2-0"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,",");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"evaluations.terminalbench-4-1"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"],");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"sort_by"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,":"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,"evaluations.artificial_analysis_intelligence_index"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,",");
+    aa_quote(); aa_line_n=put(aa_line,aa_line_n,"order"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,":"); aa_quote();
+    aa_line_n=put(aa_line,aa_line_n,"desc"); aa_quote(); aa_line_n=put(aa_line,aa_line_n,"}}}");
+    aa_line[aa_line_n]=10; aa_line_n=aa_line_n+1;
+    return aa_line_n;
+  }
+
+  proc aa_is_executable(n) {
+    try meta(aa_spec,n,0,aa_fields) else { return 0; }
+    if bit(aa_fields[0],61440)==32768 && bit(aa_fields[4],64)!=0 { return 1; }
+    return 0;
+  }
+
+  proc aa_search_helper() {
+    try let path_n=getenv(aa_lit,put(aa_lit,0,"PATH"),aa_path) else { return -1; }
+    if path_n<1 || path_n>4095 { return -1; }
+    var start=0;
+    while start<=path_n {
+      var end=start;
+      while end<path_n && aa_path[end]!=58 { end=end+1; }
+      if end>start && end-start<4000 {
+        copybytes(aa_spec,0,aa_path,start,end-start);
+        var n=end-start;
+        n=put(aa_spec,n,"/artificial-analysis-mcp");
+        if aa_is_executable(n)==1 { return n; }
+      }
+      start=end+1;
+    }
+    return -1;
+  }
+
+  proc aa_fetch() {
+    let helper=aa_search_helper();
+    if helper<0 { aa_reason_n=put(aa_reason,0,"Cannot launch artificial-analysis-mcp: No such file or directory (os error 2)"); return -1; }
+    aa_spec[helper]=0;
+    try let pid=spawn(aa_spec,helper+1,0,aa_ids) else {
+      aa_reason_n=put(aa_reason,0,"Cannot launch artificial-analysis-mcp: No such file or directory (os error 2)");
+      return -1;
+    }
+    if aa_ids[3]>=0 { try close(aa_ids[3]) else { return -1; } }
+    let n=aa_request();
+    try write(aa_ids[1],aa_line,0,n) else {
+      try close(aa_ids[1]) else { return -1; }
+      try close(aa_ids[2]) else { return -1; }
+      try let status=reap(pid,1) else { return -1; }
+      if status<0 { return -1; }
+      aa_reason_n=put(aa_reason,0,"Artificial Analysis returned an incomplete response");
+      return -1;
+    }
+    try close(aa_ids[1]) else { return -1; }
+    aa_line_n=0;
+    var got=0;
+    try let first=read(aa_ids[2],aa_line,0,len(aa_line)) else { return -1; }
+    got=first;
+    while got>0 && aa_line_n+got<=len(aa_line) {
+      aa_line_n=aa_line_n+got;
+      try let next=read(aa_ids[2],aa_line,aa_line_n,len(aa_line)-aa_line_n) else { return -1; }
+      got=next;
+    }
+    try close(aa_ids[2]) else { return -1; }
+    try let status=reap(pid,1) else { return -1; }
+    if status!=0 || aa_line_n==0 { aa_reason_n=put(aa_reason,0,"Artificial Analysis returned an incomplete response"); return -1; }
+    let second=aa_find(0,aa_line_n,1);
+    if second<0 || second+1>=aa_line_n { aa_reason_n=put(aa_reason,0,"Artificial Analysis returned an incomplete response"); return -1; }
+    var response_start=second+1;
+    let error_pos=aa_field(response_start,aa_line_n,put(aa_lit,0,"isError"));
+    if error_pos>=0 && aa_line[error_pos]==116 {
+      let text=aa_field(response_start,aa_line_n,put(aa_lit,0,"text"));
+      if text>=0 {
+        aa_reason_n=aa_scalar(response_start,aa_line_n,put(aa_lit,0,"text"));
+        copybytes(aa_reason,0,aa_value,0,aa_reason_n);
+      } else { aa_reason_n=put(aa_reason,0,"Model lookup failed"); }
+      return -1;
+    }
+    aa_report_from_response(response_start,aa_line_n);
+    return 0;
+  }
+
+  proc aa_tasto_home() {
+    try let n=getenv(aa_lit,put(aa_lit,0,"TASTO_HOME"),aa_path) else { return -1; }
+    return n;
+  }
+
+  proc aa_pbrain_home() {
+    try let n=getenv(aa_lit,put(aa_lit,0,"PBRAINCODE_HOME"),aa_path) else { return -1; }
+    return n;
+  }
+
+  proc aa_omarchy_home() {
+    try let n=getenv(aa_lit,put(aa_lit,0,"OMARCHYCODE_HOME"),aa_path) else { return -1; }
+    return n;
+  }
+
+  proc aa_system_home() {
+    try let n=getenv(aa_lit,put(aa_lit,0,"HOME"),aa_path) else { return -1; }
+    return n;
+  }
+
+  proc aa_home() {
+    var n=aa_tasto_home();
+    if n<0 { n=aa_pbrain_home(); }
+    if n<0 { n=aa_omarchy_home(); }
+    if n<0 { n=aa_system_home(); }
+    if n<1 || n>4095 { return -1; }
+    return n;
+  }
+
+  proc aa_query_args(first) {
+    aa_query_n=0;
+    var i=first;
+    while i<argc() {
+      try let n=arg(i,aa_value) else { return 0; }
+      var skip=0;
+      if i==first && n>0 && aa_value[0]==43 { skip=1; }
+      if i>first { aa_query[aa_query_n]=32; aa_query_n=aa_query_n+1; }
+      if n-skip>len(aa_query)-aa_query_n { return 0; }
+      copybytes(aa_query,aa_query_n,aa_value,skip,n-skip);
+      aa_query_n=aa_query_n+n-skip;
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc aa_cache_path(home_n) {
+    aa_key=0;
+    var i=0;
+    while i<aa_query_n { aa_key=(aa_key*131+aa_query[i])%2147483647; i=i+1; }
+    copybytes(aa_path,0,aa_path,0,home_n);
+    var n=home_n;
+    if aa_path[n-1]!=47 { aa_path[n]=47; n=n+1; }
+    n=put(aa_path,n,"analysis-cache-");
+    n=putnum(aa_path,n,aa_key);
+    aa_cache_path_n=n;
+    return n;
+  }
+
+  proc aa_cache_read() {
+    try let fd=open(aa_path,aa_cache_path_n) else { return 0; }
+    aa_cache_n=0;
+    try let first=read(fd,aa_record,0,len(aa_record)) else { return 0; }
+    var got=first;
+    while got>0 && aa_cache_n+got<=len(aa_record) {
+      aa_cache_n=aa_cache_n+got;
+      try let next=read(fd,aa_record,aa_cache_n,len(aa_record)-aa_cache_n) else { return 0; }
+      got=next;
+    }
+    try close(fd) else { return 0; }
+    var colon=0;
+    while colon<aa_cache_n && aa_record[colon]!=58 { colon=colon+1; }
+    if colon==0 || colon>=aa_cache_n { return 0; }
+    try let qn=parse64(aa_record,0,colon) else { return 0; }
+    if qn!=aa_query_n || colon+1+qn>=aa_cache_n { return 0; }
+    if cmpbytes(aa_record,colon+1,aa_query,0,qn)!=0 || aa_record[colon+1+qn]!=10 { return 0; }
+    aa_report_n=aa_cache_n-colon-2-qn;
+    copybytes(aa_report,0,aa_record,colon+2+qn,aa_report_n);
+    return 1;
+  }
+
+  proc aa_cache_write() {
+    copybytes(aa_record,0,aa_query,0,0);
+    let head=putnum(aa_record,0,aa_query_n);
+    aa_record[head]=58;
+    copybytes(aa_record,head+1,aa_query,0,aa_query_n);
+    aa_record[head+1+aa_query_n]=10;
+    copybytes(aa_record,head+2+aa_query_n,aa_report,0,aa_report_n);
+    let total=head+2+aa_query_n+aa_report_n;
+    let temp=put(aa_path,aa_cache_path_n,".tmp");
+    try let fd=create(aa_path,temp,3,384) else { return 0; }
+    try write(fd,aa_record,0,total) else {
+      try close(fd) else { return 0; }
+      try unlink(aa_path,temp) else { return 0; }
+      return 0;
+    }
+    try close(fd) else { return 0; }
+    try rename(aa_path,temp,aa_path,aa_cache_path_n) else {
+      try unlink(aa_path,temp) else { return 0; }
+      return 0;
+    }
+    return 1;
+  }
+
+  proc aa_backoff_read(home_n) {
+    var n=home_n;
+    if aa_path[n-1]!=47 { aa_path[n]=47; n=n+1; }
+    n=put(aa_path,n,"analysis-backoff");
+    try let fd=open(aa_path,n) else { return 0; }
+    try let got=read(fd,aa_value,0,len(aa_value)) else { return 0; }
+    try close(fd) else { return 0; }
+    if got<1 { return 0; }
+    var end=0;
+    while end<got && aa_value[end]>=48 && aa_value[end]<=57 { end=end+1; }
+    if end==0 { return 0; }
+    try let until=parse64(aa_value,0,end) else { return 0; }
+    try let now=unixseconds() else { return 0; }
+    if until<=now { return 0; }
+    aa_wait=until-now;
+    return 1;
+  }
+
+  proc aa_backoff_write(seconds) {
+    try let now=unixseconds() else { return 0; }
+    let until=now+seconds;
+    var n=aa_cache_path_n;
+    var i=n;
+    while i>0 && aa_path[i-1]!=47 { i=i-1; }
+    n=put(aa_path,i,"analysis-backoff");
+    try let fd=create(aa_path,n,3,384) else { return 0; }
+    number(fd,until);
+    byte(fd,10);
+    try close(fd) else { return 0; }
+    aa_wait=seconds;
+    return 1;
+  }
+
+  proc aa_retry_seconds() {
+    let retry_token_n=put(aa_lit,0,"Retry after ");
+    copybytes(aa_line,0,aa_reason,0,aa_reason_n);
+    let n=aa_find(0,aa_reason_n,retry_token_n);
+    if n<0 { return 0; }
+    var i=n+retry_token_n;
+    var value=0;
+    while i<aa_reason_n && aa_reason[i]>=48 && aa_reason[i]<=57 {
+      value=value*10+aa_reason[i]-48;
+      if value>86400 { return 0; }
+      i=i+1;
+    }
+    if i==n+retry_token_n { return 0; }
+    return value;
+  }
+
+  proc aa_print_cached() {
+    write(1,aa_lit,0,put(aa_lit,0,"Saved results · "));
+    if aa_wait>0 {
+      write(1,aa_lit,0,put(aa_lit,0,"Artificial Analysis rate limit. Retry after "));
+      number(1,aa_wait);
+      write(1,aa_lit,0,put(aa_lit,0," seconds."));
+    } else { write(1,aa_reason,0,aa_reason_n); }
+    byte(1,10); byte(1,10);
+    write(1,aa_report,0,aa_report_n); byte(1,10);
+    return 0;
+  }
+
+  proc cli_models() {
+    var first=2;
+    var home_n=aa_home();
+    if argc()>=4 && is(aa_lit,arg(1,aa_lit),"--store") {
+      try let path_n=arg(2,aa_path) else { return 64; }
+      if path_n<1 || path_n>4095 { return 64; }
+      home_n=path_n;
+      first=4;
+    }
+    if home_n<1 || aa_query_args(first)==0 { fail("Invalid model query"); }
+    aa_cache_path_n=aa_cache_path(home_n);
+    let cached=aa_cache_read();
+    if aa_backoff_read(home_n)==1 {
+      if cached==1 { return aa_print_cached(); }
+      write(2,aa_lit,0,put(aa_lit,0,"Error: Artificial Analysis rate limit. Retry after "));
+      number(2,aa_wait); write(2,aa_lit,0,put(aa_lit,0," seconds.")); byte(2,10);
+      return 1;
+    }
+    if aa_fetch()==0 {
+      if aa_cache_write()==0 { fail("Cannot save model comparison"); }
+      write(1,aa_report,0,aa_report_n); byte(1,10); return 0;
+    }
+    let retry=aa_retry_seconds();
+    if retry>0 && aa_backoff_write(retry)==0 { fail("Cannot save model retry deadline"); }
+    if cached==1 { return aa_print_cached(); }
+    write(2,aa_lit,0,put(aa_lit,0,"Error: "));
+    write(2,aa_reason,0,aa_reason_n); byte(2,10);
+    return 1;
+  }
+
+  proc main() {
+    if argc()>=2 && is(aa_lit,arg(1,aa_lit),"models") { return cli_models(); }
+    if argc()>=3 && is(aa_lit,arg(1,aa_lit),"--store") { return cli_models(); }
+    return 64;
+  }
+}
