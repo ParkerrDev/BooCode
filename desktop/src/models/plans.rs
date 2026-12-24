@@ -1,19 +1,14 @@
-use super::{
-    chart::graph,
-    scores::{Update, value},
-};
+use super::scores::Update;
 use crate::{
     Action, Event, Panel, Studio,
     controls::{CAPTION, CODE, Icon, LABEL, button, scroll},
     picker::{Choice, Input, effort_label},
     presets::Preset,
 };
-use omarchycode::{AccountStatus, PlanReport, PlanUsage, Provider};
-use rune::{El, TextEdit, Tx, col, row, text};
-use std::{
-    collections::BTreeMap,
-    time::{Duration, Instant},
-};
+use num_traits::ToPrimitive;
+use omarchycode::{PlanReport, PlanUsage, Provider};
+use rune::{Color, El, TextEdit, Tx, col, el, row, text};
+use std::time::{Duration, Instant};
 
 mod cost;
 
@@ -45,10 +40,28 @@ pub(crate) struct Plans {
     error: Option<String>,
 }
 
+/// A bar as long as `n` is a share of `max`.
+pub(super) fn graph(n: Option<f64>, max: f64, color: Color) -> El {
+    let mut track = row().h(6.).radius(3.).fill(color.alpha(0.12));
+    if let Some(value) = n
+        && max > 0.
+    {
+        let width = (value / max).clamp(0., 1.).to_f32().unwrap_or(0.);
+        track = track
+            .child(el().w(0.).grow(width).h(6.).radius(3.).fill(color))
+            .child(el().w(0.).grow(1. - width));
+    }
+    track
+}
+
 impl Plans {
     /// True while the worker reads the usage report or saves a fee.
     pub(crate) fn busy(&self) -> bool {
         self.loading
+    }
+
+    pub(crate) fn hide(&mut self) {
+        self.visible = false;
     }
 }
 
@@ -171,27 +184,8 @@ impl Studio {
         }
     }
 
-    pub(crate) fn suggested_account(&self, name: &str) -> Option<&Provider> {
-        let account = self
-            .data
-            .overview
-            .providers
-            .iter()
-            .find(|a| a.name == name)?;
-        if !self.can_pick(name)
-            || account.peak.is_some_and(|n| n >= 100.)
-            || matches!(account.usage_status.as_str(), "Offline" | "Not connected")
-            || matches!(
-                self.accounts.known.get(name),
-                Some(Ok(AccountStatus::SignedOut))
-            )
-        {
-            return None;
-        }
-        Some(account)
-    }
-
-    fn measured_levels(&self, m: &Choice) -> Vec<(f32, Preset)> {
+    /// Every measured effort of a model, or nothing.
+    pub(crate) fn measured_levels(&self, m: &Choice) -> Vec<(f64, Preset)> {
         let levels = m
             .levels
             .iter()
@@ -202,7 +196,7 @@ impl Studio {
             .filter_map(|level| {
                 let v = self.selector.scores.get(&m.id, level.unwrap_or(""))?;
                 Some((
-                    value(v)?,
+                    v.all.intelligence?,
                     Preset {
                         provider: m.provider.clone(),
                         model: m.id.clone(),
@@ -213,50 +207,12 @@ impl Studio {
             .collect()
     }
 
-    /// Highest measured index for each effort. A tie favors the account with more
-    /// reported quota left. No selection is sent until the user commits a stop.
-    pub(crate) fn measured_presets(&self) -> Vec<Preset> {
-        if !self.selector.scores.ready() || self.selector.scores.warning().is_some() {
-            return vec![];
-        }
-        let mut best = BTreeMap::<String, (f32, f64, Preset)>::new();
-        for p in self.data.profiles.iter().take(64) {
-            let Some(account) = self.suggested_account(&p.name) else {
-                continue;
-            };
-            let left = account.peak.map_or(-1., |n| 100. - n);
-            for choice in self.catalog_for(p).iter().take(256) {
-                if self.prefs.hidden.contains(&choice.key()) {
-                    continue;
-                }
-                for (score, preset) in self.measured_levels(choice) {
-                    let key = preset.effort.clone().unwrap_or_default();
-                    let better = best.get(&key).is_none_or(|(old, remaining, _)| {
-                        score.total_cmp(old).then(left.total_cmp(remaining)).is_gt()
-                    });
-                    if better {
-                        best.insert(key, (score, left, preset));
-                    }
-                }
-            }
-        }
-        let mut sorted = best.into_values().collect::<Vec<_>>();
-        sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
-        sorted
-            .into_iter()
-            .rev()
-            .take(crate::presets::MAX_PRESETS)
-            .rev()
-            .map(|(_, _, p)| p)
-            .collect()
-    }
-
-    fn highest(&self, name: &str) -> Option<(f32, Preset)> {
+    fn highest(&self, name: &str) -> Option<(f64, Preset)> {
         let profile = self.data.profiles.iter().find(|p| p.name == name)?;
         self.catalog_for(profile)
             .iter()
             .take(256)
-            .filter(|m| !self.prefs.hidden.contains(&m.key()))
+            .filter(|m| !self.hides(m))
             .flat_map(|m| self.measured_levels(m))
             .max_by(|a, b| a.0.total_cmp(&b.0))
     }
@@ -276,7 +232,7 @@ impl Studio {
                     .flatten();
                 let account = plans.report.accounts.get(&p.name);
                 let rank = match plans.metric {
-                    Metric::Intelligence => best.as_ref().map(|v| f64::from(v.0)),
+                    Metric::Intelligence => best.as_ref().map(|v| v.0),
                     Metric::Usage => account.and_then(|a| a.api_usd),
                     Metric::Net => account.and_then(PlanUsage::net_usd),
                 };
@@ -293,7 +249,7 @@ impl Studio {
             list = list.child(
                 text(reason.clone())
                     .font(CAPTION)
-                    .color(self.data.colors.error)
+                    .color(self.site().error)
                     .wrap_anywhere(),
             );
         }
@@ -307,7 +263,7 @@ impl Studio {
     }
 
     fn plan_table(&self, list: El) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let plans = &self.selector.plans;
         let mut tabs = row().center_y().gap(5.).flex_wrap().child(
             button("show-models", "Models", c, Action::Pick(Input::Plans))
@@ -344,12 +300,11 @@ impl Studio {
     fn plan_row(
         &self,
         p: &Provider,
-        best: Option<(f32, Preset)>,
+        best: Option<(f64, Preset)>,
         account: Option<&PlanUsage>,
         max: f64,
     ) -> El {
-        use num_traits::ToPrimitive;
-        let c = self.data.colors;
+        let c = self.site();
         let tier = account
             .and_then(|a| a.tier.as_ref())
             .map_or_else(|| p.name.clone(), |t| format!("{} · {t}", p.name));
@@ -357,30 +312,35 @@ impl Studio {
             || format!("Quota · {}", p.usage_status),
             |used| format!("{:.0}% left", 100. - used),
         );
-        let card = col().gap(5.).padding(9.).radius(8.).fill(c.surface).child(
-            row()
-                .center_y()
-                .gap(8.)
-                .child(self.provider_mark(&p.name, 16.))
-                .child(
-                    text(tier)
-                        .font(LABEL)
-                        .color(c.text)
-                        .min_w(0.)
-                        .grow(1.)
-                        .shrink()
-                        .truncate(),
-                )
-                .child(
-                    text(remaining)
-                        .font(CAPTION)
-                        .color(c.muted)
-                        .shrink()
-                        .truncate(),
-                ),
-        );
+        let card = col()
+            .gap(5.)
+            .padding(9.)
+            .radius(c.soft(8.))
+            .fill(c.surface)
+            .child(
+                row()
+                    .center_y()
+                    .gap(8.)
+                    .child(self.provider_mark(&p.name, 16.))
+                    .child(
+                        text(tier)
+                            .font(LABEL)
+                            .color(c.text)
+                            .min_w(0.)
+                            .grow(1.)
+                            .shrink()
+                            .truncate(),
+                    )
+                    .child(
+                        text(remaining)
+                            .font(CAPTION)
+                            .color(c.muted)
+                            .shrink()
+                            .truncate(),
+                    ),
+            );
         if self.selector.plans.metric == Metric::Intelligence {
-            card.child(self.plan_measure(best, max.to_f32().unwrap_or_default()))
+            card.child(self.plan_measure(best, max))
         } else if let Some(usage) = account {
             card.child(self.usage_detail(&p.name, usage, max))
         } else {
@@ -388,17 +348,13 @@ impl Studio {
         }
     }
 
-    fn plan_measure(&self, best: Option<(f32, Preset)>, max: f32) -> El {
-        let c = self.data.colors;
+    fn plan_measure(&self, best: Option<(f64, Preset)>, max: f64) -> El {
+        let c = self.site();
         let score = best.as_ref().map(|v| v.0);
         let model = best.map_or_else(
             || "No measured match".to_owned(),
             |(_, preset)| {
-                let effort = preset
-                    .effort
-                    .as_deref()
-                    .map(effort_label)
-                    .unwrap_or_default();
+                let effort = preset.effort.as_deref().map_or_default(effort_label);
                 format!(
                     "{} {effort}",
                     self.model_name(&preset.provider, &preset.model)
@@ -417,7 +373,7 @@ impl Studio {
                     .shrink()
                     .truncate(),
             )
-            .child(graph(score, max, c.accent, 6.).min_w(20.).grow(1.))
+            .child(graph(score, max, c.accent).min_w(20.).grow(1.))
             .child(
                 text(score.map_or_else(|| "n/a".into(), |v| format!("{v:.1}")))
                     .font(CODE)

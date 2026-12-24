@@ -219,8 +219,11 @@ fn import_thread(
         parent
     };
     db.execute(
-        "INSERT INTO threads(source,project,title,provider) VALUES(?,?,?,?)
-         ON CONFLICT(source) DO NOTHING",
+        concat!(
+            "INSERT INTO threads(id,source,project,title,provider) VALUES(",
+            crate::threads::next_thread!(),
+            ",?,?,?,?) ON CONFLICT(source) DO NOTHING"
+        ),
         params![key, target, title, profile],
     )?;
     let (id, current, status): (i64, i64, String) = db.query_row(

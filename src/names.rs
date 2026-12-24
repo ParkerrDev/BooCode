@@ -40,21 +40,13 @@ const VARIANTS: [&str; 29] = [
     "transcribe",
 ];
 
-/// Names for the short aliases Claude Code accepts in place of a full slug.
-const ALIASES: [(&str, &str); 4] = [
-    ("opus", "Claude Opus"),
-    ("sonnet", "Claude Sonnet"),
-    ("haiku", "Claude Haiku"),
-    ("fable", "Claude Fable"),
-];
-
 /// A readable name for a model slug: `claude-opus-5-5` reads Claude Opus 5.5
 /// and `gpt-6.3-astra` reads GPT-6.3-Astra. A slug of no known family is
 /// returned as it is.
 #[must_use]
 pub fn model_name(slug: &str) -> String {
-    if let Some((_, name)) = ALIASES.iter().find(|(id, _)| *id == slug) {
-        return (*name).to_owned();
+    if let Some(name) = alias_name(slug) {
+        return name;
     }
     let (prefix, name) = match slug.rsplit_once('/') {
         Some((p, n)) => (format!("{p}/"), n),
@@ -74,11 +66,21 @@ pub fn model_name(slug: &str) -> String {
         "composer-",
     ]
     .iter()
-    .any(|family| starts_with_digit(lower.strip_prefix(family)));
+    .any(|family| starts_with_digit(lower.strip_prefix(family)))
+        || lower.starts_with("gemini-");
     if !known {
         return slug.to_owned();
     }
     prefix + &worded_name(name)
+}
+
+/// The full name of the model a short name such as `opus` or `opus[1m]` stands
+/// for today, with its version, so a short name never hides which model runs.
+fn alias_name(slug: &str) -> Option<String> {
+    let (short, note) = slug.split_at(slug.find('[').unwrap_or(slug.len()));
+    let list = crate::manifest::current();
+    let model = list.lookup(short).filter(|m| m.id != short)?;
+    Some(format!("{}{note}", model.name))
 }
 
 fn starts_with_digit(rest: Option<&str>) -> bool {

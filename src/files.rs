@@ -1,5 +1,5 @@
 use crate::{Error, Result, Store, check};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions, Permissions},
@@ -216,7 +216,34 @@ impl TurnFiles {
     }
 }
 
+/// A larger file is not one a password was written into by hand.
+const MAX_CHECKED: u32 = 8 * MIB;
+
+/// What a file says, when it is text short enough to check for passwords.
+pub(crate) fn readable(data: &[u8]) -> Option<&str> {
+    let short = u32::try_from(data.len()).is_ok_and(|size| size <= MAX_CHECKED);
+    (short && mime(data) == "text/plain")
+        .then(|| std::str::from_utf8(data).ok())
+        .flatten()
+}
+
 impl DraftFile {
+    /// What the file says, when it is text short enough to check for passwords.
+    pub(crate) fn text(&self, db: &Connection) -> Result<Option<String>> {
+        if self.mime != "text/plain" || self.bytes > MAX_CHECKED {
+            return Ok(None);
+        }
+        let data: Option<Vec<u8>> = db
+            .query_row(
+                "SELECT content FROM draft_files WHERE token=?1
+                 UNION ALL SELECT content FROM attachments WHERE source=?1 LIMIT 1",
+                [&self.token],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(data.as_deref().and_then(readable).map(str::to_owned))
+    }
+
     fn commit(&self, db: &Connection, message: i64) -> Result<Vec<u8>> {
         check(
             self.token.starts_with("tasto:") && self.token.len() == 38 && self.bytes <= MAX_FILE,

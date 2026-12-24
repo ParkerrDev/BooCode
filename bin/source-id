@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Print what the app would be built from: a hash of the sources, and when the
+# newest of them was saved. bin/install records it, and the app compares it
+# to tell a newer checkout from the build it runs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+files() {
+  git ls-files -z --cached --others --exclude-standard -- \
+    Cargo.toml Cargo.lock build.rs src desktop remote assets omarchy integrations skills openair bin |
+    sort -zu | while IFS= read -r -d '' file; do
+    if [[ -f $file ]]; then printf '%s\0' "$file"; fi
+  done
+}
+hash=$(files | xargs -0 sha256sum | sha256sum | cut -c1-32)
+newest=$(files | xargs -0 stat -c %Y | sort -n | tail -n1)
+printf '%s %s\n' "$hash" "$newest"

@@ -124,7 +124,7 @@ fn split(text: &str) -> Result<Vec<String>> {
     Ok(parts)
 }
 
-fn terms(text: &str, pulls: bool) -> Result<String> {
+pub(super) fn terms(text: &str, pulls: bool) -> Result<String> {
     let parts = split(text)?;
     let mut query = Vec::new();
     for word in parts {

@@ -98,11 +98,17 @@ impl State {
             self.interrupt_send();
             if !matches!(
                 self.page,
-                Page::Projects | Page::Connect | Page::Disconnect | Page::Provider(_, None)
+                Page::Projects | Page::Connect | Page::Disconnect | Page::Start
             ) {
                 self.persist_private();
             }
+            return;
         }
+        // Back in the app: what is on the screen may be old by now.
+        self.aside.seen = None;
+        self.refresh = self
+            .refresh
+            .and(Instant::now().checked_sub(Duration::from_secs(60)));
     }
 
     pub fn undo_send(&mut self, tx: &mut Tx) {

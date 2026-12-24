@@ -16,6 +16,7 @@ pub enum PaneAction {
 pub const SLOTS: [u8; 4] = [1, 2, 3, 4];
 pub const DRAFT_LIMIT: usize = 64;
 
+#[derive(Default)]
 pub struct Pane {
     pub number: u8,
     pub target: Target,
@@ -41,7 +42,7 @@ impl Pane {
         }
     }
     pub fn organizing(&self) -> bool {
-        self.organizer && omarchycode::organize::triggered(&self.draft.text)
+        omarchycode::organize::triggered(&self.draft.text)
     }
     pub fn has_draft(&self) -> bool {
         self.composing() || !self.queue.is_empty()
@@ -198,6 +199,29 @@ impl Studio {
         self.mount_split(Pane::new(number, target, self.active.provider.clone()), tx);
     }
 
+    /// Puts a thread in an empty pane, or in one that nobody asked to keep.
+    /// False when every other pane holds a draft.
+    pub fn place_thread(&mut self, target: Target, provider: String, keep: &[i64]) -> bool {
+        let idle = |p: &Pane| {
+            !p.has_draft()
+                && p.target.parent.is_none()
+                && p.target.thread.is_none_or(|id| !keep.contains(&id))
+        };
+        if self.active.target.thread.is_none() && idle(&self.active) {
+            let pane = self.resume(self.active.number, target, provider);
+            self.replace_pane(pane);
+            return true;
+        }
+        let spare = || self.others.values().find(|p| idle(p)).map(|p| p.number);
+        let Some(number) = self.vacancy().or_else(spare) else {
+            return false;
+        };
+        self.restore_held(number);
+        let pane = self.resume(number, target, provider);
+        self.others.insert(number, pane);
+        true
+    }
+
     fn mount_split(&mut self, pane: Pane, tx: &mut Tx) {
         let number = pane.number;
         self.others.insert(number, pane);
@@ -263,12 +287,15 @@ impl Studio {
             self.note = Some("This pane has an unsent draft. Clear it or send it first.".into());
             return;
         }
-        if number == self.active.number {
-            if let Some((_, next)) = self.others.pop_first() {
-                self.active = next;
-            }
+        let closed = if number == self.active.number {
+            self.others
+                .pop_first()
+                .map(|(_, next)| std::mem::replace(&mut self.active, next))
         } else {
-            self.others.remove(&number);
+            self.others.remove(&number)
+        };
+        if let Some(pane) = closed {
+            self.discard_left(&pane);
         }
         self.expanded = false;
         self.persist();
@@ -292,6 +319,8 @@ impl Studio {
             old.queue.pause();
             old.draft.focused = false;
             self.drafts.push(old);
+        } else {
+            self.discard_left(&old);
         }
         self.track_threads();
         self.persist();

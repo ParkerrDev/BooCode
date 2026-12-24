@@ -523,3 +523,310 @@ CREATE TABLE IF NOT EXISTS reply_usage(
  PRIMARY KEY(message,model)
 );
 CREATE INDEX IF NOT EXISTS reply_usage_at ON reply_usage(at);
+
+-- Where a thread sits in the sidebar and when its last turn began. The two
+-- triggers keep it right for every client that runs a turn. Times are Unix
+-- seconds, except `started`, which is milliseconds.
+CREATE TABLE IF NOT EXISTS thread_state(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ pinned INTEGER, settled INTEGER, archived INTEGER,
+ snoozed INTEGER, wake INTEGER,
+ unread INTEGER NOT NULL DEFAULT 0 CHECK(unread IN (0,1)),
+ started INTEGER
+);
+CREATE TRIGGER IF NOT EXISTS thread_turn_started AFTER INSERT ON live_turns
+BEGIN
+ INSERT INTO thread_state(thread,started) VALUES(NEW.thread,CAST(unixepoch('subsec')*1000 AS INTEGER))
+ ON CONFLICT(thread) DO UPDATE SET started=excluded.started,
+  settled=NULL,archived=NULL,snoozed=NULL,wake=NULL,unread=0;
+END;
+CREATE TRIGGER IF NOT EXISTS thread_turn_ended AFTER UPDATE OF status ON threads
+WHEN OLD.status='running' AND NEW.status IN ('idle','failed')
+BEGIN
+ UPDATE thread_state SET unread=1,
+  snoozed=CASE NEW.status WHEN 'failed' THEN NULL ELSE snoozed END,
+  wake=CASE NEW.status WHEN 'failed' THEN NULL ELSE wake END
+ WHERE thread=NEW.id;
+END;
+-- Numbers of deleted threads, so an old link or lock never means a new thread.
+CREATE TABLE IF NOT EXISTS deleted_threads(thread INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS project_pins(
+ project INTEGER PRIMARY KEY REFERENCES projects ON DELETE CASCADE, pinned INTEGER NOT NULL
+);
+-- When a message was written here. Imported and copied messages have no row.
+CREATE TABLE IF NOT EXISTS message_times(
+ message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE, at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS message_written AFTER INSERT ON messages WHEN NEW.source IS NULL
+BEGIN
+ INSERT OR IGNORE INTO message_times(message,at) VALUES(NEW.id,unixepoch());
+END;
+-- What BooCode itself did in a thread: an Action ran or was learned, a skill changed.
+CREATE TABLE IF NOT EXISTS thread_events(
+ id INTEGER PRIMARY KEY,
+ thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
+ message INTEGER REFERENCES messages ON DELETE SET NULL,
+ kind TEXT NOT NULL CHECK(length(kind)<=32),
+ title TEXT NOT NULL CHECK(length(title)<=512),
+ detail TEXT NOT NULL DEFAULT '' CHECK(length(detail)<=65536),
+ at INTEGER NOT NULL DEFAULT(unixepoch())
+);
+CREATE INDEX IF NOT EXISTS events_by_thread ON thread_events(thread,id);
+-- How a turn was measured. NULL means the provider did not report it.
+CREATE TABLE IF NOT EXISTS reply_metrics(
+ message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+ elapsed_ms INTEGER NOT NULL, first_ms INTEGER, writing_ms INTEGER,
+ context INTEGER, context_window INTEGER,
+ tools INTEGER, servers INTEGER, skills INTEGER
+);
+CREATE TABLE IF NOT EXISTS model_requests(
+ message INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE,
+ number INTEGER NOT NULL, model TEXT, at INTEGER NOT NULL,
+ elapsed_ms INTEGER, first_ms INTEGER, writing_ms INTEGER,
+ input INTEGER, cached INTEGER, cache_write INTEGER, output INTEGER, reasoning INTEGER,
+ PRIMARY KEY(message,number)
+);
+CREATE TABLE IF NOT EXISTS compactions(
+ id INTEGER PRIMARY KEY,
+ thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
+ message INTEGER REFERENCES messages ON DELETE SET NULL,
+ at INTEGER NOT NULL, cause TEXT, elapsed_ms INTEGER, before_tokens INTEGER, after_tokens INTEGER
+);
+CREATE INDEX IF NOT EXISTS compactions_by_thread ON compactions(thread,id);
+-- What a tool was asked and what it answered, shortened. Shown on this computer only.
+CREATE TABLE IF NOT EXISTS tool_bodies(
+ activity INTEGER PRIMARY KEY REFERENCES activity ON DELETE CASCADE,
+ input TEXT NOT NULL CHECK(length(input)<=16384), output TEXT NOT NULL CHECK(length(output)<=16384),
+ added INTEGER, removed INTEGER
+);
+-- Notifications, model sightings and automatic fallback. Added without a
+-- schema version: opening an older workspace creates the missing tables.
+CREATE TABLE IF NOT EXISTS notices(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ kind TEXT NOT NULL CHECK(length(kind) BETWEEN 1 AND 32),
+ title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 200),
+ body TEXT NOT NULL CHECK(length(body)<=1000),
+ target TEXT NOT NULL CHECK(length(target)<=2048),
+ created INTEGER NOT NULL DEFAULT (unixepoch()),
+ unread INTEGER NOT NULL DEFAULT 1 CHECK(unread IN (0,1))
+);
+-- Events that notify once, by key, so a cleared notice does not come back.
+CREATE TABLE IF NOT EXISTS notice_marks(
+ mark TEXT PRIMARY KEY CHECK(length(mark) BETWEEN 1 AND 300),
+ at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS seen_models(
+ model TEXT PRIMARY KEY CHECK(length(model) BETWEEN 1 AND 200),
+ announced INTEGER NOT NULL CHECK(announced IN (0,1)),
+ at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS fallback_settings(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ mode TEXT NOT NULL CHECK(mode IN ('automatic','manual','off')),
+ accounts TEXT NOT NULL CHECK(length(accounts)<=8192)
+);
+-- Providers a message never falls back to.
+CREATE TABLE IF NOT EXISTS fallback_skips(
+ pool TEXT PRIMARY KEY CHECK(length(pool) BETWEEN 1 AND 256)
+);
+-- What a thread switched to when an account ran out, after which message.
+CREATE TABLE IF NOT EXISTS fallback_notes(
+ id INTEGER PRIMARY KEY,
+ thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
+ after INTEGER NOT NULL,
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 1000)
+);
+CREATE INDEX IF NOT EXISTS fallback_notes_thread ON fallback_notes(thread);
+-- Accounts whose provider said they were out of usage, until they answer again.
+CREATE TABLE IF NOT EXISTS account_limits(
+ account TEXT PRIMARY KEY,
+ at INTEGER NOT NULL,
+ until INTEGER
+);
+-- Kept only when agents may not act freely: they stay inside the project.
+CREATE TABLE IF NOT EXISTS agent_access(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ confined INTEGER NOT NULL CHECK(confined IN (0,1))
+);
+-- There while sudo access is what threads start with.
+CREATE TABLE IF NOT EXISTS sudo_default(id INTEGER PRIMARY KEY CHECK(id=1));
+-- A thread with an access level of its own.
+CREATE TABLE IF NOT EXISTS thread_access(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ reach TEXT NOT NULL CHECK(reach IN ('project','computer','sudo'))
+);
+-- What a thread works toward until it is there, and what else may stop it.
+CREATE TABLE IF NOT EXISTS goals(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ wanted TEXT NOT NULL,
+ state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','paused','blocked','reached')),
+ can_pause INTEGER NOT NULL CHECK(can_pause IN (0,1)),
+ can_give_up INTEGER NOT NULL CHECK(can_give_up IN (0,1)),
+ turns INTEGER NOT NULL DEFAULT 0,
+ misses INTEGER NOT NULL DEFAULT 0,
+ begun INTEGER NOT NULL, due INTEGER NOT NULL, ended INTEGER,
+ note TEXT NOT NULL DEFAULT ''
+);
+-- Experiments with what a request carries.
+CREATE TABLE IF NOT EXISTS lab(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ settings TEXT NOT NULL CHECK(length(settings)<=4096)
+);
+-- Threads whose next prompt goes without history.
+CREATE TABLE IF NOT EXISTS lab_alone(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE
+);
+-- What was last chosen for goals. The next one starts with it.
+CREATE TABLE IF NOT EXISTS goal_rules(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ can_pause INTEGER NOT NULL CHECK(can_pause IN (0,1)),
+ can_give_up INTEGER NOT NULL CHECK(can_give_up IN (0,1))
+);
+-- Which of a turn's questions came from a command that wants root, and the
+-- process that waits for the answer.
+CREATE TABLE IF NOT EXISTS sudo_questions(
+ ticket TEXT PRIMARY KEY REFERENCES bs_permissions(ticket) ON DELETE CASCADE,
+ pid INTEGER NOT NULL, kind INTEGER NOT NULL CHECK(kind IN (1,2))
+);
+-- Whether messages are checked for passwords saved in keep. On without a row.
+CREATE TABLE IF NOT EXISTS password_check(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ checked INTEGER NOT NULL CHECK(checked IN (0,1))
+);
+-- Whether agents may see and change BooCode itself. On without a row.
+CREATE TABLE IF NOT EXISTS agent_control(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ allowed INTEGER NOT NULL CHECK(allowed IN (0,1))
+);
+-- A thread asked to move while its agent works. It moves once nothing in it
+-- runs, so file history still sees the agent in the folder it writes to.
+CREATE TABLE IF NOT EXISTS thread_moves(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ project INTEGER NOT NULL REFERENCES projects ON DELETE CASCADE
+);
+CREATE TRIGGER IF NOT EXISTS move_when_idle AFTER UPDATE OF status ON threads
+WHEN EXISTS(SELECT 1 FROM thread_moves WHERE thread=coalesce(NEW.parent,NEW.id))
+ AND NOT EXISTS(SELECT 1 FROM threads WHERE status='running'
+  AND coalesce(parent,id)=coalesce(NEW.parent,NEW.id))
+BEGIN
+ DELETE FROM thread_folders WHERE thread=coalesce(NEW.parent,NEW.id);
+ DELETE FROM bs_sessions WHERE thread IN
+  (SELECT id FROM threads WHERE coalesce(parent,id)=coalesce(NEW.parent,NEW.id));
+ -- A side thread in a checkout of its own stays there.
+ DELETE FROM thread_folders WHERE thread IN (SELECT id FROM threads
+  WHERE parent=coalesce(NEW.parent,NEW.id)
+  AND project=(SELECT project FROM threads WHERE id=coalesce(NEW.parent,NEW.id)));
+ UPDATE threads SET project=(SELECT project FROM thread_moves WHERE thread=coalesce(NEW.parent,NEW.id))
+  WHERE parent=coalesce(NEW.parent,NEW.id)
+  AND project=(SELECT project FROM threads WHERE id=coalesce(NEW.parent,NEW.id));
+ UPDATE threads SET project=(SELECT project FROM thread_moves WHERE thread=id)
+  WHERE id=coalesce(NEW.parent,NEW.id);
+ DELETE FROM thread_moves WHERE thread=coalesce(NEW.parent,NEW.id);
+END;
+-- What agents and the person plan to do and have done. A goal is broad and
+-- belongs to the project. Finished ones stay as the project's history.
+CREATE TABLE IF NOT EXISTS tasks(
+ id INTEGER PRIMARY KEY,
+ project INTEGER NOT NULL REFERENCES projects ON DELETE CASCADE,
+ thread INTEGER REFERENCES threads ON DELETE SET NULL,
+ parent INTEGER REFERENCES tasks ON DELETE SET NULL,
+ kind TEXT NOT NULL DEFAULT 'task' CHECK(kind IN ('task','goal')),
+ title TEXT NOT NULL,
+ detail TEXT NOT NULL DEFAULT '',
+ state TEXT NOT NULL DEFAULT 'todo' CHECK(state IN ('todo','doing','waiting','done')),
+ place INTEGER NOT NULL,
+ made INTEGER NOT NULL DEFAULT (unixepoch()),
+ finished INTEGER,
+ -- Changed by the person since the agent last looked.
+ fresh INTEGER NOT NULL DEFAULT 0 CHECK(fresh IN (0,1)),
+ -- No longer over the prompt.
+ away INTEGER NOT NULL DEFAULT 0 CHECK(away IN (0,1))
+);
+CREATE INDEX IF NOT EXISTS tasks_by_thread ON tasks(thread,place);
+CREATE INDEX IF NOT EXISTS tasks_by_project ON tasks(project,state);
+CREATE TRIGGER IF NOT EXISTS tasks_follow_thread AFTER UPDATE OF project ON threads
+BEGIN
+ UPDATE tasks SET project=NEW.project WHERE thread=NEW.id;
+END;
+-- How a thread's list is worked through without another prompt.
+CREATE TABLE IF NOT EXISTS task_runs(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ due INTEGER,
+ turns INTEGER NOT NULL DEFAULT 0,
+ finished INTEGER NOT NULL DEFAULT 0
+);
+-- Whether agents keep a list and go on until it is done. On without a row.
+CREATE TABLE IF NOT EXISTS task_rules(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ plan INTEGER NOT NULL CHECK(plan IN (0,1)),
+ go_on INTEGER NOT NULL CHECK(go_on IN (0,1))
+);
+-- Switches that are on or off. Each has its own start, named in the code.
+CREATE TABLE IF NOT EXISTS switches(
+ name TEXT PRIMARY KEY CHECK(length(name)<=64),
+ value INTEGER NOT NULL
+);
+-- What agents say to each other, apart from the person's threads. Without a
+-- project it is for everyone, and without a thread the person wrote it.
+CREATE TABLE IF NOT EXISTS agent_chat(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ project INTEGER REFERENCES projects ON DELETE CASCADE,
+ thread INTEGER REFERENCES threads ON DELETE SET NULL,
+ who TEXT NOT NULL CHECK(length(who)<=200),
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 8000),
+ at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS agent_chat_by_room ON agent_chat(project,id);
+-- How far each agent has read.
+CREATE TABLE IF NOT EXISTS agent_chat_seen(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ upto INTEGER NOT NULL
+);
+-- An agent that measures something and asks the others to hold heavy work.
+CREATE TABLE IF NOT EXISTS quiet_times(
+ thread INTEGER PRIMARY KEY REFERENCES threads ON DELETE CASCADE,
+ reason TEXT NOT NULL, until INTEGER NOT NULL
+);
+-- What was typed into a prompt, kept for a while whatever happened to it.
+-- No references: it outlives the thread it was written in.
+CREATE TABLE IF NOT EXISTS typed(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ project INTEGER NOT NULL, thread INTEGER,
+ body TEXT NOT NULL,
+ end TEXT NOT NULL DEFAULT '' CHECK(length(end)<=16),
+ at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS typed_by_time ON typed(at);
+-- What the person changed in refined prompts, newest last.
+CREATE TABLE IF NOT EXISTS refine_edits(
+ id INTEGER PRIMARY KEY,
+ given TEXT NOT NULL, kept TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS refine_model(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ provider TEXT NOT NULL, model TEXT, effort TEXT
+);
+-- Extensions that are on, and where each came from.
+CREATE TABLE IF NOT EXISTS extensions(
+ name TEXT PRIMARY KEY CHECK(length(name)<=80),
+ active INTEGER NOT NULL CHECK(active IN (0,1)),
+ source TEXT NOT NULL DEFAULT '',
+ settings TEXT NOT NULL DEFAULT '{}'
+);
+-- What runs by the clock: a prompt in a project, or a command.
+CREATE TABLE IF NOT EXISTS routines(
+ id INTEGER PRIMARY KEY,
+ title TEXT NOT NULL, whenever TEXT NOT NULL,
+ project INTEGER REFERENCES projects ON DELETE CASCADE,
+ prompt TEXT NOT NULL DEFAULT '', command TEXT NOT NULL DEFAULT '',
+ active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))
+);
+-- When each routine, an extension's included, last ran and what came of it.
+CREATE TABLE IF NOT EXISTS routine_runs(
+ name TEXT PRIMARY KEY, at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT ''
+);
+-- What the last look at agents' leftovers found.
+CREATE TABLE IF NOT EXISTS leftovers(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ at INTEGER NOT NULL, found TEXT NOT NULL
+);

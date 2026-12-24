@@ -52,6 +52,8 @@ pub struct Hello {
     pub interface: Option<omarchycode::interface::Snapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alert_receipts: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threads: Option<u8>,
     pub id: Identity,
     pub settings: Settings,
 }

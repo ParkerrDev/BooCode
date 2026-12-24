@@ -3,9 +3,12 @@ use rune::{ChromeInsets, Cx, El, el, row, text};
 
 pub const HEIGHT: f32 = 52.;
 
-pub fn titlebar() -> rune::Titlebar {
-    rune::Titlebar::new(HEIGHT)
-        .traffic_lights(16., HEIGHT / 2. - 7.)
+/// The window's title bar around a header drawn at `scale`, so that the
+/// window's own buttons stay in the middle of it.
+pub fn titlebar(scale: f32) -> rune::Titlebar {
+    let height = HEIGHT * scale;
+    rune::Titlebar::new(height)
+        .traffic_lights(16., height / 2. - 7.)
         .own_frame(cfg!(target_os = "linux"))
 }
 
@@ -64,7 +67,7 @@ impl Frame {
         let edge = el()
             .key("window-edge")
             .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-            .radius(12.)
+            .radius(c.soft(12.))
             .border(1., c.text.alpha(0.16));
         view.child(edge)
     }

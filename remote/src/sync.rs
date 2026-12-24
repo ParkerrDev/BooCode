@@ -6,6 +6,7 @@ pub(crate) mod links;
 pub(crate) mod receipt;
 mod settings;
 mod state;
+pub(crate) mod threads;
 
 use anyhow::{Result, bail, ensure};
 use axum::{
@@ -37,6 +38,7 @@ pub fn routes() -> Router<Shared> {
         .route(PROMPTS, post(exchange))
         .route(drafts::PATH, post(drafts::exchange))
         .route(alerts::PATH, post(alerts::exchange))
+        .route(threads::PATH, post(threads::exchange))
         .route(links::PATH, get(links::offers).post(links::exchange))
         .layer(DefaultBodyLimit::max(catalog::REQUEST_LIMIT))
 }
@@ -66,6 +68,7 @@ async fn hello(
                 .map(|_| store.interface())
                 .transpose()?,
             alert_receipts: headers.contains_key("x-pbraincode-alerts").then_some(1),
+            threads: headers.contains_key("x-boocode-threads").then_some(1),
             id: identity(&store)?,
             settings: store.settings()?,
         })
@@ -253,12 +256,13 @@ impl Peer {
         })
     }
 
-    async fn handshake(&self) -> Result<Hello> {
+    pub(crate) async fn handshake(&self) -> Result<Hello> {
         let hello: Hello = self
             .request(
                 self.client
                     .get(self.origin.join(SYNC)?)
                     .header("x-pbraincode-alerts", "1")
+                    .header("x-boocode-threads", "1")
                     .header("x-p3-drafts", "1")
                     .header("x-p3-draft-versions", "1")
                     .header("x-p3-settings-receipts", "1")
@@ -289,6 +293,9 @@ impl Peer {
         }
         let projects = hello.draft_projects.take();
         let versions = hello.draft_versions == Some(1);
+        if hello.threads == Some(1) {
+            self.sync_threads(store, id).await?;
+        }
         if hello.alert_receipts == Some(1) {
             self.sync_alerts(store, id, &checkpoint).await?;
         }

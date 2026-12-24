@@ -128,8 +128,7 @@ fn best(providers: &[&Value], pointer: &str, higher: bool, scale: f64) -> Option
                 .get("provider_name")
                 .or_else(|| p.get("provider"))
                 .and_then(Value::as_str)
-                .map(clean)
-                .unwrap_or_default(),
+                .map_or_default(clean),
         })
 }
 
@@ -146,13 +145,12 @@ fn entry(model: &Value, hub: Option<&Value>) -> Option<Entry> {
     let providers: Vec<&Value> = model
         .get("providers")
         .and_then(Value::as_array)
-        .map(|all| {
+        .map_or_default(|all| {
             all.iter()
                 .take(64)
                 .filter(|p| p.get("status").and_then(Value::as_str) == Some("live"))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let count = u32::try_from(providers.len()).unwrap_or(u32::MAX);
     let mut readings = vec![
         Some(Reading {
@@ -177,8 +175,7 @@ fn entry(model: &Value, hub: Option<&Value>) -> Option<Entry> {
     let maker = model
         .get("owned_by")
         .and_then(Value::as_str)
-        .map(clean)
-        .unwrap_or_default();
+        .map_or_default(clean);
     Some(Entry {
         detail: format!("{count} live provider{}", if count == 1 { "" } else { "s" }),
         url: format!("https://huggingface.co/{id}"),

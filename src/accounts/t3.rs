@@ -36,9 +36,9 @@ fn location(home: &Path, config: &Value) -> Result<PathBuf> {
 
 impl Store {
     pub(crate) fn codex_cache(&self, profile: &Profile) -> Option<PathBuf> {
-        let path = profile.home.as_ref()?;
-        let id = blake3::hash(path.as_os_str().as_encoded_bytes()).to_hex();
-        (profile.command == "codex").then(|| self.directory().join(format!("codex-{id}.json")))
+        (profile.command == "codex")
+            .then(|| self.usage_cache(profile))
+            .flatten()
     }
 
     /// Link the effective account directories only. Never import commands or login data.

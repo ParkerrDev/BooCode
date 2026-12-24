@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Maintenance only: add the upstream review unit to this review host.
+# bin/install leaves it out, so no ordinary install watches other projects.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+unit=pbraincode-upstream.service
+install -Dm644 "omarchy/maintenance/$unit" "$HOME/.local/share/systemd/user/$unit"
+systemctl --user daemon-reload
+printf 'Added %s. Start it with: systemctl --user enable --now %s\n' "$unit" "$unit"

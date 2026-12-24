@@ -546,7 +546,7 @@ mod tests {
         let mut rt = crate::tests::workspace(&dir, 1)?;
         rt.paste("Look at");
         rt.frame(0.);
-        click(&mut rt, "github")?;
+        rt.update(|s, tx| s.show(crate::Panel::Github, tx));
         let stale = response(&rt.state);
         rt.update(|s, _| s.github_result(response(s)));
         rt.frame(0.);

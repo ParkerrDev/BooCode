@@ -19,7 +19,8 @@ def usage(n):
     send(method="thread/tokenUsage/updated", params=dict(threadId="native", turnId="turn",
          tokenUsage=dict(last=last, total=last, modelContextWindow=400000)))
 
-assert sys.argv[1:] == ["app-server"]
+assert sys.argv[1] == "app-server"
+assert all(a == "-c" or a.startswith(("mcp_servers.boocode.", "hooks.", "features.hooks=")) for a in sys.argv[2:])
 for line in sys.stdin:
     request = json.loads(line)
     if request["method"] == "initialized":
@@ -98,7 +99,7 @@ def exercise(root, app):
     assert usage == [("codex", "", 13000, 13000, 0, 9, None), ("claude", "claude-test", 40, 9000, 3000, 7, 20000)] * 2, usage
     starts = [json.loads(line) for line in (root / "codex-starts").read_text().splitlines()]
     assert starts[0] is None, starts
-    assert starts[1]["mcp_servers"] == {} and starts[1]["features.plugins"] is False, starts
+    assert list(starts[1]["mcp_servers"]) == ["boocode"] and starts[1]["features.plugins"] is False, starts
     args = [json.loads(line) for line in (root / "claude-args").read_text().splitlines()]
     assert "--strict-mcp-config" not in args[0] and "--disable-slash-commands" not in args[0], args
     assert "--strict-mcp-config" in args[1] and "--disable-slash-commands" in args[1], args

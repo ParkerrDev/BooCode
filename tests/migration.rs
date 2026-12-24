@@ -75,8 +75,8 @@ fn an_older_client_stops_once_and_leaves_the_newer_workspace_intact() -> Result<
             "the refused start changed the workspace"
         );
     }
-    for unit in ["alerts", "upstream"] {
-        let text = fs::read_to_string(format!("omarchy/pbraincode-{unit}.service"))?;
+    for unit in ["pbraincode-alerts", "maintenance/pbraincode-upstream"] {
+        let text = fs::read_to_string(format!("omarchy/{unit}.service"))?;
         assert!(
             text.contains("RestartPreventExitStatus=78"),
             "{unit} would retry"
@@ -777,7 +777,7 @@ fn imported_codex_instance_uses_the_linked_account_directory() -> Result<()> {
         payload_json='{"modelSelection":{"instanceId":"codex_team","model":"gpt-example"}}';"#,
     )?;
     let store = Store::at(root.join("dest"))?;
-    let second = store.create_account("Codex", "Work")?;
+    let second = store.create_account("codex", "Work")?;
     let settings = serde_json::json!({"providerInstances":{"codex_team":{
     "driver":"codex","enabled":true,"displayName":"Other","config":{
         "homePath":root,"shadowHomePath":second.home,"binaryPath":"untrusted","customModels":["gpt-example"]

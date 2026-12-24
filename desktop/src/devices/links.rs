@@ -169,7 +169,7 @@ impl Menu {
         if let Some(offers) = &self.offers {
             if offers.is_empty() {
                 list = list.child(
-                    text("No new offers from this profile.")
+                    text("No new offers from this computer.")
                         .font(LABEL)
                         .color(c.muted),
                 );
@@ -207,9 +207,12 @@ impl Studio {
         };
         match control {
             Control::Close => self.read_devices(),
-            Control::Open => self.device_task("Reading link lists…", move |store| {
-                Menu::load(store, thread)
-            }),
+            Control::Open => {
+                self.devices.profile = self.devices.computers.profile();
+                self.device_task("Reading link lists…", move |store| {
+                    Menu::load(store, thread)
+                });
+            }
             Control::Review(choice) => {
                 if let Some(menu) = self.devices.links.as_mut().filter(|m| m.thread == thread) {
                     menu.confirm = choice;
@@ -276,7 +279,7 @@ impl Studio {
             .gap(14.)
             .child(row().child(named(
                 "links-back",
-                "Devices",
+                "Environments",
                 Icon::Back,
                 c,
                 act(Control::Close),
@@ -297,14 +300,14 @@ impl Studio {
                 .child(menu.available(c));
         } else {
             content = content.child(
-                text("Choose a sync profile in Devices to join an offer.")
+                text("Add a computer in Environments to join an offer.")
                     .font(LABEL)
                     .color(c.muted)
                     .wrap(),
             );
         }
         if let Some(grants) = &self.devices.grants {
-            for (id, scope, _) in grants.iter().take(64) {
+            for (id, scope) in grants.iter().take(64).map(|g| (&g.id, &g.scope)) {
                 if scope == "sync" && !menu.shares.iter().any(|row| row.device == Some(*id)) {
                     let op = Operation::Offer(*id);
                     content = content.child(
@@ -380,7 +383,7 @@ mod tests {
         assert_eq!(store.link_shares(None)?.len(), 0);
         click(&mut rt, "links-back")?;
         pump_until(&mut rt, |s| s.devices.ready())?;
-        assert!(rt.find("revoke-1").is_some());
+        assert!(rt.find("computer-add").is_some());
         assert_eq!(rt.state.active.draft.text, "Unsent task");
         Ok(())
     }

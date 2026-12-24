@@ -1,6 +1,7 @@
 use super::{
     Brain, Page, Proposal, Result, Review, STALE, Scope, Source, Store, check, invalid, model,
 };
+use crate::story::Kind;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
@@ -39,7 +40,11 @@ fn fingerprint(scope: &Scope, exchange: &Source, body: &str) -> Result<[u8; 32]>
     Ok(*blake3::hash(&bytes).as_bytes())
 }
 
-fn pending(db: &Connection, scope: &Scope, latest: Option<&Source>) -> Result<Option<Review>> {
+pub(super) fn pending(
+    db: &Connection,
+    scope: &Scope,
+    latest: Option<&Source>,
+) -> Result<Option<Review>> {
     let stored: Option<(String, i64, [u8; 32], String)> = db
         .query_row(
             "SELECT ticket,reply,fingerprint,proposal FROM skill_reviews WHERE thread=?",
@@ -145,9 +150,15 @@ impl Store {
             ..
         } = expected.change;
         check(self.current_skill(scope, &name)? == previous, STALE)?;
+        let (kind, title) = if previous.is_none() {
+            (Kind::SkillCreated, format!("Created skill {name}"))
+        } else {
+            (Kind::SkillChanged, format!("Changed skill {name}"))
+        };
+        let saved = content.clone();
         // Serialize against message edits only for the final version check and
         // the engine's conditional write. Inference never runs in this transaction.
-        self.write(|db| {
+        let notice = self.write(|db| {
             confirm_scope(db, scope)?;
             let latest = source(db, scope.thread)?;
             let review = pending(db, scope, latest.as_ref())?
@@ -181,7 +192,9 @@ impl Store {
                 params![scope.thread, ticket],
             )?;
             Ok(format!("Saved {name} · revision {revision}"))
-        })
+        })?;
+        let _kept = self.tell(scope.thread, kind, &title, &saved);
+        Ok(notice)
     }
 
     pub(super) fn discard_skill(&self, thread: i64, ticket: &str) -> Result<()> {

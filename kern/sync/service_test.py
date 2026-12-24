@@ -13,7 +13,8 @@ from schema_cases import future_files, renamed, retyped
 def restart_policy():
     policies = []
     for name in ("alerts", "upstream"):
-        unit = HERE.parents[1] / "omarchy" / f"pbraincode-{name}.service"
+        folder = "omarchy/maintenance" if name == "upstream" else "omarchy"
+        unit = HERE.parents[1] / folder / f"pbraincode-{name}.service"
         cfg = ConfigParser(interpolation=None)
         cfg.read_string(unit.read_text())
         section = cfg["Service"]

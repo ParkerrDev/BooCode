@@ -1,6 +1,6 @@
 use crate::{
     Action, Change, Panel, Studio,
-    controls::{BODY, Icon, LABEL, TITLE, button, named, primary, scroll, small},
+    controls::{BODY, Icon, LABEL, TITLE, button, named, primary, scroll, small, turning},
 };
 use omarchycode::Profile;
 use rune::{El, TextEdit, Tx, row, text, text_input};
@@ -46,11 +46,7 @@ impl Studio {
         self.field = TextEdit::new(profile.command.clone());
         self.editing = TextEdit::new(profile.args.join("\n"));
         let path = |v: &Option<PathBuf>| {
-            TextEdit::new(
-                v.as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_default(),
-            )
+            TextEdit::new(v.as_ref().map_or_default(|p| p.display().to_string()))
         };
         self.profile_form = Form {
             more: profile.home.is_some()
@@ -109,37 +105,34 @@ impl Studio {
     pub fn manage_profiles(&self, mut list: El) -> El {
         let c = self.data.colors;
         let current = self.data.default_provider();
-        let top = row()
-            .gap(12.)
-            .center_y()
-            .child(
-                text("Select the default for new threads.")
-                    .font(LABEL)
-                    .color(c.muted)
-                    .grow(1.)
-                    .min_w(0.)
-                    .shrink()
-                    .wrap(),
-            )
-            .child(
-                named(
+        list = list.child(
+            row()
+                .center_y()
+                .child(
+                    text("Tap one to make it the default")
+                        .font(LABEL)
+                        .color(c.muted)
+                        .grow(1.),
+                )
+                .child(small(
                     "add",
                     "Add provider",
                     Icon::Add,
                     c,
                     Action::Show(Panel::AddProfile),
-                )
-                .fill(c.tint),
-            );
-        list = list.child(top);
-        for p in self.data.profiles.iter().take(64) {
-            let active = self
-                .data
+                )),
+        );
+        let on = |p: &Profile| {
+            self.data
                 .overview
                 .providers
                 .iter()
-                .any(|v| v.name == p.name);
-            list = list.child(self.account_row(p, active, p.name == current));
+                .any(|v| v.name == p.name)
+        };
+        for family in self.families(|_| true) {
+            list = list.child(self.family_card(&family, None, |p| {
+                self.account_row(p, on(p), p.name == current)
+            }));
         }
         list
     }
@@ -160,20 +153,13 @@ impl Studio {
             Action::Preferences(setting),
         )
         .disabled(!active)
-        .h(59.)
+        .h(36.)
+        .px(8.)
         .grow(1.)
         .shrink()
         .min_w(0.)
-        .gap(13.)
-        .child(self.provider_mark(name, 24.))
         .child(caption);
-        let mut line = row()
-            .center_y()
-            .gap(5.)
-            .padding(6.)
-            .radius(12.)
-            .fill(c.rail)
-            .child(main);
+        let mut line = row().center_y().gap(3.).pl(34.).pr(8.).py(3.).child(main);
         if matches!(p.command.as_str(), "claude" | "codex" | "opencode") {
             line = line.child(self.login_link(p));
         }
@@ -225,7 +211,7 @@ impl Studio {
         let name = &p.name;
         let mut caption = row().center_y().gap(7.).child(
             text(name.clone())
-                .font(TITLE)
+                .font(LABEL)
                 .color(if active { c.text } else { c.muted })
                 .shrink()
                 .min_w(0.)
@@ -238,23 +224,7 @@ impl Studio {
                     .color(c.signal),
             );
         }
-        let command = if active {
-            p.command.clone()
-        } else {
-            "Disabled".to_string()
-        };
-        rune::col()
-            .gap(4.)
-            .min_w(0.)
-            .grow(1.)
-            .shrink()
-            .child(caption)
-            .child(
-                text(command)
-                    .font(crate::controls::CAPTION)
-                    .color(c.muted)
-                    .truncate(),
-            )
+        caption.min_w(0.).grow(1.).shrink()
     }
 
     fn profile_field(
@@ -274,7 +244,7 @@ impl Studio {
             .px(14.)
             .h(44.)
             .w_full()
-            .radius(8.)
+            .radius(c.soft(8.))
             .fill(c.surface)
             .border(1., if field.focused { c.signal } else { c.line })
             .on_edit(move |s: &mut Self| edit(&mut s.profile_form))
@@ -350,7 +320,7 @@ impl Studio {
                     "Show the optional fields"
                 })
                 .gap(6.)
-                .child(if open { Icon::Down } else { Icon::Chevron }.draw(14., c.muted))
+                .child(turning(open, 14., c.muted))
                 .child(
                     text("Account folder and usage (optional)")
                         .font(LABEL)

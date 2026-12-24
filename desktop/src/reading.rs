@@ -39,13 +39,15 @@ impl Reading {
             })
             .key(key.clone())
             .scroll_anchor()
-            .on_mount(move |_: &mut Studio, tx| {
+            .on_mount(move |s: &mut Studio, tx| {
                 if let Some(row) = match_row.take() {
                     tx.scroll_center_highlight_in_instant(&key, row, "current-match");
                 } else if let Some(target) = landing.take() {
                     tx.scroll_key_to(format!("message-{target}"), 24.);
                 } else if let Some(y) = restore {
                     tx.scroll_to_instant(key.clone(), 0., y);
+                } else if let Some(message) = s.opening_message(id) {
+                    tx.scroll_key_to(format!("message-{message}"), 24.);
                 }
             })
             .on_scroll_tail_gap_if(56., move |s: &mut Studio, far| {

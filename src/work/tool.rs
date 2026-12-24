@@ -44,6 +44,7 @@ pub struct Tool {
     pub state: ToolState,
     pub detail: String,
     pub elapsed_ms: Option<u32>,
+    pub body: super::Body,
     key: Option<blake3::Hash>,
 }
 
@@ -70,6 +71,7 @@ impl Tool {
             detail: String::new(),
             number: 0,
             elapsed_ms: None,
+            body: super::Body::default(),
         }
     }
 
@@ -166,6 +168,7 @@ impl Entry {
         if !next.detail.is_empty() {
             self.tool.detail.clone_from(&next.detail);
         }
+        self.tool.merge(&next.body);
         Some(&self.tool)
     }
 }

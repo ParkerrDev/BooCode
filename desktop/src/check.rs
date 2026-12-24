@@ -39,6 +39,17 @@ pub fn click(rt: &mut Runtime<Studio>, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Opens a whole page, as the arrow on its popup does.
+pub fn page(rt: &mut Runtime<Studio>, panel: crate::Panel) {
+    rt.settle_all();
+    rt.frame(0.);
+    rt.update(|s, tx| {
+        s.act(crate::Action::Page(panel), tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+}
+
 /// Open the full model list. The model button shows the preset slider first
 /// when an account has enough models for one.
 pub fn open_models(rt: &mut Runtime<Studio>, pane: u8) -> Result<()> {
@@ -78,9 +89,10 @@ pub fn check_ui() -> Result<()> {
     );
     click(&mut rt, "settings")?;
     click(&mut rt, "category-appearance")?;
-    click(&mut rt, "weight-High")?;
-    click(&mut rt, "contrast-Medium")?;
-    click(&mut rt, "motion-High")?;
+    // Typography starts below the fold.
+    rt.update(|_, tx| tx.scroll_key_to("weight", 200.));
+    click(&mut rt, "weight")?;
+    click(&mut rt, "weight-medium")?;
     ensure!(
         (rt.state.display.look.weight() - 500.).abs() < 0.01,
         "Chat weight did not change"
@@ -93,7 +105,10 @@ pub fn check_ui() -> Result<()> {
     );
     open_models(&mut rt, 2)?;
     click(&mut rt, "pick-model")?;
-    ensure!(rt.find("set-model").is_some(), "Model control is missing");
+    ensure!(
+        rt.find("open-leaderboard").is_some(),
+        "The scores popup is missing"
+    );
     Ok(())
 }
 
@@ -147,12 +162,14 @@ fn check_organizer() -> Result<()> {
             && rt.presented_focus_key() == Some("pane-1/prompt"),
         "Organize did not focus a separate skill draft"
     );
+    // An ID typed into the provider's settings is a model like any other.
+    let own = ("Codex".to_owned(), "fixture-model".to_owned());
+    rt.state.prefs.custom.insert(own);
     open_models(&mut rt, 1)?;
-    click(&mut rt, "pick-model")?;
-    click(&mut rt, "name")?;
+    click(&mut rt, "picker-filter")?;
     rt.paste("fixture-model");
     rt.frame(0.);
-    click(&mut rt, "set-model")?;
+    click(&mut rt, "pick-Codex-fixture-model")?;
     wait_for_change(&mut rt)?;
     ensure!(
         store.thread_by_id(id)?.model.as_deref() == Some("fixture-model")
@@ -329,7 +346,6 @@ pub fn render(destination: Option<&std::path::Path>) -> Result<()> {
     let gpu = Gpu::try_new(Gpu::instance(), None).map_err(anyhow::Error::msg)?;
     let info = gpu.adapter.get_info();
     writeln!(std::io::stdout(), "{:?} on {}", info.backend, info.name)?;
-    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
     let target = Offscreen::new(&gpu.device, 1420, 900);
     if let Some(path) = destination {
         std::fs::create_dir(path)?;
@@ -353,6 +369,8 @@ pub fn render(destination: Option<&std::path::Path>) -> Result<()> {
         rt.paste("Check the word count");
         rt.frame(0.);
         ensure!(rt.find("pane-4/prompt").is_some(), "Missing pane");
+        // One renderer per window: each window has its own glyph atlas.
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
         renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
         let pixels = target.read(&gpu.device);
         verify_frame(&pixels, theme)?;
@@ -373,7 +391,7 @@ pub fn render(destination: Option<&std::path::Path>) -> Result<()> {
         );
     }
     if let Some(dir) = destination {
-        crate::samples::render(&gpu, &mut renderer, dir)?;
+        crate::samples::render(&gpu, dir)?;
     }
     Ok(())
 }
@@ -411,8 +429,8 @@ fn window_insets(rt: &mut Runtime<Studio>, left: f32, right: f32) {
     rt.frame(0.);
 }
 
-fn check_controls() -> Result<f32> {
-    let bar = crate::frame::titlebar();
+fn check_controls(scale: f32) -> Result<f32> {
+    let bar = crate::frame::titlebar(scale);
     let mid = bar.height() / 2.;
     let (left, top) = bar
         .traffic_lights_origin()
@@ -421,7 +439,7 @@ fn check_controls() -> Result<f32> {
         bar.has_controls() && (left - 16.).abs() < 0.5 && (top + 7. - mid).abs() < 0.5,
         "Window controls must remain visible and centered in the header"
     );
-    Ok(mid)
+    Ok(mid / scale)
 }
 
 fn check_frame(dir: &TempDir) -> Result<()> {
@@ -429,7 +447,8 @@ fn check_frame(dir: &TempDir) -> Result<()> {
     let mut rt = open(dir, (1220., 790.))?;
     mac_insets(&mut rt);
     ensure!(rt.find("window-edge").is_some(), "Missing window border");
-    let mid = check_controls()?;
+    let scale = rt.zoom();
+    let mid = check_controls(scale)?;
     let (x, y) = (640., mid);
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
@@ -457,7 +476,7 @@ fn check_frame(dir: &TempDir) -> Result<()> {
     let check = |rt: &Runtime<Studio>, name: &str| -> Result<()> {
         let (x, y) = rt.find(name).context("Missing title bar control")?;
         ensure!(
-            x > 88. && (y - mid).abs() < 1.,
+            x * scale > 88. && (y - mid).abs() < 1.,
             "Misplaced {name} at {x}, {y}"
         );
         Ok(())
@@ -472,33 +491,40 @@ fn check_frame(dir: &TempDir) -> Result<()> {
     rt.frame(0.);
     let (left, top) = rt.find("sidebar").context("Missing fullscreen toolbar")?;
     ensure!(
-        left < 72. && top >= mid + 27.,
+        left * scale < 72. && top >= mid + 27.,
         "Full screen controls behind the menu bar at {left}, {top}"
     );
     ensure!(
         rt.find("window-edge").is_none(),
         "Full screen still has a window border"
     );
-    let mut compact = open(dir, (540., 420.))?;
-    mac_insets(&mut compact);
-    check(&compact, "sidebar")?;
-    click(&mut compact, "settings-bar")?;
-    check(&compact, "close-panel")?;
+    check_compact_frame(dir, check)?;
     check_trailing_buttons(dir)
+}
+
+fn check_compact_frame(
+    dir: &TempDir,
+    check: impl Fn(&Runtime<Studio>, &str) -> Result<()>,
+) -> Result<()> {
+    let mut rt = open(dir, (540., 420.))?;
+    mac_insets(&mut rt);
+    check(&rt, "sidebar")?;
+    click(&mut rt, "settings-bar")?;
+    check(&rt, "close-panel")
 }
 
 fn check_trailing_buttons(dir: &TempDir) -> Result<()> {
     let mut rt = open(dir, (940., 640.))?;
     window_insets(&mut rt, 0., 104.);
-    for panel in ["actions", "settings"] {
-        click(&mut rt, panel)?;
+    for panel in [crate::Panel::Actions, crate::Panel::Settings] {
+        page(&mut rt, panel);
         let (x, _) = rt.find("close-panel").context("Panel control is missing")?;
-        ensure!(x < 820., "Window controls overlap {panel}");
+        ensure!(x * rt.zoom() < 820., "Window controls overlap {panel:?}");
         click(&mut rt, "close-panel")?;
     }
     let mut compact = open(dir, (540., 420.))?;
     window_insets(&mut compact, 0., 104.);
     let (x, _) = compact.find("split").context("Split control is missing")?;
-    ensure!(x < 402., "Window controls overlap Split");
+    ensure!(x * compact.zoom() < 402., "Window controls overlap Split");
     Ok(())
 }

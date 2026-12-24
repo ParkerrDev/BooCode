@@ -1,5 +1,6 @@
 mod activity;
 mod attachments;
+mod desk;
 mod preference_recovery;
 use anyhow::{Context, Result};
 use axum::{
@@ -142,13 +143,21 @@ async fn qr_logout_releases_only_the_current_device_and_expiry_spares_sync() -> 
     }
     assert_eq!(grants::devices(&store)?.len(), 2);
     let db = rusqlite::Connection::open(dir.path().join("pairing.db"))?;
-    db.execute("UPDATE devices SET created=unixepoch()-86400", [])?;
-    assert_eq!(
-        authenticated(&app, &second, "/v1/workspace", None)
-            .await?
-            .status(),
-        StatusCode::UNAUTHORIZED
-    );
+    // A phone in use stays paired however long ago it was. One that has not
+    // been back for months does not.
+    db.execute("UPDATE devices SET created=unixepoch()-91*86400", [])?;
+    for (absence, expected) in [(0, StatusCode::OK), (91, StatusCode::UNAUTHORIZED)] {
+        db.execute(
+            "UPDATE device_notes SET seen=unixepoch()-?*86400",
+            [absence],
+        )?;
+        assert_eq!(
+            authenticated(&app, &second, "/v1/workspace", None)
+                .await?
+                .status(),
+            expected
+        );
+    }
     assert_eq!(
         authenticated(&app, &sync, "/v2/sync", None).await?.status(),
         StatusCode::OK
@@ -618,7 +627,7 @@ async fn a_connected_phone_gets_the_active_host_palette() -> Result<()> {
     );
     assert_eq!(
         workspace.pointer("/palette/accent").and_then(Value::as_u64),
-        Some(0x00f2_2980)
+        Some(0x0034_6bf1)
     );
     Ok(())
 }

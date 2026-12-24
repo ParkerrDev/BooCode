@@ -116,7 +116,7 @@ impl Studio {
             .label(tip.clone())
             .help(tip)
             .focus_ring(2., -2., c.signal)
-            .radius(4.)
+            .radius(c.soft(4.))
             .center_y()
             .gap(6.)
             .min_w(0.)

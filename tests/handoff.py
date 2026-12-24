@@ -24,7 +24,7 @@ def provider():
 
 
 def exercise(binary, home):
-    env = dict(HOME=str(home), PBRAINCODE_HOME=str(home/'state'), LANG='C.UTF-8',
+    env = dict(OMARCHYCODE_KEEP='off', HOME=str(home), PBRAINCODE_HOME=str(home/'state'), LANG='C.UTF-8',
                PATH=str(home)+os.pathsep+os.environ['PATH'])
     project = home/'project'
     project.mkdir()

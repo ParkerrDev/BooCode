@@ -1,6 +1,5 @@
 use super::{Action, Command, Input, Metric, PlanUsage, Studio, graph};
 use crate::controls::{CAPTION, CODE, Icon, LABEL, button, small};
-use num_traits::ToPrimitive;
 use rune::{El, Tx, col, row, text, text_input};
 
 fn input(cmd: Command) -> Action {
@@ -24,7 +23,7 @@ fn monthly(cents: Option<u32>) -> String {
 
 impl Studio {
     pub(super) fn plan_caption(&self) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let plans = &self.selector.plans;
         let report = &plans.report;
         let scores = &self.selector.scores;
@@ -66,7 +65,7 @@ impl Studio {
     }
 
     fn cost_line(&self, usage: &PlanUsage, net: bool, max: f64) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let line = row().center_y().gap(7.);
         let Some(usd) = usage.api_usd else {
             let hint = usage.warning.unwrap_or("No report");
@@ -88,7 +87,7 @@ impl Studio {
         } else {
             c.accent
         };
-        let bar = amount.and_then(|n| n.abs().to_f32());
+        let bar = amount.map(f64::abs);
         line.child(
             text(label.clone())
                 .help(label)
@@ -99,11 +98,7 @@ impl Studio {
                 .min_w(0.)
                 .truncate(),
         )
-        .child(
-            graph(bar, max.to_f32().unwrap_or_default(), color, 6.)
-                .min_w(12.)
-                .grow(1.),
-        )
+        .child(graph(bar, max, color).min_w(12.).grow(1.))
         .child(
             text(amount.map_or_else(|| "n/a".into(), dollars))
                 .font(CODE)
@@ -113,7 +108,7 @@ impl Studio {
     }
 
     pub(super) fn usage_detail(&self, name: &str, usage: &PlanUsage, max: f64) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let net = self.selector.plans.metric == Metric::Net;
         let line = self.cost_line(usage, net, max);
         if !net || usage.api_usd.is_none() {
@@ -140,7 +135,7 @@ impl Studio {
     }
 
     fn fee_editor(&self) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let plans = &self.selector.plans;
         let field = text_input(&plans.amount, CODE)
             .key("plan-amount")
@@ -156,7 +151,7 @@ impl Studio {
             .h(32.)
             .w(105.)
             .px(6.)
-            .radius(6.)
+            .radius(c.soft(6.))
             .border(
                 1.,
                 if plans.amount.focused {

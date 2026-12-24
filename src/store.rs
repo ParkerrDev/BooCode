@@ -76,6 +76,9 @@ fn initialize_schema(tx: &Connection) -> Result<()> {
     if current < 3 || !complete {
         tx.execute_batch(include_str!("catalog.sql"))?;
     }
+    if !complete {
+        crate::threads::adopt_t3(tx)?;
+    }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     declarations::current(tx)
 }
@@ -254,6 +257,14 @@ impl Store {
                 | FunctionFlags::SQLITE_INNOCUOUS,
             |ctx| Ok(ctx.get_raw(0).as_str().is_ok_and(|s| validate(s).is_ok())),
         )?;
+        db.create_scalar_function(
+            "has_words",
+            2,
+            FunctionFlags::SQLITE_UTF8
+                | FunctionFlags::SQLITE_DETERMINISTIC
+                | FunctionFlags::SQLITE_INNOCUOUS,
+            |ctx| Ok(has_words(ctx)),
+        )?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(db)
     }
@@ -358,8 +369,8 @@ impl Store {
         provider: &str,
         parent: Option<i64>,
     ) -> Result<i64> {
-        let count=db.execute("INSERT INTO threads(project,provider,parent)
-                SELECT ?1,?2,?3 WHERE ?3 IS NULL OR EXISTS(SELECT 1 FROM threads WHERE id=?3 AND project=?1)",params![project,provider,parent])?;
+        let count=db.execute(concat!("INSERT INTO threads(id,project,provider,parent)
+                SELECT ",crate::threads::next_thread!(),",?1,?2,?3 WHERE ?3 IS NULL OR EXISTS(SELECT 1 FROM threads WHERE id=?3 AND project=?1)"),params![project,provider,parent])?;
         check(count == 1, "Parent must belong to this project")?;
         let id = db.last_insert_rowid();
         Ok(id)
@@ -421,21 +432,32 @@ impl Store {
     /// Returns storage errors or an invalid query length.
     pub fn find_threads(&self, query: &str) -> Result<Vec<i64>> {
         check(query.len() <= 512, "Shorten the search to 512 bytes")?;
+        let words = crate::fuzzy::words(query);
         let db = self.db()?;
-        let mut stmt = db.prepare(
-            "SELECT t.id FROM (SELECT * FROM threads ORDER BY id DESC LIMIT 4096) AS t
-            JOIN projects AS p ON t.project=p.id
-            WHERE instr(lower(p.name),lower(?1)) OR instr(lower(t.title),lower(?1))
-               OR instr(lower(t.provider),lower(?1)) OR EXISTS(
-                   SELECT 1 FROM messages AS m WHERE m.thread=t.id
-                   AND m.role != 'error' AND instr(lower(m.body),lower(?1)))
-            ORDER BY t.id DESC LIMIT 500",
+        let mut told = db.prepare(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE thread=?1 AND role!='error'
+             AND has_words(body,?2))",
         )?;
-        Ok(stmt
-            .query_map([query], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?)
+        let mut stmt = db.prepare(
+            "SELECT t.id, p.name || ' ' || t.title || ' ' || t.provider
+             FROM (SELECT * FROM threads ORDER BY id DESC LIMIT 4096) AS t
+             JOIN projects AS p ON t.project=p.id ORDER BY t.id DESC",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut found = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (id, about): (i64, String) = (row.get(0)?, row.get(1)?);
+            if let Some(far) = crate::fuzzy::distance(&words, &about.to_lowercase()) {
+                found.push((far, id));
+            } else if told.query_row(params![id, query], |r| r.get(0))? {
+                found.push((SAID, id));
+            }
+        }
+        let mut ids = crate::fuzzy::rank(found);
+        ids.truncate(500);
+        Ok(ids)
     }
-    /// Find catalog entries by substring, newest first.
+    /// Find catalog entries by their words: the closest first, then the newest.
     /// # Errors
     /// Returns database errors.
     pub fn prompts(&self, query: &str) -> Result<Vec<String>> {
@@ -776,13 +798,43 @@ fn thread_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
     })
 }
 
-fn search(db: &Connection, query: &str, limit: i64) -> Result<Vec<String>> {
-    let mut stmt = db.prepare(
-        "SELECT body FROM prompts WHERE instr(lower(body),lower(?))>0 AND reusable(body) ORDER BY id DESC LIMIT ?",
-    )?;
-    Ok(stmt
-        .query_map(params![query, limit], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?)
+/// Where a thread ranks when only its messages hold the words.
+const SAID: u32 = 64;
+/// How many of the newest prompts a search reads.
+const READ: i64 = 20_000;
+
+fn search(db: &Connection, query: &str, limit: usize) -> Result<Vec<String>> {
+    check(query.len() <= 512, "Shorten the search to 512 bytes")?;
+    let words = crate::fuzzy::words(query);
+    let most = if words.is_empty() {
+        i64::try_from(limit).unwrap_or(READ)
+    } else {
+        READ
+    };
+    let mut stmt =
+        db.prepare("SELECT body FROM prompts WHERE reusable(body) ORDER BY id DESC LIMIT ?")?;
+    let mut rows = stmt.query([most])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        let body: String = row.get(0)?;
+        if let Some(far) = crate::fuzzy::distance(&words, &body.to_lowercase()) {
+            found.push((far, body));
+        }
+    }
+    let mut bodies = crate::fuzzy::rank(found);
+    bodies.truncate(limit);
+    Ok(bodies)
+}
+
+/// Whether a text holds every word of a query, in any order.
+fn has_words(ctx: &rusqlite::functions::Context) -> bool {
+    let (Ok(text), Ok(query)) = (ctx.get_raw(0).as_str(), ctx.get_raw(1).as_str()) else {
+        return false;
+    };
+    let text = text.to_lowercase();
+    crate::fuzzy::words(query)
+        .iter()
+        .all(|word| text.contains(word))
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -837,7 +889,7 @@ impl Store {
         check(
             matches!(
                 settings.theme.as_str(),
-                "system" | "black" | "dark" | "light"
+                "system" | "vetro" | "black" | "dark" | "light"
             ),
             "Unknown theme",
         )?;

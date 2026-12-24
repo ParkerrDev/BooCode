@@ -1,6 +1,7 @@
+pub(crate) mod mark;
 use crate::{Result, Store, check};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::{os::unix::fs::MetadataExt, path::Path};
+use std::path::Path;
 
 impl Store {
     /// Validate the configured directory before launching an external app.
@@ -111,47 +112,58 @@ impl Store {
 
 fn identity(root: &str) -> Result<String> {
     verify(root)?;
-    let metadata = std::fs::metadata(root)?;
-    Ok(format!("{}:{}", metadata.dev(), metadata.ino()))
+    Ok(mark::of(&std::fs::metadata(root)?))
+}
+
+fn recorded(db: &Connection, project: i64, root: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT identity FROM folder_identities WHERE project=? AND path=?",
+            params![project, root],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// How a refusal starts when another folder took the place of a project's own.
+pub const REPLACED: &str = "Folder identity changed";
+
+/// Save a folder on first use, or renew a record of the same folder in its current form.
+fn remember(tx: &Connection, project: i64, root: &str, current: &str) -> Result<()> {
+    let old = recorded(tx, project, root)?;
+    check(
+        old.as_deref().is_none_or(|old| mark::same(old, current)),
+        &format!(
+            "{REPLACED}: {root}. This is not the folder this project used before. Check what is in it, then run boocode reconnect {project} '{root}'"
+        ),
+    )?;
+    tx.execute(
+        "INSERT INTO folder_identities(project,path,identity) VALUES(?,?,?)
+         ON CONFLICT(project,path) DO UPDATE SET identity=excluded.identity",
+        params![project, root, current],
+    )?;
+    // Learned name formats belong to the folder. Keep them with it.
+    tx.execute(
+        "UPDATE name_formats SET identity=? WHERE project=? AND root=? AND identity=?",
+        params![current, project, root, old],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn verify_root(db: &Connection, project: i64, root: &str) -> Result<()> {
     let current = identity(root)?;
-    let read = || {
-        db.query_row(
-            "SELECT identity FROM folder_identities WHERE project=? AND path=?",
-            params![project, root],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()
-    };
-    let mut recorded = read()?;
-    if recorded.is_none() {
-        let remember = |tx: &Connection| {
-            tx.execute(
-                "INSERT OR IGNORE INTO folder_identities(project,path,identity) VALUES(?,?,?)",
-                params![project, root, current],
-            )?;
-            Ok(())
-        };
-        if db.is_autocommit() {
-            // Older projects can reach first use before an identity was saved.
-            // The root must still belong to this project after the lock wait.
-            crate::store::checked_write(db, |tx| {
-                let _ = Store::scope(tx, project, Some(root))?;
-                remember(tx)
-            })?;
-        } else {
-            remember(db)?;
-        }
-        recorded = read()?;
+    if recorded(db, project, root)?.as_ref() == Some(&current) {
+        return Ok(());
     }
-    check(
-        recorded.as_ref() == Some(&current),
-        &format!(
-            "Folder identity changed: {root}. Restore the original mount or verify the replacement and use omarchycode reconnect {project} PATH"
-        ),
-    )
+    if !db.is_autocommit() {
+        return remember(db, project, root, &current);
+    }
+    // Older projects can reach first use before an identity was saved.
+    // The root must still belong to this project after the lock wait.
+    crate::store::checked_write(db, |tx| {
+        let _ = Store::scope(tx, project, Some(root))?;
+        remember(tx, project, root, &current)
+    })
 }
 
 pub(crate) fn verify(root: &str) -> Result<()> {

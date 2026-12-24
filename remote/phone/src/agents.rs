@@ -181,6 +181,9 @@ impl State {
         if !ws.control {
             ws.pending_reviews.clear();
         }
+        if let Some(gateway) = &mut self.gateway {
+            gateway.follow(&ws.desk.addresses);
+        }
         self.ws = ws;
         let ids: BTreeSet<_> = self.ws.threads.iter().map(|t| t.id).collect();
         self.folded.retain(|id| ids.contains(id));

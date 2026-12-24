@@ -122,6 +122,26 @@ fn offline_edits_to_different_fields_merge_after_gateway_restart() -> Result<()>
 }
 
 #[test]
+fn both_computers_learn_the_names_of_each_others_threads() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let local = workspace(&root.path().join("local"))?;
+    let remote = workspace(&root.path().join("remote"))?;
+    for (store, title) in [(&local, "Written here"), (&remote, "Written there")] {
+        store.rename_thread(store.thread(1, "Echo", None)?, title)?;
+        store.thread(1, "Echo", None)?;
+    }
+    let host = Host::start(&remote, true)?;
+    host.sync(&local, &[])?;
+    let found = omarchycode_remote::elsewhere(&local)?;
+    let titles: Vec<_> = found.iter().flat_map(|e| &e.threads).collect();
+    ensure!(titles.len() == 1 && titles.iter().all(|t| t.title == "Written there"));
+    // The gateway's own key is no paired device, so nothing it sent stays.
+    ensure!(omarchycode_remote::elsewhere(&remote)?.is_empty());
+    assert_eq!(local.snapshot()?.threads.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn conflicting_settings_require_an_explicit_choice_and_preserve_other_changes() -> Result<()> {
     let root = tempfile::tempdir()?;
     let local = workspace(&root.path().join("local"))?;
@@ -174,8 +194,12 @@ fn paging_exchanges_more_than_the_search_limit_without_leaking_profiles() -> Res
     local.import_prompts(std::slice::from_ref(&escaped))?;
     let host = Host::start(&remote, true)?;
     host.sync(&local, &[])?;
-    assert_eq!(local.prompts("Batch 0")?.len(), 300);
-    assert_eq!(local.prompts("Batch 1")?.len(), 300);
+    for batch in ["Batch 0 ", "Batch 1 "] {
+        // The search is fuzzy, so close ones follow the 300 that start with it.
+        let found = local.prompts(batch)?;
+        assert!(found.iter().take(300).all(|p| p.starts_with(batch)));
+        assert_eq!(found.iter().filter(|p| p.starts_with(batch)).count(), 300);
+    }
     assert_eq!(local.prompts("Long entry")?.len(), long.len());
     assert_eq!(remote.prompts("\u{0001}")?, [escaped]);
     assert_eq!(local.settings()?, settings("light", None));

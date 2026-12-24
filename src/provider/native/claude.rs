@@ -42,6 +42,19 @@ async fn init<R: AsyncBufRead + Unpin>(pipe: &mut ChildStdin, lines: &mut Lines<
     Err(invalid("Claude Code did not confirm hook setup"))
 }
 
+/// The prompt as Claude takes it. A skill or command starts a part of its own.
+pub(super) fn content(input: &str, command: Option<&str>) -> Value {
+    let Some(command) = command else {
+        return json!(input);
+    };
+    let part = |text: &str| json!({"type":"text","text":text});
+    if input.trim().is_empty() {
+        json!([part(command)])
+    } else {
+        json!([part(input), part(command)])
+    }
+}
+
 pub(super) struct Hook {
     pipe: ChildStdin,
     session: Option<String>,
@@ -50,7 +63,7 @@ pub(super) struct Hook {
 
 impl Hook {
     pub async fn open<R: AsyncBufRead + Unpin>(
-        (mut pipe, input): (ChildStdin, String),
+        (mut pipe, input): (ChildStdin, Value),
         lines: &mut Lines<R>,
     ) -> Result<Self> {
         timeout(Duration::from_secs(20), init(&mut pipe, lines))
@@ -165,6 +178,20 @@ impl Hook {
         }
         Ok(())
     }
+}
+
+#[test]
+fn a_command_starts_the_last_part_of_the_message() {
+    assert_eq!(content("Hello", None), json!("Hello"));
+    assert_eq!(
+        content("", Some("/keep x")),
+        json!([{"type":"text","text":"/keep x"}])
+    );
+    let both = content("Before", Some("/keep x"));
+    assert_eq!(
+        both.pointer("/1/text").and_then(Value::as_str),
+        Some("/keep x")
+    );
 }
 
 #[test]

@@ -2,8 +2,8 @@
 //! per task, and publishes how often T3 Code users pick each model. It has no
 //! API: the model snapshot is a literal in the page's script, and the usage
 //! is a public JSON file.
-use super::{Entry, Listing, Metric, Reading, Source, clean, download, literal, now};
-use crate::{Error, Result, check};
+use super::{clean, download, literal, now};
+use crate::{Comparison, Error, Result, Variant, analysis::Task, check};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,26 +11,13 @@ pub(super) const HOME: &str = "https://slopalytics.com/";
 const USAGE: &str = "https://slopalytics.com/data/t3-usage.json";
 const LIMIT: u64 = 8_388_608;
 
-/// Label, unit, whether larger is better, and the snapshot field.
-const COLUMNS: [(&str, &str, bool, &str); 9] = [
-    ("Intelligence", "points", true, "/intelligence"),
-    ("Coding", "points", true, "/code/intelligence"),
-    ("Tokens per task", "tokens", false, "/tokens"),
-    ("Total cost", "USD to run the index", false, "/costTotal"),
-    ("Speed", "tokens/s", true, "/speed"),
-    ("Time per task", "seconds", false, "/time"),
-    ("Input price", "USD / 1M tokens", false, "/inputPrice"),
-    ("Output price", "USD / 1M tokens", false, "/outputPrice"),
-    ("Context", "tokens", true, "/context"),
-];
-
-pub(super) fn fetch() -> Result<Listing> {
+pub(in crate::analysis) fn fetch() -> Result<Comparison> {
     let page = download(HOME, 65_536, 15)?;
     let script = bundle(&page)?;
     let code = download(&script, LIMIT, 30)?;
     let snapshot = literal::object_at(&code, "{fetchedAt:`")?;
     let usage = download(USAGE, LIMIT, 30).and_then(|raw| Usage::parse(&raw));
-    build(&snapshot, usage, vec![HOME.into(), script, USAGE.into()])
+    build(&snapshot, usage.ok().as_ref())
 }
 
 /// The address of the page's script, which holds the model snapshot.
@@ -55,7 +42,6 @@ fn bundle(page: &str) -> Result<String> {
 #[derive(Debug)]
 pub(super) struct Usage {
     shares: BTreeMap<String, f64>,
-    window: String,
 }
 
 fn normal(name: &str) -> String {
@@ -92,13 +78,10 @@ impl Usage {
             }
         }
         let count = u32::try_from(days.len()).unwrap_or(u32::MAX);
-        let (Some(first), Some(last)) = (days.first(), days.last()) else {
-            return Err(Error::Invalid("T3 Code usage has no days".into()));
-        };
+        check(count > 0, "T3 Code usage has no days")?;
         // Each day's turns are reported per 100,000 turns across all harnesses.
         let scale = f64::from(count) * 1000.;
         Ok(Self {
-            window: format!("{first} to {last}"),
             shares: totals.into_iter().map(|(k, t)| (k, t / scale)).collect(),
         })
     }
@@ -114,130 +97,83 @@ impl Usage {
     }
 }
 
-fn day(stamp: &str) -> &str {
-    stamp.split_once('T').map_or(stamp, |(d, _)| d)
-}
-
-pub(super) fn build(
-    snapshot: &Value,
-    usage: Result<Usage>,
-    origin: Vec<String>,
-) -> Result<Listing> {
+/// The snapshot as scores. Usage that could not be read leaves the shares out.
+fn build(snapshot: &Value, usage: Option<&Usage>) -> Result<Comparison> {
     let models = snapshot
         .get("models")
         .and_then(Value::as_array)
         .ok_or_else(|| Error::Invalid("Slopalytics snapshot has no models".into()))?;
-    let published = snapshot
-        .get("fetchedAt")
-        .and_then(Value::as_str)
-        .map(clean)
-        .unwrap_or_default();
-    let base = format!("Artificial Analysis via Slopalytics, {}", day(&published));
-    let mut metrics: Vec<Metric> = COLUMNS
-        .iter()
-        .map(|(label, unit, higher, _)| Metric {
-            label: (*label).into(),
-            unit: (*unit).into(),
-            higher: *higher,
-            origin: base.clone(),
-        })
-        .collect();
-    let mut limits = vec![
-        "Slopalytics has no API. These numbers are read from the snapshot in its page.".to_owned(),
-        "Models it marks deprecated are left out.".to_owned(),
-        "T3 Code share counts every effort of a model and shows only where T3 Code uses the same model name."
-            .to_owned(),
-    ];
-    let usage = usage
-        .map_err(|e| limits.push(format!("T3 Code usage could not be read: {e}")))
-        .ok();
-    metrics.push(Metric {
-        label: "T3 Code share".into(),
-        unit: "% of turns".into(),
-        higher: true,
-        origin: usage.as_ref().map_or_else(
-            || "T3 Code usage via Slopalytics, not read".into(),
-            |u| format!("T3 Code usage via Slopalytics, {}", u.window),
-        ),
-    });
-    let entries = models
+    let variants: Vec<Variant> = models
         .iter()
         .take(2000)
-        .filter(|m| m.get("deprecated") != Some(&Value::Bool(true)))
-        .filter_map(|m| entry(m, usage.as_ref()))
+        .filter_map(|m| variant(m, usage))
         .collect();
-    Ok(Listing {
-        source: Source::Slopalytics,
-        origin,
-        published,
+    check(!variants.is_empty(), "Slopalytics snapshot has no scores")?;
+    Ok(Comparison {
+        source: HOME.into(),
         retrieved: now(),
-        metrics,
-        entries,
-        limits,
+        published: text(snapshot, "fetchedAt"),
+        variants,
         warning: None,
     })
 }
 
 fn text(model: &Value, key: &str) -> String {
-    model
-        .get(key)
-        .and_then(Value::as_str)
-        .map(clean)
-        .unwrap_or_default()
+    model.get(key).and_then(Value::as_str).map_or_default(clean)
 }
 
-fn entry(model: &Value, usage: Option<&Usage>) -> Option<Entry> {
-    let name = text(model, "variant");
-    let family = text(model, "name");
-    let mut readings: Vec<Option<Reading>> = COLUMNS
-        .iter()
-        .map(|column| {
-            let value = model.pointer(column.3)?.as_f64()?;
-            (value.is_finite() && value >= 0.).then(|| Reading {
-                value,
-                note: String::new(),
-            })
-        })
-        .collect();
-    readings.push(usage.and_then(|u| u.share(&family)).map(|value| Reading {
-        value,
-        note: format!("{family}, all efforts"),
-    }));
-    let id = text(model, "id");
+fn amount(model: &Value, key: &str) -> Option<f64> {
+    let value = model.get(key)?.as_f64()?;
+    (value.is_finite() && value >= 0.).then_some(value)
+}
+
+fn task(run: &Value) -> Task {
+    let get = |key| amount(run, key);
+    Task {
+        intelligence: get("intelligence"),
+        cost: get("cost"),
+        cost_total: get("costTotal"),
+        tokens: get("tokens"),
+        tokens_total: get("tokensTotal"),
+        time: get("time"),
+    }
+}
+
+fn variant(model: &Value, usage: Option<&Usage>) -> Option<Variant> {
+    let (id, name) = (text(model, "id"), text(model, "variant"));
     let safe = !id.is_empty()
         && id.len() <= 128
-        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-    if name.is_empty() || !safe || readings.iter().all(Option::is_none) {
-        return None;
-    }
-    let released = text(model, "released");
-    let open = model.get("open") == Some(&Value::Bool(true));
-    Some(Entry {
-        name,
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'));
+    let yes = |key: &str| model.get(key) == Some(&Value::Bool(true));
+    (safe && !name.is_empty()).then(|| Variant {
         maker: text(model, "labName"),
-        detail: format!(
-            "Released {}{}",
-            if released.is_empty() {
-                "on an unreported date"
-            } else {
-                &released
-            },
-            if open { " · open weights" } else { "" }
-        ),
-        url: format!("https://artificialanalysis.ai/models/{id}"),
-        readings,
+        released: text(model, "released"),
+        open: yes("open"),
+        deprecated: yes("deprecated"),
+        all: task(model),
+        code: model.get("code").map_or_default(task),
+        speed: amount(model, "speed"),
+        input: amount(model, "inputPrice"),
+        output: amount(model, "outputPrice"),
+        context: amount(model, "context"),
+        share: usage.and_then(|u| u.share(&text(model, "name"))),
+        id,
+        name,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context;
     use serde_json::json;
 
     fn snapshot() -> Value {
         json!({"fetchedAt":"2026-12-12T23:32:40.347Z","models":[
             {"id":"claude-opus-5-5","name":"Claude Opus 5.5","variant":"Claude Opus 5.5 (max)","labName":"Anthropic","released":"2026-09-22","open":false,"deprecated":false,
-             "intelligence":59.12,"costTotal":8909.66,"tokens":173_312.6,"speed":116.5,"time":1487.3,"inputPrice":4,"outputPrice":20,"context":1e6,"code":{"intelligence":61.0}},
+             "intelligence":59.12,"cost":11.5,"costTotal":8909.66,"tokens":173_312.6,"speed":116.5,"time":1487.3,"inputPrice":4,"outputPrice":20,"context":1e6,"code":{"intelligence":61.0}},
             {"id":"gpt-6-3-astra","name":"GPT-6.3 Astra","variant":"GPT-6.3 Astra (high)","labName":"OpenAI","deprecated":false,"intelligence":null,"code":null,"speed":-3},
             {"id":"old","name":"Old","variant":"Old","deprecated":true,"intelligence":10},
             {"id":"blank","name":"Blank","variant":"Blank","deprecated":false}
@@ -245,70 +181,39 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_numbers_keep_their_source_and_missing_ones_stay_empty() -> Result<()> {
+    fn snapshot_numbers_keep_their_effort_and_missing_ones_stay_empty() -> anyhow::Result<()> {
         let usage = Usage::parse(
             &json!({"schemaVersion":4,"models":[
-                {"day":"2026-11-14","harness":"claudeAgent","model":"Opus 5.5","turns":30000},
-                {"day":"2026-11-14","harness":"codex","model":"GPT-6.3 Astra","turns":70000},
-                {"day":"2026-11-15","harness":"claudeAgent","model":"Opus 5.5","turns":50000},
-                {"day":"2026-11-15","harness":"codex","model":"Other models","turns":50000}
+                {"day":"2026-11-14","model":"Opus 5.5","turns":30000},
+                {"day":"2026-11-15","model":"Opus 5.5","turns":50000},
+                {"day":"2026-11-15","model":"Other models","turns":50000}
             ]})
             .to_string(),
         )?;
-        let listing = build(&snapshot(), Ok(usage), vec![HOME.into()])?;
-        assert_eq!(listing.published, "2026-12-12T23:32:40.347Z");
-        assert_eq!(listing.date(), "2026-12-12");
-        let names: Vec<&str> = listing.entries.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["Claude Opus 5.5 (max)", "GPT-6.3 Astra (high)"]);
-        let opus = listing
-            .entries
-            .first()
-            .ok_or_else(|| Error::Invalid("opus".into()))?;
-        assert_eq!(opus.reading(0).map(|r| r.value), Some(59.12));
-        assert_eq!(opus.reading(1).map(|r| r.value), Some(61.0));
-        let share = opus
-            .reading(9)
-            .ok_or_else(|| Error::Invalid("share".into()))?;
-        assert!((share.value - 40.).abs() < 1e-9, "{}", share.value);
-        assert_eq!(share.note, "Claude Opus 5.5, all efforts");
-        let astra = listing
-            .entries
-            .get(1)
-            .ok_or_else(|| Error::Invalid("astra".into()))?;
-        assert!(astra.readings.iter().take(9).all(Option::is_none));
-        assert!(
-            astra
-                .reading(9)
-                .is_some_and(|r| (r.value - 35.).abs() < 1e-9)
-        );
-        let column = listing
-            .metrics
-            .get(9)
-            .ok_or_else(|| Error::Invalid("column".into()))?;
+        let list = build(&snapshot(), Some(&usage))?;
+        assert_eq!(list.date(), "2026-12-12");
+        let names: Vec<&str> = list.variants.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(
-            column.origin,
-            "T3 Code usage via Slopalytics, 2026-11-14 to 2026-11-15"
+            names,
+            [
+                "Claude Opus 5.5 (max)",
+                "GPT-6.3 Astra (high)",
+                "Old",
+                "Blank"
+            ]
         );
-        assert_eq!(
-            listing.metrics.first().map(|m| m.origin.as_str()),
-            Some("Artificial Analysis via Slopalytics, 2026-12-12")
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn unreadable_usage_is_said_plainly_and_the_scores_remain() -> Result<()> {
-        let listing = build(&snapshot(), Err(Error::Invalid("HTTP 404".into())), vec![])?;
-        assert_eq!(listing.entries.len(), 1);
-        assert!(
-            listing
-                .limits
-                .iter()
-                .any(|l| l.contains("could not be read: HTTP 404"))
-        );
-        assert_eq!(listing.metrics.len(), 10);
-        assert!(listing.entries.iter().all(|e| e.reading(9).is_none()));
+        let opus = list.variants.first().context("opus")?;
+        assert_eq!(opus.all.intelligence, Some(59.12));
+        assert_eq!(opus.code.intelligence, Some(61.0));
+        assert_eq!(opus.all.cost, Some(11.5));
+        assert!(opus.share.is_some_and(|n| (n - 40.).abs() < 1e-9));
+        let astra = list.variants.get(1).context("astra")?;
+        assert_eq!((astra.all.intelligence, astra.speed), (None, None));
+        assert!(list.variants.get(2).context("old")?.deprecated);
+        let bare = build(&snapshot(), None)?;
+        assert!(bare.variants.iter().all(|v| v.share.is_none()));
         assert!(Usage::parse(r#"{"schemaVersion":5,"models":[]}"#).is_err());
+        assert!(build(&json!({"models":[]}), None).is_err());
         Ok(())
     }
 

@@ -3,6 +3,7 @@ mod model;
 mod review;
 
 use super::{Brain, Result, Scope, Store, check, invalid, learning_policy, string};
+use crate::story::Kind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -174,6 +175,24 @@ fn parse_skill(row: &Value) -> Result<Skill> {
 }
 
 impl Store {
+    /// A local model reviewed the latest reply and wrote a skill to approve.
+    fn tell_proposal(&self, scope: &Scope) -> Result<()> {
+        if let Some(review) = review::pending(&self.db()?, scope, None)? {
+            let change = &review.change;
+            let verb = if change.previous.is_some() {
+                "change"
+            } else {
+                "create"
+            };
+            let title = format!(
+                "Self-improvement run proposed to {verb} skill {}",
+                change.name
+            );
+            let _kept = self.tell(scope.thread, Kind::Improvement, &title, &change.content);
+        }
+        Ok(())
+    }
+
     fn skills_for(&self, scope: &Scope, name: &str) -> Result<Vec<Skill>> {
         let data = self.brain_in(scope, &Brain::Skills(name.into()))?;
         let rows = data
@@ -212,6 +231,7 @@ impl Store {
             Op::Propose(id, previous) => {
                 learning_policy()?;
                 self.propose_skill(&scope, *id, previous.as_ref())?;
+                self.tell_proposal(&scope)?;
                 "Review this proposal before saving.".into()
             }
             Op::Approve(ticket) => {
@@ -237,6 +257,9 @@ impl Store {
                     data.get("undone").and_then(Value::as_u64) == Some(*rev),
                     STALE,
                 )?;
+                let title = format!("Rolled back skill {name}");
+                let detail = format!("Undid revision {rev}.");
+                let _kept = self.tell(thread, Kind::SkillUndone, &title, &detail);
                 format!("Undid {name} revision {rev}.")
             }
         };

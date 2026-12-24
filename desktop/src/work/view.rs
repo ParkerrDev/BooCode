@@ -1,6 +1,7 @@
 use crate::{
     Action, Job, Pane, Studio,
-    controls::{CAPTION, Icon, LABEL, TITLE, button},
+    controls::{CAPTION, LABEL, TITLE, button, turning},
+    threads::clock,
 };
 use omarchycode::{Message, ToolState};
 use rune::{El, col, el, row, text};
@@ -37,6 +38,20 @@ fn working_status(job: &Job) -> String {
 }
 
 impl Studio {
+    /// When a message was written here, revealed with its actions.
+    pub fn written_at(&self, pane: &Pane, message: i64) -> Option<El> {
+        let history = self.data.histories.get(&pane.target.thread?)?;
+        let at = *history.times.get(&message)?;
+        let stamp = clock::stamp(self.now(), at, self.data.sidebar.offset);
+        let c = self.data.colors;
+        Some(
+            row()
+                .key(format!("written-{message}"))
+                .px(6.)
+                .child(text(stamp).font(CAPTION).color(c.muted)),
+        )
+    }
+
     fn header(&self, id: i64, job: &Job, pane: &Pane) -> El {
         let c = self.data.colors;
         let live = &job.live;
@@ -64,7 +79,7 @@ impl Studio {
                     .shrink()
                     .truncate(),
             );
-        if live.total > 0 {
+        if live.total > 0 && self.shows_calls(live.issues) {
             header = header.child(self.show_tools(
                 (id, None),
                 tool_count(live.total, live.issues),
@@ -73,6 +88,50 @@ impl Studio {
             ));
         }
         header
+    }
+
+    /// The tool calls of a turn another process runs in this thread, newest last.
+    pub fn outside_work(&self, id: i64, pane: &Pane) -> Option<El> {
+        let outside = self.work.outside.as_ref().filter(|o| o.thread == id)?;
+        let c = self.data.colors;
+        let issues = outside.tools.iter().filter(|t| t.state.problem()).count();
+        let issues = u32::try_from(issues).unwrap_or(u32::MAX);
+        let header = row()
+            .key(format!("outside-working-{id}"))
+            .w_full()
+            .center_y()
+            .gap(7.)
+            .child(self.provider_mark(&pane.provider, 17.))
+            .child(
+                text(pane.provider.clone())
+                    .font(TITLE)
+                    .color(c.text)
+                    .shrink()
+                    .min_w(0.)
+                    .truncate(),
+            )
+            .child(el().w(5.).h(5.).radius(3.).fill(c.signal))
+            .child(
+                text(format!("Working · {}", tool_count(outside.total, issues)))
+                    .font(LABEL)
+                    .color(c.muted)
+                    .min_w(0.)
+                    .shrink()
+                    .truncate(),
+            );
+        let mut block = col()
+            .key(format!("outside-work-{id}"))
+            .max_w(self.column_width())
+            .w_full()
+            .gap(6.)
+            .child(header);
+        let skip = outside.tools.len().saturating_sub(9);
+        let shown = outside.tools.len().saturating_sub(skip);
+        if shown > 0 && self.shows_calls(issues) {
+            let key = format!("outside-tools-{id}");
+            block = block.child(self.tool_rows(&key, shown, outside.tools.iter().skip(skip)));
+        }
+        Some(block)
     }
 
     pub fn working(&self, id: i64, job: &Job, pane: &Pane) -> El {
@@ -84,7 +143,9 @@ impl Studio {
             .w_full()
             .gap(6.)
             .child(self.header(id, job, pane));
-        if job.expanded && live.total > 0 {
+        if !self.shows_calls(live.issues) {
+            // Only the heading stays, so a hidden call is never mistaken for silence.
+        } else if job.expanded && live.total > 0 {
             block = block.child(self.tool_rows(
                 &format!("live-tools-{id}"),
                 live.total,
@@ -96,9 +157,9 @@ impl Studio {
             .rev()
             .find(|t| t.state == ToolState::Running)
         {
-            block = block.child(self.call_row(format!("active-tool-{id}"), tool));
+            block = block.child(self.call_row(&format!("active-tool-{id}"), tool));
         }
-        if let Some(note) = &live.recent {
+        if let Some(note) = live.recent.as_ref().filter(|_| !self.quiet()) {
             block = block.child(
                 text(note.clone())
                     .key(format!("progress-{id}"))
@@ -124,7 +185,6 @@ impl Studio {
             |m| format!("tools-{m}"),
         );
         let c = self.data.colors;
-        let icon = if open { Icon::Down } else { Icon::Chevron };
         let tone = if issue { c.error } else { c.muted };
         let state = if open { "Collapse" } else { "Expand" };
         button(
@@ -139,11 +199,12 @@ impl Studio {
             "Show tool calls"
         })
         .h(26.)
-        .px(5.)
+        .px(0.)
+        .hover(c.text.alpha(0.))
         .gap(4.)
         .min_w(0.)
         .shrink()
-        .child(icon.draw(13., tone))
+        .child(turning(open, 13., tone))
         .child(
             text(title)
                 .font(LABEL)
@@ -161,36 +222,43 @@ impl Studio {
         let c = self.data.colors;
         let total = usize::try_from(work.tools).unwrap_or(usize::MAX);
         let duration = u64::from(work.elapsed_ms) / 1000;
-        if total == 0 && duration < 2 {
+        let calls = total != 0 && self.shows_calls(work.issues);
+        if self.quiet() || !calls && duration < 2 {
             return line;
         }
         let label = if duration == 0 {
-            "Less than a second".into()
+            "Worked for under a second".into()
         } else {
             format!("Worked for {}", time(duration))
         };
-        let details = self.work.expanded.get(&m.id);
+        let details = self.work.expanded.get(&m.id).filter(|_| calls);
         let mut head = row()
             .key(format!("work-{}", m.id))
             .center_y()
             .w_full()
-            .gap(5.);
-        if total != 0 {
-            head = head.child(self.show_tools(
+            .gap(6.);
+        head = if calls {
+            head.child(self.show_tools(
                 (id, Some(m.id)),
-                tool_count(total, work.issues),
+                format!("{label} · {}", tool_count(total, 0)),
                 details.is_some(),
-                work.issues > 0,
-            ));
+                false,
+            ))
+        } else {
+            head.child(text(label).font(LABEL).color(c.muted))
+        };
+        if work.issues > 0 {
+            let plural = if work.issues == 1 { "" } else { "s" };
+            let note = format!("{} issue{plural}", work.issues);
+            head = head.child(text(note).font(CAPTION).color(c.error));
         }
-        head = head.child(
-            text(label)
-                .font(CAPTION)
-                .color(c.muted)
-                .min_w(0.)
-                .shrink()
-                .truncate(),
-        );
+        let edits = self
+            .data
+            .histories
+            .get(&id)
+            .and_then(|h| h.edits.get(&work.turn))
+            .map(|e| self.line_counts(e.added, e.removed));
+        head = head.children(edits);
         let line = line.child(head);
         let Some(details) = details else { return line };
         let body = match details {

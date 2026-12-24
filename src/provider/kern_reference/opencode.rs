@@ -45,6 +45,36 @@ fn launches(store: &Store, root: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+const CASES: [&str; 27] = [
+    "split",
+    "missing",
+    "early",
+    "error",
+    "badtool",
+    "missingid",
+    "tools",
+    "stopmeta",
+    "malformed",
+    "empty",
+    "blank",
+    "nul",
+    "big",
+    "late",
+    "restart",
+    "unfinished",
+    "exit",
+    "refusal",
+    "unknown",
+    "zero",
+    "fraction",
+    "usage",
+    "partial",
+    "invalidusage",
+    "overflow",
+    "repeat",
+    "model",
+];
+
 fn streams(store: &Store, root: &Path, dest: &Path) -> Result<()> {
     fs::create_dir(dest)?;
     let preset = store
@@ -52,50 +82,29 @@ fn streams(store: &Store, root: &Path, dest: &Path) -> Result<()> {
         .into_iter()
         .find(|p| p.command == "opencode")
         .context("missing OpenCode preset")?;
-    for case in [
-        "split",
-        "missing",
-        "early",
-        "error",
-        "badtool",
-        "missingid",
-        "tools",
-        "stopmeta",
-        "malformed",
-        "empty",
-        "blank",
-        "nul",
-        "big",
-        "late",
-        "restart",
-        "unfinished",
-        "exit",
-        "refusal",
-        "unknown",
-        "zero",
-        "fraction",
-        "usage",
-        "partial",
-        "invalidusage",
-        "overflow",
-        "repeat",
-        "model",
-    ] {
+    for case in CASES {
         let mut profile = preset.clone();
         if case == "model" {
             profile.apply_model("team/unit")?;
         }
         let text = format!("{case} \"π\"\n");
+        let watch = Watch::new(store, 1, "fixture", &text, None)?;
         let req = Request {
-            watch: Some(Watch::new(store, 1, "fixture", &text, None)?),
+            watch: Some(watch),
+            patience: None,
+            gate: crate::keep::Gate::default(),
             profile,
             roots: vec![root.display().to_string()],
             text,
             files: None,
             thread: 1,
-            delegated: false,
             link_pulls: false,
+            delegated: false,
+            session: crate::run::Session::Resume,
+            control: None,
             lean: false,
+            reach: crate::harness::Reach::Project,
+            command: None,
         };
         let mut file = fs::File::create_new(dest.join(format!("{case}.out")))?;
         run(&req, &mut file, case == "stopmeta")?;

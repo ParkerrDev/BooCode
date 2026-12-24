@@ -64,7 +64,7 @@ def shell():
 def exercise(app, root, old):
     project=root/'project'
     project.mkdir()
-    env=dict(HOME=str(root),PATH=str(root)+os.pathsep+os.environ['PATH'],OMARCHYCODE_HOME=str(root/'data'))
+    env=dict(OMARCHYCODE_KEEP='off', HOME=str(root),PATH=str(root)+os.pathsep+os.environ['PATH'],OMARCHYCODE_HOME=str(root/'data'))
     stub=root/'bs'
     stub.write_text(f'#!{sys.executable}\n'+Path(__file__).read_text())
     stub.chmod(0o700)

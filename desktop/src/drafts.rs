@@ -1,5 +1,5 @@
 use crate::{
-    Action, Event, Pane, Studio,
+    Action, Event, Studio,
     controls::{BODY, CAPTION, Icon, LABEL, button, named, primary, scroll, small},
 };
 use omarchycode::{
@@ -7,6 +7,8 @@ use omarchycode::{
     drafts::{Draft, DraftOp, DraftUndo, PAGE},
 };
 use rune::{El, TextEdit, Tx, col, row, text, text_input};
+
+mod stash;
 
 #[derive(Default)]
 pub struct Shelf {
@@ -17,11 +19,19 @@ pub struct Shelf {
     undo: Option<DraftUndo>,
     editing: Option<String>,
     editor: TextEdit,
+    /// The pane whose stash menu is open.
+    pub open: Option<u8>,
+    /// The project the stash was last asked for.
+    asked: i64,
 }
 
 #[derive(Clone)]
 pub enum Input {
     Save(u8),
+    /// The shortcut: stash what is typed, or open the stash when nothing is.
+    Stash(u8),
+    Menu(Option<u8>),
+    Restore(String),
     Insert(String),
     Remove(String),
     Edit(String),
@@ -62,19 +72,16 @@ impl Shelf {
 }
 
 impl Studio {
-    pub fn save_for_later(&self, pane: &Pane) -> El {
-        let number = pane.number;
-        small(
-            format!("pane-{number}/save-draft"),
-            "Save prompt for later",
-            Icon::SaveFile,
-            self.data.colors,
-            Action::Drafts(Input::Save(number)),
-        )
-        .disabled(self.shelf.pending || self.pending.write || pane.draft.text.trim().is_empty())
-    }
-
     pub fn draft_input(&mut self, input: Input, tx: &mut Tx) {
+        let input = match input {
+            Input::Menu(open) => {
+                self.shelf.open = open;
+                return;
+            }
+            Input::Stash(number) if self.opened_stash(number) => return,
+            Input::Stash(number) => Input::Save(number),
+            other => other,
+        };
         if self.shelf.pending {
             return;
         }
@@ -83,21 +90,11 @@ impl Studio {
         let mut before = 0;
         let change = match input {
             Input::Save(number) => {
-                if self.pending.write {
-                    return;
-                }
-                let Some(pane) = self.pane(number) else {
+                let Some((target, body)) = self.stashable(number) else {
                     return;
                 };
-                if !pane.files.is_empty() || !pane.quotes.is_empty() || pane.organizing() {
-                    self.note = Some(
-                        "Save plain text only. Keep files and quotes in this conversation.".into(),
-                    );
-                    return;
-                }
-                project = pane.target.project;
-                let body = crate::references::markdown(&pane.draft);
-                saved = Some((number, pane.target, body.clone()));
+                project = target.project;
+                saved = Some((number, target, body.clone()));
                 self.focus_pane(number, tx);
                 DraftOp::Save { body }
             }
@@ -105,7 +102,18 @@ impl Studio {
                 before = cursor;
                 DraftOp::List { before }
             }
-            Input::Insert(id) => return self.insert_saved(&id, tx),
+            Input::Insert(id) => {
+                self.insert_saved(&id, tx);
+                return;
+            }
+            Input::Restore(id) => {
+                self.shelf.open = None;
+                if !self.insert_saved(&id, tx) {
+                    return;
+                }
+                DraftOp::Remove { id }
+            }
+            Input::Stash(_) | Input::Menu(_) => return,
             _ if self.shelf.project != project => return,
             Input::Edit(id) => return self.edit_saved(id, tx),
             Input::Cancel => return self.cancel_draft_edit(tx),
@@ -124,6 +132,31 @@ impl Studio {
             }
         };
         self.run_draft(project, saved, before, change);
+    }
+
+    /// With nothing to stash, the shortcut opens the saved prompts instead.
+    fn opened_stash(&mut self, number: u8) -> bool {
+        let blank = |p: &crate::Pane| p.draft.text.trim().is_empty();
+        if !self.pane(number).is_some_and(blank) {
+            return false;
+        }
+        let show = self.shelf.open.is_none() && !self.shelf.rows.is_empty();
+        self.shelf.open = show.then_some(number);
+        true
+    }
+
+    /// Where a pane's prompt belongs and its text, or a note on why it stays.
+    fn stashable(&mut self, number: u8) -> Option<(Target, String)> {
+        if self.pending.write {
+            return None;
+        }
+        let pane = self.pane(number)?;
+        if !pane.files.is_empty() || !pane.quotes.is_empty() || pane.organizing() {
+            self.note =
+                Some("Save plain text only. Keep files and quotes in this conversation.".into());
+            return None;
+        }
+        Some((pane.target, crate::references::markdown(&pane.draft)))
     }
 
     fn run_draft(
@@ -189,7 +222,7 @@ impl Studio {
             .min_h(120.)
             .padding(12.)
             .fill(c.surface)
-            .radius(10.)
+            .radius(c.soft(10.))
             .border(1., c.line)
             .child(field);
         let actions = row()
@@ -234,17 +267,18 @@ impl Studio {
                 return;
             }
         };
-        if let Some((number, target, text)) = reply.saved {
-            if let Some(pane) = self.pane_mut(number)
-                && pane.target == target
-                && pane.draft.text == text
-                && pane.files.is_empty()
-                && pane.quotes.is_empty()
-            {
+        if let Some((number, target, text)) = reply.saved
+            && let Some(pane) = self.pane(number)
+            && pane.target == target
+            && pane.draft.text == text
+            && pane.files.is_empty()
+            && pane.quotes.is_empty()
+        {
+            self.typed_left(number, omarchycode::typed::End::Stashed);
+            if let Some(pane) = self.pane_mut(number) {
                 pane.draft.clear();
-                self.draft_changed(tx);
             }
-            self.note = Some("Saved in Prompt catalog › Project drafts.".into());
+            self.draft_changed(tx);
         }
         self.shelf.project = reply.project;
         self.shelf.rows = reply.rows;
@@ -254,12 +288,13 @@ impl Studio {
         self.shelf.editor.clear();
     }
 
-    fn insert_saved(&mut self, id: &str, tx: &mut Tx) {
+    /// Puts a saved prompt in the active composer, and says whether it did.
+    fn insert_saved(&mut self, id: &str, tx: &mut Tx) -> bool {
         if self.active.target.project != self.shelf.project {
-            return;
+            return false;
         }
         let Some(draft) = self.shelf.rows.iter().find(|v| v.id == id) else {
-            return;
+            return false;
         };
         if self
             .active
@@ -270,7 +305,7 @@ impl Studio {
             > omarchycode::MAX_PROMPT_BYTES
         {
             self.note = Some("Combined prompt exceeds 128 KiB.".into());
-            return;
+            return false;
         }
         let body = draft.body.clone();
         let n = self.active.number;
@@ -279,9 +314,41 @@ impl Studio {
             self.draft_changed(tx);
         }
         self.dismiss(tx);
+        true
     }
 
-    pub fn project_draft_rows(&self, mut list: El) -> El {
+    /// The saved prompts that hold the words typed in the open panel.
+    fn matching_drafts(&self) -> impl Iterator<Item = (usize, &Draft)> {
+        let words = omarchycode::fuzzy::words(&self.field.text);
+        let shown = self.shelf.project == self.active.target.project;
+        let rows = if shown { &self.shelf.rows[..] } else { &[] };
+        rows.iter().enumerate().filter(move |(_, draft)| {
+            omarchycode::fuzzy::distance(&words, &draft.body.to_lowercase()).is_some()
+        })
+    }
+
+    #[cfg(test)]
+    pub fn shelf_ready(&self) -> bool {
+        !self.shelf.pending
+    }
+
+    pub fn first_draft(&self) -> Option<String> {
+        self.matching_drafts().next().map(|(_, d)| d.id.clone())
+    }
+
+    /// The room the saved prompts take in the catalog.
+    pub fn draft_rows_height(&self, line: f32) -> f32 {
+        let saved = &self.shelf;
+        if saved.project != self.active.target.project
+            || (saved.rows.is_empty() && saved.undo.is_none())
+        {
+            return 0.;
+        }
+        let rows = u16::try_from(saved.rows.len()).unwrap_or(u16::MAX);
+        f32::from(rows).mul_add(line, 56.)
+    }
+
+    pub fn project_draft_rows(&self, mut list: El, height: f32) -> El {
         let saved = &self.shelf;
         if saved.project != self.active.target.project
             || (saved.rows.is_empty() && saved.undo.is_none() && saved.before == 0)
@@ -290,16 +357,12 @@ impl Studio {
         }
         let c = self.data.colors;
         list = list.child(self.draft_header());
-        let search = self.field.text.to_lowercase();
-        for (i, draft) in saved.rows.iter().enumerate() {
-            if !draft.body.to_lowercase().contains(&search) {
-                continue;
-            }
-            let mut value: String = draft.body.chars().take(150).collect();
+        for (i, draft) in self.matching_drafts() {
+            let mut value = crate::search::line_of(&draft.body);
             if draft.parallel {
                 value.insert_str(0, "Parallel edit · ");
             }
-            list = list.child(self.draft_row(draft, i, value));
+            list = list.child(self.draft_row(draft, i, value, height));
         }
         if saved.rows.len() == usize::from(PAGE)
             && let Some(last) = saved.rows.last()
@@ -366,12 +429,12 @@ impl Studio {
         header.flex_wrap()
     }
 
-    fn draft_row(&self, draft: &Draft, i: usize, value: String) -> El {
+    fn draft_row(&self, draft: &Draft, i: usize, value: String, height: f32) -> El {
         let c = self.data.colors;
         row()
             .key(format!("draft-row-{}", draft.id))
+            .hover_group()
             .center_y()
-            .gap(4.)
             .child(
                 button(
                     format!("draft-{i}"),
@@ -382,8 +445,9 @@ impl Studio {
                 .grow(1.)
                 .shrink()
                 .min_w(0.)
-                .h(44.)
-                .child(Icon::Prompt.draw(17., c.muted))
+                .h(height)
+                .gap(8.)
+                .child(Icon::Bookmark.draw(14., c.muted))
                 .child(text(value).font(LABEL).color(c.text).shrink().truncate()),
             )
             .child(small(

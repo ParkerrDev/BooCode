@@ -78,7 +78,7 @@ impl Studio {
             .center_y()
             .fill(c.surface)
             .border(1., c.line)
-            .radius(10.)
+            .radius(c.soft(10.))
             .shadow(4., 14., Color::BLACK.alpha(0.28))
             .keeps_text_selection();
         let action = |key: &'static str, label: &'static str, icon: Icon, input: Input| {
@@ -206,7 +206,7 @@ impl Studio {
             .px(9.)
             .py(5.)
             .color(c.text)
-            .radius(7.)
+            .radius(c.soft(7.))
             .fill(c.background)
             .placeholder("Add a comment…", c.muted)
             .label("Quote comment")

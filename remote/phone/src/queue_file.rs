@@ -190,15 +190,17 @@ impl State {
         {
             return;
         }
-        let Some(Gateway::Paired(link)) = &self.gateway else {
-            return;
+        let (scope, workspace) = match &self.gateway {
+            Some(Gateway::Paired(link)) => (link.scope, &link.workspace),
+            Some(Gateway::Home(home)) => (home.scope, &home.workspace),
+            _ => return,
         };
-        if link.scope != Scope::Control {
+        if scope != Scope::Control {
             return;
         }
         match std::env::var_os("HOME")
             .context("No app directory")
-            .and_then(|home| path(Path::new(&home), &link.workspace))
+            .and_then(|home| path(Path::new(&home), workspace))
         {
             Ok(file) => self.restore_private(file),
             Err(_) => self.storage_unavailable(),

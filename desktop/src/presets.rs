@@ -1,8 +1,11 @@
 //! The composer's model slider: a short row of saved model and effort pairs.
+mod editor;
+mod suggest;
 mod view;
 use crate::{Change, Panel, Studio, picker::Choice};
 pub use omarchycode::interface::{MAX_PRESETS, Preset};
-use rune::Tx;
+use omarchycode::ladder::Strategy;
+use rune::{TextEdit, Tx};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Menu {
@@ -23,12 +26,18 @@ pub enum Input {
     Model(usize, String, String),
     Effort(usize, Option<String>),
     Remove(usize),
-    /// A row is being dragged from one place to another.
-    Carry(usize, usize),
+    /// A row is being dragged: where it came from, the place it is over and
+    /// how far the pointer has taken it.
+    Carry(usize, usize, f32),
     Move(usize, usize),
-    Add,
+    /// Add a model found in the list under the search field.
+    Add(String, String),
     Undo,
     Reset,
+    /// What the automatic stops favor, or nothing for the user's own.
+    Mode(Option<Strategy>),
+    /// Read scores and usage again and work the order out anew.
+    Refresh,
     Advanced,
     /// Switch the provider's faster service tier for this thread.
     Fast,
@@ -49,25 +58,51 @@ pub struct State {
     pub thumb: Option<usize>,
     /// The speed switch while its change is on its way to the store.
     pub fast: Option<bool>,
-    pub carry: Option<(usize, usize)>,
+    pub carry: Option<(usize, usize, f32)>,
+    /// What is typed to find a model to add, and the line the arrows are on.
+    find: TextEdit,
+    at: usize,
+    /// The same for the list that changes the model of one row.
+    swap: TextEdit,
+    swap_at: usize,
     suggested: Vec<Preset>,
-    undo: Vec<Vec<Preset>>,
+    undo: Vec<(Vec<Preset>, bool)>,
 }
 
 impl State {
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    /// Forgets the kept suggestions, so they are worked out again.
+    pub(crate) fn renew(&mut self) {
+        self.suggested.clear();
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
 }
 
 const UNDO: usize = 32;
+/// A slider needs somewhere to slide to.
+pub const FEWEST: usize = 2;
 
-/// The level to keep when a stop moves to another model.
-fn fitting(effort: Option<&str>, model: &Choice) -> Option<String> {
-    effort
-        .filter(|level| model.levels.iter().any(|l| l == level))
-        .or_else(|| Some(model.default.as_str()).filter(|d| model.levels.iter().any(|l| l == d)))
-        .map(str::to_owned)
+/// Levels in the order a second and third stop of one model takes them.
+const LEVELS: [&str; 7] = ["high", "medium", "xhigh", "max", "low", "ultra", "minimal"];
+
+/// A stop on this model at a level it has, or else at the one it starts on.
+fn stop_for(model: &Choice, effort: Option<&str>) -> Preset {
+    let has = |level: &&str| model.options().iter().any(|l| l == level);
+    let level = effort
+        .filter(has)
+        .or_else(|| Some(model.default.as_str()).filter(has));
+    let (id, effort) = model.selection(level);
+    Preset {
+        provider: model.provider.clone(),
+        model: id.unwrap_or_default(),
+        effort,
+    }
 }
 
 fn moved<T: Clone>(list: &[T], from: usize, to: usize) -> Vec<T> {
@@ -80,6 +115,12 @@ fn moved<T: Clone>(list: &[T], from: usize, to: usize) -> Vec<T> {
 }
 
 impl Studio {
+    /// Whether the saved stops make a slider. One stop alone does not, so the
+    /// automatic ladder takes over then.
+    pub(super) fn own_presets(&self) -> bool {
+        !self.prefs.automatic && self.prefs.presets.len() >= FEWEST
+    }
+
     /// The stops in order: the saved ones, or a ladder built from the signed-in accounts.
     pub fn presets(&self) -> Vec<Preset> {
         if self.panel == Some(Panel::Presets)
@@ -87,7 +128,7 @@ impl Studio {
         {
             return drag.stops.clone();
         }
-        if !self.prefs.presets.is_empty() {
+        if self.own_presets() {
             return self.prefs.presets.clone();
         }
         if self.panel == Some(Panel::Presets) && !self.presets.suggested.is_empty() {
@@ -100,7 +141,7 @@ impl Studio {
     pub fn presets_in_order(&self) -> Vec<(usize, Preset)> {
         let list: Vec<_> = self.presets().into_iter().enumerate().collect();
         match self.presets.carry {
-            Some((from, to)) => moved(&list, from, to),
+            Some((from, to, _)) => moved(&list, from, to),
             None => list,
         }
     }
@@ -119,7 +160,7 @@ impl Studio {
             return vec![];
         };
         let mut models = self.catalog_for(profile);
-        models.retain(|m| !self.prefs.hidden.contains(&m.key()));
+        models.retain(|m| !self.hides(m));
         let start = self.selector.defaults.get(provider).map(|d| d.0.as_str());
         if let Some(head) = models
             .iter()
@@ -131,50 +172,50 @@ impl Studio {
         models
     }
 
-    fn suggested_presets(&self) -> Vec<Preset> {
-        let measured = self.measured_presets();
-        if measured.len() >= 2 {
-            return measured;
-        }
+    fn plain_presets(&self) -> Vec<Preset> {
         let home = self.active.provider.as_str();
         let mut list = vec![];
-        let stop = |m: &Choice, effort: Option<&str>| Preset {
-            provider: m.provider.clone(),
-            model: m.id.clone(),
-            effort: effort.map(str::to_owned),
-        };
         let first = self
             .suggested_account(home)
             .and_then(|_| self.lineup(home).into_iter().next());
         if let Some(m) = &first {
-            let has = |level: &str| m.levels.iter().any(|l| l == level);
+            let has = |level: &str| m.options().iter().any(|l| l == level);
             list.extend(
                 ["low", "medium", "high"]
                     .into_iter()
                     .filter(|l| has(l))
-                    .map(|l| stop(m, Some(l))),
+                    .map(|l| stop_for(m, Some(l))),
             );
             if list.is_empty() {
-                list.push(stop(m, None));
-            }
-        }
-        for p in self.data.profiles.iter().take(64) {
-            if p.name == home
-                || self.suggested_account(&p.name).is_none()
-                || list.len() >= MAX_PRESETS.saturating_sub(1)
-            {
-                continue;
-            }
-            if let Some(m) = self.lineup(&p.name).first() {
-                list.push(stop(m, fitting(Some("high"), m).as_deref()));
+                list.push(stop_for(m, None));
             }
         }
         if let Some(m) = &first
             && let Some(top) = ["ultra", "max", "xhigh"]
                 .into_iter()
-                .find(|l| m.levels.iter().any(|v| v == l))
+                .find(|l| m.options().iter().any(|v| v == l))
         {
-            list.push(stop(m, Some(top)));
+            list.push(stop_for(m, Some(top)));
+        }
+        // One stop for each other provider, however many accounts it has.
+        let mut pools: Vec<String> = self.pool_of(home).into_iter().collect();
+        for p in self.data.profiles.iter().take(64) {
+            let pool = p.pool();
+            if list.len() >= MAX_PRESETS
+                || pools.contains(&pool)
+                || self.suggested_account(&p.name).is_none()
+            {
+                continue;
+            }
+            if let Some(m) = self.lineup(&p.name).first() {
+                let stop = stop_for(m, Some("high"));
+                let word = self.preset_word(&stop);
+                // Two providers may run the same model. It is one stop.
+                if list.iter().all(|other| self.preset_word(other) != word) {
+                    list.push(stop);
+                }
+                pools.push(pool);
+            }
         }
         list
     }
@@ -193,10 +234,11 @@ impl Studio {
     }
 
     pub fn preset_open(&self, p: &Preset) -> bool {
-        if self.prefs.presets.is_empty() {
-            self.suggested_account(&p.provider).is_some()
-        } else {
+        if self.own_presets() {
             self.can_pick(&p.provider)
+        } else {
+            self.suggested_account(&p.provider).is_some()
+                && !self.spent_for(&p.provider, self.parts(p).0)
         }
     }
 
@@ -204,7 +246,7 @@ impl Studio {
         if self.panel == Some(Panel::Presets)
             && self.presets.drag.is_none()
             && !self.presets.editing
-            && self.prefs.presets.is_empty()
+            && !self.own_presets()
             && !self.pending.write
         {
             self.presets.suggested = self.suggested_presets();
@@ -233,11 +275,17 @@ impl Studio {
         self.refresh_presets();
     }
 
-    pub(super) fn preview_stop(&self, pane: &crate::Pane) -> Option<&Preset> {
-        if self.panel != Some(Panel::Presets) || pane.number != self.active.number {
-            return None;
-        }
-        self.presets.drag.as_ref()?.stops.get(self.presets.thumb?)
+    /// The stop that was let go of, until the thread has it. The composer
+    /// keeps its label while the thumb still moves, so nothing beside it shifts.
+    pub(super) fn chosen_stop(&self, pane: &crate::Pane) -> Option<Preset> {
+        let dragged = self.panel == Some(Panel::Presets)
+            && pane.number == self.active.number
+            && !self.presets.dragging();
+        let thumb = self.presets.thumb.filter(|_| dragged);
+        let Some(at) = thumb else {
+            return self.auto_pick(pane).map(|(_, stop)| stop.clone());
+        };
+        self.presets().get(at).cloned()
     }
 
     pub fn open_presets(&mut self) {
@@ -273,7 +321,7 @@ impl Studio {
             ));
             return;
         }
-        if self.prefs.presets.is_empty() && !self.suggested_presets().contains(p) {
+        if !self.own_presets() && !self.suggested_presets().contains(p) {
             self.note = Some(format!("{} suggestions changed. Choose again.", p.provider));
             self.refresh_presets();
             return;
@@ -283,6 +331,7 @@ impl Studio {
             return;
         }
         self.presets.thumb = Some(index);
+        self.leave_auto();
         self.write(Change::Pick(
             self.active.target,
             p.provider.clone(),
@@ -295,11 +344,17 @@ impl Studio {
         let before = self.presets();
         let mut next = before.clone();
         change(&mut next);
-        if next == before || next.is_empty() || next.len() > MAX_PRESETS {
+        if next == before || next.len() > MAX_PRESETS {
+            return;
+        }
+        if next.len() < FEWEST && next.len() < before.len() {
+            self.note =
+                Some("The slider needs two presets. Add another before removing this.".into());
             return;
         }
         self.keep_undo();
         self.prefs.presets = next;
+        self.prefs.automatic = false;
         self.change_interface();
     }
 
@@ -307,33 +362,48 @@ impl Studio {
         if self.presets.undo.len() >= UNDO {
             self.presets.undo.remove(0);
         }
-        self.presets.undo.push(self.prefs.presets.clone());
+        let now = (self.prefs.presets.clone(), self.prefs.automatic);
+        self.presets.undo.push(now);
     }
 
     fn set_preset_model(&mut self, index: usize, provider: &str, id: &str) {
         let Some(model) = self.lineup(provider).into_iter().find(|m| m.id == id) else {
             return;
         };
+        let level = self
+            .presets()
+            .get(index)
+            .and_then(|p| self.parts(p).1.map(str::to_owned));
         self.edit_presets(|list| {
             if let Some(p) = list.get_mut(index) {
-                p.effort = fitting(p.effort.as_deref(), &model);
-                p.provider.clone_from(&model.provider);
-                p.model.clone_from(&model.id);
+                *p = stop_for(&model, level.as_deref());
             }
         });
     }
 
-    fn add_preset(&mut self) {
-        let fresh = self.lineup(&self.active.provider).first().map(|m| Preset {
-            provider: m.provider.clone(),
-            model: m.id.clone(),
-            effort: fitting(None, m),
-        });
-        self.edit_presets(|list| {
-            if let Some(p) = fresh.or_else(|| list.last().cloned()) {
-                list.push(p);
-            }
-        });
+    /// Adds a model at the level it starts on. A model that is there already
+    /// comes again at the next level it is not there with.
+    fn add_preset(&mut self, provider: &str, id: &str) {
+        let Some(model) = self.lineup(provider).into_iter().find(|m| m.id == id) else {
+            return;
+        };
+        let list = self.presets();
+        if list.len() >= MAX_PRESETS {
+            self.note = Some(format!(
+                "The slider holds {MAX_PRESETS} presets. Remove one to add another."
+            ));
+            return;
+        }
+        let options = model.options().iter().map(String::as_str);
+        let fresh = std::iter::once(None)
+            .chain(LEVELS.into_iter().map(Some))
+            .chain(options.take(64).map(Some))
+            .map(|level| stop_for(&model, level))
+            .find(|stop| !list.contains(stop));
+        match fresh {
+            Some(stop) => self.edit_presets(|list| list.push(stop)),
+            None => self.note = Some("Every effort of this model is on the slider.".into()),
+        }
     }
 
     fn step_preset(&mut self, by: isize) {
@@ -361,14 +431,21 @@ impl Studio {
             Input::Step(by) => self.step_preset(by),
             Input::Edit(on) => {
                 self.presets.editing = on;
+                self.presets.find.clear();
+                self.presets.at = 0;
                 self.rest();
                 if on {
                     self.ensure_native_models();
                 }
-                tx.focus(if on { "presets-done" } else { "preset-track" }, false);
+                tx.focus(if on { "preset-filter" } else { "preset-track" }, false);
             }
             Input::Menu(i, menu) => {
                 self.presets.menu = Some((i, menu)).filter(|m| open != Some(*m));
+                self.presets.swap.clear();
+                self.presets.swap_at = 0;
+                if self.presets.menu.is_some() && menu == Menu::Model {
+                    tx.focus("preset-swap", false);
+                }
             }
             Input::Model(i, provider, id) => self.set_preset_model(i, &provider, &id),
             Input::Effort(i, level) => self.set_preset_level(i, level),
@@ -377,15 +454,15 @@ impl Studio {
                     list.remove(i);
                 }
             }),
-            Input::Carry(from, to) => self.presets.carry = Some((from, to)),
+            Input::Carry(from, to, by) => self.presets.carry = Some((from, to, by)),
             Input::Move(from, to) => {
                 self.presets.carry = None;
                 self.edit_presets(|list| *list = moved(list, from, to));
             }
-            Input::Add => self.add_preset(),
+            Input::Add(provider, id) => self.add_preset(&provider, &id),
             Input::Undo => {
                 if let Some(saved) = self.presets.undo.pop() {
-                    self.prefs.presets = saved;
+                    (self.prefs.presets, self.prefs.automatic) = saved;
                     self.change_interface();
                 }
             }
@@ -393,10 +470,13 @@ impl Studio {
                 if !self.prefs.presets.is_empty() {
                     self.keep_undo();
                     self.prefs.presets.clear();
+                    self.prefs.automatic = false;
                     self.presets.suggested = self.suggested_presets();
                     self.change_interface();
                 }
             }
+            Input::Mode(mode) => self.preset_mode(mode),
+            Input::Refresh => self.refresh_order(tx),
             Input::Advanced => self.show(Panel::Picker, tx),
             Input::Fast => self.toggle_fast(),
         }
@@ -461,16 +541,28 @@ impl Studio {
             .profiles
             .iter()
             .take(64)
-            .any(|p| p.name == provider && p.command == "opencode")
+            .any(|p| p.name == provider && matches!(p.command.as_str(), "opencode" | "agy"))
     }
 
-    /// `OpenCode` transports the variant in the model ID. Keep that ID on disk.
+    fn joins_effort(&self, provider: &str) -> bool {
+        self.data
+            .profiles
+            .iter()
+            .take(64)
+            .any(|p| p.name == provider && p.command == "agy")
+    }
+
+    /// `OpenCode` and Antigravity carry the variant in the model ID. Keep that ID on disk.
     pub(crate) fn selection_parts<'a>(
         &self,
         provider: &str,
         id: &'a str,
         effort: Option<&'a str>,
     ) -> (&'a str, Option<&'a str>) {
+        if self.joins_effort(provider) {
+            return omarchycode::split_effort(id)
+                .map_or((id, effort), |(base, level)| (base, Some(level)));
+        }
         if self.uses_variants(provider)
             && let Some((base, variant)) = id.split_once('#')
             && base.contains('/')
@@ -498,7 +590,12 @@ impl Studio {
                 return;
             }
             let (base, _) = self.parts(&stop);
-            stop.model = level.map_or_else(|| base.to_owned(), |v| format!("{base}#{v}"));
+            let mark = if self.joins_effort(&stop.provider) {
+                '-'
+            } else {
+                '#'
+            };
+            stop.model = level.map_or_else(|| base.to_owned(), |v| format!("{base}{mark}{v}"));
             stop.effort = None;
         } else {
             stop.effort = level;
@@ -510,13 +607,9 @@ impl Studio {
         });
     }
 
-    /// The name under a stop: the model's own word, without maker or version.
+    /// The name under a stop: the model's name with its version.
     pub fn preset_word(&self, p: &Preset) -> String {
-        let short = self.short_model(&p.provider, self.parts(p).0);
-        short
-            .split_whitespace()
-            .find(|word| word.chars().all(char::is_alphabetic) && word.len() > 1)
-            .map_or_else(|| short.clone(), str::to_owned)
+        self.short_model(&p.provider, self.parts(p).0)
     }
 
     /// Every model a stop may hold, across the accounts in use.
@@ -538,8 +631,7 @@ impl Studio {
         self.lineup(&p.provider)
             .into_iter()
             .find(|m| m.id == p.model)
-            .map(|m| m.levels)
-            .unwrap_or_default()
+            .map_or_default(|m| m.levels)
     }
 
     fn native_variants(&self, p: &Preset) -> Vec<String> {
@@ -558,8 +650,7 @@ impl Studio {
         let mut options = models
             .iter()
             .find(|m| m.id == base)
-            .map(|m| m.variants.clone())
-            .unwrap_or_default();
+            .map_or_default(|m| m.variants.clone());
         for id in ids {
             let (model, level) = self.selection_parts(&p.provider, id, None);
             if base == model

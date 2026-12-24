@@ -223,7 +223,7 @@ mod tests {
         assert!(rt.find("restart-format").is_some());
         assert!(rt.find("learn-once").is_none());
         assert!(rt.find("learn-until-ready").is_none());
-        click(&mut rt, "close-panel")?;
+        rt.update(|s, tx| s.act(crate::Action::Dismiss, tx));
         assert!(rt.state.jobs.is_empty());
         assert!(store.count_lesson(thread)?.learning.is_none());
         Ok(())
@@ -260,7 +260,7 @@ mod tests {
         assert!(rt.find("learn-once").is_some());
         assert!(rt.find("learn-until-ready").is_some());
         assert!(rt.find("stop-learning").is_none());
-        click(&mut rt, "close-panel")?;
+        rt.update(|s, tx| s.act(crate::Action::Dismiss, tx));
         assert!(rt.state.jobs.is_empty());
         assert_eq!(rt.state.active.draft.text, "Keep this draft");
         assert!(store.count_lesson(thread)?.learning.is_none());

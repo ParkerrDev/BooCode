@@ -1,9 +1,13 @@
 mod catalog;
 mod defaults;
 pub use defaults::Defaults;
+mod pool;
+#[cfg(test)]
+mod pool_tests;
 mod render;
 use crate::{Action, Change, Event, Panel, Studio};
 pub use catalog::{Catalog, Choice, Preferences};
+use omarchycode::Profile;
 use rune::{Key, Tx};
 
 #[derive(Default)]
@@ -13,20 +17,41 @@ pub struct Selector {
     pub plans: crate::models::plans::Plans,
     pub scores: crate::models::scores::Scores,
     pub sources: crate::models::sources::Sources,
-    pub reference: Option<omarchycode::Variant>,
-    /// Show measurements as an intelligence map instead of a ranked list.
-    pub map: bool,
+    pub index: crate::models::index::State,
+    pub slop: crate::models::slop::State,
+    pub web: crate::models::web::State,
     loading: bool,
+    /// The user asked for the list being read, so its outcome is worth a message.
+    pub(crate) asked: bool,
+    /// Accounts whose list could not be read since the picker last opened.
+    pub(crate) failed: std::collections::BTreeSet<String>,
     hover: Option<String>,
     tab: Option<String>,
     cursor: Option<(String, String)>,
     query: String,
     level: Option<String>,
+    listing: Listing,
+    /// Accounts whose superseded models are unfolded.
+    unfolded: std::collections::BTreeSet<String>,
+}
+
+/// What the open provider lists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Listing {
+    #[default]
+    Models,
+    Accounts,
 }
 
 #[derive(Clone)]
 pub enum Input {
     Tab(Option<String>),
+    /// Show or hide the accounts of the open provider.
+    Accounts,
+    /// The account to use for the open provider, or automatic.
+    Account(Option<String>),
+    /// Fold or unfold an account's superseded models.
+    Legacy(String),
     Highlight(String, String),
     Effort((String, String), String),
     Apply,
@@ -35,17 +60,20 @@ pub enum Input {
     Add(String),
     Remove(String, String),
     Refresh,
-    Compare,
-    Website,
     Sources(crate::models::sources::Step),
+    /// The Artificial Analysis chart.
+    Index(crate::models::index::Step),
+    /// The Slopalytics charts.
+    Slop(crate::models::slop::Step),
+    /// The sites drawn in the page.
+    Web(crate::models::web::Step),
     Plans,
     Plan(crate::models::plans::Command),
-    Map(bool),
 }
 
-fn toggle(set: &mut std::collections::BTreeSet<(String, String)>, key: (String, String)) {
-    if !set.remove(&key) && set.len() < 1024 {
-        set.insert(key);
+impl Selector {
+    pub(crate) fn loading(&self) -> bool {
+        self.loading
     }
 }
 
@@ -56,7 +84,14 @@ impl Studio {
             return;
         }
         let profiles = self.data.profiles.clone();
-        match worker.task(move |_| {
+        let live = self.library_ui.interactive;
+        match worker.task(move |store| {
+            // T3 Code's list of current models: fetched at most hourly, and
+            // the newest copy on this computer until then.
+            omarchycode::manifest::load(store.directory());
+            if live {
+                let _fresh = omarchycode::manifest::refresh(store.directory());
+            }
             Event::Catalog(
                 profiles.clone(),
                 catalog::read(&profiles),
@@ -78,6 +113,7 @@ impl Studio {
         if self.data.profiles == profiles {
             self.load_scores();
             self.selector.defaults = defaults;
+            self.saw_lists("cache", &available);
             for (name, models) in available {
                 self.selector.available.entry(name).or_insert(models);
             }
@@ -90,19 +126,32 @@ impl Studio {
     }
 
     pub fn open_picker(&mut self, tx: &mut Tx) {
+        self.selector.failed.clear();
         self.load_scores();
         let favorites = self.prefs.favorites.iter().any(|(p, id)| {
             self.can_pick(p)
-                && !self.prefs.hidden.contains(&(p.clone(), id.clone()))
-                && self
-                    .data
-                    .profiles
-                    .iter()
-                    .any(|a| &a.name == p && self.catalog_for(a).iter().any(|m| &m.id == id))
+                && self.data.profiles.iter().any(|a| {
+                    &a.name == p && {
+                        let models = self.catalog_for(a);
+                        models.iter().any(|m| &m.id == id && !self.hides(m))
+                    }
+                })
         });
-        let tab = (!favorites).then(|| self.active.provider.clone());
+        let active = &self.active.provider;
+        let face = self.pool_of(active).and_then(|p| self.pool_face(&p));
+        let tab = (!favorites).then(|| face.unwrap_or_else(|| active.clone()));
         if self.selector.available.is_empty() {
             self.read_catalog();
+        }
+        // A thread on a superseded model still finds it where it is.
+        self.selector.unfolded.clear();
+        let active = self.active.provider.clone();
+        let current = self
+            .account_models(&active)
+            .into_iter()
+            .any(|m| self.folded(&m) && self.current_choice(&m));
+        if current {
+            self.selector.unfolded.insert(active);
         }
         self.pick_tab(tab, tx);
     }
@@ -110,6 +159,7 @@ impl Studio {
     fn pick_tab(&mut self, tab: Option<String>, tx: &mut Tx) {
         self.selector.hover = None;
         self.selector.tab = tab;
+        self.selector.listing = Listing::Models;
         self.selector.cursor = None;
         self.selector.level = None;
         if self.panel != Some(Panel::Picker) {
@@ -140,19 +190,16 @@ impl Studio {
                 }
             }
             Key::Up | Key::Down if event.mods.cmd && event.mods.shift && !event.mods.alt => {
+                let pools: Vec<String> = self.pools();
+                let faces = pools.iter().filter_map(|p| self.pool_face(p));
                 let tabs = std::iter::once(None)
-                    .chain(
-                        self.data
-                            .profiles
-                            .iter()
-                            .take(64)
-                            .filter(|p| self.can_pick(&p.name))
-                            .map(|p| Some(p.name.clone())),
-                    )
+                    .chain(faces.filter(|name| self.can_pick(name)).map(Some))
                     .collect::<Vec<_>>();
+                let pool = |name: &Option<String>| name.as_ref().and_then(|n| self.pool_of(n));
+                let open = pool(&self.selector.tab);
                 let current = tabs
                     .iter()
-                    .position(|t| t == &self.selector.tab)
+                    .position(|t| pool(t) == open)
                     .unwrap_or_default();
                 let next = step(
                     current,
@@ -210,36 +257,83 @@ impl Studio {
             && self.data.overview.providers.iter().any(|v| v.name == p)
     }
 
+    fn account_models(&self, name: &str) -> Vec<Choice> {
+        self.data
+            .profiles
+            .iter()
+            .find(|p| p.name == name)
+            .map_or_default(|p| self.catalog_for(p))
+    }
+
+    /// Superseded, and not one the user asked to keep at hand.
+    pub(crate) fn folded(&self, m: &Choice) -> bool {
+        m.legacy && !self.starred(m)
+    }
+
+    /// How many superseded models the open account has behind its fold.
+    fn legacy_count(&self) -> usize {
+        let Some(tab) = self
+            .selector
+            .tab
+            .as_ref()
+            .filter(|_| self.field.text.trim().is_empty())
+        else {
+            return 0;
+        };
+        self.pooled(tab).iter().filter(|m| self.folded(m)).count()
+    }
+
+    /// Every model of an account's provider, once each, superseded ones last.
+    /// The account itself comes first, so a model it has runs on it.
+    fn pooled(&self, tab: &String) -> Vec<Choice> {
+        let mut accounts = self.pool_of(tab).map_or_default(|p| self.members(&p));
+        accounts.retain(|p| self.can_pick(&p.name));
+        accounts.sort_by_key(|p| &p.name != tab);
+        let mut seen = std::collections::BTreeSet::new();
+        let mut list = vec![];
+        for p in accounts {
+            let mut models = self.catalog_for(p);
+            if models.is_empty() && &p.name == tab {
+                models.push(own_choice(p));
+            }
+            models.retain(|m| !self.hides(m) && (m.id.is_empty() || seen.insert(m.id.clone())));
+            list.extend(models);
+        }
+        list.sort_by_key(|m| self.folded(m));
+        list.truncate(256);
+        list
+    }
+
+    /// The rows on show: a provider's current models, then its superseded ones
+    /// when they are unfolded. A search looks through both, everywhere.
     fn choices(&self) -> Vec<Choice> {
         let query = self.field.text.trim().to_lowercase();
-        let tab = self.selector.tab.as_ref();
-        let mut list = vec![];
-        for p in self.data.profiles.iter().take(64) {
-            if !self.can_pick(&p.name) || query.is_empty() && tab.is_some_and(|t| t != &p.name) {
-                continue;
-            }
+        if let Some(tab) = self.selector.tab.as_ref().filter(|_| query.is_empty()) {
+            let mut list = self.pooled(tab);
+            list.retain(|m| self.selector.unfolded.contains(tab) || !self.folded(m));
+            return list;
+        }
+        let mut list: Vec<Choice> = vec![];
+        let pools = self.pools();
+        let mut seen = std::collections::BTreeSet::new();
+        for p in pools.iter().flat_map(|p| self.pool_faces(p)) {
+            let pool = p.pool();
             let mut models = self.catalog_for(p);
-            if tab.is_some() || !query.is_empty() {
-                models.push(Choice {
-                    provider: p.name.clone(),
-                    name: format!("{} default", p.name),
-                    ..Choice::default()
-                });
+            if models.is_empty() && !query.is_empty() {
+                models.push(own_choice(p));
             }
+            models.sort_by_key(|m| self.folded(m));
             for m in models {
-                if self.prefs.hidden.contains(&m.key()) {
+                if self.hides(&m) {
                     continue;
                 }
                 let matched = if query.is_empty() {
-                    tab.is_some() || self.prefs.favorites.contains(&m.key())
+                    self.starred(&m)
                 } else {
-                    let value = format!("{} {} {}", m.name, m.id, m.provider).to_lowercase();
-                    query
-                        .split_whitespace()
-                        .take(16)
-                        .all(|word| value.contains(word))
+                    m.matches(&query)
                 };
-                if matched {
+                // The first account that has a model lists it for its pool.
+                if matched && (m.id.is_empty() || seen.insert((pool.clone(), m.id.clone()))) {
                     list.push(m);
                 }
                 if list.len() >= 256 {
@@ -324,6 +418,7 @@ impl Studio {
             return;
         }
         let (id, level) = m.selection(option.map(String::as_str));
+        self.leave_auto();
         if id.is_none() && self.active.target.thread.is_none() {
             self.choose(m.provider.clone(), tx);
         } else if self.transfers_to(&m.provider)
@@ -366,6 +461,7 @@ impl Studio {
         let current = list.get(index);
         match key {
             Key::Escape | Key::Left if self.selector.level.is_some() => self.selector.level = None,
+            Key::Escape if self.selector.listing == Listing::Accounts => self.toggle_accounts(tx),
             Key::Escape if !self.field.text.is_empty() => self.field.clear(),
             Key::Escape => self.dismiss(tx),
             Key::Enter => self.act(Action::Pick(Input::Apply), tx),
@@ -399,8 +495,10 @@ impl Studio {
 
     pub fn handle_pick(&mut self, event: Input, tx: &mut Tx) {
         match event {
-            Input::Favorite(p, id) => toggle(&mut self.prefs.favorites, (p, id)),
-            Input::Hide(p, id) => toggle(&mut self.prefs.hidden, (p, id)),
+            Input::Favorite(p, id) => self.mark_model((p, id), true),
+            Input::Hide(p, id) => self.mark_model((p, id), false),
+            Input::Accounts => return self.toggle_accounts(tx),
+            Input::Account(name) => return self.pin_account(name, tx),
             Input::Remove(p, id) => {
                 let key = (p, id);
                 self.prefs.custom.remove(&key);
@@ -423,21 +521,14 @@ impl Studio {
                 self.name.clear();
                 self.note = None;
             }
-            Input::Compare => return self.compare_model(tx),
             Input::Plan(cmd) => return self.plan_input(cmd, tx),
             Input::Plans => return self.toggle_plans(),
-            Input::Map(on) => self.selector.map = on,
             Input::Sources(step) => return self.source_step(step, tx),
-            Input::Website => {
-                if tx
-                    .open_url_redacted("https://artificialanalysis.ai/leaderboards/models")
-                    .is_err()
-                {
-                    self.note = Some("Could not open Artificial Analysis in your browser.".into());
-                }
-                return;
-            }
+            Input::Index(step) => return self.index_step(step, tx),
+            Input::Slop(step) => return self.slop_step(step, tx),
+            Input::Web(step) => return self.web_step(&step, tx),
             Input::Refresh => return self.refresh_models(),
+            Input::Legacy(name) => return self.fold_legacy(name),
             Input::Tab(tab) => {
                 self.name.clear();
                 self.pick_tab(tab, tx);
@@ -450,6 +541,12 @@ impl Studio {
         }
         self.change_interface();
     }
+    fn fold_legacy(&mut self, name: String) {
+        if !self.selector.unfolded.remove(&name) {
+            self.selector.unfolded.insert(name);
+        }
+    }
+
     fn select_choice(&mut self, e: Input, tx: &mut Tx) {
         if self.panel != Some(Panel::Picker) {
             return;
@@ -503,8 +600,10 @@ impl Studio {
             return;
         }
         let profile = self.data.profiles.iter().take(64).find(|p| {
-            p.command == "opencode"
+            matches!(p.command.as_str(), "opencode" | "agy" | "grok")
+                && p.fixed_model().is_none()
                 && !self.selector.available.contains_key(&p.name)
+                && !self.selector.failed.contains(&p.name)
                 && self.enabled(&p.name)
                 && match self.panel {
                     Some(Panel::Picker) => {
@@ -534,11 +633,15 @@ impl Studio {
         else {
             return;
         };
-        if !matches!(profile.command.as_str(), "codex" | "opencode") {
+        if !matches!(
+            profile.command.as_str(),
+            "codex" | "opencode" | "agy" | "grok"
+        ) {
             self.read_catalog();
             return;
         }
         self.discover_models(profile);
+        self.selector.asked = self.selector.loading;
     }
 
     fn discover_models(&mut self, profile: omarchycode::Profile) {
@@ -562,24 +665,28 @@ impl Studio {
         result: Result<Vec<Choice>, String>,
     ) {
         self.selector.loading = false;
+        let asked = std::mem::take(&mut self.selector.asked);
         if !self.data.profiles.contains(p) {
             self.read_catalog();
             return;
         }
-        match result {
+        let failure = match result {
             Ok(models) if !models.is_empty() => {
+                self.selector.failed.remove(&p.name);
+                self.saw_lists("list", &Catalog::from([(p.name.clone(), models.clone())]));
                 self.selector.available.insert(p.name.clone(), models);
                 self.refresh_presets();
                 self.ensure_native_models();
+                return;
             }
-            Ok(_) => {
-                self.note = Some(format!(
-                    "{} returned no models. Kept the previous list.",
-                    p.name
-                ));
-            }
-            Err(e) => self.note = Some(format!("{} could not refresh models. {e}", p.name)),
+            Ok(_) => format!("{} returned no models. Kept the previous list.", p.name),
+            Err(e) => format!("{} could not refresh models. {e}", p.name),
+        };
+        self.selector.failed.insert(p.name.clone());
+        if asked {
+            self.note = Some(failure);
         }
+        self.ensure_native_models();
     }
 }
 
@@ -618,6 +725,15 @@ impl Studio {
             _ => &[],
         };
         omarchycode::names::short_name(&name, native).unwrap_or(name)
+    }
+}
+
+/// The row of an account that picks its own model.
+fn own_choice(p: &Profile) -> Choice {
+    Choice {
+        provider: p.name.clone(),
+        name: format!("{} default", p.name),
+        ..Choice::default()
     }
 }
 

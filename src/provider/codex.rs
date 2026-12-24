@@ -1,4 +1,5 @@
 mod activity;
+mod pace;
 use crate::{Output, Result, check, rpc::invalid, run::Request, turn::Watch};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -66,13 +67,21 @@ fn requested_model(req: &Request) -> Option<&str> {
         .map(String::as_str)
 }
 
-fn start(req: &Request) -> Value {
+/// The number of the request that lists the session's hooks.
+const HOOKS: u64 = 4;
+
+fn start(req: &Request, trust: Option<Value>) -> Value {
     let model = requested_model(req);
     let mut config = if req.lean {
         crate::harness::codex_overrides()
     } else {
         json!({})
     };
+    if req.lean
+        && let (Some(control), Some(map)) = (&req.control, config.as_object_mut())
+    {
+        map.insert("mcp_servers".into(), control.codex_thread());
+    }
     if req.roots.len() > 1
         && let Some(map) = config.as_object_mut()
     {
@@ -81,12 +90,15 @@ fn start(req: &Request) -> Value {
             json!(req.roots),
         );
     }
+    if let (Some(trust), Some(map)) = (trust, config.as_object_mut()) {
+        map.insert("hooks.state".into(), trust);
+    }
     let config = config
         .as_object()
         .is_some_and(|m| !m.is_empty())
         .then_some(config);
     json!({"id":2,"method":"thread/start","params":{"cwd":req.roots.first(),"ephemeral":true,
-        "sandbox":"workspace-write","approvalPolicy":"never","model":model,"config":config}})
+        "sandbox":if req.reach.free() {"danger-full-access"} else {"workspace-write"},"approvalPolicy":"never","model":model,"config":config}})
 }
 
 #[derive(Default)]
@@ -101,6 +113,7 @@ struct Session {
     model: Option<String>,
     total: Option<crate::statistics::Tokens>,
     checks: crate::github::created::Checks,
+    pace: pace::Pace,
 }
 
 impl Session {
@@ -136,6 +149,29 @@ impl Session {
         items
     }
 
+    /// The thread is there: start its turn.
+    async fn opened(
+        &mut self,
+        req: &Request,
+        data: &Value,
+        input: &str,
+        stdin: &mut ChildStdin,
+    ) -> Result<()> {
+        self.thread = field(data, "/result/thread/id")?.into();
+        self.model = data
+            .pointer("/result/model")
+            .and_then(Value::as_str)
+            .or_else(|| requested_model(req))
+            .map(Into::into);
+        let mut params = json!({"threadId":self.thread,
+            "effort":setting(req, "model_reasoning_effort="),
+            "input":Self::inputs(req,input)});
+        if let (Some(tier), Some(map)) = (setting(req, "service_tier="), params.as_object_mut()) {
+            map.insert("serviceTier".into(), json!(tier));
+        }
+        send(stdin, json!({"id":3,"method":"turn/start","params":params})).await
+    }
+
     async fn response(
         &mut self,
         req: &Request,
@@ -147,6 +183,16 @@ impl Session {
             .get("id")
             .and_then(Value::as_u64)
             .ok_or_else(|| invalid("Invalid Codex response"))?;
+        if id == HOOKS {
+            // A Codex without hooks answers with an error, and runs without them.
+            let trust = data
+                .pointer("/result/data")
+                .and_then(crate::keep::codex_trust);
+            if trust.is_some() && req.gate.keep().is_some() {
+                req.gate.cover();
+            }
+            return send(stdin, start(req, trust)).await;
+        }
         if let Some((number, key)) = &self.waiting
             && u64::from(*number) == id
         {
@@ -168,25 +214,15 @@ impl Session {
         match id {
             1 => {
                 send(stdin, json!({"method":"initialized"})).await?;
-                send(stdin, start(req)).await?;
-            }
-            2 => {
-                self.thread = field(data, "/result/thread/id")?.into();
-                self.model = data
-                    .pointer("/result/model")
-                    .and_then(Value::as_str)
-                    .or_else(|| requested_model(req))
-                    .map(Into::into);
-                let mut params = json!({"threadId":self.thread,
-                    "effort":setting(req, "model_reasoning_effort="),
-                    "input":Self::inputs(req,input)});
-                if let (Some(tier), Some(map)) =
-                    (setting(req, "service_tier="), params.as_object_mut())
-                {
-                    map.insert("serviceTier".into(), json!(tier));
+                if req.gate.keep().is_some() || super::listener(req).is_some() {
+                    let params = json!({"cwds":[req.roots.first()]});
+                    let ask = json!({"id":HOOKS,"method":"hooks/list","params":params});
+                    send(stdin, ask).await?;
+                } else {
+                    send(stdin, start(req, None)).await?;
                 }
-                send(stdin, json!({"id":3,"method":"turn/start","params":params})).await?;
             }
+            2 => self.opened(req, data, input, stdin).await?,
             3 => self.turn = field(data, "/result/turn/id")?.into(),
             _ => return Err(invalid("Unexpected Codex response")),
         }
@@ -233,10 +269,12 @@ impl Session {
             field(data, "/params/turn/id")? == self.turn,
             "Mismatched Codex turn",
         )?;
-        check(
-            field(data, "/params/turn/status")? == "completed",
-            "Codex stopped before completing the turn",
-        )?;
+        if let Some(spent) = crate::fallback::codex(data) {
+            return Err(spent);
+        }
+        if field(data, "/params/turn/status")? != "completed" {
+            return Err(crate::fallback::codex_failed(data));
+        }
         check(!self.answer.is_empty(), "Missing Codex final reply")?;
         let usage = [crate::statistics::ModelUsage {
             model: self.model.clone(),
@@ -246,6 +284,22 @@ impl Session {
         emit(Output::Usage(&usage));
         emit(Output::Confirmed(&self.answer));
         Ok(())
+    }
+
+    /// A tool result goes to the model unread when its hook breaks.
+    fn hooked(data: &Value, emit: &mut impl FnMut(Output<'_>)) {
+        let run = |key: &str| {
+            data.pointer("/params/run")
+                .and_then(|r| r.get(key)?.as_str())
+        };
+        if run("eventName") == Some("postToolUse")
+            && run("source") == Some("sessionFlags")
+            && !matches!(run("status"), Some("completed" | "blocked"))
+        {
+            emit(Output::Progress(
+                "keep could not check one tool result. A saved password in it would have reached the model.",
+            ));
+        }
     }
 
     fn notice(
@@ -266,8 +320,10 @@ impl Session {
         if data.pointer("/params/turnId").and_then(Value::as_str) != Some(&self.turn) {
             return Ok(false);
         }
+        self.pace.observe(data, |meter| emit(Output::Meter(&meter)));
         match data.get("method").and_then(Value::as_str) {
             Some("thread/tokenUsage/updated") => self.measure(data, emit),
+            Some("turn/plan/updated") => activity::plan(data, emit),
             Some("item/agentMessage/delta") => {
                 if let Some(text) = data.pointer("/params/delta").and_then(Value::as_str) {
                     emit(Output::Preview(text));
@@ -284,6 +340,7 @@ impl Session {
                 )?;
                 answer.clone_into(&mut self.answer);
             }
+            Some("hook/completed") => Self::hooked(data, emit),
             Some(method @ ("item/started" | "item/completed")) => {
                 let completed = method == "item/completed";
                 if let Some(item) = data.pointer("/params/item")

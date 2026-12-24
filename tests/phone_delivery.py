@@ -82,7 +82,7 @@ def race(pool, gates, thread, attempt):
 
 
 def exercise(app, root, count):
-    env = dict(HOME=str(root), OMARCHYCODE_HOME=str(root), PATH=os.environ['PATH'])
+    env = dict(OMARCHYCODE_KEEP='off', HOME=str(root), OMARCHYCODE_HOME=str(root), PATH=os.environ['PATH'])
 
     def cli(*args):
         return subprocess.check_output([app, *map(str, args)], env=env, cwd=root,

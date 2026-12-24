@@ -6,7 +6,7 @@
 
 use crate::{
     Action, Studio,
-    controls::{Icon, LABEL, TITLE, button, tool},
+    controls::{Icon, LABEL, TITLE, button, small},
     worker::Event,
 };
 use rune::{El, Tx, text};
@@ -347,11 +347,11 @@ impl Studio {
         let key = format!("pane-{pane}/dictate");
         let action = Action::Dictate(Input::Toggle(pane));
         Some(if self.speech.dictation.recording_in(pane) {
-            tool(key, "Stop dictation", Icon::Stop, c, action).fill(c.accent.alpha(0.18))
+            small(key, "Stop dictation", Icon::Stop, c, action).fill(c.accent.alpha(0.18))
         } else if self.speech.dictation.transcribing == Some(pane) {
-            tool(key, "Transcribing", Icon::Mic, c, action).disabled(true)
+            small(key, "Transcribing", Icon::Mic, c, action).disabled(true)
         } else {
-            tool(key, "Dictate  Ctrl Shift D", Icon::Mic, c, action)
+            small(key, "Dictate  Ctrl Shift D", Icon::Mic, c, action)
         })
     }
 }

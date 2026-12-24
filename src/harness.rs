@@ -17,6 +17,26 @@ pub struct FirstRequest {
     pub lean: bool,
 }
 
+/// How far an agent may go without asking, which it has no way to do here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Reach {
+    /// Everything the person can do, as in T3 Code.
+    #[default]
+    Computer,
+    /// The project's own files. What needs a question is refused.
+    Project,
+    /// Everything, with `sudo` and no questions.
+    Sudo,
+}
+
+impl Reach {
+    #[must_use]
+    pub fn free(self) -> bool {
+        self != Self::Project
+    }
+}
+
 #[must_use]
 pub fn supports(command: &str) -> bool {
     LEAN_HARNESSES.contains(&command)
@@ -77,6 +97,47 @@ impl Store {
         })
     }
 
+    /// How far agents go. A headless agent cannot ask, so one kept to the
+    /// project is refused anything it would have asked for, MCP tools included.
+    /// # Errors
+    /// Returns storage errors.
+    pub fn reach(&self) -> Result<Reach> {
+        Self::reach_in(&self.db()?)
+    }
+
+    pub(crate) fn reach_in(db: &rusqlite::Connection) -> Result<Reach> {
+        let (confined, sudo) = db.query_row(
+            "SELECT coalesce((SELECT confined FROM agent_access WHERE id=1),0),
+              EXISTS(SELECT 1 FROM sudo_default)",
+            [],
+            |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)),
+        )?;
+        Ok(match (confined, sudo) {
+            (true, _) => Reach::Project,
+            (false, true) => Reach::Sudo,
+            (false, false) => Reach::Computer,
+        })
+    }
+
+    /// # Errors
+    /// Returns storage errors.
+    pub fn set_reach(&self, reach: Reach) -> Result<()> {
+        let confined = !reach.free();
+        self.write(|db| {
+            db.execute(
+                "INSERT INTO agent_access(id,confined) VALUES(1,?)
+                 ON CONFLICT(id) DO UPDATE SET confined=excluded.confined",
+                [confined],
+            )?;
+            if reach == Reach::Sudo {
+                db.execute("INSERT OR IGNORE INTO sudo_default(id) VALUES(1)", [])?;
+            } else {
+                db.execute("DELETE FROM sudo_default", [])?;
+            }
+            Ok(())
+        })
+    }
+
     /// Every lean choice, for settings and the reply caption.
     /// # Errors
     /// Returns storage errors.
@@ -131,6 +192,20 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agents_reach_everything_until_they_are_kept_to_the_project() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path().join("app"))?;
+        assert!(store.reach()?.free());
+        store.set_reach(Reach::Project)?;
+        assert_eq!(store.reach()?, Reach::Project);
+        store.set_reach(Reach::Sudo)?;
+        assert_eq!(store.reach()?, Reach::Sudo);
+        store.set_reach(Reach::Computer)?;
+        assert!(store.reach()?.free());
+        Ok(())
+    }
 
     #[test]
     fn modes_default_to_the_harness_and_persist_per_harness() -> anyhow::Result<()> {

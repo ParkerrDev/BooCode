@@ -35,6 +35,7 @@ struct Project {
 pub struct Workspace {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pending_reviews: Vec<i64>,
+    desk: crate::pocket::Desk,
     file_uploads: bool,
     project_drafts: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,20 +52,27 @@ pub async fn workspace(
     State(state): State<Shared>,
     scope: Option<axum::Extension<crate::link::Scope>>,
 ) -> Reply<Workspace> {
-    let (data, palette) = blocking(&state, |store| {
-        Ok::<_, omarchycode::Error>((
-            store.snapshot()?,
-            omarchycode::palette(&store.settings()?.theme),
-        ))
+    let (data, desk, palette) = blocking(&state, |store| {
+        let data = store.snapshot()?;
+        let desk = crate::desk::desk(&store, &data)?;
+        let palette = omarchycode::palette(&store.settings()?.theme);
+        Ok::<_, omarchycode::Error>((data, desk, palette))
     })
     .await?;
     let control = state.access.control && scope.is_none_or(|s| s.0 == crate::link::Scope::Control);
     Ok(Json(Workspace {
-        pending_reviews: if control && state.access.review_tools() {
+        pending_reviews: if control && state.access.review_everything() {
+            let waits = desk
+                .threads
+                .iter()
+                .filter(|(_, f)| f.has(crate::pocket::Flag::Approval));
+            waits.map(|(id, _)| *id).collect()
+        } else if control && state.access.review_tools() {
             state.jobs.reviews()?
         } else {
             Vec::new()
         },
+        desk,
         file_uploads: control,
         project_drafts: true,
         draft_edits: control.then_some(1),
@@ -136,8 +144,43 @@ pub async fn history(
     let cursor = i64::try_from(cursor).map_err(|_| StatusCode::BAD_REQUEST)?;
     let before = (cursor != 0).then_some(cursor);
     let control = state.access.control && scope.is_none_or(|s| s.0 == crate::link::Scope::Control);
-    let page = blocking(&state, move |s| s.phone_page(id, before, control)).await?;
-    transcript(&state, control && before.is_none(), page)
+    let everything = control && before.is_none() && state.access.review_everything();
+    let (page, now) = blocking(&state, move |s| {
+        let page = s.phone_page(id, before, control)?;
+        let turn = page.turn.turn.as_deref().filter(|_| everything);
+        let now = turn.map(|turn| following(&s, id, turn)).transpose()?;
+        Ok::<_, omarchycode::Error>((page, now))
+    })
+    .await?;
+    let mut reply = transcript(&state, control && before.is_none(), page)?;
+    if now.is_some() {
+        reply.0.activity = now;
+    }
+    Ok(reply)
+}
+
+/// What a turn is doing, whichever window runs it. A command that wants root
+/// is answered at the computer, not from a pocket.
+fn following(store: &Store, thread: i64, turn: &str) -> omarchycode::Result<crate::live::Activity> {
+    let tail = store.tail(thread, turn).unwrap_or_default();
+    let ask = store.permission(thread)?;
+    Ok(crate::live::Activity {
+        preview: tail.text,
+        clipped: tail.clipped,
+        tools: tail.tools,
+        completed: tail.completed,
+        problems: tail.problems,
+        last_tool: tail.tool,
+        waiting: ask.is_some(),
+        review: ask.filter(answerable).map(|p| crate::live::Review {
+            ticket: p.ticket,
+            what: p.what,
+        }),
+    })
+}
+
+fn answerable(ask: &omarchycode::Permission) -> bool {
+    matches!(ask.wants, omarchycode::access::Wants::Tool)
 }
 
 fn transcript(state: &Shared, live: bool, page: omarchycode::PhonePage) -> Reply<Transcript> {
@@ -315,11 +358,14 @@ pub async fn decision(
     if !state.access.review_tools() {
         return Err(StatusCode::FORBIDDEN);
     }
-    let current = state
-        .jobs
-        .activity(answer.id, &answer.turn)?
-        .and_then(|a| a.review);
-    if current.is_none_or(|r| r.ticket != answer.ticket) {
+    let ticket = if state.access.review_everything() {
+        let ask = blocking(&state, move |s| s.permission(answer.id)).await?;
+        ask.filter(answerable).map(|p| p.ticket)
+    } else {
+        let current = state.jobs.activity(answer.id, &answer.turn)?;
+        current.and_then(|a| a.review).map(|r| r.ticket)
+    };
+    if ticket.is_none_or(|t| t != answer.ticket) {
         return Err(StatusCode::CONFLICT);
     }
     let jobs = state.jobs.clone();

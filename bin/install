@@ -17,8 +17,10 @@ for prefix in boocode p3code tasto pbraincode; do
   done
 done
 install -d -m700 "$data"
+build=$(bin/source-id)
 install -Dm644 skills/artificial-analysis/SKILL.md "$data/skills/artificial-analysis/SKILL.md"
 install -Dm644 skills/organize-threads/SKILL.md "$data/skills/organize-threads/SKILL.md"
+install -Dm644 skills/task-list/SKILL.md "$data/skills/task-list/SKILL.md"
 cargo build --release --locked --workspace --exclude omarchycode-phone
 bin/build-pbrain "$root/bin/pbraincode-engine"
 if [[ ! -e "$root/bin/pbrain" && ! -L "$root/bin/pbrain" ]]; then
@@ -33,14 +35,16 @@ for name in omarchycode omarchycode-remote omarchycode-desktop; do
   done
 done
 integrations/build "$data/integrations"
+# keep, agent-browser, the MCP sync and the rest on PATH, from this copy.
+"$data/integrations/enable"
 install -Dm644 assets/icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg"
 install -Dm644 assets/brain/icon.png "$root/share/icons/hicolor/512x512/apps/omarchycode-brain.png"
 install -Dm644 assets/omarchycode.desktop "$root/share/applications/omarchycode.desktop"
 if [[ $(uname -s) == Linux ]]; then
-  install -Dm644 omarchy/pbraincode-upstream.service "$root/share/systemd/user/pbraincode-upstream.service"
   unit=pbraincode-alerts.service
   install -Dm644 "omarchy/$unit" "$root/share/systemd/user/$unit"
   install -Dm755 bin/refresh-watchers "$data/refresh-watchers"
+  # A maintainer may have added the upstream unit with bin/upstream-service.
   if command -v systemctl >/dev/null && systemctl --user is-active --quiet "$unit" pbraincode-upstream.service; then
     systemctl --user daemon-reload
     "$data/refresh-watchers"
@@ -58,3 +62,5 @@ if command -v omarchy >/dev/null; then
   done
 fi
 openair/package "$data/openair"
+# The app offers a rebuild once this checkout no longer matches.
+printf '{"path":"%s","build":"%s"}\n' "$PWD" "${build%% *}" > "$data/install.json"

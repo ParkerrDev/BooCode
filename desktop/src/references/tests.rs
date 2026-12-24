@@ -54,10 +54,7 @@ fn desk(dir: &TempDir) -> Result<Desk> {
 }
 
 fn clipboard(board: &MemoryClipboard) -> String {
-    board
-        .text()
-        .map(|t| t.as_str().to_owned())
-        .unwrap_or_default()
+    board.text().map_or_default(|t| t.as_str().to_owned())
 }
 
 fn key(rt: &mut Runtime<Studio>, key: Key, mods: Mods) {

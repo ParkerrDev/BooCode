@@ -16,5 +16,9 @@ pub fn brand(height: f32, name: Option<Color>) -> El {
         .gap(6.)
         .label_static("BooCode")
         .child(mark)
-        .child(text("BooCode").font(TextStyle::new(18., 600.)).color(color))
+        .child(
+            text("BooCode")
+                .font(TextStyle::new(height / 2., 600.))
+                .color(color),
+        )
 }

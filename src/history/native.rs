@@ -146,8 +146,14 @@ impl Chat {
             .chars()
             .take(84)
             .collect();
-        let fresh = db.execute("INSERT INTO threads(source,project,title,provider) VALUES(?,?,?,?) ON CONFLICT(source) DO NOTHING",
-            params![key,project_id,title,self.source.label()])?;
+        let fresh = db.execute(
+            concat!(
+                "INSERT INTO threads(id,source,project,title,provider) VALUES(",
+                crate::threads::next_thread!(),
+                ",?,?,?,?) ON CONFLICT(source) DO NOTHING"
+            ),
+            params![key, project_id, title, self.source.label()],
+        )?;
         let thread=db.query_row("SELECT id FROM threads WHERE source=? AND project=? AND provider=? AND status!='running'",
             params![key,project_id,self.source.label()],|r|r.get(0))?;
         if fresh != 0 {

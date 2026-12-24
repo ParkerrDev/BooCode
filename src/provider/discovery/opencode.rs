@@ -32,10 +32,11 @@ struct Limit {
     context: Option<u64>,
 }
 
-fn command(args: &[&str]) -> Command {
+fn command(profile: &Profile, args: &[&str]) -> Result<Command> {
     let mut cmd = Command::new("opencode");
+    crate::provider::configure_home(&mut cmd, profile)?;
     cmd.current_dir("/").args(args).env("NO_COLOR", "1");
-    cmd
+    Ok(cmd)
 }
 
 impl Profile {
@@ -44,16 +45,16 @@ impl Profile {
     /// Rejects other commands, timeouts and output larger than one MiB.
     pub fn opencode_models(&self) -> Result<Vec<OpenCodeModel>> {
         check(
-            self.command == "opencode" && self.home.is_none(),
+            self.command == "opencode",
             "Expected a local OpenCode profile",
         )?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        let out = runtime.block_on(rpc::exchange(command(&["models"]), None))?;
+        let out = runtime.block_on(rpc::exchange(command(self, &["models"])?, None))?;
         let mut models = self.available_models(&out);
         if !models.is_empty() {
-            runtime.block_on(details(&mut models));
+            runtime.block_on(details(self, &mut models));
         }
         Ok(models)
     }
@@ -88,12 +89,14 @@ impl Profile {
 
 // A cold service may return an empty catalog before its first refresh.
 // Older installations can still use the plain list.
-async fn details(models: &mut [OpenCodeModel]) {
+async fn details(profile: &Profile, models: &mut [OpenCodeModel]) {
     for delay in [0, 300, 700] {
         if delay > 0 {
             tokio::time::sleep(Duration::from_millis(delay)).await;
         }
-        let cmd = command(&["api", "model.list"]);
+        let Ok(cmd) = command(profile, &["api", "model.list"]) else {
+            return;
+        };
         let Ok(out) = rpc::bounded(cmd, None, Duration::from_secs(4)).await else {
             return;
         };

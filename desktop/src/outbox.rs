@@ -56,6 +56,10 @@ impl Submission {
 }
 
 impl Queue {
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -157,11 +161,12 @@ impl Studio {
             .get(&thread)
             .filter(|job| job.live.turn.is_none() && job.input.delivery.is_none())
             .map(|job| job.handle.thread().id());
-        let pane = &mut self.active;
-        if pane.queue.items.len() >= LIMIT {
+        if self.active.queue.items.len() >= LIMIT {
             self.note = Some("Eight messages queued. Your draft is still here.".into());
             return;
         }
+        self.typed_left(self.active.number, omarchycode::typed::End::Sent);
+        let pane = &mut self.active;
         if pane.queue.is_empty() {
             pane.queue.running = true;
         }
@@ -195,7 +200,7 @@ impl Studio {
         }
     }
 
-    fn queue_slot(&self, id: i64) -> Option<u8> {
+    pub(crate) fn queue_slot(&self, id: i64) -> Option<u8> {
         self.panes()
             .find(|p| p.target.thread == Some(id) && !p.queue.is_empty())
             .map(|p| p.number)
@@ -347,7 +352,7 @@ impl Studio {
         let list = self.queue_list(id, q);
         card.child(
             col()
-                .key(format!("queue-{id}-{}", q.version))
+                .key(format!("queue-{id}"))
                 .w_full()
                 .child(header)
                 .child(list),
@@ -361,7 +366,9 @@ impl Studio {
             .w_full()
             .max_h(98.)
             .scroll(ScrollSpec::default())
-            .key(format!("queued-{id}"));
+            // A press under way must not land on what another change moved there.
+            .key(format!("queued-{id}-{}", q.version))
+            .transition(rune::Transition::none());
         for (i, input) in q.items.iter().take(WITH_RECOVERY).enumerate() {
             let key = format!("queued-{id}-{i}");
             let preview = edit::preview(input);

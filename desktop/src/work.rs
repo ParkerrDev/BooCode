@@ -1,11 +1,12 @@
 mod rows;
 mod view;
+mod words;
 
 use crate::{Studio, worker::Event};
 use omarchycode::{Output, Tool, ToolState};
 use rune::Tx;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     time::{Duration, Instant},
 };
 
@@ -32,7 +33,9 @@ impl Update {
             Output::Progress(text) => Self::Progress(label(text)),
             Output::Tool(tool) => Self::Tool(tool.clone()),
             Output::Permission(p) => return Some(Event::Permission(id, p.cloned())),
-            Output::Confirmed(_) | Output::Context(_) | Output::Usage(_) => return None,
+            Output::Confirmed(_) | Output::Context(_) | Output::Usage(_) | Output::Meter(_) => {
+                return None;
+            }
         };
         Some(Event::Stream(id, update))
     }
@@ -61,6 +64,11 @@ impl Live {
             started: Instant::now(),
             seconds: 0,
         }
+    }
+
+    /// Whole seconds since the turn began here.
+    pub fn seconds(&self) -> u64 {
+        self.started.elapsed().as_secs()
     }
 
     fn apply(&mut self, update: Update) -> bool {
@@ -107,14 +115,34 @@ impl Live {
 pub struct State {
     expanded: BTreeMap<i64, Option<Details>>,
     follow: BTreeMap<i64, String>,
+    outside: Option<Outside>,
+    asked: Option<Instant>,
+    /// Opened rows of the work log, by key.
+    pub folds: BTreeSet<String>,
+}
+
+/// A turn another process runs in the open thread, as far as it has saved.
+struct Outside {
+    thread: i64,
+    total: usize,
+    tools: Vec<Tool>,
 }
 
 pub type Details = Result<Vec<Tool>, String>;
+pub type Running = Result<Option<(usize, Vec<Tool>)>, String>;
+
+const OUTSIDE_POLL: Duration = Duration::from_secs(2);
 
 impl Studio {
     pub fn stream_update(&mut self, id: i64, update: Update) {
         if let Update::Start(turn) = &update {
             self.follow_started(id, turn);
+        }
+        if let Update::Tool(tool) = &update
+            && tool.state != ToolState::Running
+            && tool.name.to_lowercase().contains("twofa")
+        {
+            self.wants_twofa();
         }
         let Some(job) = self.jobs.get_mut(&id) else {
             return;
@@ -128,11 +156,59 @@ impl Studio {
         }
     }
 
-    pub fn tick_work(&mut self, tx: &mut Tx) -> bool {
-        if self.jobs.is_empty() || self.panel.is_some() {
-            return false;
-        }
+    /// Follow a turn that another process, such as `boocode send`, runs in the
+    /// open thread: read the tool calls it saves every two seconds.
+    fn poll_outside(&mut self, tx: &mut Tx) -> bool {
+        let running = self.active.target.thread.filter(|id| {
+            !self.jobs.contains_key(id) && self.thread(*id).is_some_and(|t| t.status == "running")
+        });
+        let Some(id) = running else {
+            self.work.asked = None;
+            return self.work.outside.take().is_some();
+        };
         let mut changed = false;
+        if self.work.outside.as_ref().is_some_and(|o| o.thread != id) {
+            self.work.outside = None;
+            changed = true;
+        }
+        if self
+            .work
+            .asked
+            .is_none_or(|at| at.elapsed() >= OUTSIDE_POLL)
+            && let Some(worker) = &self.worker
+        {
+            self.work.asked = Some(Instant::now());
+            let task = worker.task(move |store| {
+                Event::Outside(id, store.running_tools(id).map_err(|e| e.to_string()))
+            });
+            if let Err(e) = task {
+                self.note = Some(e.to_string());
+            }
+        }
+        tx.wake_after(OUTSIDE_POLL);
+        changed
+    }
+
+    pub fn accept_outside(&mut self, id: i64, running: Running) {
+        self.work.outside = match running {
+            Ok(Some((total, tools))) => Some(Outside {
+                thread: id,
+                total,
+                tools,
+            }),
+            Ok(None) => None,
+            Err(e) => {
+                self.note = Some(e);
+                None
+            }
+        };
+    }
+
+    pub fn tick_work(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = self.poll_outside(tx);
+        if self.jobs.is_empty() || self.panel.is_some() {
+            return changed;
+        }
         for (&id, job) in self.jobs.iter_mut().take(16) {
             if self
                 .data
@@ -197,7 +273,7 @@ impl Studio {
         match worker.task(move |store| {
             Event::Tools(
                 id,
-                store.reply_tools(thread, &turn).map_err(|e| e.to_string()),
+                store.reply_calls(thread, &turn).map_err(|e| e.to_string()),
             )
         }) {
             Ok(()) => {
@@ -215,6 +291,21 @@ impl Studio {
 }
 
 impl State {
+    /// Show these calls below a reply, as if they had been read from the store.
+    pub fn show(&mut self, id: i64, items: Vec<Tool>) {
+        self.expanded.insert(id, Some(Ok(items)));
+    }
+
+    pub fn fold(&mut self, key: String) {
+        if self.folds.remove(&key) {
+            return;
+        }
+        if self.folds.len() >= 256 {
+            self.folds.pop_first();
+        }
+        self.folds.insert(key);
+    }
+
     pub fn sample(&mut self, id: i64) {
         let items = [
             (1, "Read", "session.rs", 24, ToolState::Completed),
@@ -230,7 +321,7 @@ impl State {
             tool
         })
         .collect();
-        self.expanded.insert(id, Some(Ok(items)));
+        self.show(id, items);
     }
 
     #[cfg(test)]

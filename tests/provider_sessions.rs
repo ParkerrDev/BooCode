@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use omarchycode::{AccountRequest as Op, AccountStatus as Status, Profile, Store, Target};
+use omarchycode::{AccountRequest as Op, AccountStatus as Status, Profile, Reach, Store, Target};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -139,6 +139,8 @@ fn account_output_limits(root: &Path, profile: &Profile) -> Result<()> {
 
 fn exercise(root: &Path) -> Result<()> {
     let store = Store::at(root)?;
+    // The fixture's agents ask before they act.
+    store.set_reach(Reach::Project)?;
     inspect_actions(&store, root)?;
     let mut codex = store
         .configured()?
@@ -327,9 +329,9 @@ fn add_account_uses_private_separate_homes_and_preserves_existing_profiles() -> 
     let dir = tempfile::tempdir()?;
     let store = Store::at(dir.path())?;
     let before = store.configured()?;
-    let personal = store.create_account("Codex", "Personal")?;
-    let work = store.create_account("Codex", "Work")?;
-    let claude = store.create_account("Claude", "Research")?;
+    let personal = store.create_account("codex", "Personal")?;
+    let work = store.create_account("codex", "Work")?;
+    let claude = store.create_account("claude", "Research")?;
     assert_eq!(claude.args, ["-p"]);
     assert_eq!(personal.command, "codex");
     assert_ne!(work.home, personal.home);
@@ -341,7 +343,7 @@ fn add_account_uses_private_separate_homes_and_preserves_existing_profiles() -> 
     assert!(saved.ends_with(&[personal, work.clone(), claude]));
     let folders = || fs::read_dir(dir.path()).map(Iterator::count);
     let count = folders()?;
-    assert!(store.create_account("Codex", "work").is_err());
+    assert!(store.create_account("codex", "work").is_err());
     assert!(store.create_account("custom", "Other").is_err());
     assert_eq!(folders()?, count);
     assert_eq!(store.configured()?, saved);

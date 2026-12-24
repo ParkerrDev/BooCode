@@ -343,9 +343,7 @@ fn entries(action: &Brain, data: &Value) -> String {
             let detail = field("content")
                 .or_else(|| field("status"))
                 .unwrap_or_default();
-            let preview = field("format")
-                .map(|v| format!(" · {v}"))
-                .unwrap_or_default();
+            let preview = field("format").map_or_default(|v| format!(" · {v}"));
             format!("{} · {title} · {detail}{preview}", metric(row, "revision"))
         })
         .collect::<Vec<_>>()

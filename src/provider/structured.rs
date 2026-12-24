@@ -83,11 +83,12 @@ fn request(req: &Request) -> Result<Call> {
     );
     let mut body = json!({"version":1,"id":id,"op":"turn","text":text});
     let fields = body.as_object_mut().ok_or_else(missing)?;
-    if let Some(watch) = &req.watch
+    if req.session == crate::run::Session::Resume
+        && let Some(watch) = &req.watch
         && let Some(session) = watch.resume(&scope)?
     {
         fields.insert("session".into(), json!(session));
-    } else if req.delegated {
+    } else if req.delegated || req.session == crate::run::Session::New {
         fields.insert("text".into(), json!(req.text));
     }
     if let Some(files) = &req.files {
@@ -220,6 +221,7 @@ pub(super) async fn permission(
     let request = crate::Permission {
         ticket: watch.ask(what)?,
         what: what.to_owned(),
+        wants: crate::access::Wants::Tool,
     };
     emit(Output::Permission(Some(&request)));
     emit(Output::Progress(&format!(

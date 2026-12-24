@@ -6,7 +6,7 @@ use crate::{
 use omarchycode::{Project, Source, Store, organize::Proposal};
 use review::Review;
 pub use review::Selection;
-use rune::{El, TextEdit, Tx, row, text};
+use rune::{El, TextEdit, Tx, el, row, text};
 use std::path::PathBuf;
 
 const SOURCES: [Source; 4] = [Source::T3, Source::Codex, Source::Claude, Source::OpenCode];
@@ -45,9 +45,7 @@ pub enum Reply {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
+    std::env::var_os("HOME").map_or_default(PathBuf::from)
 }
 
 fn act(input: Input) -> Action {
@@ -162,7 +160,7 @@ impl Studio {
                 }
             }
             Input::Devices => {
-                self.section = crate::settings::Page::Devices;
+                self.section = crate::settings::Page::Access;
                 self.show(Panel::Settings, tx);
             }
         }
@@ -200,23 +198,34 @@ impl Studio {
         self.name = TextEdit::new(p.name.clone());
         self.field = TextEdit::new(p.roots.first().cloned().unwrap_or_default());
         self.library_ui.project = Some(p);
-        tx.focus("name", false);
+        tx.focus("field", false);
     }
 
     pub fn manage_project(&self) -> El {
         let c = self.data.colors;
         let fields = scroll("manage-project").gap(12.)
-            .child(text("Project name").font(TITLE).color(c.text))
-            .child(row().child(self.field("Name",true)))
             .child(text("Primary checkout").font(TITLE).color(c.text))
             .child(row().child(self.field("Local folder",false)))
             .child(text("Choose an existing clone of the new repository. Future turns use this folder. Git remotes, files and linked pull requests stay unchanged.").font(BODY).color(c.muted).wrap());
+        let alone = self.data.overview.projects.len() < 2;
+        let remove = self.library_ui.project.as_ref().map(|p| {
+            let ask = Action::Thread(crate::threads::Input::AskProject(p.id));
+            button("remove-project", "Remove project", c, ask)
+                .px(14.)
+                .disabled(alone)
+                .child(text("Remove project…").font(TITLE).color(c.error))
+        });
         crate::panels::with_footer(
             fields,
-            row().justify_end().child(
-                primary("save-project", "Save project", c, act(Input::Save))
-                    .disabled(self.pending.write),
-            ),
+            row()
+                .gap(8.)
+                .center_y()
+                .children(remove)
+                .child(el().grow(1.))
+                .child(
+                    primary("save-project", "Change folder", c, act(Input::Save))
+                        .disabled(self.pending.write),
+                ),
         )
     }
 

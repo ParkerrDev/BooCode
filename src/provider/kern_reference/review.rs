@@ -135,12 +135,18 @@ pub(super) fn record(dest: &Path) -> Result<()> {
             files: None,
             delegated: false,
             link_pulls: false,
+            session: crate::run::Session::Resume,
+            control: None,
             lean: false,
+            reach: crate::harness::Reach::Project,
+            command: None,
             profile: store.profile("Grok")?,
             roots: vec![cwd.display().to_string()],
             text: "review".into(),
             thread,
             watch: Some(Watch::new(&store, thread, &turn, "review", None)?),
+            patience: None,
+            gate: crate::keep::Gate::default(),
         };
         let mut review = Review {
             store: &store,

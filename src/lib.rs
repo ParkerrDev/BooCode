@@ -1,13 +1,28 @@
 //! Shared local state and provider execution for `P3 Code`.
+pub mod abilities;
+pub mod access;
 mod accounts;
+pub mod actionshell;
 pub mod agent_workspace;
 pub mod alerts;
 mod brain;
 mod branches;
+pub mod browser;
 mod handoff;
 pub use handoff::{Endpoint, PromptModel, Shared, Transfer, TransferState};
+pub mod around;
+pub mod choices;
 mod citation;
+pub mod commands;
+mod companion;
 pub mod experiments;
+pub mod extensions;
+pub mod leftovers;
+pub mod market;
+pub mod refine;
+pub mod routines;
+pub mod switches;
+pub mod typed;
 pub use branches::{Branch, BranchStart, RewindPoint};
 pub use citation::{Citation, MAX_CITATIONS, MAX_EXCERPT, QuoteSource};
 mod rpc;
@@ -17,58 +32,93 @@ pub use brain::{
     FailedCounts, PickHistory, Suggestion, Teach,
 };
 mod appearance;
-pub use appearance::{Palette, palette, theme_path};
+pub use appearance::{
+    Palette, desktop_corner, desktop_font, over, palette, system_sans, theme_path, vetro,
+};
 mod icon;
 pub use icon::{install_icon, themed_icon};
 mod analysis;
 mod delegation;
 pub mod drafts;
 pub use delegation::{Child, ChildReply, Delegation};
+pub mod fallback;
 mod files;
 pub use files::{DraftFile, MAX_FILES};
+pub mod helpers;
+pub mod keep;
+mod listing;
+pub use listing::folder_files;
 mod folder;
+pub use folder::REPLACED;
+pub mod frontier;
+pub mod fuzzy;
 mod git;
+pub use git::clone_address;
+pub mod auto;
 pub mod github;
+pub mod goal;
+pub mod habits;
 mod history;
 pub mod incidents;
 pub mod interface;
+pub mod lab;
+pub mod ladder;
 mod lock;
+pub mod machine;
+pub mod manifest;
+pub mod mcp;
+pub mod meter;
 mod model;
 pub mod names;
+pub mod notices;
 pub mod organize;
+pub mod tasks;
 pub use history::{
     Activity, Attachment, ImportReport, Imported, PastWork, Schedule, Source, T3Preferences,
     Unsupported,
 };
+pub mod pools;
 mod provider;
 pub use provider::auth::{AccountRequest, AccountStatus};
-pub use provider::discovery::{AvailableModel, Challenge, OpenCodeModel};
+pub use provider::discovery::{
+    AvailableModel, Challenge, ListedModel, OpenCodeModel, split_effort,
+};
+pub mod project_icon;
+pub mod quota;
 pub mod recovery;
 mod run;
 mod send_grace;
 pub use send_grace::{MAX_PROMPT_BYTES, SEND_GRACE, local_prompt};
 mod harness;
+mod scratch;
 mod session;
-pub use harness::{FirstRequest, LEAN_HARNESSES};
+pub use harness::{FirstRequest, LEAN_HARNESSES, Reach};
 pub mod statistics;
 mod store;
+pub mod story;
+pub mod suggest;
+pub mod sync;
+mod tail;
+pub use tail::{Tail, Writer as TailWriter};
 pub mod thread_link;
+pub mod threads;
 mod timeline;
+pub mod twofa;
 pub use timeline::TurnPreview;
 mod turn;
 mod work;
-pub use work::{Tool, ToolState, Work};
+pub use work::{Body, Edits, Tool, ToolState, Work};
 /// Linux user services: refresh watchers after the CLI is replaced.
 #[cfg(target_os = "linux")]
 pub mod services;
 pub mod upstream;
-pub use accounts::{Profile, UsageAccount, UsageWindow};
+pub use accounts::{MULTI_ACCOUNT, Profile, UsageAccount, UsageWindow};
 pub use analysis::{
-    Comparison, Entry as SourceEntry, Listing as SourceListing, Metric as SourceMetric, PlanReport,
-    PlanUsage, Ranking, Reading as SourceReading, Source as ModelSource, Variant,
-    number as source_number,
+    Board, Comparison, Entry as SourceEntry, Listing as SourceListing, Metric as SourceMetric,
+    PlanReport, PlanUsage, Ranking, Reading as SourceReading, Source as ModelSource, Standing,
+    Task, Variant, line as model_line, model_slug, number as source_number,
+    order as measured_order,
 };
-pub use model::ModelLink;
 pub use run::{DeliveryTarget, Output};
 use serde::{Deserialize, Serialize};
 pub use session::{Client, Session, drafts::DraftSave};
@@ -187,7 +237,7 @@ pub struct Snapshot {
 }
 pub use store::validate as validate_body;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Target {
     pub project: i64,
     pub thread: Option<i64>,

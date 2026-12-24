@@ -232,8 +232,11 @@ fn retry(
 pub(crate) fn create(db: &Connection, id: i64, point: &Point, action: &str) -> Result<i64> {
     let origin = point.thread;
     let thread: i64 = db.query_row(
-        "INSERT INTO threads(project,provider,title)
-         SELECT project,provider,title FROM threads WHERE id=? RETURNING id",
+        concat!(
+            "INSERT INTO threads(id,project,provider,title) SELECT ",
+            crate::threads::next_thread!(),
+            ",project,provider,title FROM threads WHERE id=? RETURNING id"
+        ),
         [origin],
         |r| r.get(0),
     )?;

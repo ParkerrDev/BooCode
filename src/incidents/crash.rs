@@ -38,8 +38,7 @@ fn coredumpctl(args: &[&str]) -> String {
         .output()
         .ok()
         .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-        .unwrap_or_default()
+        .map_or_default(|out| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// Keep the first lines of `coredumpctl info`, enough for the stack trace.

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 const PROJECT_LIMIT: u16 = 2048;
 const SYNC_BATCH: u16 = 32;
 const SYNC_BYTES: usize = 384 * 1024;
-pub const PAGE: u16 = 16;
+pub const PAGE: u16 = 64;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Draft {

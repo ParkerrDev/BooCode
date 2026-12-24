@@ -1,4 +1,7 @@
-use crate::{Tool, ToolState};
+use crate::{
+    Tool, ToolState,
+    work::{answered, asked},
+};
 use serde_json::Value;
 
 fn text<'a>(item: &'a Value, key: &str) -> Option<&'a str> {
@@ -94,6 +97,49 @@ fn files(item: &Value, status: ToolState) -> Tool {
     tool
 }
 
+/// The whole list of steps, sent again whenever one changes.
+pub(super) fn plan(data: &Value, emit: &mut impl FnMut(crate::Output<'_>)) {
+    let steps = data.get("params").map_or_default(asked);
+    if steps.starts_with(['✓', '◉', '○']) {
+        let tool = Tool::new("Update plan", ToolState::Completed).carry(&steps, "");
+        emit(crate::Output::Tool(&tool));
+    }
+}
+
+/// What the item was asked and answered, for this computer's screen.
+fn body(tool: Tool, item: &Value, kind: &str) -> Tool {
+    let output = |key| text(item, key).unwrap_or_default();
+    match kind {
+        "commandExecution" => tool.carry(output("command"), output("aggregatedOutput")),
+        "fileChange" => {
+            let changes = item.get("changes").and_then(Value::as_array);
+            let part = |key: &str| {
+                changes
+                    .into_iter()
+                    .flatten()
+                    .take(256)
+                    .filter_map(|change| text(change, key))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            tool.carry(&part("path"), "").changed(&part("diff"))
+        }
+        "mcpToolCall" | "dynamicToolCall" => {
+            let result = item
+                .pointer("/result/content")
+                .or_else(|| item.get("contentItems"));
+            let answer = result.map_or_default(answered);
+            let failure = item.pointer("/error/message").and_then(Value::as_str);
+            let input = item.get("arguments").map_or_default(asked);
+            tool.carry(&input, failure.unwrap_or(&answer))
+        }
+        "webSearch" => tool.carry(output("query"), ""),
+        "imageView" => tool.carry(output("path"), ""),
+        "collabAgentToolCall" => tool.carry(output("prompt"), ""),
+        _ => tool,
+    }
+}
+
 pub(super) fn from_item(item: &Value, completed: bool) -> Option<Tool> {
     let kind = text(item, "type")?;
     let id = text(item, "id")?;
@@ -119,5 +165,5 @@ pub(super) fn from_item(item: &Value, completed: bool) -> Option<Tool> {
             .and_then(Value::as_u64)
             .and_then(|n| u32::try_from(n).ok());
     }
-    Some(tool.identify(id))
+    Some(body(tool, item, kind).identify(id))
 }

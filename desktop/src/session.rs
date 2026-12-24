@@ -171,7 +171,6 @@ impl Workspace {
         app.speech.prefs = self.speech;
         app.citing.shortcut = self.cite_key;
         app.speech.dictation.prefs = self.dictation;
-        app.apply_look(self.display.look);
         app.prefs = self.models.values;
         app.collapsed = self.collapsed.into_iter().take(256).collect();
         app.splits = self.splits;
@@ -275,6 +274,8 @@ impl Studio {
     }
 
     pub fn draft_changed(&mut self, tx: &mut rune::Tx) {
+        self.style_drafts();
+        self.sync_suggest();
         if self.session.is_some() {
             self.pending.draft_save.edited();
             if let Some(wait) = self.pending.draft_save.wait() {

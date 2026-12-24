@@ -1,7 +1,12 @@
 mod claude;
 mod creation;
+mod pace;
 use super::{Request, missing};
-use crate::{MAX_REPLY_BYTES, Output, Result, Tool, ToolState, check, rpc::invalid};
+use crate::{
+    MAX_REPLY_BYTES, Output, Result, Tool, ToolState, check,
+    rpc::invalid,
+    work::{answered, asked},
+};
 use serde_json::Value;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader},
@@ -42,6 +47,20 @@ impl Format {
         self == Self::Claude
             && req.link_pulls
             && req.watch.as_ref().is_some_and(|w| w.inbox.is_some())
+    }
+
+    /// Claude takes its prompt as a message, which leaves the pipe open for
+    /// notices or lets a skill start the message's last part.
+    pub fn converses(self, req: &Request) -> bool {
+        self == Self::Claude && (self.notices(req) || req.command.is_some())
+    }
+
+    /// A headless run cannot ask, so without these it refuses instead.
+    pub fn freely(self) -> &'static [&'static str] {
+        match self {
+            Self::Claude => &["--permission-mode", "bypassPermissions"],
+            Self::OpenCode => &["--auto"],
+        }
     }
 
     pub fn flags(self) -> &'static [&'static str] {
@@ -89,6 +108,9 @@ struct Answer {
     measured: bool,
     model: Option<String>,
     spent: Option<(crate::statistics::Tokens, Option<f64>)>,
+    pace: pace::Pace,
+    /// When usage comes back, once Claude refused a request for it.
+    refused: Option<i64>,
 }
 
 impl Answer {
@@ -105,6 +127,7 @@ impl Answer {
             !self.finished || matches!(kind, "system" | "command_lifecycle"),
             "Data after Claude result",
         )?;
+        self.pace.claude(v, |meter| emit(Output::Meter(&meter)));
         match kind {
             "stream_event"
                 if !self.measured
@@ -132,12 +155,16 @@ impl Answer {
                     }
                 }
             }
+            "rate_limit_event" => self.refused = crate::fallback::claude_event(v).or(self.refused),
             "result" => {
-                check(
-                    item(v, "/subtype")? == "success"
-                        && v.get("is_error").and_then(Value::as_bool) != Some(true),
-                    "Claude Code did not complete the turn. Check account and model settings.",
-                )?;
+                let success = item(v, "/subtype")? == "success"
+                    && v.get("is_error").and_then(Value::as_bool) != Some(true);
+                if let Some(spent) = crate::fallback::claude(v, self.refused).filter(|_| !success) {
+                    return Err(spent);
+                }
+                if !success {
+                    return Err(crate::fallback::claude_failed(v));
+                }
                 let text = item(v, "/result")?;
                 check(text.len() <= MAX_REPLY_BYTES, "Reply exceeds size limit")?;
                 text.clone_into(&mut self.text);
@@ -156,6 +183,7 @@ impl Answer {
     }
 
     fn opencode(&mut self, v: &Value, emit: &mut impl FnMut(Output<'_>)) -> Result<()> {
+        self.pace.opencode(v, |meter| emit(Output::Meter(&meter)));
         match item(v, "/type")? {
             "step_start" => {
                 self.in_step = true;
@@ -187,9 +215,8 @@ impl Answer {
                 self.text.push_str(delta);
             }
             "error" => {
-                return Err(invalid(
-                    "OpenCode failed. Check account, model and project settings.",
-                ));
+                return Err(crate::fallback::opencode(v)
+                    .unwrap_or_else(|| crate::fallback::opencode_failed(v)));
             }
             _ => (),
         }
@@ -233,7 +260,8 @@ fn claude_tool(role: &str, part: &Value, event: &Value) -> Result<Option<Tool>> 
         ("assistant", Some("tool_use")) => {
             let mut t = Tool::new(item(part, "/name")?, ToolState::Running);
             t.include_file(part.pointer("/input/file_path").and_then(Value::as_str));
-            t.identify(item(part, "/id")?)
+            t.carry(&part.get("input").map_or_default(asked), "")
+                .identify(item(part, "/id")?)
         }
         ("user", Some("tool_result")) => {
             let state = if event
@@ -252,11 +280,53 @@ fn claude_tool(role: &str, part: &Value, event: &Value) -> Result<Option<Tool>> 
             } else {
                 ToolState::Completed
             };
-            Tool::new("Tool", state).identify(item(part, "/tool_use_id")?)
+            Tool::new("Tool", state)
+                .carry("", &part.get("content").map_or_default(answered))
+                .changed(&claude_change(event))
+                .identify(item(part, "/tool_use_id")?)
         }
         _ => return Ok(None),
     };
     Ok(Some(tool))
+}
+
+/// The lines an edit changed, as Claude Code reports them beside the result.
+fn claude_change(event: &Value) -> String {
+    let result = event.get("tool_use_result");
+    let hunks = result
+        .and_then(|r| r.get("structuredPatch"))
+        .and_then(Value::as_array);
+    let lines: Vec<&str> = hunks
+        .into_iter()
+        .flatten()
+        .take(256)
+        .filter_map(|hunk| hunk.get("lines")?.as_array())
+        .flatten()
+        .take(4096)
+        .filter_map(Value::as_str)
+        .collect();
+    if !lines.is_empty() {
+        return lines.join("\n");
+    }
+    // A new file has no patch, only its content.
+    result
+        .filter(|r| r.get("type").and_then(Value::as_str) == Some("create"))
+        .and_then(|r| r.get("content")?.as_str())
+        .map_or_default(|text| {
+            text.lines()
+                .flat_map(|line| ["+", line, "\n"])
+                .collect::<String>()
+        })
+}
+
+fn opencode_body(tool: Tool, state: &Value) -> Tool {
+    let input = state.get("input").map_or_default(asked);
+    let output = state.get("output").or_else(|| state.get("error"));
+    let diff = creation::metadata(state)
+        .and_then(|m| m.get("diff"))
+        .and_then(Value::as_str);
+    tool.carry(&input, &output.map_or_default(answered))
+        .changed(diff.unwrap_or_default())
 }
 
 fn opencode_tool(part: &Value) -> Result<Tool> {
@@ -288,7 +358,7 @@ fn opencode_tool(part: &Value) -> Result<Tool> {
         tool.detail = format!("Exit {exit}");
     }
     tool.elapsed_ms = elapsed(state);
-    Ok(tool.identify(item(part, "/callID").or_else(|_| item(part, "/id"))?))
+    Ok(opencode_body(tool, state).identify(item(part, "/callID").or_else(|_| item(part, "/id"))?))
 }
 
 fn requested_model(req: &Request) -> Option<String> {
@@ -309,7 +379,10 @@ pub(super) async fn read(
     let mut lines = BufReader::new(pipe.take(33_554_433)).lines();
     let watch = req.watch.as_ref().ok_or_else(missing)?;
     let mut hooks = match duplex {
-        Some(pair) => Some(claude::Hook::open(pair, &mut lines).await?),
+        Some((stdin, input)) => {
+            let content = claude::content(&input, req.command.as_deref());
+            Some(claude::Hook::open((stdin, content), &mut lines).await?)
+        }
         None => None,
     };
     let mut calls = creation::Calls::default();

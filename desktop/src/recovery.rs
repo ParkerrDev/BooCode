@@ -204,7 +204,7 @@ impl Studio {
         let summary = col()
             .gap(9.)
             .padding(16.)
-            .radius(12.)
+            .radius(c.soft(12.))
             .fill(c.rail)
             .child(header)
             .child(text(disclosure).font(BODY).color(c.muted).wrap());
@@ -396,7 +396,7 @@ impl History {
             });
             list = list.child(text(status).font(LABEL).color(c.signal).wrap());
         }
-        let mut lines = col().fill(c.rail).radius(10.).padding(12.).gap(3.);
+        let mut lines = col().fill(c.rail).radius(c.soft(10.)).padding(12.).gap(3.);
         for (side, body) in review.rows.iter().take(100) {
             let ink = match side {
                 None => c.muted,

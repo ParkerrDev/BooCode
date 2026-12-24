@@ -46,7 +46,7 @@ def rpc_fixture():
 
 
 def exercise(binary, root, live):
-    env=dict(HOME=str(root), OMARCHYCODE_HOME=str(root/'state'), PBRAIN_HOME=str(root/'knowledge'),
+    env=dict(OMARCHYCODE_KEEP='off', HOME=str(root), OMARCHYCODE_HOME=str(root/'state'), PBRAIN_HOME=str(root/'knowledge'),
              XDG_DATA_HOME=str(root/'data'), PATH=str(root)+os.pathsep+os.environ['PATH'],
              ELEVATE_TOKEN='private-marker', OPENAI_API_KEY='private-marker')
     if '--bundled' in sys.argv[2:]:

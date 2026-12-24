@@ -1,11 +1,17 @@
 mod agents;
+mod aside;
 mod files;
+#[path = "../../home.rs"]
+mod home;
 #[path = "../../link.rs"]
 mod link;
 #[path = "../../live.rs"]
 mod live;
+mod look;
 mod net;
 mod outbox;
+#[path = "../../pocket.rs"]
+mod pocket;
 mod queue_file;
 mod recovery;
 mod review;
@@ -14,7 +20,10 @@ mod send_grace;
 mod unsend;
 #[path = "../../upload.rs"]
 mod upload;
+mod vault;
 mod view;
+#[path = "../../visit.rs"]
+mod visit;
 
 use net::{Gateway, Query, Reply, Transcript, Workspace};
 use rune::{AppSpec, Latest, TextEdit, Tx};
@@ -29,7 +38,10 @@ enum Page {
     Connect,
     Projects,
     Agents,
-    Provider(i64, Option<i64>),
+    /// Choose who a child agent of this thread is.
+    Provider(i64, i64),
+    /// Write the first message of a new thread.
+    Start,
     Chat,
     Review,
     Files,
@@ -53,11 +65,18 @@ struct Shelf {
     discarding: bool,
 }
 
+/// A scanned code, waiting for a tap.
+enum Invite {
+    Once(link::Link),
+    Home(home::Home),
+}
+
 #[derive(Default)]
 struct State {
     page: Page,
+    aside: aside::Aside,
     server: TextEdit,
-    invitation: Option<link::Link>,
+    invitation: Option<Invite>,
     key: TextEdit,
     draft: TextEdit,
     files: files::Files,
@@ -94,39 +113,65 @@ impl State {
     }
 
     fn paired(&self) -> bool {
-        matches!(self.gateway, Some(Gateway::Paired(_)))
+        matches!(self.gateway, Some(Gateway::Paired(_) | Gateway::Home(_)))
     }
 
     fn scan(&mut self, url: &str, _: &mut Tx) {
-        if self.busy
-            || self.page != Page::Connect
-            || self.invitation.is_some()
-            || self.paired()
-            || !self.key.text.is_empty()
-        {
+        if self.busy || self.page != Page::Connect || !self.key.text.is_empty() {
+            return;
+        }
+        if url.trim().starts_with(home::PREFIX) {
+            // A computer that does not answer may have changed: a new code
+            // takes its place.
+            match home::Home::parse(url, net::TUNNEL) {
+                Ok(found) => {
+                    self.error.clear();
+                    self.invitation = Some(Invite::Home(found));
+                }
+                Err(error) => self.error = error.to_string(),
+            }
+            return;
+        }
+        if self.invitation.is_some() || self.paired() {
             return;
         }
         match link::Link::parse(url, net::TUNNEL) {
             Ok(link) if link.scope != link::Scope::Sync => {
                 self.error.clear();
-                self.invitation = Some(link);
+                self.invitation = Some(Invite::Once(link));
             }
-            _ => self.error = "Scan a valid phone invitation from your computer.".into(),
+            _ => self.error = "This is not a BooCode code.".into(),
         }
+    }
+
+    /// Use the code that was copied, for a phone that cannot scan it.
+    fn paste_code(tx: &mut Tx) {
+        tx.read_clipboard(|s: &mut Self, content, tx| {
+            let code = content.text().trim().to_owned();
+            if code.is_empty() {
+                s.error = "Copy the code on your computer first.".into();
+            } else {
+                s.scan(&code, tx);
+            }
+        });
     }
 
     fn connect(&mut self) {
         if self.busy {
             return;
         }
-        if self.paired() {
-            self.request(Query::Projects);
-            return;
-        }
         if let Some(invite) = self.invitation.take() {
+            self.gateway = None;
             self.busy = true;
             self.error.clear();
-            self.worker.request(invite, Gateway::pair);
+            self.worker.request(invite, |invite| match invite {
+                Invite::Once(link) => Gateway::pair(link),
+                Invite::Home(home) => Gateway::join(home),
+            });
+            return;
+        }
+        if self.paired() {
+            self.request(Query::Projects);
             return;
         }
         match Gateway::new(&self.server.text, &self.key.text) {
@@ -136,6 +181,15 @@ impl State {
             }
             Err(err) => self.error = err.to_string(),
         }
+    }
+
+    /// Look for the computer from last time, and how the app should look.
+    fn begin_session(&mut self) {
+        self.aside.lively = true;
+        self.aside.range = 1;
+        self.aside.look = look::load();
+        self.busy = true;
+        self.worker.request((), Gateway::recall);
     }
 
     fn request(&mut self, q: Query) {
@@ -169,6 +223,9 @@ impl State {
         self.shelf = Shelf::default();
         self.thread = id;
         self.page = Page::Chat;
+        self.aside.sheet = None;
+        self.aside.tasks.clear();
+        self.ask(Query::Tasks(id));
         self.reset_transcript();
         self.draft = TextEdit::new(self.saved.remove(&id).unwrap_or_default());
         self.reload();
@@ -209,6 +266,9 @@ impl State {
     }
 
     fn back(&mut self) {
+        if self.aside.sheet.take().is_some() {
+            return;
+        }
         if matches!(self.page, Page::Review | Page::Agents) {
             self.page = Page::Chat;
             self.reload();
@@ -241,7 +301,11 @@ impl State {
             | Page::Tree
             | Page::Catalog
             | Page::Editor(..)
-            | Page::Provider(_, Some(_)) => Page::Chat,
+            | Page::Provider(..) => Page::Chat,
+            Page::Start => {
+                self.aside.starting = None;
+                Page::Projects
+            }
             Page::Projects
                 if self.saved.is_empty()
                     && !self.recovery.has_drafts()
@@ -252,7 +316,7 @@ impl State {
                 Page::Connect
             }
             Page::Projects => Page::Disconnect,
-            Page::Disconnect | Page::Provider(_, None) => Page::Projects,
+            Page::Disconnect => Page::Projects,
         };
     }
 
@@ -273,9 +337,9 @@ impl State {
         self.search.clear();
         self.key.clear();
         self.ws = Workspace::default();
-        self.gateway = None;
         self.reset_transcript();
-        self.page = Page::Connect;
+        // The computer was told above, with the connection as it was.
+        self.leave(|_| ());
         if !cleared {
             self.error = "Disconnected. Could not remove all local drafts and follow-ups.".into();
         }
@@ -296,15 +360,31 @@ impl State {
             self.before = before;
             tx.scroll_to_bottom_instant("messages");
         }
+        let last = |t: &Transcript| (t.messages.last().map(|m| m.id), t.running);
+        let news = last(&self.transcript) != last(&messages);
         self.transcript = messages;
+        if news && before == 0 {
+            self.was_read();
+        }
+        self.launch(tx);
         self.advance_queue();
         if self.held.is_some() {
             tx.wake_after(Duration::from_secs(1));
         }
-        self.refresh = self.transcript.running.then(Instant::now);
-        if self.refresh.is_some() {
-            tx.wake_after(Duration::from_secs(2));
+        if self.transcript.running && self.aside.sheet == Some(aside::Sheet::Tasks) {
+            self.ask(Query::Tasks(self.thread));
         }
+        self.refresh = (self.before == 0).then(Instant::now);
+        if self.refresh.is_some() {
+            tx.wake_after(self.pace());
+        }
+    }
+
+    /// How long until the open page is read again. A quiet conversation may
+    /// go on from another window.
+    fn pace(&self) -> Duration {
+        let live = self.transcript.running || self.page == Page::Agents;
+        Duration::from_secs(if live { 2 } else { 10 })
     }
 
     fn accept(&mut self, reply: Reply, tx: &mut Tx) {
@@ -317,15 +397,19 @@ impl State {
                     self.collect_files();
                 }
             }
-            Reply::Disconnected => (),
-            Reply::Paired(gateway) => {
+            Reply::Paired(gateway, kept) => {
                 self.gateway = Some(*gateway);
                 self.request(Query::Projects);
+                if !kept {
+                    self.error = "This phone could not remember the computer.".into();
+                }
             }
             Reply::Projects(ws) if self.page == Page::Agents => self.update_agents(ws, tx),
             Reply::Projects(ws) => {
                 self.install_workspace(ws);
                 self.restore_queues();
+                self.aside.offline = false;
+                self.aside.seen = Some(Instant::now());
                 self.page = Page::Projects;
                 self.key.clear();
                 tx.blur();
@@ -360,6 +444,8 @@ impl State {
             }
             Reply::Sent(id, item) => self.sent(id, &item, tx),
             Reply::Delivered(id, body, prior, next) => self.delivered(id, &body, (prior, next), tx),
+            // The rest answers `aside`, or needs nothing done.
+            _ => (),
         }
     }
 
@@ -453,13 +539,41 @@ impl State {
             self.collect_files();
         }
         self.pause_queue();
+        if matches!(self.gateway, Some(Gateway::Home(_))) && net::removed(error) {
+            self.removed();
+            return;
+        }
         self.error = error.to_string();
-        if self.page == Page::Connect && !self.paired() {
-            self.gateway = None;
+        if self.page == Page::Connect {
+            self.refresh = Some(Instant::now());
+            if !self.paired() {
+                self.gateway = None;
+            }
         }
     }
 
     fn poll(&mut self, tx: &mut Tx) -> bool {
+        let beside = self.poll_aside(tx);
+        self.poll_page(tx) || beside
+    }
+
+    /// Try a computer that did not answer again while the app is open.
+    fn retry(&mut self, tx: &mut Tx) -> bool {
+        let Some(at) = self.refresh.filter(|_| {
+            self.page == Page::Connect && self.paired() && self.invitation.is_none() && !self.busy
+        }) else {
+            return false;
+        };
+        let wait = Duration::from_secs(5).saturating_sub(at.elapsed());
+        if wait.is_zero() && tx.window_visible() {
+            self.connect();
+            return true;
+        }
+        tx.wake_after(wait.max(Duration::from_secs(1)));
+        false
+    }
+
+    fn poll_page(&mut self, tx: &mut Tx) -> bool {
         let saved = self.poll_draft(tx);
         if let Some(result) = self.worker.take() {
             if !self.busy {
@@ -481,21 +595,25 @@ impl State {
             && !self.worker.is_busy()
             && tx.window_visible()
         {
-            let wait = Duration::from_secs(2).saturating_sub(at.elapsed());
+            let wait = self.pace().saturating_sub(at.elapsed());
             if wait.is_zero() {
                 self.refresh_running();
                 return true;
             }
             tx.wake_after(wait);
         }
-        saved
+        self.retry(tx) || saved
     }
 }
 
 fn main() {
     let mut spec = AppSpec::new("BooCode", (440.0, 956.0), State::initial, view::screen);
     spec.families = ("System Font", "ui-monospace");
-    spec.setup = Some(|state, waker| state.worker.set_waker(waker));
+    spec.setup = Some(|state, waker| {
+        state.worker.set_waker(waker.clone());
+        state.aside.worker.set_waker(waker);
+        state.begin_session();
+    });
     spec.poll = Some(|state, _, tx| state.poll(tx));
     #[cfg(target_os = "ios")]
     rune::prewarm_gpu_on(rune::GpuBackend::Metal);

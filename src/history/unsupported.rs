@@ -148,6 +148,7 @@ pub(super) fn import(src: &Connection, db: &Connection) -> Result<usize> {
          ON CONFLICT(thread) DO UPDATE SET state=excluded.state WHERE state IS NOT excluded.state",
     )?;
     record(db, "thread", &threads)?;
+    crate::threads::adopt_t3(db)?;
     let total: i64 = db.query_row("SELECT count(*) FROM t3_unsupported", [], |r| r.get(0))?;
     usize::try_from(total).map_err(|_| Error::Invalid("Count overflow".into()))
 }

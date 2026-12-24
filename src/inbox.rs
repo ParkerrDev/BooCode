@@ -62,19 +62,22 @@ fn show(id: i64) -> Result<()> {
 
 pub fn integration(args: &[String]) -> Result<()> {
     let command = args.first().map_or("list", String::as_str);
-    let name = match command {
-        "sync" | "lazy" | "browser" | "shared" | "chat" | "elevate" | "openair" | "brainshell" => {
-            command
+    if matches!(command, "sudo" | "elevate") {
+        let mut words = args.get(1..).unwrap_or_default().to_vec();
+        if words.is_empty() {
+            words.push("mcp".into());
         }
+        let app = std::env::current_exe()?;
+        return Err(Command::new(app).arg("sudo").args(words).exec().into());
+    }
+    let name = match command {
+        "sync" | "lazy" | "browser" | "shared" | "chat" | "openair" | "brainshell" => command,
         _ => "Integration",
     };
     let result = tools().and_then(|path| {
         let mut child = Command::new(path);
         child.args(args);
-        if args.iter().any(|a| a == "mcp")
-            || (name == "elevate" && args.len() == 1)
-            || matches!(name, "lazy" | "brainshell" | "chat")
-        {
+        if args.iter().any(|a| a == "mcp") || matches!(name, "lazy" | "brainshell" | "chat") {
             return Err(child.exec().into());
         }
         Ok(child.status()?)

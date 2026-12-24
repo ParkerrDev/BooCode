@@ -10,10 +10,18 @@ use rune::{
 use std::path::Path;
 use tempfile::TempDir;
 
+pub(crate) mod analysis;
+pub(crate) mod beside;
+mod forge;
 mod handoff;
 #[cfg(test)]
 mod kern_reference;
+mod settings_pages;
+mod threads;
+mod usage;
 use handoff::sample_transfer;
+#[cfg(test)]
+pub(crate) use usage::sample_usage_state;
 
 const TASKS: [(&str, &str, &str); 8] = [
     ("Claude", "Restore the last workspace", "Sonnet 4.6"),
@@ -29,8 +37,10 @@ const TASKS: [(&str, &str, &str); 8] = [
 fn fixture(dir: &TempDir, theme: &str) -> Result<(Store, Vec<i64>)> {
     let store = Store::at(dir.path())?;
     let mut ids = Vec::new();
-    for (i, (provider, _, _)) in TASKS.iter().enumerate().rev() {
+    for (i, (provider, title, _)) in TASKS.iter().enumerate().rev() {
         let id = store.thread(1, provider, None)?;
+        // A thread that is still blank is discarded once it is left.
+        store.rename_thread(id, title)?;
         if i < 4 {
             ids.push(id);
         }
@@ -108,10 +118,16 @@ fn conversation(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
     Ok(rt)
 }
 
-pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
+pub fn render(gpu: &Gpu, dir: &Path) -> Result<()> {
+    let mut renderers = std::collections::BTreeMap::<u64, Renderer>::new();
     let mut capture =
         |rt: &mut Runtime<Studio>, name: &str, width: u32, height: u32| -> Result<()> {
             let target = Offscreen::new(&gpu.device, width, height);
+            // A window and its renderer share one glyph atlas for life. Drawing a
+            // window with another's renderer garbles its text and can hang the GPU.
+            let renderer = renderers
+                .entry(rt.state.serial)
+                .or_insert_with(|| Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT));
             renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, rt);
             write_png(
                 &dir.join(format!("{name}.png")),
@@ -121,6 +137,13 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
             )?;
             Ok(())
         };
+    for theme in ["vetro", "light"] {
+        let root = tempfile::tempdir()?;
+        let (_store, _ids) = fixture(&root, theme)?;
+        let mut rt = conversation(&root, (1420., 900.))?;
+        rt.frame(0.);
+        capture(&mut rt, &format!("chat-{theme}"), 1420, 900)?;
+    }
     for theme in ["system", "black"] {
         let root = tempfile::tempdir()?;
         let (store, ids) = fixture(&root, theme)?;
@@ -131,6 +154,7 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
         }
         drop(rt);
         if theme == "black" {
+            threads::thread_samples(&mut capture)?;
             reference_sample(&mut conversation(&root, (1420., 900.))?, &mut capture)?;
         }
         history_samples(&root, theme, &mut capture)?;
@@ -143,30 +167,41 @@ pub fn render(gpu: &Gpu, renderer: &mut Renderer, dir: &Path) -> Result<()> {
             continue;
         }
         store.save_layout(ids.get(..1).context("Missing first sample")?)?;
-        let mut rt = conversation(&root, (1420., 900.))?;
-        inspector(&mut rt)?;
-        capture(&mut rt, "inspector", 1420, 900)?;
-        click(&mut rt, "inspector")?;
-        pages(&mut rt, &mut capture)?;
-        drop(rt);
-        statistics_samples(&root, &store, &mut capture)?;
-        let mut small = conversation(&root, (680., 640.))?;
-        capture(&mut small, "compact", 680, 640)?;
-        click(&mut small, "settings-bar")?;
-        capture(&mut small, "compact-providers", 680, 640)?;
-        click(&mut small, "category-devices")?;
-        small.update(|s, tx| {
-            s.devices.sample();
-            tx.settle();
-        });
-        small.frame(0.);
-        capture(&mut small, "compact-devices", 680, 640)?;
-        attach_worker(&mut small, &store);
-        click(&mut small, "category-usage")?;
-        click(&mut small, "usage-metric-tokens")?;
-        crate::check::wait_until(&mut small, |s| s.accounts.statistics.ready())?;
-        capture(&mut small, "compact-usage", 680, 640)?;
+        page_samples(&root, &store, &mut capture)?;
     }
+    Ok(())
+}
+
+fn page_samples(
+    root: &TempDir,
+    store: &Store,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    let mut rt = conversation(root, (1420., 900.))?;
+    inspector(&mut rt)?;
+    capture(&mut rt, "inspector", 1420, 900)?;
+    click(&mut rt, "inspector")?;
+    beside::popup(&mut rt, capture)?;
+    pages(&mut rt, capture)?;
+    beside::samples(&mut rt, store, capture)?;
+    drop(rt);
+    statistics_samples(root, store, capture)?;
+    let mut small = conversation(root, (680., 640.))?;
+    capture(&mut small, "compact", 680, 640)?;
+    click(&mut small, "settings-bar")?;
+    capture(&mut small, "compact-providers", 680, 640)?;
+    small.update(|s, tx| {
+        s.set_section(crate::settings::Page::Access);
+        s.devices.sample();
+        tx.settle();
+    });
+    small.frame(0.);
+    capture(&mut small, "compact-devices", 680, 640)?;
+    attach_worker(&mut small, store);
+    click(&mut small, "category-usage")?;
+    click(&mut small, "usage-metric-tokens")?;
+    crate::check::wait_until(&mut small, |s| s.accounts.statistics.ready())?;
+    capture(&mut small, "compact-usage", 680, 640)?;
     Ok(())
 }
 
@@ -191,6 +226,9 @@ fn chat_samples(
     crate::check::check_stream(|live| capture(live, "live-selection", 1420, 900))?;
     activity_sample(capture)?;
     handoff::handoff_samples(capture)?;
+    forge::forge_samples(capture)?;
+    settings_pages::settings_samples(capture)?;
+    usage::usage_samples(capture)?;
     crate::check::mac_insets(rt);
     capture(rt, "mac-titlebar", 1420, 900)?;
     let path = root.path().join("workspace.json");
@@ -742,7 +780,7 @@ fn pages(
     capture(rt, "models", 1420, 900)?;
     click(rt, "category-accounts")?;
     capture(rt, "accounts", 1420, 900)?;
-    click(rt, "category-devices")?;
+    click(rt, "category-access")?;
     rt.update(|s, tx| {
         s.devices.sample();
         tx.settle();
@@ -804,7 +842,7 @@ fn experiment_samples(
 
 fn sample_actions(rt: &mut Runtime<Studio>) -> Result<()> {
     click(rt, "skip-setup")?;
-    click(rt, "actions")?;
+    crate::check::page(rt, Panel::Actions);
     rt.update(|s, tx| {
         let revision =
             |name: &str, source: &str, status: &str, id: u32| omarchycode::ActionRevision {
@@ -853,7 +891,7 @@ fn preset_samples(
     click(rt, "presets-done")?;
     click(rt, "presets-advanced")?;
     rt.update(|s, tx| {
-        s.accept_scores(crate::models::scores::Update::Board(Ok(sample_board())));
+        s.accept_scores(crate::models::scores::Update::Board(Ok(analysis::board())));
         tx.settle();
     });
     rt.frame(0.);
@@ -863,29 +901,9 @@ fn preset_samples(
         tx.settle();
     });
     rt.frame(0.);
-    click(rt, "pane-1/model")?;
-    rt.update(|s, tx| {
-        s.pending.benchmark = None;
-        s.models = Some(sample_board());
-        tx.settle();
-    });
-    rt.frame(0.);
-    capture(rt, "benchmarks", 1420, 900)?;
-    click(rt, "view-map")?;
-    capture(rt, "benchmark-map", 1420, 900)?;
-    click(rt, "map-2")?;
-    capture(rt, "benchmark-detail", 1420, 900)?;
-    click(rt, "view-ranked")?;
-    rt.update(Studio::dismiss);
-    click(rt, "models")?;
-    rt.update(|s, tx| {
-        s.pending.benchmark = None;
-        s.models = Some(sample_board());
-        tx.settle();
-    });
-    rt.frame(0.);
-    capture(rt, "benchmarks-page", 1420, 900)?;
     source_samples(rt, capture)?;
+    rt.update(Studio::dismiss);
+    analysis::analysis_samples(rt, capture)?;
     rt.update(|s, tx| {
         s.dismiss(tx);
         s.prefs.presets = previous;
@@ -896,24 +914,22 @@ fn preset_samples(
     Ok(())
 }
 
-/// Slopalytics and Hugging Face on the model page, and a comparison popup.
+/// Hugging Face on the model page, and a comparison popup.
 fn source_samples(
     rt: &mut Runtime<Studio>,
     capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
 ) -> Result<()> {
     use omarchycode::ModelSource;
-    for (source, name) in [
-        (ModelSource::Slopalytics, "slopalytics-page"),
-        (ModelSource::HuggingFace, "huggingface-page"),
-    ] {
-        click(rt, &format!("source-{source:?}"))?;
-        rt.update(|s, tx| {
-            s.accept_listing(source, Ok(crate::models::fixture::listing(source)));
-            tx.settle();
-        });
-        rt.frame(0.);
-        capture(rt, name, 1420, 900)?;
-    }
+    crate::check::page(rt, Panel::Models);
+    capture(rt, "analysis-page", 1420, 900)?;
+    click(rt, "source-HuggingFace")?;
+    rt.update(|s, tx| {
+        let source = ModelSource::HuggingFace;
+        s.accept_listing(source, Ok(crate::models::fixture::listing()));
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "huggingface-page", 1420, 900)?;
     click(rt, "column-6")?;
     click(rt, "source-row-1")?;
     click(rt, "source-compare")?;
@@ -925,101 +941,6 @@ fn source_samples(
     });
     click(rt, "source-Analysis")?;
     Ok(())
-}
-
-type Row = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    f64,
-    f64,
-);
-
-// Published-style measurements for the render fixture only.
-const BOARD: [Row; 7] = [
-    (
-        "GPT-6.3 Astra (Ultra)",
-        "gpt-6-3-astra-ultra",
-        "71.4",
-        "88.2",
-        "41.0",
-        0.62,
-        0.58,
-    ),
-    (
-        "GPT-6.3 Astra (High)",
-        "gpt-6-3-astra-high",
-        "68.9",
-        "112.5",
-        "18.3",
-        0.57,
-        0.52,
-    ),
-    (
-        "Claude Fable 5.2 (High)",
-        "claude-fable-5-2-high",
-        "67.2",
-        "74.1",
-        "22.6",
-        0.59,
-        0.55,
-    ),
-    (
-        "Gemini 4 Neon (High)",
-        "gemini-4-neon-high",
-        "64.8",
-        "151.3",
-        "12.9",
-        0.49,
-        0.47,
-    ),
-    (
-        "GPT-6.3 Astra (Medium)",
-        "gpt-6-3-astra-medium",
-        "63.1",
-        "129.7",
-        "9.4",
-        0.51,
-        0.44,
-    ),
-    (
-        "Grok 4.7 Build Fast",
-        "grok-4-7-build-fast",
-        "58.6",
-        "204.8",
-        "4.1",
-        0.43,
-        0.41,
-    ),
-    (
-        "GPT-6.3 Astra (Low)",
-        "gpt-6-3-astra-low",
-        "55.0",
-        "140.2",
-        "3.2",
-        0.41,
-        0.36,
-    ),
-];
-
-fn sample_board() -> omarchycode::Comparison {
-    let variant = |(name, id, index, speed, first, code, terminal): Row| omarchycode::Variant {
-        id: Some(id.into()),
-        name: name.into(),
-        measurements: [index, speed, first, first, "1.25", "10.00"].map(String::from),
-        tasks: [Some(code), Some(terminal)],
-        url: format!("https://artificialanalysis.ai/models/{id}"),
-        link: None,
-    };
-    omarchycode::Comparison {
-        source: "https://artificialanalysis.ai".into(),
-        retrieved: "2026-12-13".into(),
-        version: "4".into(),
-        variants: BOARD.into_iter().map(variant).collect(),
-        warning: None,
-    }
 }
 
 // The six saved choices from the interaction reference, only in the render fixture.
@@ -1092,9 +1013,8 @@ fn sample_models(s: &mut Studio) {
             .map(String::from)
             .to_vec(),
         context: Some(272_000),
-        variants: Vec::new(),
         default: "medium".into(),
-        recent: None,
+        ..crate::picker::Choice::default()
     });
     s.selector
         .defaults
@@ -1169,8 +1089,8 @@ fn plans_sample(
     let mut rt = crate::check::open(&dir, (1420., 900.))?;
     rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
     rt.frame(0.);
-    click(&mut rt, "models")?;
-    click(&mut rt, "model-plans")?;
+    crate::check::page(&mut rt, Panel::Models);
+    click(&mut rt, "source-plans")?;
     crate::check::wait_until(&mut rt, |s| !s.selector.plans.busy())?;
     click(&mut rt, "plans-usage")?;
     click(&mut rt, "plans-net")?;

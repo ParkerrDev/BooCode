@@ -171,7 +171,7 @@ pub(super) fn snapshot(scopes: &[(String, String)]) -> Result<Vec<Folder>> {
     for (root, identity) in scopes.iter().take(32) {
         let dir = disk::root(root)?;
         check(
-            *identity == disk::identity(&dir)?,
+            crate::folder::mark::same(identity, &disk::identity(&dir)?),
             "Folder changed. Enable file history again.",
         )?;
         let files = inventory(Path::new(root), &dir, &mut total, &mut count)?;

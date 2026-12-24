@@ -1,0 +1,1131 @@
+[
+  {
+    "name": "status",
+    "description": "What BooCode is doing: this thread, every running thread with its current tool, what is open in the window, and counts.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_threads",
+    "description": "Threads by state, project or words in them, and all projects with their folders. Use with_first_message to sort threads by what they are about.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "running",
+            "waiting",
+            "unread",
+            "pinned",
+            "settled",
+            "snoozed",
+            "archived",
+            "all"
+          ],
+          "description": "open is the default: neither settled nor archived"
+        },
+        "project": {
+          "type": "integer",
+          "description": "Only this project"
+        },
+        "query": {
+          "type": "string",
+          "description": "Words in the title or messages"
+        },
+        "with_first_message": {
+          "type": "boolean",
+          "description": "Add how each thread began"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "60 unless you say otherwise"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "read_thread",
+    "description": "The messages of a thread and its side threads.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "integer",
+          "description": "Leave out for the thread you are in"
+        },
+        "before": {
+          "type": "integer",
+          "description": "Messages before this one, for earlier pages"
+        },
+        "longest": {
+          "type": "integer",
+          "description": "Cut each message after this many characters. 4000 by default"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "update_threads",
+    "description": "Rename, move to another project, group, pin, settle, archive or snooze threads, or choose their model. Takes many at once. To organize the whole list: list_threads with_first_message, then short titles and a few clear groups.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "thread": {
+                "type": "integer",
+                "description": "Leave out for the thread you are in"
+              },
+              "title": {
+                "type": "string",
+                "description": "A new title"
+              },
+              "project": {
+                "type": "integer",
+                "description": "Move it to this project. A running thread moves when its turn ends"
+              },
+              "group": {
+                "type": "string",
+                "description": "Sidebar group. Empty takes it out of its group"
+              },
+              "pinned": {
+                "type": "boolean",
+                "description": "Keep it at the top"
+              },
+              "settled": {
+                "type": "boolean",
+                "description": "Done: out of the way, but kept"
+              },
+              "archived": {
+                "type": "boolean",
+                "description": "Hide it. Not while it runs"
+              },
+              "unread": {
+                "type": "boolean",
+                "description": "Mark it unread"
+              },
+              "snooze_hours": {
+                "type": "number",
+                "description": "Hide it for this long. 0 wakes it"
+              },
+              "provider": {
+                "type": "string",
+                "description": "Account for the next turn. Only before the first message"
+              },
+              "model": {
+                "type": "string",
+                "description": "Model for the next turn, as list_models gives it"
+              },
+              "effort": {
+                "type": "string",
+                "description": "Reasoning effort for the next turn"
+              },
+              "fast": {
+                "type": "boolean",
+                "description": "The provider's faster service tier"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "description": "One entry for each thread"
+        }
+      },
+      "required": [
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "undo_organizing",
+    "description": "Take back the titles and groups of the last update_threads.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_thread",
+    "description": "Delete a conversation for good. Only when the person asked for it. Archive or settle otherwise.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "integer",
+          "description": "Its number"
+        },
+        "title": {
+          "type": "string",
+          "description": "Its exact title, as a check"
+        }
+      },
+      "required": [
+        "thread",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "start_thread",
+    "description": "Start a new thread that works on its own, on any provider and model. Use side_thread to hand off part of this conversation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "description": "The first message"
+        },
+        "project": {
+          "type": "integer",
+          "description": "This project unless you say otherwise"
+        },
+        "provider": {
+          "type": "string",
+          "description": "An account from list_providers"
+        },
+        "model": {
+          "type": "string",
+          "description": "A model from list_models"
+        },
+        "effort": {
+          "type": "string",
+          "description": "Needs a model"
+        },
+        "title": {
+          "type": "string",
+          "description": "Leave out and it is named after the prompt"
+        },
+        "side_thread": {
+          "type": "boolean",
+          "description": "Belongs to this thread and knows what was said"
+        },
+        "branch": {
+          "type": "string",
+          "description": "Work on this new branch in a folder of its own"
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "send_message",
+    "description": "Send a message to another thread that is not running.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "integer",
+          "description": "Its number"
+        },
+        "text": {
+          "type": "string",
+          "description": "The message"
+        }
+      },
+      "required": [
+        "thread",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "stop_thread",
+    "description": "Stop the agent in a thread.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "integer",
+          "description": "Its number"
+        }
+      },
+      "required": [
+        "thread"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "goal",
+    "description": "Read or set a thread's goal. A thread with a goal is sent on after every turn until the goal is reached. Two switches change that: whether it can be paused, and whether its agent may give up. The agent that works toward a goal cannot change it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "integer",
+          "description": "Leave out for the thread you are in"
+        },
+        "do": {
+          "type": "string",
+          "enum": [
+            "read",
+            "set",
+            "pause",
+            "resume",
+            "end"
+          ],
+          "description": "read when left out"
+        },
+        "goal": {
+          "type": "string",
+          "description": "What has to be true in the end, for set. Say how to check it"
+        },
+        "can_pause": {
+          "type": "boolean",
+          "description": "Off: it goes on after errors, limits, stops and restarts"
+        },
+        "can_give_up": {
+          "type": "boolean",
+          "description": "Off: the agent is told that impossible is not an answer"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_tasks",
+    "description": "A thread's task list as it is now. With project: its goals, open tasks and what is done.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "integer",
+          "description": "Leave out for the thread you are in"
+        },
+        "project": {
+          "type": "integer",
+          "description": "A whole project instead of a thread"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "add_tasks",
+    "description": "Write down your steps before you start. The person sees them over the prompt and may change them while you work. goals are broad aims of the project: only when the person wants one.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "integer",
+          "description": "Leave out for the thread you are in"
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "A few words"
+              },
+              "detail": {
+                "type": "string",
+                "description": "Only what the title cannot say. Shown when opened"
+              },
+              "goal": {
+                "type": "integer",
+                "description": "The project goal it brings closer"
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "goals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "A few words"
+              },
+              "detail": {
+                "type": "string",
+                "description": "Only what the title cannot say. Shown when opened"
+              },
+              "goal": {
+                "type": "integer",
+                "description": "The project goal it brings closer"
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "update_tasks",
+    "description": "Mark tasks doing when you start and done when checked. It answers with the list as it is now, which the person may have changed: go by that. waiting means only the person can move it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "integer",
+          "description": "Leave out for the thread you are in"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "todo",
+                  "doing",
+                  "waiting",
+                  "done"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "goal": {
+                "type": "integer"
+              },
+              "remove": {
+                "type": "boolean",
+                "description": "Take it off the list for good"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "changes"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_providers",
+    "description": "Every account with its usage limits and resets, which is preferred, the fallback order and the presets.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "update_provider",
+    "description": "Add another account of a provider and open its sign-in, add any command as a provider, switch accounts on or off, prefer one in its pool, or remove an added one.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "change": {
+          "type": "string",
+          "enum": [
+            "add_account",
+            "add_command",
+            "sign_in",
+            "enable",
+            "disable",
+            "prefer",
+            "prefer_any",
+            "make_default",
+            "test",
+            "remove"
+          ],
+          "description": "What to do"
+        },
+        "account": {
+          "type": "string",
+          "description": "The account's name, or the new one's"
+        },
+        "provider": {
+          "type": "string",
+          "description": "For add_account: claude, codex, opencode, agy or grok"
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "For add_command: a program and its arguments. It reads the prompt from its input and prints the answer"
+        }
+      },
+      "required": [
+        "change",
+        "account"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_models",
+    "description": "The models an account can run, with their reasoning efforts.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "account": {
+          "type": "string",
+          "description": "From list_providers"
+        },
+        "query": {
+          "type": "string",
+          "description": "Words in the name"
+        }
+      },
+      "required": [
+        "account"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "model_scores",
+    "description": "Intelligence, speed and price of models as measured by Artificial Analysis. Use it to choose models for presets and fallback.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Words in the name. Leave out for the best models"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_presets",
+    "description": "The stops on the model slider, fastest first, up to 8. An empty list goes back to the automatic ones.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "description": "An account from list_providers"
+              },
+              "model": {
+                "type": "string",
+                "description": "A model from list_models"
+              },
+              "effort": {
+                "type": "string",
+                "description": "Leave out for the model's own"
+              }
+            },
+            "required": [
+              "provider",
+              "model"
+            ],
+            "additionalProperties": false
+          },
+          "description": "All stops, in order"
+        }
+      },
+      "required": [
+        "presets"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_fallback",
+    "description": "Which account takes over when one is out of usage. automatic picks the next smartest model with usage left, manual follows your order, off never switches.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "automatic",
+            "manual",
+            "off"
+          ],
+          "description": "Who decides"
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The order for manual"
+        },
+        "skip": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Accounts whose provider never takes over. An empty list lets all of them"
+        },
+        "favor": {
+          "type": "string",
+          "enum": [
+            "balanced",
+            "smartest",
+            "saver",
+            "fastest"
+          ],
+          "description": "What the automatic order and the automatic presets favor"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "update_project",
+    "description": "Create, rename or pin a project, add a folder to it, or remove it. Removing deletes its conversations but never touches the folder on disk.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "change": {
+          "type": "string",
+          "enum": [
+            "create",
+            "rename",
+            "add_folder",
+            "pin",
+            "unpin",
+            "remove"
+          ],
+          "description": "What to do"
+        },
+        "project": {
+          "type": "integer",
+          "description": "Its number, from list_threads"
+        },
+        "name": {
+          "type": "string",
+          "description": "The new name. For remove, its exact name as a check"
+        },
+        "folder": {
+          "type": "string",
+          "description": "An absolute path. A new project needs one that exists"
+        }
+      },
+      "required": [
+        "change"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_settings",
+    "description": "BooCode's settings, what each can be and what it is now.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Words such as font, theme, zoom or notify"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "change_setting",
+    "description": "Change one setting. null goes back to the default.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "As get_settings gives it"
+        },
+        "value": {
+          "description": "The new value"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "show_in_window",
+    "description": "Open threads side by side in the person's window, or one of its pages. Only when it helps the person: it changes what they look at.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "threads": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "Up to four, left to right"
+        },
+        "page": {
+          "type": "string",
+          "enum": [
+            "scores",
+            "usage",
+            "pull_requests",
+            "issues",
+            "tasks",
+            "prompts",
+            "actions",
+            "file_history",
+            "presets",
+            "storage",
+            "activity",
+            "agent_chat",
+            "typed",
+            "market",
+            "extensions",
+            "new_thread",
+            "settings",
+            "settings:providers",
+            "settings:models",
+            "settings:general",
+            "settings:appearance",
+            "settings:chat",
+            "settings:usage",
+            "settings:voice",
+            "settings:shortcuts",
+            "settings:devices",
+            "settings:access",
+            "settings:passwords",
+            "settings:two_factor",
+            "settings:skills",
+            "settings:diagnostics"
+          ],
+          "description": "A page to open"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "machine",
+    "description": "This computer right now: processor, integrated and discrete graphics, memory, disks, the busiest programs and the running threads. Takes half a second.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "programs": {
+          "type": "integer",
+          "description": "How many of the busiest programs. 8 by default"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "actions",
+    "description": "The person's shared ActionShell actions, such as opening apps or controlling devices: list them, run one in its own words, or save a new one.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "enum": [
+            "list",
+            "run",
+            "save",
+            "remove"
+          ],
+          "description": "list by default"
+        },
+        "say": {
+          "type": "string",
+          "description": "For run, what to say. For save, how to ask for it"
+        },
+        "run": {
+          "type": "string",
+          "description": "For save, the command"
+        },
+        "name": {
+          "type": "string",
+          "description": "For remove, or to change one with save"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "around",
+    "description": "The other agents at work: what each does, changed and runs, and how hard the computer works.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "say",
+    "description": "Write to this project's other agents, or to everyone. No thread shows it. Say what you start, hold or need, in a line or two.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "everyone": {
+          "type": "boolean",
+          "description": "All projects"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "read_chat",
+    "description": "What agents said, 40 messages at a time. New ones reach you by themselves.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "everyone": {
+          "type": "boolean"
+        },
+        "before": {
+          "type": "integer",
+          "description": "A message id"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "quiet",
+    "description": "Before you benchmark or profile: asks all agents to start nothing heavy and shows who is still busy. 0 when done.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "minutes": {
+          "type": "integer",
+          "description": "Most 120"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "minutes"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "leftovers",
+    "description": "The disk's free space and what agents left on it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "extensions",
+    "description": "BooCode's extensions. Read the boocode-extensions skill before making one.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "enum": [
+            "list",
+            "create",
+            "on",
+            "off",
+            "set",
+            "remove"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "Its folder"
+        },
+        "name": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "description": "For set"
+        },
+        "value": {
+          "description": "For set"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "routines",
+    "description": "What runs by the clock: a prompt in a new thread, or a command.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string",
+          "enum": [
+            "list",
+            "create",
+            "on",
+            "off",
+            "remove"
+          ]
+        },
+        "id": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string",
+          "description": "every 15 minutes, daily 09:00, weekdays 09:00 or mon,wed 18:30"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string",
+          "description": "A shell command"
+        },
+        "project": {
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "marketplace",
+    "description": "Find extensions, skills, MCP servers and actions, see what one does, add one the person asked for.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "shop": {
+          "type": "string",
+          "enum": [
+            "extensions",
+            "skills",
+            "servers",
+            "actions"
+          ]
+        },
+        "search": {
+          "type": "string",
+          "description": "Words, or owner/repo on GitHub"
+        },
+        "id": {
+          "type": "string",
+          "description": "Look at this one"
+        },
+        "add": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "shop"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    }
+  }
+]

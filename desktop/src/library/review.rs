@@ -124,7 +124,12 @@ impl Review {
             format!("{}  /  {}", p.previous, p.before)
         };
         let after = format!("{}  /  {}", p.group, p.title);
-        let mut check = el().w(17.).h(17.).radius(5.).border(1., c.muted).center();
+        let mut check = el()
+            .w(17.)
+            .h(17.)
+            .radius(c.soft(5.))
+            .border(1., c.muted)
+            .center();
         if chosen {
             check = check
                 .fill(c.accent)

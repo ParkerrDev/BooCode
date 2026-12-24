@@ -2,7 +2,10 @@ pub mod receipt;
 use crate::{Error, Result, Settings, Store, T3Preferences, check};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 pub type ModelKey = (String, String);
 
@@ -30,6 +33,22 @@ pub struct ModelPreferences {
     /// Empty means the stops are worked out from the accounts that are signed in.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<Preset>,
+    /// What the automatic stops and the automatic fallback favor.
+    #[serde(skip_serializing_if = "crate::ladder::Strategy::is_default")]
+    pub strategy: crate::ladder::Strategy,
+    /// The stops in `presets` are kept but the automatic ones are used.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
+    /// The model follows each prompt.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
+    /// The models a saved Intelligence Index chart shows.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chart: Vec<String>,
+    /// The account to use in each pool of accounts. A pool without one here
+    /// takes whichever has the most usage left.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub accounts: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -120,11 +139,23 @@ impl Interface {
         )?;
         check(m.presets.len() <= MAX_PRESETS, "Too many model presets")?;
         check(
+            m.chart.len() <= 2000 && m.chart.iter().all(|id| (1..=128).contains(&id.len())),
+            "Invalid saved chart",
+        )?;
+        check(
             m.presets.iter().all(|p| {
                 valid_key(&(p.provider.clone(), p.model.clone()))
                     && p.effort.as_deref().is_none_or(valid_effort)
             }),
             "Invalid model preset",
+        )?;
+        check(
+            m.accounts.len() <= 64
+                && m.accounts
+                    .iter()
+                    .flat_map(|(pool, account)| [pool, account])
+                    .all(|name| crate::accounts::valid_name(name)),
+            "Invalid account choice in preferences",
         )
     }
 

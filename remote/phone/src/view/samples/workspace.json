@@ -1,0 +1,169 @@
+{
+ "control": true,
+ "file_uploads": true,
+ "project_drafts": true,
+ "draft_edits": 1,
+ "projects": [
+  {
+   "id": 1,
+   "name": "Notes"
+  },
+  {
+   "id": 2,
+   "name": "BooCode"
+  },
+  {
+   "id": 3,
+   "name": "Class Board"
+  },
+  {
+   "id": 4,
+   "name": "App Kit"
+  },
+  {
+   "id": 5,
+   "name": "Open Air"
+  },
+  {
+   "id": 6,
+   "name": "Metal X"
+  }
+ ],
+ "threads": [
+  {
+   "id": 11,
+   "project": 2,
+   "parent": null,
+   "provider": "Claude",
+   "title": "Rebuild the phone app",
+   "status": "idle"
+  },
+  {
+   "id": 12,
+   "project": 6,
+   "parent": null,
+   "provider": "Codex",
+   "title": "Recreate Rune in Metal",
+   "status": "idle"
+  },
+  {
+   "id": 13,
+   "project": 3,
+   "parent": null,
+   "provider": "OpenCode",
+   "title": "Spring class enrollment",
+   "status": "idle"
+  },
+  {
+   "id": 14,
+   "project": 4,
+   "parent": null,
+   "provider": "OpenCode",
+   "title": "App kit and image vault",
+   "status": "idle"
+  },
+  {
+   "id": 15,
+   "project": 5,
+   "parent": null,
+   "provider": "Claude",
+   "title": "Automations and routines",
+   "status": "running"
+  },
+  {
+   "id": 16,
+   "project": 6,
+   "parent": null,
+   "provider": "Claude",
+   "title": "Interface rewrite with Rune",
+   "status": "running"
+  },
+  {
+   "id": 17,
+   "project": 2,
+   "parent": null,
+   "provider": "Codex",
+   "title": "Vetro and scaling",
+   "status": "idle"
+  },
+  {
+   "id": 18,
+   "project": 1,
+   "parent": null,
+   "provider": "OpenCode",
+   "title": "Clean up unused items",
+   "status": "idle"
+  },
+  {
+   "id": 19,
+   "project": 4,
+   "parent": null,
+   "provider": "Codex",
+   "title": "Agents and a resource economy",
+   "status": "idle"
+  },
+  {
+   "id": 20,
+   "project": 1,
+   "parent": null,
+   "provider": "Codex",
+   "title": "Web view of the docs",
+   "status": "idle"
+  },
+  {
+   "id": 21,
+   "project": 5,
+   "parent": null,
+   "provider": "Codex",
+   "title": "Mail and browser tools",
+   "status": "idle"
+  },
+  {
+   "id": 22,
+   "project": 2,
+   "parent": null,
+   "provider": "Antigravity",
+   "title": "Bench the release build",
+   "status": "idle"
+  },
+  {
+   "id": 23,
+   "project": 3,
+   "parent": null,
+   "provider": "Claude",
+   "title": "Homework planner",
+   "status": "idle"
+  },
+  {
+   "id": 31,
+   "project": 2,
+   "parent": 11,
+   "provider": "Codex",
+   "title": "Check the build",
+   "status": "running"
+  },
+  {
+   "id": 32,
+   "project": 2,
+   "parent": 11,
+   "provider": "OpenCode",
+   "title": "Write the tests",
+   "status": "idle"
+  }
+ ],
+ "providers": [
+  {
+   "name": "Claude"
+  },
+  {
+   "name": "Codex"
+  },
+  {
+   "name": "OpenCode"
+  },
+  {
+   "name": "Antigravity"
+  }
+ ],
+ "prompts": []
+}

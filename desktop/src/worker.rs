@@ -18,11 +18,78 @@ pub struct Data {
     pub colors: theme::Colors,
     pub overview: Snapshot,
     pub profiles: Vec<omarchycode::Profile>,
+    /// The linked `ChatGPT` accounts.
     pub usage: Vec<omarchycode::UsageAccount>,
+    /// The accounts of the other providers that can hold several.
+    pub accounts: Vec<omarchycode::UsageAccount>,
     pub harness: BTreeMap<String, bool>,
+    /// How far agents may go without asking.
+    pub reach: omarchycode::Reach,
+    pub goals: BTreeMap<i64, omarchycode::goal::Goal>,
+    /// The task lists on screen, by thread.
+    pub tasks: BTreeMap<i64, Vec<omarchycode::tasks::Task>>,
+    pub task_rules: omarchycode::tasks::Rules,
+    pub lab: omarchycode::lab::Lab,
+    switches: BTreeMap<omarchycode::switches::Switch, i64>,
+    /// The agents' rooms, each with its newest message.
+    pub rooms: Vec<omarchycode::around::Said>,
+    /// Threads whose next prompt goes without history.
+    pub lab_alone: std::collections::BTreeSet<i64>,
+    /// What may stop the next goal.
+    pub goal_rules: omarchycode::goal::Rules,
+    /// The `sudo` password is saved.
+    pub password: bool,
+    /// Whether agents may see and change this app.
+    pub control: bool,
+    pub notices: Vec<omarchycode::notices::Notice>,
+    pub fallback: omarchycode::fallback::State,
     pub histories: BTreeMap<i64, History>,
     /// This workspace's identity, which thread links carry.
     pub workspace: Option<u128>,
+    /// What the sidebar tells about each thread.
+    pub sidebar: omarchycode::threads::Sidebar,
+    /// Threads on paired computers.
+    pub elsewhere: Vec<omarchycode_remote::Elsewhere>,
+}
+
+impl Default for Data {
+    /// What shows when the workspace cannot be read.
+    fn default() -> Self {
+        let settings = omarchycode::Settings::default();
+        Self {
+            groups: BTreeMap::new(),
+            interface: Err("Workspace unavailable".into()),
+            colors: crate::theme::Colors::current(&settings.theme),
+            settings,
+            profiles: vec![],
+            usage: Vec::new(),
+            accounts: Vec::new(),
+            harness: BTreeMap::new(),
+            reach: omarchycode::Reach::default(),
+            password: false,
+            goals: BTreeMap::new(),
+            goal_rules: omarchycode::goal::Rules::default(),
+            tasks: BTreeMap::new(),
+            task_rules: omarchycode::tasks::Rules::default(),
+            lab: omarchycode::lab::Lab::default(),
+            switches: BTreeMap::new(),
+            rooms: Vec::new(),
+            lab_alone: std::collections::BTreeSet::new(),
+            control: true,
+            notices: Vec::new(),
+            fallback: omarchycode::fallback::State::default(),
+            overview: Snapshot {
+                projects: Vec::new(),
+                threads: Vec::new(),
+                providers: Vec::new(),
+                prompts: Vec::new(),
+            },
+            histories: BTreeMap::new(),
+            workspace: None,
+            sidebar: omarchycode::threads::Sidebar::default(),
+            elsewhere: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -33,7 +100,15 @@ pub struct History {
     pub older: Option<i64>,
     pub messages: Vec<Message>,
     pub anchors: Vec<i64>,
+    /// How far this thread's agents go.
+    pub reach: omarchycode::Reach,
     pub firsts: BTreeMap<i64, omarchycode::FirstRequest>,
+    pub metrics: omarchycode::meter::Metrics,
+    pub story: Vec<omarchycode::story::Happened>,
+    pub edits: BTreeMap<String, omarchycode::Edits>,
+    pub times: BTreeMap<i64, i64>,
+    /// What the thread switched to when an account ran out.
+    pub switches: Vec<omarchycode::fallback::Note>,
 }
 
 impl History {
@@ -44,18 +119,29 @@ impl History {
             prompts: store.prompt_models(id, before)?,
             before,
             older,
+            reach: store.thread_reach(id)?,
             anchors: if before.is_some() || older.is_some() {
                 store.turn_anchors(id)?
             } else {
                 Vec::new()
             },
             firsts: store.first_requests(id)?,
+            metrics: store.thread_metrics(id)?,
+            story: store.story(id)?,
+            edits: store.turn_edits(id)?,
+            times: store.message_times(id)?,
+            switches: store.fallback_notes(id)?,
             messages,
         })
     }
 }
 
 impl Data {
+    pub fn switch(&self, switch: omarchycode::switches::Switch) -> i64 {
+        let set = self.switches.get(&switch);
+        set.copied().unwrap_or_else(|| switch.start())
+    }
+
     /// A new thread in the first project, where the window starts.
     pub fn blank_target(&self) -> Target {
         Target::blank(self.overview.projects.first().map_or(1, |p| p.id))
@@ -75,7 +161,10 @@ impl Data {
     pub fn read(store: &Store, windows: &[(i64, Option<i64>)]) -> omarchycode::Result<Self> {
         let mut histories = BTreeMap::new();
         for &(id, before) in windows.iter().take(crate::layout::SLOTS.len()) {
-            histories.insert(id, History::read(store, id, before)?);
+            // Another window may have deleted a thread this one still shows.
+            if store.thread_by_id(id).is_ok() {
+                histories.insert(id, History::read(store, id, before)?);
+            }
         }
         let settings = store.settings()?;
         let mut overview = store.snapshot()?;
@@ -90,13 +179,35 @@ impl Data {
             interface: store.interface().map_err(|e| e.to_string()),
             profiles: store.configured()?,
             usage: store.codex_usage().unwrap_or_default(),
+            accounts: store.other_usage().unwrap_or_default(),
             harness: store.harness_modes()?,
+            reach: store.reach()?,
+            password: omarchycode::access::password_saved(),
+            goals: store.goals()?.into_iter().map(|g| (g.thread, g)).collect(),
+            goal_rules: store.goal_rules()?,
+            tasks: store.task_lists()?,
+            task_rules: store.task_rules()?,
+            lab: store.lab()?,
+            switches: store.switches()?,
+            rooms: store.rooms()?,
+            lab_alone: store.lab_alone()?,
+            control: store.agent_control()?,
+            notices: store.notices()?,
+            fallback: store.fallback_state()?,
             colors: theme::Colors::current(&settings.theme),
             settings,
             histories,
             workspace: store.workspace_id().ok(),
+            sidebar: store.sidebar()?,
+            elsewhere: omarchycode_remote::elsewhere(store).unwrap_or_default(),
         })
     }
+}
+
+/// What the composer's menu read for the word at the caret.
+pub enum Found {
+    Files(String, Result<Vec<crate::suggest::Entry>, String>),
+    Pulls(i64, Result<Vec<omarchycode::github::forge::Item>, String>),
 }
 
 #[derive(Debug, Clone)]
@@ -145,10 +256,23 @@ pub enum Change {
     Project(String, Vec<String>),
     Repository(String, String, Option<String>),
     Profile(Box<crate::profiles::Update>),
+    /// Another sign-in for a provider's command, under a name.
     NewAccount(&'static str, String),
+    RemoveAccount(String),
     Test(omarchycode::Profile),
     Enable(String, bool),
     Harness(String, bool),
+    Reach(omarchycode::Reach),
+    /// One thread's access, or a blank pane's.
+    Level(Target, String, omarchycode::Reach),
+    Goal(crate::goals::Input),
+    Task(crate::tasks::Op),
+    Lab(crate::lab::Input),
+    /// A send on the model Auto chose for it.
+    Auto(Target, Box<omarchycode::interface::Preset>, Submission),
+    /// Allow a command, and every later one in its thread.
+    Trust(i64, String),
+    Control(bool),
     Decide(i64, String, bool),
     Welcome(omarchycode::Settings),
     Settings(omarchycode::Settings),
@@ -163,8 +287,9 @@ pub enum Change {
     Start(Target, String, Submission),
     Pick(Target, String, Option<String>, Option<String>),
     Speed(Target, String, bool),
-    Model(Target, String, Option<String>),
-    Link(Target, Box<omarchycode::ModelLink>, String),
+    /// A send that meets an account out of usage.
+    Fallback(Box<crate::fallback::Plan>),
+    FallbackOrder(omarchycode::fallback::Settings),
 }
 
 #[derive(Debug, Clone)]
@@ -176,7 +301,6 @@ pub enum Done {
     Branch(Box<omarchycode::Thread>, omarchycode::BranchStart),
     Tree(crate::branches::Tree),
     Saved,
-    Linked,
     Delegated(Box<omarchycode::Thread>),
     Collected(i64, Box<omarchycode::ChildReply>),
     Published(String),
@@ -185,6 +309,8 @@ pub enum Done {
     Account(omarchycode::Profile),
     Organizer(Box<omarchycode::Thread>),
     Start(i64, Submission),
+    /// A send that moved to another account first.
+    Switched(i64, String, Submission),
     Configured(i64),
     Picked(i64, String),
     Tested(omarchycode::Profile),
@@ -203,21 +329,6 @@ fn scope(
         store.thread_in_folder(target.project, provider, target.parent, folder)?
     };
     Ok(Done::Configured(thread))
-}
-
-fn set_model(
-    store: &Store,
-    target: Target,
-    provider: &str,
-    model: Option<&str>,
-) -> omarchycode::Result<Done> {
-    let id = if let Some(id) = target.thread {
-        store.set_model(id, model)?;
-        id
-    } else {
-        store.thread_with_model(target.project, provider, target.parent, model)?
-    };
-    Ok(Done::Configured(id))
 }
 
 impl Change {
@@ -241,7 +352,8 @@ impl Change {
             }
             Self::LinkPull(thread, repo, number) => {
                 store.link_alert(thread, &repo, &format!("pr:{number}"))?;
-                return Ok(Done::Linked);
+                let words = "Actions failures for this PR will go to this thread.";
+                return Ok(Done::Published(words.into()));
             }
             Self::Launch(app, project, root) => {
                 store.verify_directory(project, &root)?;
@@ -266,6 +378,10 @@ impl Change {
             Self::NewAccount(provider, name) => {
                 store.create_account(provider, &name).map(Done::Account)
             }
+            Self::RemoveAccount(name) => {
+                store.remove_account(&name)?;
+                Ok(Done::Preferences)
+            }
             Self::Scope(t, p, root) => scope(store, t, &p, root.as_deref()),
             Self::Profile(update) => {
                 store.save_profile(update.previous.as_ref(), update.next)?;
@@ -278,6 +394,21 @@ impl Change {
             _ => Err(omarchycode::Error::Invalid("Unknown profile change".into())),
         }
     }
+    /// A switch or a list in Settings, which stays open.
+    fn toggle(self, store: &Store) -> omarchycode::Result<Done> {
+        match self {
+            Self::Harness(command, lean) => store.set_harness_lean(&command, lean)?,
+            Self::Reach(reach) => store.set_reach(reach)?,
+            Self::Control(on) => store.set_agent_control(on)?,
+            Self::Goal(input) => input.apply(store)?,
+            Self::Task(op) => op.apply(store)?,
+            Self::Lab(input) => input.apply(store)?,
+            Self::Enable(name, enabled) => store.set_enabled(&name, enabled)?,
+            Self::FallbackOrder(s) => store.save_fallback(&s)?,
+            _ => return Err(omarchycode::Error::Invalid("Unknown setting".into())),
+        }
+        Ok(Done::Preferences)
+    }
     fn apply(self, store: &Store) -> omarchycode::Result<Done> {
         match self {
             Self::Files(task) => return task.apply(store).map(Done::Files),
@@ -286,8 +417,7 @@ impl Change {
             }
             Self::Welcome(settings) => store.save_settings(&settings)?,
             Self::Settings(settings) => {
-                store.save_settings(&settings)?;
-                return Ok(Done::Preferences);
+                return store.save_settings(&settings).map(|()| Done::Preferences);
             }
             action @ (Self::Checkout(..)
             | Self::LinkPull(..)
@@ -297,15 +427,23 @@ impl Change {
             | Self::Collect(..)) => return action.workspace(store),
             edit @ (Self::ImportCodex
             | Self::NewAccount(..)
+            | Self::RemoveAccount(_)
             | Self::Scope(..)
             | Self::Profile(..)
             | Self::Test(..)) => return edit.profile_edit(store),
             Self::Decide(id, ticket, allow) => store.decide(id, &ticket, allow)?,
-            Self::Harness(command, lean) => store.set_harness_lean(&command, lean)?,
-            Self::Enable(name, enabled) => {
-                store.set_enabled(&name, enabled)?;
-                return Ok(Done::Preferences);
+            Self::Trust(id, ticket) => {
+                store.set_thread_reach(id, Some(omarchycode::Reach::Sudo))?;
+                store.decide(id, &ticket, true)?;
             }
+            switch @ (Self::Harness(..)
+            | Self::Reach(_)
+            | Self::Control(_)
+            | Self::Goal(_)
+            | Self::Task(_)
+            | Self::Lab(_)
+            | Self::Enable(..)
+            | Self::FallbackOrder(_)) => return switch.toggle(store),
             Self::Repository(parent, name, remote) => {
                 return store
                     .new_repository(&parent, &name, remote.as_deref())
@@ -320,20 +458,16 @@ impl Change {
             task @ (Self::Organizer(..)
             | Self::ProjectEdit(..)
             | Self::Snapshot(..)
-            | Self::Branch(..)) => {
-                return task.organize(store);
-            }
+            | Self::Branch(..)) => return task.organize(store),
             Self::Revise(id, version, body) => {
                 store.revise_if_unchanged(id, version, body.as_deref())?;
             }
-            choice @ (Self::Handoff(..)
-            | Self::Link(..)
-            | Self::Pick(..)
-            | Self::Speed(..)
-            | Self::Model(..)) => {
+            choice @ (Self::Handoff(..) | Self::Pick(..) | Self::Speed(..) | Self::Level(..)) => {
                 return choice.choose(store);
             }
             Self::Start(t, p, prompt) => return start(store, t, &p, prompt),
+            Self::Fallback(plan) => return plan.apply(store),
+            Self::Auto(target, stop, prompt) => return send_on(store, target, &stop, prompt),
         }
         Ok(Done::Saved)
     }
@@ -343,14 +477,18 @@ impl Change {
             Self::Handoff(id, original, p, m, e) => store
                 .handoff(id, &original, &p, (m.as_deref(), e.as_deref()))
                 .map(|id| Done::Picked(id, p)),
-            Self::Link(target, link, model) => store
-                .choose_model(&link, target, &model)
-                .map(Done::Configured),
             Self::Pick(t, p, m, e) => store
                 .configure_model(t, &p, m.as_deref(), e.as_deref())
                 .map(|id| Done::Picked(id, p)),
             Self::Speed(t, p, fast) => store.set_speed(t, &p, fast).map(|id| Done::Picked(id, p)),
-            Self::Model(t, p, m) => set_model(store, t, &p, m.as_deref()),
+            Self::Level(t, p, reach) => {
+                let id = store.choose_reach(t, &p, reach)?;
+                Ok(if t.thread.is_some() {
+                    Done::Preferences
+                } else {
+                    Done::Configured(id)
+                })
+            }
             _ => Err(omarchycode::Error::Invalid("Unknown model choice".into())),
         }
     }
@@ -359,12 +497,22 @@ impl Change {
 pub enum Search {
     Threads,
     Prompts,
-    Models(Target, String, omarchycode::Ranking, u64),
 }
 
 pub enum Event {
     Usage,
+    Fallback(Box<crate::fallback::Reply>),
     Drafts(Result<crate::drafts::Reply, String>),
+    Suggest(Found),
+    Habits(Box<crate::habits::Counted>),
+    Keep(crate::keep::Reply),
+    Root(crate::access::Reply),
+    Sync(crate::sync::Reply),
+    Twofa(crate::twofa::Reply),
+    Abilities(
+        crate::abilities::Key,
+        Box<omarchycode::abilities::Abilities>,
+    ),
     Experiment(Box<crate::experiments::Reply>),
     Voices(Result<Vec<crate::speech::voice::Voice>, String>),
     /// A transcript for a pane, or why there is none.
@@ -376,7 +524,7 @@ pub enum Event {
     ),
     ThreadMatches(Option<crate::find::Matches>),
     Preview(i64, i64, Option<omarchycode::TurnPreview>),
-    Update(crate::update::State),
+    Update(crate::update::Reply),
     Library(Result<crate::library::Reply, String>),
     Files(Box<crate::recovery::Reply>),
     Devices(Box<crate::devices::Response>),
@@ -386,6 +534,8 @@ pub enum Event {
     ),
     Challenge(Arc<AtomicBool>, omarchycode::Challenge),
     Account(Arc<AtomicBool>, Box<crate::accounts::Response>),
+    /// Whether someone is signed in to an account that was checked quietly.
+    Access(String, Option<omarchycode::AccountStatus>),
     Catalog(
         Vec<omarchycode::Profile>,
         crate::picker::Catalog,
@@ -397,16 +547,20 @@ pub enum Event {
     Loaded(Result<Box<Data>, String>),
     Github(Box<crate::github::Response>),
     GithubViews(Box<crate::github::ViewReply>),
+    Forge(Box<crate::forge::Reply>),
     Inbox(Box<Result<crate::inbox::Response, String>>),
     Review(i64, Option<String>, String),
     Stream(i64, crate::work::Update),
     Tools(i64, crate::work::Details),
+    Outside(i64, crate::work::Running),
+    Thread(crate::threads::Reply),
     QuoteLocation(u64, Result<Option<i64>, String>),
     Report(i64, String),
     Permission(i64, Option<omarchycode::Permission>),
     Finished(i64, Option<String>),
     Scores(crate::models::scores::Update),
-    Results(Target, String, u64, Result<omarchycode::Comparison, String>),
+    Lab(i64, omarchycode::lab::Preview),
+    Tasks(i64, Box<omarchycode::tasks::Overview>),
     Found(Result<Vec<i64>, String>),
     Matches(Result<Vec<String>, String>),
     History(i64, i64, Result<omarchycode::Revision, String>),
@@ -414,7 +568,11 @@ pub enum Event {
     Sources,
     Persisted(Option<String>),
     Failed(String),
+    /// What a task leaves for the window to do, and whether it glides.
+    Then(bool, Then),
 }
+
+pub type Then = Box<dyn FnOnce(&mut crate::Studio, &mut rune::Tx) + Send>;
 
 #[derive(Clone)]
 struct Inbox {
@@ -460,6 +618,21 @@ pub struct Submission {
 }
 
 impl Submission {
+    /// Words the app sends by itself.
+    pub fn plain(prompt: String, target: omarchycode::DeliveryTarget) -> Self {
+        Self {
+            awaiting: None,
+            delivery: None,
+            first_target: Some(Box::new(target)),
+            reviewed: None,
+            empty_draft: None,
+            prompt,
+            files: Vec::new(),
+            quotes: Vec::new(),
+            organizer: false,
+        }
+    }
+
     pub fn new(pane: &crate::Pane, prompt: String) -> Self {
         Self {
             awaiting: None,
@@ -606,6 +779,19 @@ impl Worker {
         Ok(())
     }
 
+    /// A task that can also report before it ends.
+    pub fn talk(
+        &self,
+        work: impl FnOnce(&dyn Fn(Event)) -> Event + Send + 'static,
+    ) -> std::io::Result<()> {
+        let inbox = self.inbox.clone();
+        self.task(move |_| {
+            work(&|event| {
+                inbox.send(event);
+            })
+        })
+    }
+
     pub fn refresh(&self, windows: Vec<(i64, Option<i64>)>) -> std::io::Result<()> {
         self.task(move |store| {
             Event::Loaded(
@@ -616,10 +802,15 @@ impl Worker {
         })
     }
 
-    pub fn review(&self, project: i64, folder: Option<String>) -> std::io::Result<()> {
+    pub fn review(
+        &self,
+        project: i64,
+        folder: Option<String>,
+        spaces: bool,
+    ) -> std::io::Result<()> {
         self.task(move |store| {
             let diff = store
-                .review_folder(project, folder.as_deref())
+                .review_changes(project, folder.as_deref(), spaces)
                 .unwrap_or_else(|e| e.to_string());
             Event::Review(project, folder, diff)
         })
@@ -649,12 +840,6 @@ impl Worker {
 
     pub fn search(&self, query: String, mode: Search) -> std::io::Result<()> {
         self.task(move |store| match mode {
-            Search::Models(target, provider, ranking, request) => {
-                let result = store
-                    .rank_models(&query, ranking)
-                    .and_then(|list| store.model_choices(&provider, list));
-                Event::Results(target, provider, request, result.map_err(|e| e.to_string()))
-            }
             Search::Threads => Event::Found(store.find_threads(&query).map_err(|e| e.to_string())),
             Search::Prompts => Event::Matches(store.prompts(&query).map_err(|e| e.to_string())),
         })
@@ -719,7 +904,13 @@ fn subscribe(store: &Store, inbox: Inbox) -> notify::Result<notify::RecommendedW
                 if event.paths.iter().take(32).any(|path| {
                     matches!(
                         path.file_name().and_then(|s| s.to_str()),
-                        Some("colors.toml" | "state.db")
+                        Some(
+                            "colors.toml"
+                                | "state.db"
+                                | "changed"
+                                | "show.json"
+                                | "preferences.json"
+                        )
                     ) || files.contains(path)
                 }) =>
             {
@@ -752,7 +943,30 @@ fn is_source(path: &Path) -> bool {
     )
 }
 
-fn start(
+/// Sets the thread's model and starts its turn there.
+fn send_on(
+    store: &Store,
+    target: Target,
+    stop: &omarchycode::interface::Preset,
+    prompt: Submission,
+) -> omarchycode::Result<Done> {
+    let id = store.configure_model(
+        target,
+        &stop.provider,
+        Some(&stop.model),
+        stop.effort.as_deref(),
+    )?;
+    let target = Target {
+        thread: Some(id),
+        ..target
+    };
+    match start(store, target, &stop.provider, prompt)? {
+        Done::Start(id, prompt) => Ok(Done::Switched(id, stop.provider.clone(), prompt)),
+        other => Ok(other),
+    }
+}
+
+pub(crate) fn start(
     store: &Store,
     target: Target,
     provider: &str,

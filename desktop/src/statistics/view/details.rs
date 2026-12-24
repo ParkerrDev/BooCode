@@ -109,7 +109,7 @@ impl Studio {
             .padding(if narrow { 12. } else { 16. })
             .mx(8.)
             .mb(10.)
-            .radius(10.)
+            .radius(c.soft(10.))
             .fill(c.text.alpha(0.04))
             .child(text(line.join(" · ")).font(SMALL).color(c.muted))
             .child(stats)

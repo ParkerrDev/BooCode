@@ -12,12 +12,13 @@ def check(app, path):
     stub = path/'grok'
     shutil.copyfile(Path(__file__).with_name('provider-fixture.py'), stub)
     stub.chmod(0o700)
-    env = dict(HOME=str(path/'data'), PATH=str(path)+os.pathsep+os.environ['PATH'],
+    env = dict(OMARCHYCODE_KEEP='off', HOME=str(path/'data'), PATH=str(path)+os.pathsep+os.environ['PATH'],
                OMARCHYCODE_HOME=str(path/'data'))
 
     def cli(*args):
         return subprocess.check_output([app, *args], env=env, cwd=path, text=True, timeout=10).strip()
 
+    cli('harness', 'access', 'project')
     cli('provider', 'TestGrok', 'grok', '--prompt-file', '/dev/stdin')
     thread = cli('new', '1', 'TestGrok')
     cli('model', thread, 'test-id', 'low')

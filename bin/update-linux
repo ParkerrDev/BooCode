@@ -45,9 +45,10 @@ if owned_dir "$root/share/omarchycode" && owned_dir "$crash" && owned_file "$not
   esac
 fi
 stage_tool() {
-  local item=$1 mode=$2 source=$3
-  ln "$bundle/$item" "$bundle_stage/old/${item##*/}"
-  install -m"$mode" "$source" "$bundle_stage/new/${item##*/}"
+  local item=$1 mode=$2 source=$3 name=${1//\//_}
+  # A file this version adds has no old copy, and goes again on a failure.
+  if [[ -e "$bundle/$item" ]]; then ln "$bundle/$item" "$bundle_stage/old/$name"; fi
+  install -m"$mode" "$source" "$bundle_stage/new/$name"
   updates+=("$item")
 }
 extension=(confirm.html confirm.js icon.png page.mjs worker.js manifest.json)
@@ -59,6 +60,12 @@ managed_browser() {
     owned_file "$bundle/browser/extension/$file" || return 1
   done
 }
+# keep, agent-browser and what goes with them, where bin/install put them.
+managed_tools() {
+  owned_file "$bundle/bin/keep" && owned_file "$bundle/bin/agent-browser" &&
+    owned_file "$bundle/enable" && owned_dir "$bundle/keep" && owned_dir "$bundle/agent-browser"
+}
+tools=
 if owned_dir "$root/share/omarchycode" && owned_dir "$bundle" &&
     owned_dir "$bundle/bin" && owned_file "$marker"; then
   bundle_stage=$(mktemp -d "$bundle/.p3code.XXXXXXXX")
@@ -74,6 +81,14 @@ if owned_dir "$root/share/omarchycode" && owned_dir "$bundle" &&
       stage_tool "browser/extension/$file" 644 "extension/$file"
     done
   fi
+  if managed_tools; then
+    tools=1
+    while IFS= read -r -d '' file; do
+      mode=644
+      if [[ -x "tools/$file" ]]; then mode=755; fi
+      stage_tool "$file" "$mode" "tools/$file"
+    done < <(cd tools && find . -type f -printf '%P\0')
+  fi
 fi
 mkdir -m700 "$scratch/state"
 export TASTO_HOME="$scratch/state"
@@ -86,8 +101,10 @@ done
 rollback() {
   local item old
   for item in "${updates[@]}"; do
-    old="$bundle_stage/old/${item##*/}"
-    if [[ ! "$old" -ef "$bundle/$item" ]]; then
+    old="$bundle_stage/old/${item//\//_}"
+    if [[ ! -e "$old" ]]; then
+      rm -f "$bundle/$item"
+    elif [[ ! "$old" -ef "$bundle/$item" ]]; then
       mv -fT "$old" "$bundle/$item"
     fi
   done
@@ -104,6 +121,7 @@ done
 "$bin/omarchycode" --version
 install -Dm644 SKILL.md "$root/share/omarchycode/skills/artificial-analysis/SKILL.md"
 install -Dm644 organize-threads.md "$root/share/omarchycode/skills/organize-threads/SKILL.md"
+[[ ! -f task-list.md ]] || install -Dm644 task-list.md "$root/share/omarchycode/skills/task-list/SKILL.md"
 install -Dm644 omarchycode.desktop "$root/share/applications/omarchycode.desktop"
 install -Dm644 icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg"
 install -Dm755 refresh-watchers "$root/share/omarchycode/refresh-watchers"
@@ -114,7 +132,8 @@ for name in "${names[@]}"; do
   done
 done
 for item in "${updates[@]}"; do
-  mv -fT "$bundle_stage/new/${item##*/}" "$bundle/$item"
+  mkdir -p "$(dirname "$bundle/$item")"
+  mv -fT "$bundle_stage/new/${item//\//_}" "$bundle/$item"
 done
 if [[ -n "$notification_stage" && ! -L "$notification" &&
       "$(sha256sum < "$notification")" == "$previous" ]]; then
@@ -122,4 +141,5 @@ if [[ -n "$notification_stage" && ! -L "$notification" &&
   notification_stage=
 fi
 trap - ERR
+if [[ -n "$tools" ]]; then "$bundle/enable"; fi
 "$root/share/omarchycode/refresh-watchers"

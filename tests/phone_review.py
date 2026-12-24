@@ -91,7 +91,7 @@ def exercise(app, path, count):
     stub = path/'bs'
     stub.write_text(f'#!{sys.executable}\n'+Path(__file__).with_name('structured.py').read_text())
     stub.chmod(0o700)
-    env = dict(HOME=str(path/"data"), PATH=str(path)+os.pathsep+os.environ['PATH'],
+    env = dict(OMARCHYCODE_KEEP='off', HOME=str(path/"data"), PATH=str(path)+os.pathsep+os.environ['PATH'],
                OMARCHYCODE_HOME=str(path/'data'))
 
     def cli(*args):

@@ -277,7 +277,9 @@ impl Store {
         {
             self.stop_learning(thread)?;
         }
-        self.brain_in(&scope, action)
+        let data = self.brain_in(&scope, action)?;
+        self.tell_brain(thread, action, &data, &commands::report(action, &data));
+        Ok(data)
     }
 
     fn brain_in(&self, scope: &Scope, action: &Brain) -> Result<Value> {

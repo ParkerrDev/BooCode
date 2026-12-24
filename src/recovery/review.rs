@@ -133,7 +133,7 @@ impl Record {
         crate::folder::verify_root(db, self.project, path)?;
         let root = disk::root(path)?;
         check(
-            disk::identity(&root)? == self.identity,
+            crate::folder::mark::same(&disk::identity(&root)?, &self.identity),
             "Original project folder was replaced",
         )?;
         let (folder, name) = disk::parent(&root, &self.entry.path)?;

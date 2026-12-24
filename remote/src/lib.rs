@@ -2,20 +2,29 @@ mod access;
 mod activity;
 mod api;
 mod cli;
-mod direct;
-pub use direct::{Direct, direct_phone};
+mod clients;
+mod desk;
+mod phone;
+pub use phone::{Door, Phones, door, invite_phone, open_wall, set_door};
 mod grants;
+#[path = "../home.rs"]
+mod home;
 mod jobs;
 #[path = "../link.rs"]
 mod link;
 #[path = "../live.rs"]
 mod live;
 mod pairing;
+#[path = "../pocket.rs"]
+mod pocket;
 mod qr;
 mod receive;
 #[path = "../upload.rs"]
 mod upload;
-pub use qr::{Code, invitation};
+#[cfg(test)]
+#[path = "../visit.rs"]
+mod visit;
+pub use qr::{Code, check_addresses, invitation, invitation_from, local_name};
 mod sync;
 
 use std::sync::Arc;
@@ -31,10 +40,12 @@ use omarchycode::Store;
 
 pub use access::Access;
 pub use cli::{Command, USAGE};
+pub use clients::{Client, clients, rename, set_scope};
 pub use grants::{devices, offer_links, revoke};
 pub use jobs::Jobs;
-pub use pairing::{SyncProfile, command, sync as sync_file};
+pub use pairing::{SyncProfile, command, join, sync as sync_file};
 pub use sync::links::Channel;
+pub use sync::threads::{Away, Elsewhere, elsewhere, forget_elsewhere};
 pub use sync::{Conflict, Report, Resolve};
 
 struct Gateway {
@@ -68,6 +79,11 @@ fn controls() -> Router<Shared> {
             post(api::decision).layer(DefaultBodyLimit::max(1024)),
         )
         .route("/v1/rewind", post(api::rewind))
+        .route("/v1/organize", post(desk::organize))
+        .route("/v1/tasks", post(desk::change_tasks))
+        .route("/v1/models", get(desk::models))
+        .route("/v1/model", post(desk::choose))
+        .route("/v1/pulls", get(desk::pulls))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .route(upload::PATH, post(receive::run))
         .route(
@@ -113,6 +129,8 @@ pub fn router(store: Store, access: Access, jobs: Arc<Jobs>) -> Router {
         .route(sync::PULL, get(sync::export))
         .route("/v1/messages/{id}", get(api::messages))
         .route("/v1/history/{id}/{before}", get(api::history))
+        .route("/v1/usage/{range}", get(desk::usage))
+        .route("/v1/tasks/{id}", get(desk::tasks))
         .merge(permitted(controls(), shared.access.control))
         .merge(permitted(sync::routes(), shared.access.sync))
         .layer(middleware::from_fn_with_state(

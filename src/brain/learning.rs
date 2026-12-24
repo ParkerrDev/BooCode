@@ -308,7 +308,7 @@ impl Store {
                 .map(|r| r.action.clone()),
             remaining,
             stopped: record.as_ref().is_some_and(|r| r.notice == PAUSED),
-            notice: record.map(|r| r.notice).unwrap_or_default(),
+            notice: record.map_or_default(|r| r.notice),
         })
     }
 
@@ -407,7 +407,9 @@ impl Store {
             string(&reply, "action")? == example.action,
             "Unexpected Action returned",
         )?;
-        self.write(|db| Self::save_lesson(db, &scope, &reply, remaining))
+        self.write(|db| Self::save_lesson(db, &scope, &reply, remaining))?;
+        self.tell_lesson(thread, (&example.action, &reply), approval.is_none());
+        Ok(())
     }
 
     fn save_lesson(

@@ -1,12 +1,9 @@
 use super::{arg, send, tail};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use omarchycode::{Delegation, Store};
 use std::{
     env,
     io::{self, Write},
-    os::unix::process::CommandExt,
-    process::{Command, Stdio},
-    time::Duration,
 };
 
 fn parent(raw: &str) -> Result<i64> {
@@ -80,34 +77,9 @@ fn launch(store: &Store, parent: i64, provider: &str, mut args: &[String]) -> Re
 }
 
 fn background(store: &Store, child: i64, prompt: &str) -> Result<()> {
-    let mut runner = Command::new(env::current_exe()?)
-        .arg("send")
-        .arg(child.to_string())
-        .arg("-")
-        .env("TASTO_HOME", store.directory())
-        .env("PBRAINCODE_HOME", store.directory())
-        .process_group(0)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    runner
-        .stdin
-        .take()
-        .context("Missing task input")?
-        .write_all(prompt.as_bytes())?;
-    for _ in 0..250 {
-        let exited = runner.try_wait()?.is_some();
-        let turn = store.inspect(child)?;
-        if turn.turn.is_some() || exited {
-            ensure!(
-                !exited || !store.messages(child)?.is_empty(),
-                "Child {child} exited before saving the prompt"
-            );
-            writeln!(io::stdout(), "{}", serde_json::to_string(&turn)?)?;
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    anyhow::bail!("Child {child} has not confirmed startup yet. Inspect it before retrying.")
+    let turn = store
+        .send_apart(child, prompt)
+        .with_context(|| format!("Child {child}"))?;
+    writeln!(io::stdout(), "{}", serde_json::to_string(&turn)?)?;
+    Ok(())
 }

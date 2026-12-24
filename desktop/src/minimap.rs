@@ -127,7 +127,7 @@ impl Studio {
         })
     }
 
-    pub fn with_minimap(&self, id: i64, batch: &History, stream: El) -> El {
+    pub fn with_minimap(&self, pane_number: u8, id: i64, batch: &History, stream: El) -> El {
         let turns = anchors(batch);
         let mut pane = col()
             .key(format!("timeline-{id}"))
@@ -144,17 +144,28 @@ impl Studio {
                     map.size = [w, h];
                 }
             })
-            .child(stream);
+            .child(self.fade_foot(id, stream));
         if let Some(read) = self.reading.get(&id) {
             let [w, h] = read.map.size;
             if (read.map.away || batch.before.is_some()) && w > 192. && h > 90. {
-                pane = pane.child(self.scroll_end(id, w, h));
+                pane = pane.child(self.scroll_end(id, w, h - self.dock_height(pane_number)));
             }
             if let Some(strip) = Strip::new(turns.len(), read.map.size, self.column_width()) {
                 pane = pane.child(self.minimap(id, batch, &turns, strip));
             }
         }
         pane
+    }
+
+    /// A glass window has no canvas color to fade into, so its messages fade
+    /// themselves over the strip below the composer.
+    fn fade_foot(&self, id: i64, stream: El) -> El {
+        let height = self.reading.get(&id).map_or(0., |r| r.map.size[1]);
+        if self.data.colors.window == crate::theme::Window::Glass && height > 90. {
+            stream.mask_fade_y(0., 26. / height)
+        } else {
+            stream
+        }
     }
 
     fn select_turn(&mut self, id: i64, target: i64, tx: &mut Tx) {

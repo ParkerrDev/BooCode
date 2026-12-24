@@ -3,7 +3,10 @@ use anyhow::{Context, Result};
 use rune::{Env, Runtime};
 
 fn tap(rt: &mut Runtime<State>, key: &str) -> Result<()> {
-    rt.frame(0.0);
+    // The message field takes a moment to fit its text.
+    for _ in 0..3 {
+        rt.frame(0.4);
+    }
     let (x, y) = rt.find(key).with_context(|| format!("Missing {key}"))?;
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -34,7 +37,8 @@ fn a_draft_survives_navigation_until_explicitly_discarded() -> Result<()> {
     tap(&mut rt, "thread-4")?;
     assert_eq!(rt.state.draft.text, "Check the build");
     tap(&mut rt, "back")?;
-    tap(&mut rt, "back")?;
+    tap(&mut rt, "tab-settings")?;
+    tap(&mut rt, "leave")?;
     assert!(rt.state.page == Page::Disconnect);
     tap(&mut rt, "disconnect")?;
     assert!(rt.state.draft.text.is_empty() && rt.state.saved.is_empty());
@@ -487,7 +491,8 @@ fn navigating_between_threads_pauses_and_separates_their_queues() -> Result<()> 
     tap(&mut rt, "thread-4")?;
     assert!(!rt.state.queue().context("restored")?.running);
     tap(&mut rt, "back")?;
-    tap(&mut rt, "back")?;
+    tap(&mut rt, "tab-settings")?;
+    tap(&mut rt, "leave")?;
     assert!(rt.state.page == Page::Disconnect);
     tap(&mut rt, "disconnect")?;
     assert!(rt.state.queues.is_empty());
@@ -1019,4 +1024,5 @@ fn leaving_an_edit_requires_confirmation_when_the_archive_is_unreadable() -> Res
 }
 
 mod agents;
+mod paired;
 mod send_recovery;

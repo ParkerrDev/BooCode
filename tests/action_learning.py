@@ -16,7 +16,7 @@ class Project:
         self.root = root = Path(folder).resolve()
         self.project = root / 'project'
         self.project.mkdir()
-        self.env = dict(HOME=str(root), OMARCHYCODE_HOME=str(root/'state'),
+        self.env = dict(OMARCHYCODE_KEEP='off', HOME=str(root), OMARCHYCODE_HOME=str(root/'state'),
                         PBRAIN_HOME=str(root/'knowledge'), XDG_DATA_HOME=str(root/'data'),
                         PATH=str(root))
         if engine:

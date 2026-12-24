@@ -154,7 +154,7 @@ impl Studio {
             .center_y()
             .h(32.)
             .pl(10.)
-            .radius(9.)
+            .radius(c.soft(9.))
             .fill(c.text.alpha(0.05))
             .min_w(0.)
             .max_w(310.)

@@ -117,14 +117,20 @@ fn record(dest: &Path) -> Result<()> {
             .transpose()?;
         let req = Request {
             files: None,
+            patience: None,
             delegated: false,
             link_pulls: false,
+            session: crate::run::Session::Resume,
+            control: None,
             lean: false,
+            reach: crate::harness::Reach::Project,
+            command: None,
             profile,
             roots: vec![cwd.display().to_string()],
             text,
             thread: 1,
             watch,
+            gate: crate::keep::Gate::default(),
         };
         let mut trace = fs::File::create_new(dest.join(format!("{command}-{case}.out")))?;
         run(&req, &mut trace, case == "cancel")?;

@@ -208,7 +208,7 @@ P3_VERIFY_GUARDED=1 bin/guard kern/sync/check --systemd
 [The integration test](service_test.py) runs the native `exchange` on
 synthetic stores under transient user services. It reads the restart
 rules from [alerts](../../omarchy/pbraincode-alerts.service) and
-[upstream](../../omarchy/pbraincode-upstream.service). A newer format,
+[upstream](../../omarchy/maintenance/pbraincode-upstream.service). A newer format,
 a renamed column or a changed type in the workspace or private pin must
 each yield zero restarts, one diagnostic and an unchanged fixture.
 The control omits the status exception and must hit a two-start limit.

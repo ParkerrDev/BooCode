@@ -1,7 +1,12 @@
 //! Grok's stdio agent can ask about individual tool calls during a turn.
 mod reply;
 use super::{missing, structured::permission};
-use crate::{Output, Result, Tool, ToolState, check, rpc::invalid, run::Request};
+use crate::{
+    Output, Result, Tool, ToolState, check,
+    rpc::invalid,
+    run::Request,
+    work::{answered, asked},
+};
 use reply::Reply;
 use serde_json::{Value, json};
 use tokio::{
@@ -113,7 +118,9 @@ impl Client {
                 let label = field(update, "/title").unwrap_or("Grok tool");
                 let id = field(update, "/toolCallId")?;
                 self.answer.tool(id, state, emit)?;
-                let tool = Tool::new(label, state).identify(id);
+                let input = update.get("rawInput").map_or_default(asked);
+                let output = update.get("content").map_or_default(answered);
+                let tool = Tool::new(label, state).carry(&input, &output).identify(id);
                 emit(Output::Tool(&tool));
             }
             _ => (),
@@ -205,7 +212,9 @@ pub(super) async fn communicate(
         response.get("protocolVersion").and_then(Value::as_u64) == Some(1),
         "Incompatible Grok agent protocol",
     )?;
-    let start = json!({"cwd":req.roots.first().ok_or_else(missing)?,"mcpServers":[]});
+    let servers = req.control.as_ref().map(crate::mcp::Attachment::protocol);
+    let servers = servers.unwrap_or_else(|| json!([]));
+    let start = json!({"cwd":req.roots.first().ok_or_else(missing)?,"mcpServers":servers});
     let session = client
         .call(req, (2, "session/new"), start, &mut emit)
         .await?;

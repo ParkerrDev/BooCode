@@ -23,7 +23,6 @@ impl Studio {
                     Panel::Edit(..)
                         | Panel::Queued(_)
                         | Panel::Inbox
-                        | Panel::Upstream
                         | Panel::AddProfile
                         | Panel::Project
                         | Panel::Manage
@@ -40,8 +39,8 @@ impl Studio {
         if self.form_open() || panel == Panel::Delegate && self.active.target.thread.is_none() {
             return;
         }
-        // A slider needs two stops. With fewer, the full list is the useful view.
-        let panel = if panel == Panel::Presets && self.presets().len() < 2 {
+        // Only a workspace with no account to suggest from goes to the full list.
+        let panel = if panel == Panel::Presets && self.presets().is_empty() {
             Panel::Picker
         } else {
             panel
@@ -56,45 +55,32 @@ impl Studio {
             self.profile_form.from_settings = self.panel == Some(Panel::Settings);
             self.editing.clear();
         }
+        if self.panel == Some(Panel::Refine) && panel != Panel::Refine {
+            self.leave_refine();
+        }
+        self.close_menus();
         self.accounts.reset();
         self.task_only = false;
         self.source = crate::projects::Source::Local;
         self.remote_url.clear();
         self.field.clear();
         self.name.clear();
-        self.variant = None;
-        self.pending.benchmark = None;
-        self.models = None;
-        if panel == Panel::Models {
-            self.clear_variant();
-        }
-        self.matches = None;
-        self.found = None;
+        self.reset_search();
         self.history = None;
         self.library_ui.page_mode = false;
         self.experiments.open = false;
         self.panel = Some(panel);
         self.prepare_panel(panel, tx);
         if panel == Panel::Models {
+            self.selector.plans.hide();
             self.selector.sources.reset();
-            match self.selector.sources.current {
-                omarchycode::ModelSource::Analysis => {
-                    if self.worker.is_some() && self.library_ui.interactive {
-                        self.submit();
-                    }
-                }
-                other => self.load_source(other, false),
-            }
+            self.selector.index.close();
+            self.load_shown(tx);
         }
     }
     /// Settings reads what its open page shows, as choosing the page would.
     fn prepare_settings(&mut self) {
-        match self.section {
-            crate::settings::Page::Voice => self.discover_voices(),
-            crate::settings::Page::Devices => self.read_devices(),
-            crate::settings::Page::Usage => self.read_statistics(),
-            _ => (),
-        }
+        self.read_page_data();
         if self.selector.available.is_empty() {
             self.read_catalog();
         }
@@ -103,20 +89,30 @@ impl Studio {
     }
 
     fn prepare_panel(&mut self, panel: Panel, tx: &mut Tx) {
-        if panel == Panel::Catalog {
+        if matches!(panel, Panel::Catalog | Panel::Stash) {
             self.draft_input(crate::drafts::Input::Load(0), tx);
+            self.read_habits();
         }
         if panel == Panel::Import {
             self.discover_imports();
         }
+        if panel == Panel::Project {
+            self.prepare_project();
+        }
         if panel == Panel::Picker {
             self.open_picker(tx);
+        }
+        if panel == Panel::Fallback {
+            self.load_scores();
         }
         if panel == Panel::Presets {
             self.open_presets();
         }
         self.devices.confirm = None;
         self.devices.code = None;
+        if panel == Panel::Help {
+            self.open_palette(tx);
+        }
         if panel == Panel::Settings {
             self.prepare_settings();
         }
@@ -124,15 +120,35 @@ impl Studio {
             self.settings_filter.clear();
             self.section = crate::settings::Page::Providers;
         }
+        self.read_panel(panel);
+        let id = match panel {
+            Panel::Picker => "picker-filter",
+            Panel::Help => "palette-filter",
+            Panel::Presets => "preset-track",
+            Panel::Edit(..) | Panel::Queued(_) => "edit",
+            Panel::AddProfile => "name",
+            Panel::Project => self.project_focus(),
+            Panel::Tasks => "tasks-find",
+            Panel::Talk => "talk-field",
+            Panel::Market => "market-find",
+            Panel::Typed => "typed-find",
+            Panel::Refine => "refined",
+            _ => "field",
+        };
+        tx.focus(id, false);
+    }
+
+    /// Starts what a panel reads from outside when it opens.
+    fn read_panel(&mut self, panel: Panel) {
         if panel == Panel::Tree {
             self.tree = crate::branches::Tree::default();
             self.load_tree(0);
         }
-        if panel == Panel::Upstream {
-            self.load_reviews(None);
-        }
         if panel == Panel::Actions {
             self.load_actions();
+        }
+        if panel == Panel::Skills {
+            self.load_skills();
         }
         if panel == Panel::Inbox {
             self.open_inbox();
@@ -140,32 +156,43 @@ impl Studio {
         if panel == Panel::Github {
             self.open_github();
         }
+        if panel == Panel::Pulls {
+            self.open_forge(omarchycode::github::forge::Kind::Pull);
+        }
+        if panel == Panel::Issues {
+            self.open_forge(omarchycode::github::forge::Kind::Issue);
+        }
+        match panel {
+            Panel::Storage => self.open_storage(),
+            Panel::Talk => self.open_talk(),
+            Panel::Market => self.open_market(),
+            Panel::Typed => self.open_typed(),
+            _ => (),
+        }
         if panel == Panel::Changes {
             self.review = None;
             self.inspect();
         }
-        let id = match panel {
-            Panel::Picker => "picker-filter",
-            Panel::Presets => "preset-track",
-            Panel::Edit(..) | Panel::Queued(_) => "edit",
-            Panel::AddProfile | Panel::Project => "name",
-            _ => "field",
-        };
-        tx.focus(id, false);
     }
 
     pub fn dismiss(&mut self, tx: &mut Tx) {
+        if self.close_menus() {
+            return;
+        }
         if matches!(self.panel, Some(Panel::Queued(_))) {
             self.editing.clear();
         }
-        if self.panel == Some(Panel::Catalog) && self.editing_draft() {
+        if matches!(self.panel, Some(Panel::Catalog | Panel::Stash)) && self.editing_draft() {
             return self.cancel_draft_edit(tx);
         }
-        if self.back_out_of_presets(tx) {
+        if self.back_out_of_presets(tx) || self.back_out_of_forge() || self.back_out_of_market() {
             return;
         }
-        if self.panel == Some(Panel::Actions) && self.library.skills.is_some() {
-            self.load_actions();
+        if self.panel == Some(Panel::Refine) {
+            self.leave_refine();
+        }
+        if self.panel == Some(Panel::Skills) {
+            self.leave_skills(tx);
             return;
         }
         if self.panel == Some(Panel::Actions) && self.experiments.open {
@@ -176,7 +203,6 @@ impl Studio {
         if self.panel == Some(Panel::Recovery) {
             return self.back_files(tx);
         }
-        self.pending.benchmark = None;
         self.devices.code = None;
         self.accounts.reset();
         if self.github_composing() {
@@ -195,7 +221,10 @@ impl Studio {
         {
             self.note = Some(format!("Could not save setup. {error}"));
         }
-        self.panel = if matches!(self.panel, Some(Panel::Quit | Panel::Discard)) {
+        self.panel = if matches!(
+            self.panel,
+            Some(Panel::Quit | Panel::Discard | Panel::Update)
+        ) {
             self.prior.take()
         } else if self.panel == Some(Panel::AddProfile) && self.profile_form.from_settings {
             Some(Panel::Settings)
@@ -236,19 +265,18 @@ impl Studio {
                 value,
                 self.folder().map(str::to_owned),
             )),
-            Some(Panel::Project) => self.submit_project(value),
+            Some(Panel::Project) => self.submit_project(&value),
             Some(Panel::Folder) => self.write(Change::Folder(self.active.target.project, value)),
             Some(Panel::Edit(id, version)) => {
                 self.write(Change::Revise(id, version, Some(self.editing.text.clone())));
             }
             Some(Panel::AddProfile) => self.save_profile(),
-            Some(panel @ (Panel::Catalog | Panel::Models | Panel::Find))
-                if !self.pending.search && self.pending.benchmark.is_none() =>
-            {
-                self.search_for(panel, value);
-            }
             Some(_) => (),
-            None => self.send(),
+            None => {
+                if !self.send_to_action() {
+                    self.send();
+                }
+            }
         }
     }
 
@@ -287,62 +315,85 @@ impl Studio {
         } else if self.jobs.len() >= 16 {
             self.note = Some("Stop a running agent before starting another.".into());
         } else {
-            self.write(Change::Start(
-                self.active.target,
-                self.active.provider.clone(),
-                input,
-            ));
+            self.write(self.send_change(input));
         }
     }
 
     pub fn panel_view(&self, panel: Panel, width: f32, frame: crate::frame::Frame) -> El {
-        let c = self.data.colors;
         let (title, content) = match panel {
             Panel::Import => ("Import history", self.imports()),
-            Panel::Manage => ("Edit project", self.manage_project()),
+            Panel::Manage => ("Change folder", self.manage_project()),
             Panel::Organize => ("Organize threads", self.organize_view()),
             Panel::Combine => ("Merge conversations", self.combine_view()),
             Panel::Welcome => return self.onboarding(),
-            Panel::Actions => return self.actions_view(width, frame),
+            Panel::Actions | Panel::Skills => return self.actions_view(width, frame),
             Panel::Tree => ("Conversation history", self.tree_view()),
             Panel::Recovery => ("File history", self.recovery_view()),
-            Panel::Upstream => ("Upstream reviews", self.upstream_view()),
+            Panel::Tasks => {
+                return self.titled(panel, &self.tasks_title(), self.tasks_page(), frame);
+            }
+            Panel::Storage => ("Storage", self.storage_page()),
+            Panel::Talk => ("Agents' chat", self.talk_page()),
+            Panel::Market => ("Marketplace", self.market_page()),
+            Panel::Typed => return self.typed_view(),
+            Panel::Refine => return self.refine_view(),
             Panel::Inbox => (self.inbox_title(), self.inbox_view()),
             Panel::Github => ("GitHub", self.github_view()),
+            Panel::Pulls | Panel::Issues => return self.forge_view(width, frame),
             Panel::Changes => ("Project changes", self.changes()),
-            Panel::Find => ("Find threads", self.found_threads()),
-            Panel::Catalog if self.editing_draft() => ("Edit project draft", self.draft_editor()),
+            Panel::Catalog | Panel::Stash if self.editing_draft() => {
+                ("Edit saved prompt", self.draft_editor())
+            }
+            Panel::Stash => return self.stash_board(),
+            Panel::Catalog if self.popup(panel) => return self.catalog_menu(),
             Panel::Catalog => ("Prompt catalog", self.catalog()),
-            Panel::Picker => return self.picker(width, 420.),
-            Panel::Presets => return self.preset_panel(width),
+            Panel::Picker | Panel::Presets | Panel::Fallback | Panel::Access => {
+                return self.choice_panel(panel, (width, 420.));
+            }
             Panel::Providers => ("Providers", self.providers(false)),
             Panel::Delegate => ("Delegate to", self.providers(true)),
             Panel::AddProfile => (self.profile_title(), self.provider_form()),
             Panel::Folder => ("Project folders", self.form(panel)),
-            Panel::Project => ("New project", self.form(panel)),
+            Panel::Project => ("New project", self.project_form()),
             Panel::Queued(edit) => ("Edit queued message", self.queued_editor(edit)),
             Panel::Edit(id, ..) => match &self.history {
                 Some(prior) => ("Earlier versions", self.history_view(prior)),
                 None => ("Edit message", self.edit_form(panel, id)),
             },
-            Panel::Models => ("Model scores", self.models()),
-            Panel::Help => ("Keyboard shortcuts", self.help()),
+            Panel::Models => return self.scores_panel(frame),
+            Panel::Help => return self.palette_view(),
             Panel::Quit => ("Close BooCode?", self.quit_view()),
+            Panel::Update => ("Update ready to install", self.update_question()),
             Panel::Discard => ("Close without saving?", self.quit_view()),
             Panel::Settings => return self.settings_view(width, frame),
-            Panel::Navigation => ("Projects", self.projects()),
+            Panel::Navigation => (
+                "Projects",
+                rune::col()
+                    .grow(1.)
+                    .min_h(0.)
+                    .gap(8.)
+                    .child(self.thread_search_box())
+                    .child(self.projects()),
+            ),
         };
+        self.titled(panel, title, content, frame)
+    }
+
+    /// A panel under its name and the button that closes it.
+    fn titled(&self, panel: Panel, title: &str, content: El, frame: crate::frame::Frame) -> El {
+        let c = self.data.colors;
         let compact = self.popup(panel);
-        let size = if compact {
-            TextStyle::new(16., 550.)
-        } else {
-            TextStyle::new(22., 600.)
-        };
+        let (size, weight) = if compact { (16., 550.) } else { (22., 600.) };
         let header = frame
             .band(row())
             .pr(frame.trailing)
             .center_y()
-            .child(text(title).font(size).color(c.text).grow(1.))
+            .child(
+                text(title.to_owned())
+                    .font(TextStyle::new(size, weight))
+                    .color(c.text)
+                    .grow(1.),
+            )
             .child(small("close-panel", "Close", Icon::X, c, Action::Dismiss));
         col().grow(1.).min_h(0.).center_y().child(
             col()
@@ -357,6 +408,16 @@ impl Studio {
         )
     }
 
+    /// A panel that opens from the composer's model controls.
+    pub(crate) fn choice_panel(&self, panel: Panel, (width, height): (f32, f32)) -> El {
+        match panel {
+            Panel::Presets => self.preset_panel(width),
+            Panel::Fallback => self.fallback_panel(width),
+            Panel::Access => self.access_panel(width),
+            _ => self.picker(width, height),
+        }
+    }
+
     pub fn field(&self, hint: &str, name: bool) -> El {
         let c = self.data.colors;
         let edit = if name { &self.name } else { &self.field };
@@ -369,9 +430,7 @@ impl Studio {
             .w_full()
             .on_edit(move |s: &mut Self| if name { &mut s.name } else { &mut s.field })
             .on_submit(move |s: &mut Self, tx| {
-                if name && s.panel == Some(Panel::Models) {
-                    s.act(Action::SetModel, tx);
-                } else if name && s.panel == Some(Panel::Settings) {
+                if name && s.panel == Some(Panel::Settings) {
                     s.create_account();
                 } else if name {
                     tx.focus("field", false);
@@ -388,7 +447,7 @@ impl Studio {
             .center_y()
             .px(14.)
             .h(44.)
-            .radius(8.)
+            .radius(c.round(8.))
             .fill(c.surface)
             .border(1., if edit.focused { c.signal } else { c.line })
             .child(input)
@@ -424,9 +483,6 @@ impl Studio {
     fn form(&self, panel: Panel) -> El {
         let c = self.data.colors;
         let mut fields = scroll("form").gap(14.);
-        if panel == Panel::Project {
-            fields = self.project_fields(fields);
-        }
         if panel == Panel::Folder
             && let Some(project) = self.project()
         {
@@ -441,28 +497,10 @@ impl Studio {
             row()
                 .center_y()
                 .gap(12.)
-                .child(self.field(
-                    if self.source == crate::projects::Source::Local {
-                        "Path to an existing folder"
-                    } else {
-                        "Parent folder"
-                    },
-                    false,
-                ))
+                .child(self.field("Path to an existing folder", false))
                 .child(named("browse", "Browse", Icon::Folder, c, Action::Browse)),
         );
-        if panel == Panel::Project {
-            fields = self.creates_caption(fields);
-        }
-        let label = match panel {
-            Panel::Project => match self.source {
-                crate::projects::Source::Clone => "Clone repository",
-                crate::projects::Source::Create => "Create project",
-                crate::projects::Source::Local => "Open folder",
-            },
-            _ => "Add folder",
-        };
-        self.form_actions(fields, None, label)
+        self.form_actions(fields, None, "Add folder")
     }
 
     /// Fields scroll; the actions stay in view below them. `more` holds
@@ -629,7 +667,7 @@ impl Studio {
             .grow(0.)
             .padding(12.)
             .fill(c.surface)
-            .radius(10.)
+            .radius(c.soft(10.))
             .border(1., c.line)
             .child(edit)
     }
@@ -717,7 +755,7 @@ impl Studio {
         let mut item = col()
             .padding(12.)
             .gap(6.)
-            .radius(8.)
+            .radius(c.soft(8.))
             .key(format!("choose-{name}"));
         if name == self.active.provider && !delegate {
             item = item.fill(c.tint);
@@ -737,86 +775,15 @@ impl Studio {
         item.child(self.provider_summary(provider, selected))
     }
 
-    pub(super) fn search(&self, hint: &str) -> El {
-        let label = if self.pending.search || self.pending.benchmark.is_some() {
-            "Searching…"
-        } else {
-            "Search"
-        };
-        row()
-            .center_y()
-            .gap(10.)
-            .child(self.field(hint, false))
-            .child(primary("search", label, self.data.colors, Action::Submit))
-    }
-
-    fn found_threads(&self) -> El {
-        let c = self.data.colors;
-        let mut list = scroll("thread-results").gap(4.);
-        if let Some(ids) = &self.found {
-            if ids.is_empty() {
-                list = list.child(
-                    text("No matches. Try a shorter phrase.")
-                        .font(BODY)
-                        .color(c.muted),
-                );
-            }
-            for id in ids.iter().take(500) {
-                if let Some(t) = self.thread(*id) {
-                    list = list.child(self.thread_item(t));
-                }
-            }
-        } else {
-            for t in self.data.overview.threads.iter().take(30) {
-                list = list.child(self.thread_item(t));
-            }
-        }
-        col()
-            .grow(1.)
-            .gap(14.)
-            .min_h(0.)
-            .child(self.search("Project, provider, title or message"))
-            .child(list)
-    }
-
-    fn catalog(&self) -> El {
-        let c = self.data.colors;
-        let items = self.matches.as_ref().unwrap_or(&self.data.overview.prompts);
-        let mut list = self.project_draft_rows(scroll("catalog").gap(5.));
-        if items.is_empty() {
-            let hint = if self.matches.is_some() {
-                "No matches. Try a shorter phrase."
-            } else {
-                "Sent prompts appear here. Select one to insert it into a draft."
-            };
-            list = list.child(text(hint).font(BODY).color(c.muted).wrap());
-        }
-        for (index, prompt) in items.iter().take(500).enumerate() {
-            let value: String = prompt.chars().take(150).collect();
-            let item = button(
-                format!("reuse-{index}"),
-                value.clone(),
-                c,
-                Action::Reuse(index),
-            )
-            .h(44.)
-            .child(Icon::Prompt.draw(17., c.muted))
-            .child(text(value).font(LABEL).color(c.text).shrink().truncate());
-            list = list.child(item);
-        }
-        col()
-            .grow(1.)
-            .gap(14.)
-            .min_h(0.)
-            .child(self.search("Search all prompts"))
-            .child(list)
-    }
-
     pub fn inspect(&mut self) {
         if self.pending.review.is_none()
             && let Some(worker) = &self.worker
         {
-            match worker.review(self.active.target.project, self.folder().map(str::to_owned)) {
+            match worker.review(
+                self.active.target.project,
+                self.folder().map(str::to_owned),
+                self.options.now.hide_whitespace,
+            ) {
                 Ok(()) => self.pending.review = Some(self.active.target.project),
                 Err(e) => self.note = Some(e.to_string()),
             }
@@ -834,13 +801,15 @@ impl Studio {
                 Some('@') => c.muted,
                 _ => c.text,
             };
-            diff = diff.child(
-                text(line.to_owned())
-                    .font(CODE)
-                    .color(color)
-                    .wrap_anywhere()
-                    .selectable(true),
-            );
+            let line = text(line.to_owned())
+                .font(self.code_style())
+                .color(color)
+                .selectable(true);
+            diff = diff.child(if self.options.now.wrap {
+                line.wrap_anywhere()
+            } else {
+                line
+            });
         }
         if value.lines().nth(2000).is_some() {
             diff = diff.child(
@@ -903,119 +872,6 @@ impl Studio {
             )
     }
 
-    fn citation_binding(&self) -> El {
-        let c = self.data.colors;
-        let next = !self.citing.shortcut;
-        let binding = if cfg!(target_os = "macos") {
-            "Cmd Shift E"
-        } else {
-            "Ctrl Shift E"
-        };
-
-        button(
-            "cite-key",
-            "Enable Cite selection shortcut",
-            c,
-            Action::Citation(crate::citations::Input::Shortcut(next)),
-        )
-        .w_full()
-        .h(48.)
-        .fill(c.rail)
-        .child(text("Cite selection").font(LABEL).color(c.text).grow(1.))
-        .child(text(binding).font(CAPTION).color(c.muted))
-        .child(crate::settings::switch(c, self.citing.shortcut))
-    }
-
-    pub fn help(&self) -> El {
-        let mut list = scroll("keys").gap(4.).child(self.citation_binding());
-        for (label, key) in [
-            ("New thread", "Ctrl N"),
-            ("Split pane", "Ctrl T"),
-            ("Focus pane", "Ctrl 1 to 4"),
-            ("Usage: Cost, Tokens, Limits", "C, T, L"),
-            ("Usage period", "Ctrl Shift 1 to 4"),
-            ("Maximize or restore", "Ctrl M"),
-            ("Close pane", "Ctrl W"),
-            ("Move column divider", "Ctrl [ or ]"),
-            ("Move row divider", "Ctrl - or ="),
-            ("Equalize panes", "Ctrl 0"),
-            ("Changes and worktrees", "Ctrl G"),
-            ("GitHub", "Ctrl J"),
-            ("Crash reports", "Ctrl U"),
-            ("Upstream reviews", "Ctrl I"),
-            ("Find in thread", "Ctrl F"),
-            ("Search workspace", "Ctrl Shift F"),
-            ("Copy thread reference", "Ctrl Shift C"),
-            ("Prompt catalog", "Ctrl K"),
-            ("Choose model", "Ctrl L"),
-            ("Pick a model by position", "Ctrl 1 to 9 in picker"),
-            ("Switch provider", "Ctrl Shift ↑ or ↓ in picker"),
-            ("Actions", "Ctrl Y"),
-            ("Project knowledge", "/brain help"),
-            ("New project", "Ctrl O"),
-            ("Delegate current thread", "Ctrl D"),
-            ("Toggle sidebar", "Ctrl B"),
-            ("Settings", "Ctrl ,"),
-            ("Reload workspace", "Ctrl R"),
-            (
-                "Send",
-                if self.display.chat.command_send {
-                    "Ctrl Enter"
-                } else {
-                    "Enter"
-                },
-            ),
-            (
-                "New line",
-                if self.display.chat.command_send {
-                    "Enter"
-                } else {
-                    "Shift Enter"
-                },
-            ),
-            ("Save edit", "Ctrl Enter"),
-            ("Dismiss", "Esc"),
-            ("Keyboard shortcuts", "F1"),
-            ("Quit", "Ctrl Q"),
-        ] {
-            list = list.child(self.shortcut(label, key));
-        }
-        list
-    }
-
-    fn shortcut(&self, label: &str, key: &str) -> El {
-        let c = self.data.colors;
-        let key = if cfg!(target_os = "macos") {
-            key.replace("Ctrl", "Cmd")
-        } else {
-            key.to_owned()
-        };
-        row()
-            .h(40.)
-            .center_y()
-            .gap(10.)
-            .px(10.)
-            .radius(8.)
-            .hover(c.rail)
-            .child(
-                text(label)
-                    .font(LABEL)
-                    .color(c.text)
-                    .shrink()
-                    .truncate()
-                    .grow(1.),
-            )
-            .child(
-                row()
-                    .fill(c.surface)
-                    .border(1., c.line)
-                    .radius(6.)
-                    .px(8.)
-                    .py(4.)
-                    .child(text(key).font(CAPTION.mono()).color(c.text)),
-            )
-    }
-
     fn quit_view(&self) -> El {
         let warning = if self.panel == Some(Panel::Discard) {
             "Your drafts and layout could not be saved. Closing now loses the latest changes and stops agents in this window."
@@ -1038,40 +894,4 @@ impl Studio {
     }
 }
 
-impl Studio {
-    fn search_for(&mut self, panel: Panel, value: String) {
-        // Other model sources filter as you type; only Artificial Analysis searches.
-        if panel == Panel::Models
-            && self.selector.sources.current != omarchycode::ModelSource::Analysis
-        {
-            return;
-        }
-        if panel == Panel::Models && self.variant.is_some() {
-            self.clear_variant();
-        }
-        if let Some(worker) = &self.worker {
-            use crate::worker::Search;
-            let mode = match panel {
-                Panel::Models => {
-                    self.models = None;
-                    self.benchmark_request = self.benchmark_request.saturating_add(1);
-                    Search::Models(
-                        self.active.target,
-                        self.active.provider.clone(),
-                        self.ranking,
-                        self.benchmark_request,
-                    )
-                }
-                Panel::Find => Search::Threads,
-                _ => Search::Prompts,
-            };
-            match worker.search(value, mode) {
-                Ok(()) if panel == Panel::Models => {
-                    self.pending.benchmark = Some(self.benchmark_request);
-                }
-                Ok(()) => self.pending.search = true,
-                Err(e) => self.note = Some(e.to_string()),
-            }
-        }
-    }
-}
+impl Studio {}

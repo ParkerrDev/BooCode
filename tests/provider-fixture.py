@@ -5,11 +5,23 @@ import os
 from pathlib import Path
 import sys
 
+
+def asked(text):
+    """What the person wrote, without the note about the task list."""
+    for note in ("<task-list>", "<around-you>", "<extension "):
+        text = text.split("\n\n" + note)[0]
+    return text
+
+
 root = Path(os.environ["HOME"])
 name = Path(sys.argv[0]).name
 if name in ("agy", "grok"):
     if name == "agy":
-        assert sys.argv[1:-1] == ["--disable-slash-commands", "--model", "test-id", "--effort", "low"]
+        *given, flag, folder, own = sys.argv[1:-1]
+        assert given == ["--disable-slash-commands", "--model", "test-id", "--effort", "low"]
+        # BooCode's own tools come with a folder that holds only their entry.
+        servers = json.loads((Path(folder)/".agents/mcp_config.json").read_text())["mcpServers"]
+        assert (flag, own) == ("--add-dir", "--no-server") and servers["boocode"]["args"] == ["mcp"]
         assert sys.argv[-1].startswith("--print=") and not sys.stdin.read()
         prompt = sys.argv[-1]
     else:
@@ -21,9 +33,11 @@ if name in ("agy", "grok"):
         def send(**data):
             print(json.dumps(dict(jsonrpc="2.0", **data)), flush=True)
         send(id=request("initialize")["id"], result=dict(protocolVersion=1))
-        send(id=request("session/new")["id"], result=dict(sessionId="fresh"))
+        session = request("session/new")
+        assert [s["name"] for s in session["params"]["mcpServers"]] == ["boocode"]
+        send(id=session["id"], result=dict(sessionId="fresh"))
         turn = request("session/prompt")
-        prompt = turn["params"]["prompt"][0]["text"]
+        prompt = asked(turn["params"]["prompt"][0]["text"])
         def update(event, **fields):
             send(method="session/update", params=dict(sessionId="fresh",
                  update=dict(sessionUpdate=event, **fields)))
@@ -132,7 +146,10 @@ if name == "claude":
 separate = os.environ.get("EXPECTED_HOME")
 assert name == "codex" and Path(os.environ["CODEX_HOME"]) == (Path(separate) if separate else root)
 assert all(key not in os.environ for key in ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CODEX_API_KEY"])
-assert sys.argv[1:] == ["app-server"]
+assert sys.argv[1] == "app-server"
+assert all(a == "-c" or a.startswith(("mcp_servers.boocode.", "hooks.", "features.hooks=")) for a in sys.argv[2:])
+# An agent with our tools also hears the others while it works.
+assert any("mcp_servers" in a for a in sys.argv) == any("overheard" in a for a in sys.argv)
 state = root / "codex-state"
 
 
@@ -158,9 +175,12 @@ for line in sys.stdin:
         assert data["params"].get("serviceTier") == (None if separate else "priority")
         send(id=data["id"], result=dict(turn=dict(id="test-turn")))
         send(method="item/completed", params=dict(threadId="test-thread", turnId="test-turn",
-             item=dict(type="agentMessage", text=data["params"]["input"][0]["text"] if separate else "verified")))
+             item=dict(type="agentMessage", text=asked(data["params"]["input"][0]["text"]) if separate else "verified")))
         send(method="turn/completed", params=dict(threadId="test-thread", turn=dict(id="test-turn", status="completed")))
         break
+    elif method == "hooks/list":
+        key = "/<session-flags>/config.toml:post_tool_use:0:0"
+        result = dict(data=[dict(hooks=[dict(key=key, currentHash="sha256:1")])])
     elif method == "model/list":
         second = data["params"].get("cursor") == "page-two"
         item = dict(model="test-two" if second else "test-one", displayName="Test",

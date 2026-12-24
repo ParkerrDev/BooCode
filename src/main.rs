@@ -1,9 +1,11 @@
 mod children;
 mod experiment_cli;
+mod goal_cli;
 mod inbox;
 mod knowledge;
 mod openair;
 mod ports;
+mod sudo_cli;
 mod tui;
 mod workspace_cli;
 use anyhow::{Context, Result, bail, ensure};
@@ -33,6 +35,10 @@ Usage: boocode [COMMAND]
   changes PROJECT [PATH]        Review changes in one or all folders
   worktree PROJECT BRANCH [PATH] Check out HEAD in a new project
   t3 [ARGS...]                  Use the installed T3 CLI
+  sync [now|status]             The same skills, MCP servers and rules for every agent and computer
+  sync lazy on|off              Start MCP servers when they are used, or with every agent
+  mcp                           BooCode's controls as an MCP server on stdin and stdout.
+                                Its own agents have it. Others: claude mcp add boocode -- boocode mcp
   new PROJECT PROVIDER          Start a thread
   send-file THREAD FILE TEXT    Attach a saved copy to a turn
   send THREAD TEXT              Send a turn (use - for stdin)
@@ -64,6 +70,11 @@ Usage: boocode [COMMAND]
   enable NAME | disable NAME    Change provider availability
   usage                         Enabled providers and reported limits
   harness [NAME default|lean]   Run codex or claude as installed or with BooCode's lean launch
+  harness access [full|project|sudo]
+                                What new threads start with: full access asks before each root
+                                command, sudo access does not, project keeps to its files
+  sudo setup|status|audit|doctor|policy|revoke|help
+                                The password agents run root commands with. They never see it
   reset-credit NAME [--confirm REVIEW]   Review or redeem a Codex reset credit
   agents [NAME]                 Open provider settings or a fresh draft
   github links THREAD
@@ -75,12 +86,16 @@ Usage: boocode [COMMAND]
   github PROJECT pulls|issues [STATE] [PAGE] [--sort ORDER] [--search TEXT] [--folder PATH]
   github PROJECT views | view ID [PAGE] | save NAME LIST | update ID REV NAME LIST | remove ID REV
   github PROJECT pr|issue|files|reviews|inline|commits|comments|checks NUMBER [PAGE] [--folder PATH]
-  upstream check | list [BEFORE] | watch | open   Review T3 Code and Herdr commits
+  upstream check | list [BEFORE] | watch | include REPO SHA   Maintenance: review T3 Code and Herdr commits
+  upstream approve|decline ID SHA   Maintenance: decide on one review
   alerts enable|disable PROJECT OWNER/REPO
   alerts link THREAD OWNER/REPO SHA|pr:NUMBER
   alerts list PROJECT           Project inbox and polling status
   alerts check | alerts watch   Poll once or keep watching
   model THREAD [ID [EFFORT]|-]  Read, select or clear a model override
+  goal THREAD [WORDS...]       Read a goal, or work toward one until it is reached
+  goal THREAD pause|resume|end
+  goal THREAD allow|forbid pausing|giving-up
   permission THREAD             Review a pending tool request
   approve|deny THREAD TICKET    Reply to the exact request
   shell-usage THREAD            Last measured shell token counts
@@ -128,6 +143,9 @@ Usage: boocode [COMMAND]
   diagnose PID [PROCESS BINARY SIGNAL]   Put a crash prompt and its logs in a new draft";
 
 fn main() -> std::process::ExitCode {
+    if let Some(status) = sudo_cli::asked() {
+        return status;
+    }
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
@@ -161,6 +179,11 @@ fn run() -> Result<()> {
             return workspace_cli::run(rest.get(1..).unwrap_or_default());
         }
         "tool" => return inbox::integration(rest),
+        "sync" | "lazy" => return inbox::integration(&args),
+        "mcp" => serve_agents()?,
+        // The hook that runs after each tool of an agent.
+        "overheard" => overheard(rest),
+        "extension-server" => return extension_server(rest),
         "inbox" => return inbox::run(rest),
         "diagnose" => return inbox::diagnose(rest),
         "models" => writeln!(
@@ -185,6 +208,50 @@ fn run() -> Result<()> {
         _ => dispatch(&Store::open()?, cmd, rest)?,
     }
     Ok(())
+}
+
+/// Give an agent `BooCode`'s own tools over its pipes.
+fn serve_agents() -> Result<()> {
+    let thread = env::var("OMARCHYCODE_THREAD").ok();
+    let here = thread.and_then(|id| id.parse().ok());
+    let store = Store::open()?;
+    omarchycode::mcp::Server::new(&store, here).serve(io::stdin().lock(), io::stdout().lock())?;
+    Ok(())
+}
+
+/// Say what other agents said. Trouble here must never disturb the agent.
+fn overheard(args: &[String]) {
+    let thread = args.first().and_then(|id| id.parse().ok());
+    let said = thread.and_then(|id| {
+        let store = Store::open().ok()?;
+        omarchycode::around::overheard(&store, id).ok().flatten()
+    });
+    if let Some(said) = said {
+        let _ = writeln!(io::stdout(), "{said}");
+    }
+}
+
+/// Become an extension's MCP server. It starts once it is used, where the
+/// lazy starter is installed.
+fn extension_server(args: &[String]) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    let [id, name] = args else {
+        bail!("Use extension-server EXTENSION NAME");
+    };
+    let mut real = Store::open()?.extension_server(id, name)?;
+    let lazy = sibling("mcp-lazy").ok().filter(|p| p.is_file());
+    let Some(lazy) = lazy else {
+        return Err(real.exec().into());
+    };
+    let mut cmd = std::process::Command::new(lazy);
+    cmd.args(["--name", name, "--"])
+        .arg(real.get_program())
+        .args(real.get_args())
+        .envs(real.get_envs().filter_map(|(k, v)| Some((k, v?))));
+    if let Some(folder) = real.get_current_dir() {
+        cmd.current_dir(folder);
+    }
+    Err(cmd.exec().into())
 }
 
 /// Print the launcher icon in the Omarchy accent, or install it for the theme hook.
@@ -459,6 +526,10 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
         "import-codex" => json!(store.import_codex()?),
         "refresh-usage" => json!(store.refresh_codex_usage(first()?)?),
         "model" => model(store, id()?, args)?,
+        "goal" => match goal_cli::change(store, args)? {
+            Some(goal) => goal,
+            None => return goal_cli::work(store, args, |id, text| send(store, id, text, &[])),
+        },
         "agents" => return agents(store, args),
         "usage" | "panel" | "usage-accounts" | "reset-credit" | "enable" | "disable"
         | "harness" => meters(store, cmd, args)?,
@@ -619,7 +690,8 @@ fn send_to(
                     omarchycode::Output::Preview(_)
                     | omarchycode::Output::Permission(_)
                     | omarchycode::Output::Context(_)
-                    | omarchycode::Output::Usage(_) => Ok(()),
+                    | omarchycode::Output::Usage(_)
+                    | omarchycode::Output::Meter(_) => Ok(()),
                     omarchycode::Output::Text(s) | omarchycode::Output::Confirmed(s) => {
                         out.write_all(s.as_bytes()).and_then(|()| out.flush())
                     }
@@ -639,11 +711,26 @@ fn meters(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
         "usage" => json!(store.providers()?),
         "harness" => match args {
             [] => json!(store.harness_modes()?),
+            [name] if name == "access" => json!(store.reach()?),
+            [name, mode] if name == "access" => {
+                store.set_reach(match mode.as_str() {
+                    "full" => omarchycode::Reach::Computer,
+                    "project" => omarchycode::Reach::Project,
+                    "sudo" => {
+                        sudo_cli::person("give agents sudo access")?;
+                        omarchycode::Reach::Sudo
+                    }
+                    _ => bail!("Expected harness access [full|project|sudo]"),
+                })?;
+                json!(store.reach()?)
+            }
             [name, mode] if matches!(mode.as_str(), "default" | "lean") => {
                 store.set_harness_lean(name, mode == "lean")?;
                 json!(store.harness_modes()?)
             }
-            _ => bail!("Expected harness [codex|claude default|lean]"),
+            _ => bail!(
+                "Expected harness [codex|claude default|lean] or harness access [full|project|sudo]"
+            ),
         },
         "usage-accounts" => usage_accounts(store, arg(args, 0)?)?,
         "panel" => store.usage_panel()?,
@@ -785,7 +872,14 @@ fn shell_control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
         ("permission", 1) => Ok(json!(store.permission(id)?)),
         ("shell-usage", 1) => Ok(json!(store.shell_usage(id)?)),
         ("approve" | "deny", 2) => {
-            store.decide(id, arg(args, 1)?, cmd == "approve")?;
+            let ticket = arg(args, 1)?;
+            let root = store
+                .permission(id)?
+                .is_some_and(|p| p.ticket == ticket && p.wants != omarchycode::access::Wants::Tool);
+            if root && cmd == "approve" {
+                sudo_cli::person("allow a root command")?;
+            }
+            store.decide(id, ticket, cmd == "approve")?;
             Ok(Value::Null)
         }
         _ => bail!("Check boocode help"),

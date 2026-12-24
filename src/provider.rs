@@ -50,26 +50,11 @@ fn restrict_environment(cmd: &mut Command, req: &Request) {
     }
 }
 
-fn configure_home(cmd: &mut Command, profile: &crate::Profile) -> Result<()> {
-    if let Some(home) = &profile.home {
-        check(home.is_dir(), "The account directory is unavailable")?;
-        let key = match profile.command.as_str() {
-            "codex" => "CODEX_HOME",
-            "claude" => "CLAUDE_CONFIG_DIR",
-            _ => "GROK_HOME",
-        };
-        for key in [
-            "OPENAI_API_KEY",
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-            "CLAUDE_CODE_OAUTH_TOKEN",
-            "XAI_API_KEY",
-            "CODEX_API_KEY",
-        ] {
-            cmd.env_remove(key);
-        }
-        cmd.env(key, home);
+pub(crate) fn configure_home(cmd: &mut Command, profile: &crate::Profile) -> Result<()> {
+    for key in profile.hidden_variables() {
+        cmd.env_remove(key);
     }
+    cmd.envs(profile.account_variables()?);
     Ok(())
 }
 
@@ -116,6 +101,20 @@ fn arguments(cmd: &mut Command, req: &Request) {
     }
 }
 
+/// Antigravity's flag for acting without asking.
+const FREELY: &str = "--dangerously-skip-permissions";
+
+/// Seconds a turn may take: a day.
+const LONGEST: u64 = 86_400;
+
+/// A folder of the thread's own for everything it throws away. Programs that
+/// ask the system for a temporary place get it too.
+fn throwaway(cmd: &mut Command, folder: &std::path::Path) {
+    for name in [crate::commands::TAG, "TMPDIR", "CLAUDE_CODE_TMPDIR"] {
+        cmd.env(name, folder);
+    }
+}
+
 fn prepare_command(req: &Request) -> Result<Command> {
     for root in &req.roots {
         crate::folder::verify(root)?;
@@ -137,6 +136,10 @@ fn prepare_command(req: &Request) -> Result<Command> {
     } else {
         cmd.env_remove("OMARCHYCODE_THREAD");
     }
+    if let Some(folder) = req.watch.as_ref().and_then(|w| w.scratch.as_ref()) {
+        throwaway(&mut cmd, folder);
+    }
+    root_access(&mut cmd, req);
     cmd.current_dir(cwd)
         .env("OMARCHYCODE_ROOTS", serde_json::to_string(&req.roots)?)
         .kill_on_drop(true)
@@ -148,13 +151,56 @@ fn prepare_command(req: &Request) -> Result<Command> {
     Ok(cmd)
 }
 
+/// Puts our own `sudo` before the system's for an agent that may use it.
+fn root_access(cmd: &mut Command, req: &Request) {
+    let Some(ours) = req.watch.as_ref().and_then(|w| w.shims.as_ref()) else {
+        return;
+    };
+    if !req.reach.free() {
+        return;
+    }
+    let path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into());
+    let all = std::iter::once(ours.clone()).chain(std::env::split_paths(&path));
+    if let Ok(all) = std::env::join_paths(all) {
+        cmd.env("PATH", all);
+    }
+}
+
+/// What tells the agent, after each tool, what the others said.
+fn listener(req: &Request) -> Option<&str> {
+    req.control.as_ref()?.listen.as_deref()
+}
+
+/// Hands `BooCode`'s own tools to an agent that takes them as arguments.
+/// Codex and Grok get them on their own paths.
+fn attach(cmd: &mut Command, req: &Request) -> Result<()> {
+    let Some(control) = &req.control else {
+        return Ok(());
+    };
+    match native::Format::detect(req) {
+        Some(native::Format::Claude) => control.claude(cmd, req.reach.free()),
+        Some(native::Format::OpenCode) => control.opencode(cmd),
+        None if req.profile.command == "agy" => control.antigravity(cmd)?,
+        None => (),
+    }
+    Ok(())
+}
+
 fn configured(req: &Request, rpc: bool) -> Result<Command> {
     let profile = &req.profile;
     let mut cmd = prepare_command(req)?;
     if codex::active(req) {
         cmd.arg("app-server");
+        cmd.args(crate::keep::codex_hooks(req.gate.keep(), listener(req)));
+        if let Some(control) = &req.control {
+            cmd.args(control.codex());
+        }
     } else if let Some(args) = grok::options(req) {
-        cmd.args(["agent", "--no-leader"]).args(args).arg("stdio");
+        cmd.args(["agent", "--no-leader"]).args(args);
+        if req.reach.free() {
+            cmd.arg("--always-approve");
+        }
+        cmd.arg("stdio");
     } else if rpc {
         let args = profile
             .args
@@ -163,12 +209,21 @@ fn configured(req: &Request, rpc: bool) -> Result<Command> {
         cmd.arg("rpc").args(args);
     } else {
         arguments(&mut cmd, req);
+        attach(&mut cmd, req)?;
         if let Some(format) = native::Format::detect(req) {
             cmd.args(format.flags());
             if req.lean && format == native::Format::Claude {
                 cmd.args(crate::harness::CLAUDE_FLAGS);
             }
-            if format.notices(req) {
+            if req.reach.free() {
+                cmd.args(format.freely());
+            }
+            if format == native::Format::Claude
+                && let Some(hooks) = crate::keep::claude_hooks(req.gate.keep(), listener(req))
+            {
+                cmd.arg("--settings").arg(hooks);
+            }
+            if format.converses(req) {
                 cmd.args(["--input-format", "stream-json"]);
             }
         }
@@ -195,6 +250,18 @@ fn command(req: &Request, rpc: bool) -> Result<(Command, String)> {
             serde_json::to_string(&req.roots)?,
             input
         );
+    }
+    if let Some(command) = &req.command
+        && native::Format::detect(req) != Some(native::Format::Claude)
+    {
+        if !input.is_empty() {
+            input.push_str("\n\n");
+        }
+        input.push_str(command);
+    }
+    let asks = !profile.args.iter().any(|v| v == FREELY);
+    if profile.command == "agy" && req.reach.free() && asks {
+        cmd.arg(FREELY);
     }
     if profile.command == "agy"
         && !profile.args.iter().any(|v| {
@@ -235,7 +302,9 @@ pub(crate) fn execute(
         .enable_all()
         .build()?;
     let watch = req.watch.as_ref();
-    let limit = if watch.is_some() { 3600 } else { 20 };
+    // A turn can hold a long build. The person stops it when they want to.
+    let usual = if watch.is_some() { LONGEST } else { 20 };
+    let limit = req.patience.unwrap_or(usual);
     runtime.block_on(async {
         if cancel.load(Ordering::Acquire) || watch.is_some_and(crate::turn::Watch::stopping) { return Err(Error::Stopped) }
         let rpc=tokio::select!{
@@ -246,8 +315,15 @@ pub(crate) fn execute(
         let mut child=cmd.spawn().map_err(|err|{
             Error::Invalid(format!("Could not launch {} in this project: {err}",req.profile.name))
         })?;
+        if watch.is_some_and(|w| w.gentle) && let Some(pid)=child.id() {
+            crate::commands::give_way(pid);
+        }
+        let emit=std::cell::RefCell::new(emit);
+        let say=|out:Output<'_>|(emit.borrow_mut())(out);
         let outcome=tokio::select!{
+            ()=questions(watch,say)=>Err(missing()),
             result=async {
+                let emit=say;
                 if codex::active(req) {codex::communicate(req,&mut child,&input,emit).await}
                 else if grok::options(req).is_some() {grok::communicate(req,&mut child,&input,emit).await}
                 else if rpc {structured::communicate(req,&mut child,emit).await}
@@ -267,8 +343,24 @@ pub(crate) fn execute(
     })
 }
 
+/// Shows what commands of this turn ask the person from other processes.
+async fn questions(watch: Option<&crate::turn::Watch>, mut emit: impl FnMut(Output<'_>)) {
+    let Some(watch) = watch else {
+        return std::future::pending().await;
+    };
+    let mut outside = crate::access::Outside::default();
+    // As long as the turn: the caller drops it when the turn ends.
+    loop {
+        if outside.look(watch) {
+            emit(Output::Permission(outside.shown.as_ref()));
+        }
+        time::sleep(Duration::from_millis(300)).await;
+    }
+}
+
 async fn cancelled(cancel: &AtomicBool, watch: Option<&crate::turn::Watch>) {
-    for tick in 0..=72_000u32 {
+    // A little longer than any turn.
+    for tick in 0..=1_800_000u32 {
         if cancel.load(Ordering::Acquire)
             || (tick.is_multiple_of(5) && watch.is_some_and(crate::turn::Watch::stopping))
         {
@@ -294,7 +386,7 @@ async fn communicate(
     let format = native::Format::detect(req);
     let (answer, ()) = tokio::try_join!(
         async {
-            if let Some(f) = format.filter(|f| f.notices(req)) {
+            if let Some(f) = format.filter(|f| f.converses(req)) {
                 return native::read(stdout, Some((stdin, input)), req, f, &mut emit).await;
             }
             let ((), reply) = tokio::try_join!(
@@ -408,3 +500,57 @@ async fn stream(mut pipe: ChildStdout, mut on_text: impl FnMut(&str)) -> Result<
 
 #[cfg(test)]
 mod kern_reference;
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+    use crate::{Profile, Reach};
+
+    fn flags(program: &str, reach: Reach) -> Result<Vec<String>> {
+        let req = Request {
+            files: None,
+            delegated: false,
+            link_pulls: false,
+            session: crate::run::Session::Resume,
+            control: None,
+            lean: false,
+            reach,
+            command: Some("/review now".into()),
+            profile: Profile {
+                name: program.into(),
+                command: program.into(),
+                args: Vec::new(),
+                home: None,
+                usage_file: None,
+                usage_account: None,
+            },
+            roots: vec!["/".into()],
+            text: "Look first.".into(),
+            thread: 1,
+            watch: None,
+            patience: None,
+            gate: crate::keep::Gate::default(),
+        };
+        let (cmd, _) = command(&req, false)?;
+        let args = cmd.as_std().get_args();
+        Ok(args.map(|a| a.to_string_lossy().into_owned()).collect())
+    }
+
+    #[test]
+    fn agents_act_freely_unless_they_are_kept_to_the_project() -> Result<()> {
+        assert_eq!(
+            flags("agy", Reach::Computer)?,
+            [FREELY, "--print=Look first.\n\n/review now"]
+        );
+        assert_eq!(
+            flags("agy", Reach::Project)?,
+            ["--print=Look first.\n\n/review now"]
+        );
+        for reach in [Reach::Computer, Reach::Project] {
+            let freely = native::Format::Claude.freely();
+            assert_eq!(freely.last(), Some(&"bypassPermissions"));
+            assert!(!flags("other", reach)?.iter().any(|a| a == FREELY));
+        }
+        Ok(())
+    }
+}

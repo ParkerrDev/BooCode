@@ -1,10 +1,10 @@
-use super::{field, report, usage};
-use crate::{Profile, Result, Store};
+use super::{field, report, selected, usage, usage_file};
+use crate::{MULTI_ACCOUNT, Profile, Result, Store};
 use serde::Serialize;
 use serde_json::Value;
 
 /// One quota window of a linked `ChatGPT` account, as the usage page draws it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Default, Clone, Debug, PartialEq, Serialize)]
 pub struct UsageWindow {
     pub label: String,
     pub used: f64,
@@ -12,10 +12,14 @@ pub struct UsageWindow {
     pub minutes: Option<u64>,
 }
 
-/// A linked `ChatGPT` account with its last reading. Holds no tokens, ids or paths.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+/// An account with its last reading. Holds no tokens, ids or paths.
+#[derive(Default, Clone, Debug, PartialEq, Serialize)]
 pub struct UsageAccount {
     pub name: String,
+    /// The provider's command, such as `claude`.
+    pub command: String,
+    /// Signed in with a login folder of its own, not the command line's.
+    pub added: bool,
     pub enabled: bool,
     pub signed_in: bool,
     pub plan: Option<String>,
@@ -63,13 +67,25 @@ fn windows(data: &Value) -> Vec<UsageWindow> {
         .collect()
 }
 
+/// Where each command keeps a login inside the folder it was given.
+fn login_file(command: &str) -> &'static str {
+    match command {
+        "claude" => ".credentials.json",
+        "opencode" => "opencode/auth.json",
+        "agy" => ".gemini/antigravity-cli/antigravity-oauth-token",
+        _ => "auth.json",
+    }
+}
+
 fn account(profile: &Profile, enabled: bool) -> UsageAccount {
     let signed_in = profile
         .home
         .as_ref()
-        .is_some_and(|home| home.join("auth.json").is_file());
+        .is_none_or(|home| home.join(login_file(&profile.command)).is_file());
     let mut view = UsageAccount {
         name: profile.name.clone(),
+        command: profile.command.clone(),
+        added: profile.home.is_some(),
         enabled,
         signed_in,
         plan: None,
@@ -83,10 +99,15 @@ fn account(profile: &Profile, enabled: bool) -> UsageAccount {
         credits: None,
         credit_expires: None,
     };
-    let Some(path) = &profile.usage_file else {
+    let Some(path) = usage_file(profile) else {
         return view;
     };
-    let reading = report(path).and_then(|(data, modified)| usage(data, modified));
+    let raw = if profile.home.is_some() {
+        report(&path)
+    } else {
+        selected(&path, profile)
+    };
+    let reading = raw.and_then(|(data, modified)| usage(data, modified));
     match reading {
         Ok(mut reading) => {
             let data = std::mem::take(&mut reading.data);
@@ -125,6 +146,29 @@ impl Store {
             .take(32)
             .map(|p| account(p, enabled.contains(&p.name)))
             .collect())
+    }
+
+    /// The accounts of every other provider that can hold more than one, the
+    /// command line's own first and those turned off included.
+    /// # Errors
+    /// Returns configuration errors.
+    pub fn other_usage(&self) -> Result<Vec<UsageAccount>> {
+        let enabled: Vec<String> = self.profiles()?.into_iter().map(|p| p.name).collect();
+        let all = self.configured()?;
+        let mut list = Vec::new();
+        for command in MULTI_ACCOUNT.into_iter().filter(|c| *c != "codex") {
+            let of = |added: bool| {
+                all.iter()
+                    .filter(move |p| p.command == command && p.home.is_some() == added)
+                    .take(32)
+            };
+            list.extend(
+                of(false)
+                    .chain(of(true))
+                    .map(|p| account(p, enabled.contains(&p.name))),
+            );
+        }
+        Ok(list)
     }
 
     /// A linked `ChatGPT` account by name, whether or not the picker shows it.

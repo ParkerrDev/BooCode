@@ -1,7 +1,7 @@
-use super::{Choice, Input};
+use super::{Choice, Input, Listing};
 use crate::{
     Action, Panel, Studio,
-    controls::{CAPTION, Icon, LABEL, TITLE, button, named, scroll, small},
+    controls::{CAPTION, Icon, LABEL, TITLE, button, named, scroll, small, turning},
 };
 use rune::{Align, El, Side, col, el, row, text, text_input};
 
@@ -15,7 +15,7 @@ fn filled_star(size: f32, color: rune::Color) -> El {
 }
 
 fn rail_button(item: El, selected: bool, c: crate::theme::Colors) -> El {
-    let base = item.w(36.).h(36.).px(0.).center().radius(6.);
+    let base = item.w(36.).h(36.).px(0.).center().radius(c.soft(6.));
     if !selected {
         return base;
     }
@@ -39,7 +39,7 @@ fn jump(index: usize, c: crate::theme::Colors) -> El {
         .h(20.)
         .min_w(20.)
         .px(4.)
-        .radius(4.)
+        .radius(c.soft(4.))
         .fill(c.text.alpha(0.07))
         .child(
             text(format!("{modifier}{}", index.saturating_add(1)))
@@ -74,19 +74,8 @@ impl Studio {
                 .child(el().w(1.).fill(c.text.alpha(0.10)))
                 .child(right.w(191.))
         };
-        let panel = col()
-            .key("model-picker")
-            .w(w)
-            .h(h)
-            .fill(c.rail.mix(c.text, 0.009))
-            .radius(8.)
-            .border(1., c.text.alpha(0.14))
-            .anchored_fit(
-                format!("pane-{}/providers", self.active.number),
-                Side::Top,
-                Align::Start,
-                6.,
-            )
+        let panel = c
+            .popover(col().key("model-picker").w(w).h(h))
             .modal_tx(true, |s: &mut Self, tx| s.dismiss(tx))
             .child(body)
             .child(el().h(1.).fill(c.text.alpha(0.10)));
@@ -104,22 +93,39 @@ impl Studio {
         } else {
             panel
         };
-        panel.child(self.picker_footer(current, narrow))
+        self.attach(
+            panel.child(self.picker_footer(current, narrow)),
+            format!("pane-{}/providers", self.active.number),
+            (Side::Top, Align::Start, 6.),
+        )
     }
 
     fn picker_list(&self, models: &[Choice], cursor: usize) -> El {
         let c = self.data.colors;
         let mut items = scroll("picker-entries").gap(2.).px(8.).py(6.);
+        let choosing =
+            self.selector.listing == Listing::Accounts && self.field.text.trim().is_empty();
+        let models = if choosing { &[] } else { models };
+        let older = self.legacy_count();
+        let split = models.iter().position(|m| self.folded(m));
         for (i, m) in models.iter().enumerate() {
+            if older > 0 && split == Some(i) {
+                items = items.children(self.legacy_fold(true));
+            }
             items = items.child(self.model_row(m, i, i == cursor));
         }
-        if models.is_empty() {
+        if choosing {
+            items = self.pool_accounts(items);
+        } else if older > 0 && split.is_none() {
+            items = items.children(self.legacy_fold(false));
+        }
+        if !choosing && models.is_empty() && older == 0 {
             let label = if self.selector.loading {
                 "Looking for models…"
             } else if self.selector.tab.is_none() && self.field.text.is_empty() {
-                "Star a model to keep it here."
+                "No favorites yet"
             } else {
-                "No matching models"
+                "No models found"
             };
             items = items.child(text(label).color(c.muted).font(LABEL).padding(12.).wrap());
         }
@@ -133,8 +139,30 @@ impl Studio {
                     .shrink()
                     .min_w(0.)
                     .child(self.picker_filter())
+                    .children(self.pool_bar())
                     .child(items),
             )
+    }
+
+    /// Superseded models wait behind this row, as they do in T3 Code.
+    fn legacy_fold(&self, open: bool) -> Option<El> {
+        let c = self.data.colors;
+        let account = self.selector.tab.clone()?;
+        let label = if open { "Show less" } else { "Show more" };
+        Some(
+            button(
+                "legacy-models",
+                label,
+                c,
+                Action::Pick(Input::Legacy(account)),
+            )
+            .h(30.)
+            .px(8.)
+            .gap(8.)
+            .radius(c.soft(4.))
+            .child(row().w(16.).center().child(turning(open, 14., c.muted)))
+            .child(text(label).font(LABEL).color(c.muted)),
+        )
     }
 
     fn picker_filter(&self) -> El {
@@ -178,30 +206,13 @@ impl Studio {
             .gap(4.)
             .child(rail_button(first, selected.is_none(), c))
             .child(el().h(1.).fill(c.text.alpha(0.10)));
-        for p in self.data.profiles.iter().take(64) {
-            let pickable = self.can_pick(&p.name);
-            let label = self.rail_label(&p.name, pickable);
-            let direct = self.active.target.thread.is_none()
-                && !matches!(p.command.as_str(), "codex" | "claude" | "bs" | "opencode")
-                && Some(&p.name) != selected.as_ref()
-                && self.field.text.is_empty();
-            let (key, action) = if direct {
-                (format!("choose-{}", p.name), Action::Choose(p.name.clone()))
-            } else {
-                (
-                    format!("tab-{}", p.name),
-                    Action::Pick(Input::Tab(Some(p.name.clone()))),
-                )
+        let open = selected.as_ref().and_then(|name| self.pool_of(name));
+        for pool in self.pools() {
+            let Some(face) = self.pool_face(&pool) else {
+                continue;
             };
-            let tab = button(key, label.clone(), c, action)
-                .help(label)
-                .disabled(!pickable)
-                .child(self.provider_mark(&p.name, 20.));
-            rail = rail.child(rail_button(
-                self.account_number(tab, p),
-                Some(&p.name) == selected.as_ref(),
-                c,
-            ));
+            let tab = self.pool_tab(&pool, face, open.as_ref() == Some(&pool));
+            rail = rail.child(rail_button(tab, open.as_ref() == Some(&pool), c));
         }
         col().w(44.).gap(4.).padding(4.).child(rail).child(
             button(
@@ -219,10 +230,35 @@ impl Studio {
         )
     }
 
+    /// A provider's rail button. It opens the account a pick would use.
+    fn pool_tab(&self, pool: &str, face: String, selected: bool) -> El {
+        let c = self.data.colors;
+        let members = self.members(pool);
+        let pickable = members.iter().any(|p| self.can_pick(&p.name));
+        let label = self.rail_label(pool, &face, pickable);
+        // An account that names no models has nothing more to choose.
+        let direct = matches!(members.as_slice(), [only] if only.pool() == only.name)
+            && self.active.target.thread.is_none()
+            && !selected
+            && self.field.text.is_empty();
+        let mark = self.provider_mark(&face, 20.);
+        let (key, action) = if direct {
+            (format!("choose-{face}"), Action::Choose(face))
+        } else {
+            let first = members.first().map_or(pool, |p| p.name.as_str());
+            (format!("tab-{first}"), Action::Pick(Input::Tab(Some(face))))
+        };
+        button(key, label.clone(), c, action)
+            .help(label)
+            .disabled(!pickable)
+            .child(mark)
+    }
+
     /// What a provider's rail button says: where a pick would take the
     /// thread, or why it cannot be picked.
-    fn rail_label(&self, name: &str, pickable: bool) -> String {
-        let provider = super::provider_name(name);
+    fn rail_label(&self, pool: &str, name: &str, pickable: bool) -> String {
+        let provider = self.pool_title(pool);
+        let enabled = self.members(pool).iter().any(|p| self.enabled(&p.name));
         if pickable && self.returns_to(name) {
             format!("Return to {provider}")
         } else if pickable && self.transfers_to(name) && self.pending_handoff().is_some() {
@@ -230,44 +266,12 @@ impl Studio {
         } else if pickable && self.transfers_to(name) {
             format!("Hand off to {provider} on a new branch")
         } else if pickable {
-            provider.to_owned()
-        } else if self.enabled(name) {
+            provider
+        } else if enabled {
             format!("Start a new thread to use {provider}")
         } else {
-            format!("{provider} is disabled in Settings")
+            format!("{provider} is turned off in Usage")
         }
-    }
-
-    fn account_number(&self, tab: El, profile: &omarchycode::Profile) -> El {
-        let mut same = self
-            .data
-            .profiles
-            .iter()
-            .take(64)
-            .filter(|p| p.command == profile.command);
-        if same.clone().take(2).count() < 2 {
-            return tab;
-        }
-        let Some(index) = same.position(|p| p.name == profile.name) else {
-            return tab;
-        };
-        let c = self.data.colors;
-        tab.child(
-            row()
-                .key(format!("account-number-{}", profile.name))
-                .pin(None, None, Some(0.), Some(0.))
-                .center()
-                .h(14.)
-                .min_w(14.)
-                .radius(7.)
-                .fill(c.surface)
-                .border(1., c.line)
-                .child(
-                    text(index.saturating_add(1).to_string())
-                        .font(rune::TextStyle::new(10., 600.))
-                        .color(c.text),
-                ),
-        )
     }
 
     fn model_row(&self, m: &Choice, index: usize, highlight: bool) -> El {
@@ -281,7 +285,7 @@ impl Studio {
             .center_y()
             .px(8.)
             .gap(8.)
-            .radius(4.)
+            .radius(c.soft(4.))
             .on_hover_change(move |s: &mut Self, on, _| {
                 if on {
                     s.selector.hover = Some(key.clone());
@@ -314,8 +318,7 @@ impl Studio {
         let provider = super::provider_name(&m.provider);
         let context = m
             .context
-            .map(|v| format!(" · {}k context", v / 1000))
-            .unwrap_or_default();
+            .map_or_default(|v| format!(" · {}k context", v / 1000));
         let mut pick = button(
             m.row_key(),
             format!("{name}, {provider}"),
@@ -361,7 +364,7 @@ impl Studio {
 
     fn favorite_button(&self, m: &Choice, show: bool) -> El {
         let c = self.data.colors;
-        let saved = self.prefs.favorites.contains(&m.key());
+        let saved = self.starred(m);
         let label = if saved {
             "Remove from favorites"
         } else {
@@ -376,7 +379,7 @@ impl Studio {
         .w(24.)
         .h(24.)
         .px(0.)
-        .radius(6.)
+        .radius(c.soft(6.))
         .center()
         .help(label);
         if saved {
@@ -438,7 +441,7 @@ impl Studio {
             .take(12)
             .filter_map(|level| {
                 let v = scores.get(&m.id, level)?;
-                Some((level, crate::models::scores::value(v)?))
+                Some((level, v.all.intelligence?))
             })
             .max_by(|a, b| a.1.total_cmp(&b.1));
         let (label, title) = if let Some(score) = scores.label(&m.id, default) {
@@ -470,7 +473,7 @@ impl Studio {
         let mut levels = scroll("levels").gap(2.).px(8.).pt(10.).pb(6.);
         if let Some(m) = model.filter(|v| !v.options().is_empty()) {
             let default = m
-                .levels
+                .options()
                 .iter()
                 .position(|l| l == &m.default)
                 .map(|i| i.saturating_add(1));
@@ -497,7 +500,7 @@ impl Studio {
             }
         } else {
             levels = levels.child(
-                text("No effort options")
+                text("No effort levels")
                     .font(LABEL)
                     .color(c.muted)
                     .padding(8.)
@@ -538,7 +541,7 @@ impl Studio {
         )
         .px(7.)
         .h(32.)
-        .radius(4.)
+        .radius(c.soft(4.))
         .gap(5.)
         .hover(c.text.alpha(0.09))
         .child(
@@ -597,12 +600,15 @@ impl Studio {
         if (m.variants.is_empty() || self.effort_index(m) == 0)
             && let Some(v) = scores.get(&m.id, level)
         {
-            let [_, speed, _, answer, _, _] = &v.measurements;
+            let speed = v.speed.map(|n| format!("{n:.0} t/s"));
+            let time = v.all.time.map(|n| format!("{:.1} min", n / 60.));
+            let cost = v.all.cost.map(|n| format!("${n:.2}"));
+            let parts: Vec<String> = [speed, time, cost].into_iter().flatten().collect();
             card = card.child(
-                text(format!("{speed} t/s · {answer} s"))
+                text(parts.join(" · "))
                     .font(CAPTION)
                     .color(c.muted)
-                    .help("Output tokens per second · time to first answer")
+                    .help("Output tokens per second, and the time and cost of one benchmark task")
                     .truncate(),
             );
         }
@@ -631,7 +637,7 @@ impl Studio {
             .center_y()
             .child(small(
                 "pick-model",
-                "Compare or enter model ID",
+                "Model scores",
                 Icon::Models,
                 c,
                 Action::Show(Panel::Models),
@@ -664,7 +670,7 @@ impl Studio {
                 Action::Show(Panel::Delegate),
             ));
         }
-        self.picker_commit(bar, choice)
+        self.picker_commit(bar.child(self.auto_switch("picker-auto")), choice)
     }
 
     fn picker_commit(&self, bar: El, choice: Option<&Choice>) -> El {
@@ -779,11 +785,16 @@ impl Studio {
     }
     fn model_rows(&self, mut list: El, target: &str) -> El {
         let c = self.data.colors;
-        let Some(p) = self.data.profiles.iter().find(|p| {
-            p.name == target && matches!(p.command.as_str(), "codex" | "claude" | "opencode" | "bs")
-        }) else {
+        // Another account of the provider may take a model where this one does not.
+        let own = self.data.profiles.iter().filter(|p| p.name == target);
+        let pool = self.pool_of(target);
+        let others = pool.map_or_default(|pool| self.members(&pool));
+        let Some(p) = own
+            .chain(others)
+            .find(|p| matches!(p.command.as_str(), "codex" | "claude" | "opencode" | "bs"))
+        else {
             return list.child(
-                text("Select an account that supports model overrides.")
+                text("This provider picks its own model.")
                     .font(LABEL)
                     .color(c.muted)
                     .wrap(),
@@ -819,12 +830,12 @@ impl Studio {
     }
     fn model_option(&self, m: Choice) -> El {
         let c = self.data.colors;
-        let hidden = self.prefs.hidden.contains(&m.key());
+        let hidden = self.hides(&m);
         let mut line = row()
             .gap(7.)
             .center_y()
             .padding(6.)
-            .radius(9.)
+            .radius(c.soft(9.))
             .fill(c.rail)
             .child(self.star(&m))
             .child(
@@ -876,22 +887,24 @@ impl Studio {
     fn model_tabs(&self, target: &str) -> El {
         let c = self.data.colors;
         let mut tabs = row().gap(4.).center_y().wrap();
-        for p in self
-            .data
-            .profiles
-            .iter()
-            .filter(|p| matches!(p.command.as_str(), "codex" | "claude" | "opencode" | "bs"))
-            .take(32)
-        {
+        let open = self.pool_of(target);
+        for pool in self.pools() {
+            let listed = matches!(pool.as_str(), "codex" | "claude" | "opencode" | "bs");
+            let Some(name) = self.pool_face(&pool).filter(|_| listed) else {
+                continue;
+            };
+            let title = self.pool_title(&pool);
+            let mark = self.provider_mark(&name, 16.);
+            let first = self.members(&pool).first().map(|p| p.name.clone());
             let mut tab = button(
-                format!("models-{}", p.name),
-                p.name.clone(),
+                format!("models-{}", first.unwrap_or_default()),
+                title.clone(),
                 c,
-                Action::Pick(Input::Tab(Some(p.name.clone()))),
+                Action::Pick(Input::Tab(Some(name))),
             )
-            .child(self.provider_mark(&p.name, 16.))
-            .child(text(p.name.clone()).font(LABEL).color(c.text));
-            if p.name == target {
+            .child(mark)
+            .child(text(title).font(LABEL).color(c.text));
+            if open.as_ref() == Some(&pool) {
                 tab = tab.fill(c.tint);
             }
             tabs = tabs.child(tab);

@@ -223,10 +223,7 @@ impl Desk {
 
     pub fn restore_pane(&mut self, id: i64) -> Result<(Entry, Transcript)> {
         let drafts = &mut self.grid.saved.drafts;
-        let location = drafts
-            .get(&id)
-            .map(|entry| entry.at.clone())
-            .unwrap_or_default();
+        let location = drafts.get(&id).map_or_default(|entry| entry.at.clone());
         let history = Transcript::load(&self.store, id, location)?;
         let entry = drafts.remove(&id).unwrap_or_default();
         Ok((entry, history))

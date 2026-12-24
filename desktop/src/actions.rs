@@ -1,9 +1,12 @@
 mod draft;
+mod folder;
 mod learning;
+mod menu;
+mod shell;
 pub(crate) mod skills;
 use crate::{
     Action, Event, Studio,
-    controls::{BODY, CAPTION, Icon, LABEL, TITLE, button, scroll, small},
+    controls::{BODY, CAPTION, Icon, LABEL, TITLE, button, over_row, scroll, small},
 };
 use omarchycode::{ActionLog, ActionRevision, CountLesson, Teach};
 use rune::{El, TextEdit, TextStyle, col, el, row, text, text_input};
@@ -35,20 +38,22 @@ pub enum Response {
     ),
     Taught(u64, Result<CountLesson, String>),
     Evidence(u64, u64, String),
+    Reconnected(u64, Result<(), String>),
+    Shell(shell::Reply),
 }
+
+pub use shell::State as ShellState;
 
 pub fn when(created: Option<i64>) -> String {
     let Some(date) = created.and_then(|s| OffsetDateTime::from_unix_timestamp(s).ok()) else {
         return "Time unavailable".into();
     };
     format!(
-        "{}-{:02}-{:02}  {:02}:{:02}:{:02} UTC",
+        "{}-{:02}-{:02}  {} UTC",
         date.year(),
         u8::from(date.month()),
         date.day(),
-        date.hour(),
-        date.minute(),
-        date.second()
+        crate::clock::exact(date.hour(), date.minute(), date.second())
     )
 }
 
@@ -131,33 +136,44 @@ fn status(status: &str) -> &str {
 }
 
 impl Studio {
-    pub fn load_actions(&mut self) {
-        if self.name.text.is_empty() {
-            self.library.second.clear();
-            self.library.word.clear();
-        }
-        let project = self.active.target.project;
+    /// Points the library at the open conversation's project folder.
+    fn aim_library(&mut self) -> Option<String> {
         let root = self
             .folder()
             .or_else(|| self.project()?.roots.first().map(String::as_str))
             .map(str::to_owned);
-        let generation = self.library.generation.saturating_add(1);
         let Some(root) = root else {
             self.library = Library {
-                generation,
+                generation: self.library.generation.saturating_add(1),
                 error: Some("Choose a project with a local folder.".into()),
                 ..Library::default()
             };
-            return;
+            return None;
         };
         let thread = self.active.target.thread;
         if self.library.root != root || self.library.thread != thread {
             self.library = Library {
                 root: root.clone(),
                 thread,
+                generation: self.library.generation,
                 ..Library::default()
             };
         }
+        Some(root)
+    }
+
+    pub fn load_actions(&mut self) {
+        self.load_shell();
+        if self.name.text.is_empty() {
+            self.library.second.clear();
+            self.library.word.clear();
+        }
+        let project = self.active.target.project;
+        let generation = self.library.generation.saturating_add(1);
+        let Some(root) = self.aim_library() else {
+            return;
+        };
+        let thread = self.library.thread;
         self.library.skills = None;
         self.prefill_action();
         if self.library.loading {
@@ -215,12 +231,20 @@ impl Studio {
                     Err(e) => self.library.error = Some(e),
                 }
             }
+            Response::Reconnected(id, result) if id == self.library.generation => {
+                self.library.loading = false;
+                match result {
+                    Ok(()) => self.load_actions(),
+                    Err(e) => self.library.error = Some(e),
+                }
+            }
             Response::Evidence(id, rev, detail)
                 if id == self.library.generation
                     && self.library.inspection == Some((rev, None)) =>
             {
                 self.library.inspection = Some((rev, Some(detail)));
             }
+            Response::Shell(reply) => self.shell_reply(reply),
             _ => (),
         }
     }
@@ -262,8 +286,11 @@ impl Studio {
     }
 
     pub fn actions_view(&self, width: f32, frame: crate::frame::Frame) -> El {
-        if let Some(panel) = &self.library.skills {
-            return self.skills_view(panel, width, frame);
+        if self.panel == Some(crate::Panel::Skills) {
+            return self.skills_view(width, frame);
+        }
+        if !self.library_ui.page_mode {
+            return self.action_menu();
         }
         self.action_home(width, frame)
     }
@@ -294,7 +321,7 @@ impl Studio {
                     .shrink()
                     .truncate(),
             )
-            .child(self.open_skills_button())
+            .children(self.new_action_button())
             .child(self.experiment_button())
             .child(
                 small(
@@ -317,53 +344,50 @@ impl Studio {
             .child(heading);
         let page = self.show_lesson(page);
         if let Some(error) = &self.library.error {
-            return page.child(
-                text(format!("Could not load project actions. {error}"))
-                    .font(BODY)
-                    .color(c.error)
-                    .wrap(),
-            );
+            return page.child(self.action_error(error));
         }
         if self.library.loading {
             return page.child(text("Reading project history…").font(BODY).color(c.muted));
         }
         self.action_body(self.missing_action_hint(page), width)
     }
-    fn action_body(&self, mut page: El, width: f32) -> El {
-        let c = self.data.colors;
-        let query = self.field.text.trim().to_lowercase();
-        let log = &self.library.log;
-        let records: Vec<_> = log
+    fn matching_actions(&self, query: &str) -> Vec<&ActionRevision> {
+        self.library
+            .log
             .actions
             .iter()
             .filter(|item| {
+                let words = omarchycode::fuzzy::words(query);
                 let origin = item.source.as_deref().unwrap_or_default();
-                format!(
+                let about = format!(
                     "{} {} {} {origin}",
                     item.action,
                     description(&item.action).0,
                     item.status
-                )
-                .to_lowercase()
-                .contains(&query)
+                );
+                omarchycode::fuzzy::distance(&words, &about.to_lowercase()).is_some()
             })
             .take(256)
-            .collect();
+            .collect()
+    }
+
+    fn action_body(&self, mut page: El, width: f32) -> El {
+        let query = self.field.text.trim().to_lowercase();
+        let log = &self.library.log;
+        let records = self.matching_actions(&query);
         let selected = records
             .iter()
             .copied()
             .find(|a| self.library.selected.as_ref() == Some(&a.action))
             .or_else(|| records.first().copied());
+        if self.shell_shown() {
+            return self.shared_page(page, width, records);
+        }
         let Some(active) = selected else {
             if !log.actions.is_empty() {
-                page = page.child(col().h(40.).child(self.field("Search actions", false)));
+                page = page.child(row().child(self.finder("Search actions")));
             }
-            let msg = if query.is_empty() {
-                "Try asking for “Branch name for `Improve search`” or “How many lines are in README.md?” Review the reply here."
-            } else {
-                "No matching actions."
-            };
-            return page.child(text(msg).font(BODY).color(c.muted).wrap());
+            return page.child(self.no_actions(&query));
         };
         self.split_actions(page, width, records, active)
     }
@@ -382,7 +406,7 @@ impl Studio {
         let mut nav = col()
             .min_h(0.)
             .gap(12.)
-            .child(col().h(40.).child(self.field("Search actions", false)))
+            .child(row().child(self.finder("Search actions")))
             .child(list);
         let split = if narrow {
             nav = nav.h(132.);
@@ -401,7 +425,7 @@ impl Studio {
         )
     }
 
-    fn action_item(&self, item: &ActionRevision, current: bool) -> El {
+    pub(super) fn action_item(&self, item: &ActionRevision, current: bool) -> El {
         let c = self.data.colors;
         let label = match description(&item.action) {
             (_, _, []) => item.action.as_str(),
@@ -415,10 +439,8 @@ impl Studio {
         )
         .h(57.)
         .gap(11.);
-        if current {
-            entry = entry.fill(c.tint);
-        }
-        entry
+        entry = entry.grow(1.).shrink().min_w(0.);
+        entry = entry
             .child(Icon::Actions.draw(16., if current { c.signal } else { c.muted }))
             .child(
                 col()
@@ -432,10 +454,36 @@ impl Studio {
                             .font(CAPTION)
                             .color(c.muted),
                     ),
-            )
+            );
+        self.runnable(entry, item, label, current)
     }
 
-    fn action_detail(&self, item: &ActionRevision) -> El {
+    /// An action's row. While the pointer is on it, one press runs it.
+    pub(super) fn runnable(
+        &self,
+        entry: El,
+        item: &ActionRevision,
+        label: &str,
+        current: bool,
+    ) -> El {
+        let c = self.data.colors;
+        let ready = !description(&item.action).2.is_empty()
+            && matches!(item.status.as_str(), "active" | "optimized");
+        let start = Action::Use(Use::Start(item.action.clone()));
+        row()
+            .hover_group()
+            .center_y()
+            .radius(c.round(8.))
+            .fill(c.text.alpha(if current { 0.07 } else { 0. }))
+            .child(entry)
+            .children(ready.then(|| {
+                let key = format!("run-{}", item.revision);
+                let run = self.run_button(key, label, self.busy(), start);
+                over_row(row().child(run), current, c)
+            }))
+    }
+
+    pub(super) fn action_detail(&self, item: &ActionRevision) -> El {
         let c = self.data.colors;
         let (title, detail, inputs) = description(&item.action);
         let mut info = scroll(format!("details-{}", item.revision))
@@ -548,7 +596,7 @@ impl Studio {
             .gap(11.)
             .padding(15.)
             .fill(c.rail)
-            .radius(11.)
+            .radius(c.soft(11.))
             .border(1., c.line.alpha(0.65))
             .child(stamp)
             .child(row().center_y().gap(8.).child(fields).child(control));
@@ -579,13 +627,16 @@ pub fn summary(data: &omarchycode::ActionEvidence) -> String {
 #[derive(Clone)]
 pub enum Use {
     Skill(omarchycode::skills::Op),
-    CloseSkills,
     ConfirmSkill(u64),
     Teach(i64, Teach),
+    /// Run an action from its row, or ask for what it still needs.
+    Start(String),
     Reviewed(String, u64),
     Correct(String, String, u64),
     Model(String),
     Undo(u64),
+    Reconnect,
+    Shell(shell::Input),
 }
 
 impl Studio {
@@ -625,7 +676,7 @@ impl Studio {
             .center_y()
             .px(14.)
             .h(44.)
-            .radius(8.)
+            .radius(c.soft(8.))
             .fill(c.surface)
             .border(1., if field.focused { c.signal } else { c.line })
             .child(input)
@@ -680,8 +731,8 @@ impl Studio {
         let mut buttons = row().key("action-controls").flex_wrap().gap(6.);
         let run = Use::Reviewed(prompt.clone(), revision);
         for (key, label, op) in [
-            ("run-action", "Run locally", run),
-            ("model-action", "Insert into prompt", Use::Model(prompt)),
+            ("run-action", "Run", run),
+            ("model-action", "Add to prompt", Use::Model(prompt)),
         ] {
             buttons = buttons.child(
                 button(key, label, c, Action::Use(op))
@@ -721,22 +772,96 @@ impl Studio {
         )
     }
 
+    pub fn pick_action(&mut self, name: String) {
+        self.library.selected = Some(name);
+        self.shell.unpick();
+    }
+
+    /// Runs a project action whose inputs are filled in. Otherwise its row
+    /// opens and the first empty input takes the keyboard.
+    fn start_action(&mut self, name: &str, tx: &mut rune::Tx) {
+        let Some(item) = self.library.log.actions.iter().find(|a| a.action == name) else {
+            return;
+        };
+        let (_, _, inputs) = description(&item.action);
+        let extra = inputs.get(1).map(|slot| self.slot_text(*slot).text.trim());
+        let (request, revision) = (
+            item.count_request(self.name.text.trim(), extra),
+            item.revision,
+        );
+        let shown = self.library.selected.as_deref() == Some(name) && !self.shell_picked();
+        let next = match inputs.get(1) {
+            Some(Slot::Second) if !self.name.text.trim().is_empty() => "second-file",
+            Some(Slot::Word) if !self.name.text.trim().is_empty() => "filter-word",
+            _ => "name",
+        };
+        match request {
+            Ok(prompt) if shown && !prompt.is_empty() => {
+                self.run_from_draft(&prompt, revision, tx);
+            }
+            _ => {
+                self.pick_action(name.to_owned());
+                tx.focus(next, false);
+            }
+        }
+    }
+
+    /// Puts words in the prompt, apart from what is already there.
+    pub(super) fn add_words(&mut self, words: &str, tx: &mut rune::Tx) {
+        let draft = &mut self.active.draft;
+        let before = draft.text.get(..draft.focus).unwrap_or_default();
+        let joined = !before.is_empty() && !before.ends_with(char::is_whitespace);
+        draft.insert(&if joined {
+            format!(" {words}")
+        } else {
+            words.to_owned()
+        });
+        self.draft_changed(tx);
+        self.dismiss(tx);
+    }
+
+    /// Enter in the search: the first action goes in the prompt, or opens.
+    pub fn add_first_action(&mut self, tx: &mut rune::Tx) {
+        let query = self.field.text.trim().to_lowercase();
+        let own = self
+            .matching_actions(&query)
+            .first()
+            .map(|a| a.action.clone());
+        if let Some(name) = own {
+            self.pick_action(name);
+            tx.focus("name", false);
+        } else if let Some(name) = self.first_shell() {
+            self.add_shell(&name, tx);
+        }
+    }
+
+    /// The Run button on an action's row.
+    pub(super) fn run_button(&self, key: String, title: &str, busy: bool, action: Action) -> El {
+        let c = self.data.colors;
+        button(key, format!("Run {title}"), c, action)
+            .h(24.)
+            .px(8.)
+            .gap(5.)
+            .fill(c.text.alpha(0.06))
+            .disabled(busy)
+            .child(Icon::Play.draw(10., c.signal))
+            .child(text("Run").font(CAPTION).color(c.text))
+    }
+
     pub fn use_action(&mut self, op: &Use, tx: &mut rune::Tx) {
+        if let Use::Shell(input) = op {
+            return self.shell_input(input, tx);
+        }
+        if self.panel == Some(crate::Panel::Skills) {
+            return self.use_skill(op);
+        }
         if self.panel != Some(crate::Panel::Actions) {
             return;
         }
         let draft = match op {
-            Use::CloseSkills => {
-                self.load_actions();
-                return;
-            }
-            Use::Skill(op) => return self.request_skill(op),
-            Use::ConfirmSkill(revision) => {
-                if let Some(state) = &mut self.library.skills {
-                    state.undo = Some(*revision);
-                }
-                return;
-            }
+            Use::Start(name) => return self.start_action(name, tx),
+            Use::Skill(_) | Use::ConfirmSkill(_) | Use::Shell(_) => return,
+            Use::Reconnect => return self.accept_folder(),
             Use::Teach(thread, choice) => return self.teach_action(*thread, *choice),
             Use::Reviewed(prompt, revision) => return self.run_from_draft(prompt, *revision, tx),
             Use::Correct(before, after, revision) => {

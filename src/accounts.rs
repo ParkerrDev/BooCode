@@ -1,8 +1,10 @@
 use crate::lock::Lock;
 use crate::{Error, Provider, Result, Store, check};
 use serde::{Deserialize, Serialize};
+mod homes;
 mod t3;
 mod usage;
+pub use homes::MULTI_ACCOUNT;
 use std::{
     fs,
     io::{Read, Write},
@@ -133,25 +135,6 @@ impl Store {
         self.save_profile(None, profile)
     }
 
-    /// Add a built-in account with its own private provider configuration directory.
-    /// # Errors
-    /// Rejects unsupported providers, duplicate names or a failed configuration write.
-    pub fn create_account(&self, provider: &str, name: &str) -> Result<Profile> {
-        let mut profile = builtins()
-            .into_iter()
-            .find(|p| p.name == provider && matches!(p.command.as_str(), "codex" | "claude"))
-            .ok_or_else(|| Error::Invalid("Choose Codex or Claude".into()))?;
-        let dir = tempfile::Builder::new()
-            .prefix("account-")
-            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
-            .tempdir_in(self.directory())?;
-        profile.name = name.trim().into();
-        profile.home = Some(dir.path().canonicalize()?);
-        profile.usage_file = self.codex_cache(&profile);
-        self.add_profile(profile.clone())?;
-        let _ = dir.keep();
-        Ok(profile)
-    }
     /// Update a profile only if the existing definition matches the open form.
     /// # Errors
     /// Rejects stale edits, renamed accounts, duplicates and invalid definitions.
@@ -229,8 +212,8 @@ fn validate(list: &[Profile]) -> Result<()> {
         )?;
         if let Some(home) = &p.home {
             check(
-                home.is_absolute() && matches!(p.command.as_str(), "claude" | "codex" | "grok"),
-                "Use an absolute account home for Codex, Claude or Grok",
+                home.is_absolute() && MULTI_ACCOUNT.contains(&p.command.as_str()),
+                "Use an absolute account folder, for a provider that takes one",
             )?;
         }
     }
@@ -249,14 +232,20 @@ impl Profile {
             .ok_or_else(|| Error::Invalid("Temporary path needs UTF-8".into()))?;
         let req = crate::run::Request {
             link_pulls: false,
+            session: crate::run::Session::Resume,
+            control: None,
             lean: false,
+            reach: crate::harness::Reach::Project,
+            command: None,
             delegated: false,
             profile: self.clone(),
             roots: vec![path.to_owned()],
             text: "Reply with OK. Do not run tools or modify files.".into(),
             thread: 0,
             watch: None,
+            patience: None,
             files: None,
+            gate: crate::keep::Gate::default(),
         };
         crate::provider::execute(&req, &std::sync::atomic::AtomicBool::new(false), |_| {})
             .map(|_| ())

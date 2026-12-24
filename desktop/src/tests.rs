@@ -357,11 +357,11 @@ fn user_revisions_are_searchable_after_restart_and_insert_without_sending() -> R
     let mut rt = open(&dir, (1220., 780.))?;
     rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
     assert!(!rt.state.data.overview.prompts.contains(&saved));
-    click(&mut rt, "prompts")?;
+    click(&mut rt, "pane-1/prompts")?;
     rt.paste("northstar");
     rt.frame(0.);
-    click(&mut rt, "search")?;
-    settle_write(&mut rt)?;
+    pump_until(&mut rt, |s| s.matches.is_some())?;
+    rt.frame(0.);
     click(&mut rt, "reuse-0")?;
     assert_eq!(rt.state.active.draft.text, saved);
     assert_eq!(store.messages(1)?.len(), 2);
@@ -572,6 +572,7 @@ fn crash_report_opens_unsent_repair_without_disturbing_active_draft() -> Result<
     rt.frame(0.);
     let thread = rt.state.active.target.thread.context("Missing thread")?;
     click(&mut rt, "inbox")?;
+    click(&mut rt, "notice-reports")?;
     settle_write(&mut rt)?;
     click(&mut rt, &format!("report-{id}"))?;
     click(&mut rt, "report-omarchy")?;
@@ -688,6 +689,7 @@ fn approve_fixture(root: &std::path::Path) -> Result<()> {
         .preview(Destination::Omarchy, "menu", "test")?;
     rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
     click(&mut rt, "inbox")?;
+    click(&mut rt, "notice-reports")?;
     settle_write(&mut rt)?;
     click(&mut rt, &format!("report-{id}"))?;
     click(&mut rt, "report-omarchy")?;
@@ -883,7 +885,7 @@ fn paired_preference_updates_preserve_drafts_and_resist_stale_refreshes() -> Res
             .favorites
             .contains(&("Claude".into(), "offline".into()))
     );
-    rt.state.loaded(Ok(Box::new(stale)));
+    rt.update(|s, tx| s.loaded(Ok(Box::new(stale)), tx));
     assert!(rt.state.display.chat.large);
     assert_eq!(rt.state.active.draft.text, "Private window draft");
     assert_eq!(store.prompts("")?, Vec::<String>::new());
@@ -900,7 +902,7 @@ fn device_access_can_be_reviewed_cancelled_and_revoked_individually() -> Result<
     let mut rt = workspace(&dir, 1)?;
     rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
     click(&mut rt, "settings")?;
-    click(&mut rt, "category-devices")?;
+    click(&mut rt, "category-access")?;
     pump_until(&mut rt, |s| s.devices.ready())?;
     click(&mut rt, "revoke-2")?;
     click(&mut rt, "keep-2")?;

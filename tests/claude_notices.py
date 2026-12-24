@@ -94,6 +94,8 @@ def exercise(app, root):
                               text=True, timeout=20)
         assert proc.returncode == 0, proc.stderr
         prompt = json.loads((root/"prompts").read_text().splitlines()[-1])
+        for note in ("<task-list>", "<around-you>", "<extension "):
+            prompt = prompt.split("\n\n" + note)[0]
         hook = json.loads((root/"hooks").read_text().splitlines()[-1])
         context = hook.get("hookSpecificOutput", {}).get("additionalContext", "")
         return prompt, context, [u["delivered"] for u in cli("github", "updates", thread)]

@@ -1,4 +1,4 @@
-"""Exercise the CLI's MCP transport, cached measurements and retry deadline."""
+"""Exercise the CLI's scores: one reading, the saved copy and a dead source."""
 import json
 import os
 from pathlib import Path
@@ -6,38 +6,33 @@ import subprocess
 import sys
 import tempfile
 
+PAGE = '<script type="module" src="/assets/index-Fixture1.js"></script>'
+SCRIPT = ('var a={fetchedAt:`2026-12-22T08:00:00Z`,models:[{id:`fixture-low`,name:`Fixture`,'
+          'variant:`Fixture (low)`,labName:`Test`,open:!1,deprecated:!1,intelligence:21.55,'
+          'cost:.03,inputPrice:.0002,speed:120}]};')
 
-def serve():
-    request = json.loads(input())
-    assert request['method'] == 'initialize'
-    print(json.dumps({'id': request['id'], 'result': {}}), flush=True)
-    assert json.loads(input())['method'] == 'notifications/initialized'
-    request = json.loads(input())
-    params = request['params']
-    assert params['name'] == 'query_models'
-    arguments = params['arguments']
-    assert arguments['text'] == 'fixture' and arguments['order'] == 'desc'
-    assert arguments['sort_by'] == 'evaluations.artificial_analysis_intelligence_index'
-    assert {'evaluations.frontiercode-2-0', 'evaluations.terminalbench-4-1'} <= set(arguments['fields'])
-    directory = Path(os.environ['PBRAINCODE_HOME'])
-    with (directory / 'calls').open('a') as log:
-        log.write('query\n')
-    if (directory / 'backoff').exists():
-        result = {'isError': True, 'content': [{'text': 'HTTP 429. Retry after 120 seconds.'}]}
-    else:
-        result = {'structuredContent': {
-            'source': 'https://example.test/fixture', 'retrieved_at': 'original time',
-            'models': [{'name': 'Fixture Low', 'id': 'low', 'values': {
-                'evaluations.frontiercode-2-0': 0.57,
-                'evaluations.terminalbench-4-1': None,
-                'pricing.price_1m_input_tokens': 0.0002,
-                'performance_v3.mean_time_to_first_token_seconds': 0.03,
-                'evaluations.artificial_analysis_intelligence_index': 21.55}}]}}
-    print(json.dumps({'id': request['id'], 'result': result}), flush=True)
+
+def curl():
+    """What the site would answer, or a failure once `down` exists."""
+    home = Path(os.environ['PBRAINCODE_HOME'])
+    address = sys.argv[-1]
+    with (home / 'calls').open('a') as log:
+        log.write(address + '\n')
+    if (home / 'down').exists():
+        print('curl: (22) The requested URL returned error: 429', file=sys.stderr)
+        sys.exit(22)
+    answers = {
+        'https://slopalytics.com/': PAGE,
+        'https://slopalytics.com/assets/index-Fixture1.js': SCRIPT,
+        'https://slopalytics.com/data/t3-usage.json': json.dumps({'schemaVersion': 4, 'models': [
+            {'day': '2026-12-21', 'model': 'Fixture', 'turns': 5000}]}),
+    }
+    sys.stdout.write(answers[address])
 
 
 def exercise(binary, home):
-    env = dict(os.environ, TASTO_HOME=str(home), PBRAINCODE_HOME=str(home), OMARCHYCODE_HOME=str(home), PATH=str(home))
+    env = dict(os.environ, TASTO_HOME=str(home), PBRAINCODE_HOME=str(home),
+               OMARCHYCODE_HOME=str(home), PATH=str(home))
 
     def lookup(query='fixture', ok=True):
         run = subprocess.run([binary, 'models', query], timeout=8, env=env,
@@ -45,28 +40,29 @@ def exercise(binary, home):
         assert (run.returncode == 0) == ok, run.stderr
         return run.stdout if ok else run.stderr
 
-    helper = home / 'artificial-analysis-mcp'
-    helper.write_text(f'#!{sys.executable}\n' + Path(__file__).read_text())
-    helper.chmod(0o700)
+    calls = home / 'calls'
+    (home / 'down').touch()
+    assert 'No scores are saved' in lookup(ok=False)
+    (home / 'down').unlink()
+    calls.unlink()
+    helper = home / 'curl'
     fresh = lookup()
-    assert 'Fixture Low' in fresh and 'original time' in fresh
-    assert 'input 0.0002 / output n/a' in fresh and 'first token 0.03 s' in fresh
-    assert 'FrontierCode 2.0 57.0% · Terminal-Bench 4.1 n/a' in fresh
-    helper.rename(home / 'disabled')
-    offline = lookup()
-    assert fresh in offline and 'Saved results' in offline
-    assert 'Cannot launch' in lookup('different', ok=False)
-    (home / 'disabled').rename(helper)
-    (home / 'backoff').touch()
-    assert 'Retry after 120 seconds' in lookup()
-    assert 'rate limit' in lookup('different', ok=False)
-    assert fresh in lookup()
-    assert (home / 'calls').read_text().splitlines() == ['query', 'query']
+    assert 'Fixture (low)' in fresh and '2026-12-22' in fresh and '21.55' in fresh, fresh
+    assert 'not reported' in fresh and 'https://artificialanalysis.ai/models/fixture-low' in fresh
+    read = calls.read_text().splitlines()
+    assert len(read) == 3 and all(a.startswith('https://slopalytics.com/') for a in read), read
+    helper.unlink()
+    assert lookup() == fresh
+    assert 'No measured models matched' in lookup('different')
+    assert calls.read_text().splitlines() == read
 
 
-if Path(sys.argv[0]).name == 'artificial-analysis-mcp':
-    serve()
+if Path(sys.argv[0]).name == 'curl':
+    curl()
 else:
     with tempfile.TemporaryDirectory() as folder:
+        fake = Path(folder) / 'curl'
+        fake.write_text(f'#!{sys.executable}\n' + Path(__file__).read_text())
+        fake.chmod(0o700)
         exercise(Path(sys.argv[1]).resolve(strict=True), Path(folder))
-    print('PASS: measured prices, unavailable server, exact cache hits and persisted rate limit')
+    print('PASS: scores read once without a key, exact saved copies and a source that is down')

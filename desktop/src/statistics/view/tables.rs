@@ -172,7 +172,7 @@ impl Studio {
             .gap(12.)
             .py(10.)
             .px(8.)
-            .radius(7.)
+            .radius(c.soft(7.))
             .center_y()
             .hover(c.text.alpha(0.05))
             .press(c.text.alpha(0.1))

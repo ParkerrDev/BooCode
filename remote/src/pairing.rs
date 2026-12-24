@@ -76,6 +76,13 @@ pub async fn command(args: &[OsString]) -> Result<()> {
             }
             Ok(())
         }
+        [op, scope] if op == "phone" => {
+            let scope = scope.to_str().context(USAGE)?.to_owned();
+            let link =
+                tokio::task::spawn_blocking(move || crate::phone::phone_link(&store, &scope));
+            writeln!(io::stdout(), "{}", link.await??)?;
+            Ok(())
+        }
         [op, id] if op == "revoke" => grants::revoke(&store, id.to_str().context(USAGE)?.parse()?),
         _ => bail!(USAGE),
     }
@@ -144,7 +151,24 @@ fn save_profile(mut temp: NamedTempFile, profile: &Path, link: &Link) -> Result<
     Ok(())
 }
 
+/// Pair with the computer that made `invitation` and keep the grant in `profile`.
+/// # Errors
+/// Rejects used, expired and foreign invitations, and an existing profile.
+pub fn join(store: &Store, invitation: &str, profile: &Path) -> Result<SyncProfile> {
+    runtime()?.block_on(accept(store, profile, invitation.as_bytes()))?;
+    SyncProfile::inspect(profile)
+}
+
 async fn pair(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
+    accept(store, profile, input).await?;
+    writeln!(
+        io::stdout(),
+        "Paired. Run sync with this profile to exchange data."
+    )?;
+    Ok(())
+}
+
+async fn accept(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
     let temp = reserve_profile(profile)?;
     let mut raw = String::new();
     input.take(1101).read_to_string(&mut raw)?;
@@ -166,10 +190,6 @@ async fn pair(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
         }
         return Err(err).context("Profile failed. The unused device was revoked");
     }
-    writeln!(
-        io::stdout(),
-        "Paired. Run sync with this profile to exchange data."
-    )?;
     Ok(())
 }
 
@@ -271,6 +291,39 @@ impl SyncProfile {
                 "This offer is no longer available on the paired device"
             );
             Ok(())
+        })
+    }
+
+    /// Ask the computer whether it still answers and accepts this device. Says
+    /// whether it was reached at its local address.
+    /// # Errors
+    /// Fails when neither address answers in time, or the grant was revoked.
+    pub fn reach(&self) -> Result<bool> {
+        let link = self.reviewed()?;
+        runtime()?.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(8), async {
+                let address = endpoint(&link).await?;
+                let mut peer = Peer::new(&address, &format!("Bearer {}", link.secret))?;
+                peer.expected = Some(link.workspace.clone());
+                peer.handshake().await?;
+                Ok(address == link.local)
+            })
+            .await
+            .context("It did not answer in time")?
+        })
+    }
+
+    /// Give up this device's access on the other computer.
+    /// # Errors
+    /// Fails when it cannot be reached. The grant then has to be revoked there.
+    pub fn leave(&self) -> Result<()> {
+        let link = self.reviewed()?;
+        runtime()?.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(8), async {
+                paired(link).await?.post::<()>(UNPAIR, &()).await
+            })
+            .await
+            .context("It did not answer in time")?
         })
     }
 

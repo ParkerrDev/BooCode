@@ -1,5 +1,8 @@
+mod body;
 mod tool;
 use crate::{Result, Store, check};
+pub use body::{Body, Edits};
+pub(crate) use body::{answered, asked};
 use rusqlite::{Connection, OptionalExtension, params};
 use tool::{Entry, Registry, millis};
 pub use tool::{Tool, ToolState};
@@ -77,7 +80,54 @@ impl Log {
             tool,
             started: std::time::Instant::now(),
         });
+        self.trim();
         Some(&self.tools.back()?.tool)
+    }
+
+    /// Remove the calls an earlier progress save stored for this turn.
+    fn clear_tools(db: &Connection, thread: i64, turn: &str) -> Result<()> {
+        let prefix = format!("local:{turn}:");
+        db.execute(
+            "DELETE FROM tool_details WHERE activity IN (SELECT id FROM activity
+             WHERE thread=?1 AND kind='tool_call' AND substr(source,1,length(?2))=?2)",
+            params![thread, prefix],
+        )?;
+        db.execute(
+            "DELETE FROM activity
+             WHERE thread=?1 AND kind='tool_call' AND substr(source,1,length(?2))=?2",
+            params![thread, prefix],
+        )?;
+        Ok(())
+    }
+
+    /// Store the calls so far, so another process can show a running turn.
+    /// # Errors
+    /// Returns database errors.
+    pub fn save_progress(&self, db: &Connection, thread: i64, turn: &str) -> Result<()> {
+        Self::clear_tools(db, thread, turn)?;
+        self.save_tools(db, thread, turn)
+    }
+
+    /// Store the calls so far every few seconds, so the desktop shows a
+    /// turn that another process, such as the CLI, is running. A busy store
+    /// skips one save and the next event retries.
+    pub fn flush(
+        &self,
+        watch: Option<&crate::turn::Watch>,
+        (thread, turn): (i64, &str),
+        last: &mut std::time::Instant,
+    ) {
+        if last.elapsed() < std::time::Duration::from_secs(3) {
+            return;
+        }
+        let Some(watch) = watch else { return };
+        *last = std::time::Instant::now();
+        if watch
+            .write(|db| self.save_progress(db, thread, turn))
+            .is_err()
+        {
+            *last = std::time::Instant::now();
+        }
     }
 
     fn save_tools(&self, db: &Connection, thread: i64, turn: &str) -> Result<()> {
@@ -130,7 +180,9 @@ impl Log {
                 params![turn, issues],
             )?;
         }
-        self.save_tools(db, thread, turn)
+        Self::clear_tools(db, thread, turn)?;
+        self.save_tools(db, thread, turn)?;
+        self.save_bodies(db, thread, turn)
     }
 }
 
@@ -177,6 +229,38 @@ impl Store {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.reverse();
         Ok(rows)
+    }
+
+    /// The tool calls so far of the turn running in a thread, with their total,
+    /// for a turn another process runs and saves as it goes.
+    /// # Errors
+    /// Returns database errors.
+    pub fn running_tools(&self, thread: i64) -> Result<Option<(usize, Vec<Tool>)>> {
+        let db = self.db()?;
+        let turn: Option<String> = db
+            .query_row(
+                "SELECT turn FROM live_turns WHERE thread=?",
+                [thread],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(turn) = turn.filter(|t| valid_turn(t)) else {
+            return Ok(None);
+        };
+        let total: i64 = db.query_row(
+            "SELECT count(*) FROM activity WHERE thread=? AND source GLOB ? AND kind='tool_call'",
+            params![thread, format!("local:{turn}:*")],
+            |r| r.get(0),
+        )?;
+        // Progress saves store a call still running as interrupted, the
+        // final save's word for it; while the turn is live it is running.
+        let mut tools = self.reply_tools(thread, &turn)?;
+        for tool in &mut tools {
+            if tool.state == ToolState::Interrupted {
+                tool.state = ToolState::Running;
+            }
+        }
+        Ok(Some((usize::try_from(total).unwrap_or(0), tools)))
     }
 }
 
@@ -241,6 +325,81 @@ mod tests {
         assert!(store.reply_tools(2, turn)?.is_empty());
         assert_eq!(store.reply_for_turn(thread, turn)?, Some(reply));
         assert_eq!(store.reply_for_turn(2, turn)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_turn_run_elsewhere_shows_its_saved_tools() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path())?;
+        let thread = store.thread(1, "Codex", None)?;
+        assert!(store.running_tools(thread)?.is_none());
+        let mut log = Log::new();
+        log.record(&Tool::new("read", ToolState::Completed));
+        log.record(&Tool::new("shell", ToolState::Running));
+        store.write(|db| {
+            let turn: String = db.query_row(
+                "INSERT INTO live_turns(thread) VALUES(?) RETURNING turn",
+                [thread],
+                |r| r.get(0),
+            )?;
+            log.save_progress(db, thread, &turn)
+        })?;
+        let running = store.running_tools(thread)?;
+        let states: Option<Vec<_>> = running
+            .as_ref()
+            .map(|(_, tools)| tools.iter().map(|t| t.state).collect());
+        assert_eq!(running.map(|(total, _)| total), Some(2));
+        assert_eq!(states, Some(vec![ToolState::Completed, ToolState::Running]));
+        Ok(())
+    }
+
+    #[test]
+    fn progress_saves_are_replaced_by_the_final_save() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::at(dir.path())?;
+        let thread = store.thread(1, "Codex", None)?;
+        let turn = "0123456789abcdef0123456789abcdef";
+        let mut log = Log::new();
+        log.record(&Tool::new("read", ToolState::Completed));
+        let id = store.write(|db| {
+            db.execute(
+                "INSERT INTO messages(thread,role,body) VALUES(?,'user','go')",
+                [thread],
+            )?;
+            db.execute(
+                "INSERT INTO reply_turns(turn,thread,prompt) VALUES(?,?,?)",
+                params![turn, thread, db.last_insert_rowid()],
+            )?;
+            log.save_progress(db, thread, turn)?;
+            log.save_progress(db, thread, turn)?;
+            Ok(())
+        });
+        id?;
+        let count = |store: &Store| -> Result<i64> {
+            store.write(|db| {
+                Ok(db.query_row(
+                    "SELECT count(*) FROM activity WHERE thread=?",
+                    [thread],
+                    |r| r.get(0),
+                )?)
+            })
+        };
+        assert_eq!(count(&store)?, 1);
+        log.record(&Tool::new("shell", ToolState::Running));
+        store.write(|db| log.save_progress(db, thread, turn))?;
+        assert_eq!(count(&store)?, 2);
+        store.write(|db| {
+            db.execute(
+                "INSERT INTO messages(thread,role,body) VALUES(?,'assistant','done')",
+                [thread],
+            )?;
+            log.save(db, thread, turn, db.last_insert_rowid())
+        })?;
+        assert_eq!(count(&store)?, 2);
+        let tools = store.reply_tools(thread, turn)?;
+        assert_eq!(tools.len(), 2);
+        assert!(tools.last().is_some_and(|t| t.name == "shell"));
         Ok(())
     }
 

@@ -15,6 +15,19 @@ pub fn tls() -> Result<rustls::ClientConfig> {
     Ok(rustls::ClientConfig::with_platform_verifier()?)
 }
 
+/// Trust one certificate and nothing else.
+pub fn pinned(certificate: &str) -> Result<rustls::ClientConfig> {
+    ensure!(certificate.len() <= 850, "Invalid pairing certificate");
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(BASE64_URL_SAFE_NO_PAD.decode(certificate)?.into())?;
+    Ok(
+        rustls::ClientConfig::builder_with_provider(tls()?.crypto_provider().clone())
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    )
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
@@ -161,18 +174,7 @@ impl Link {
     }
 
     pub fn phone_tls(&self) -> Result<rustls::ClientConfig> {
-        let Some(cert) = &self.certificate else {
-            return tls();
-        };
-        ensure!(cert.len() <= 850, "Invalid pairing certificate");
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add(BASE64_URL_SAFE_NO_PAD.decode(cert)?.into())?;
-        Ok(
-            rustls::ClientConfig::builder_with_provider(tls()?.crypto_provider().clone())
-                .with_safe_default_protocol_versions()?
-                .with_root_certificates(roots)
-                .with_no_client_auth(),
-        )
+        self.certificate.as_deref().map_or_else(tls, pinned)
     }
 
     pub fn claim(&self) -> Claim {

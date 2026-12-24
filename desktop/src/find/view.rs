@@ -149,7 +149,7 @@ impl Studio {
             .center_y()
             .fill(c.surface)
             .border(1., c.line)
-            .radius(12.)
+            .radius(c.soft(12.))
             .shadow(4., 16., Color::BLACK.alpha(0.3))
             .child(self.query_input())
             .child(count);

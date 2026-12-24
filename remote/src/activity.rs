@@ -43,7 +43,11 @@ impl Activity {
                 });
             }
             // Progress can contain diagnostics. The final answer belongs to history.
-            Output::Progress(_) | Output::Confirmed(_) | Output::Context(_) | Output::Usage(_) => {}
+            Output::Progress(_)
+            | Output::Confirmed(_)
+            | Output::Context(_)
+            | Output::Usage(_)
+            | Output::Meter(_) => {}
         }
     }
 }

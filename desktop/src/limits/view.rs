@@ -1,21 +1,23 @@
 use super::{
-    Input, Member, Pace, Pool, credits_line, even_left, left, now, pace, pools, resets_in,
+    Input, Member, Pace, Pool, credits_line, even_left,
+    groups::{Group, add_label},
+    left, now, pace, pools, resets_in,
 };
 use crate::{
     Action, Studio,
-    controls::{BODY, CAPTION, Icon, LABEL, button, named, primary},
+    controls::{BODY, CAPTION, Icon, LABEL, button, named, primary, small},
     settings::{Page, switch},
     theme::Colors,
 };
 use num_traits::ToPrimitive;
-use omarchycode::{UsageAccount, UsageWindow};
+use omarchycode::UsageAccount;
 use rune::{El, TextStyle, col, el, row, text};
 
-const MEDIUM: TextStyle = TextStyle::new(13., 560.);
-const SMALL: TextStyle = TextStyle::new(11., 520.);
-const FIGURE: TextStyle = TextStyle::new(30., 620.);
+pub(super) const MEDIUM: TextStyle = TextStyle::new(13., 560.);
+pub(super) const SMALL: TextStyle = TextStyle::new(11., 520.);
+pub(super) const FIGURE: TextStyle = TextStyle::new(30., 620.);
 
-fn act(input: Input) -> Action {
+pub(super) fn act(input: Input) -> Action {
     Action::Limits(input)
 }
 
@@ -33,13 +35,13 @@ fn pace_icon(p: Pace) -> (Icon, &'static str) {
     }
 }
 
-fn pace_mark(c: Colors, p: Pace) -> El {
+pub(super) fn pace_mark(c: Colors, p: Pace) -> El {
     let (icon, label) = pace_icon(p);
     el().label(label).help(label).child(icon.draw(14., c.muted))
 }
 
 /// T3's numbered account avatar.
-fn badge(c: Colors, index: usize) -> El {
+pub(super) fn badge(c: Colors, index: usize) -> El {
     row()
         .w(16.)
         .h(16.)
@@ -54,69 +56,54 @@ fn badge(c: Colors, index: usize) -> El {
 }
 
 impl Studio {
-    /// The Usage limits page: Codex pooled across every linked `ChatGPT` account.
+    /// The Usage limits page: each provider's accounts, pooled.
     pub fn limits_page(&self, mut list: El) -> El {
         let c = self.data.colors;
-        let others: Vec<UsageAccount> = self
-            .data
-            .overview
-            .providers
-            .iter()
-            .filter(|p| !self.data.usage.iter().any(|a| a.name == p.name))
-            .filter(|p| self.data.usage.is_empty() || !self.is_codex(&p.name))
-            .filter_map(single_account)
-            .collect();
-        if self.data.usage.is_empty() && others.is_empty() {
-            return list.child(
+        let groups = self.usage_groups();
+        if groups.is_empty() {
+            list = list.child(
                 text("No provider on this device reports subscription limits.")
                     .font(BODY)
                     .color(c.muted),
             );
         }
-        if !self.data.usage.is_empty() {
-            list = list.child(self.limit_section("Codex", &self.data.usage, true));
+        for group in groups.iter().take(16) {
+            list = list.child(self.limit_section(group));
         }
-        for account in others.iter().take(16) {
-            list =
-                list.child(self.limit_section(&account.name, std::slice::from_ref(account), false));
-        }
-        list
+        list.child(self.fallback_section())
     }
 
-    fn is_codex(&self, name: &str) -> bool {
-        self.data
-            .profiles
-            .iter()
-            .any(|p| p.name == name && p.command == "codex")
-    }
-
-    fn limit_section(&self, title: &str, accounts: &[UsageAccount], codex: bool) -> El {
+    fn limit_section(&self, group: &Group) -> El {
         let c = self.data.colors;
+        let mark = group.accounts.first().map_or("", |a| a.name.as_str());
         let mut head = row()
             .center_y()
             .gap(8.)
-            .child(self.provider_mark(title, 20.))
-            .child(text(title.to_owned()).font(MEDIUM).color(c.text))
+            .child(self.provider_mark(mark, 20.))
+            .child(text(group.title.clone()).font(MEDIUM).color(c.text))
             .child(el().grow(1.));
-        if codex {
+        if let Some(command) = group.command {
             head = head.child(
                 named(
-                    "limits-add-account",
-                    "Add ChatGPT account",
+                    format!("limits-add-{command}"),
+                    add_label(command),
                     Icon::Add,
                     c,
-                    Action::Account(crate::accounts::Input::New("Codex")),
+                    Action::Account(crate::accounts::Input::New(command)),
                 )
                 .h(28.),
             );
         }
         let now = now();
-        let mut section = col().gap(12.).child(head);
-        for pool in pools(accounts).iter().take(8) {
+        let mut section = col()
+            .key(format!("limits-section-{}", group.title))
+            .gap(12.)
+            .child(head);
+        for pool in pools(&group.accounts).iter().take(8) {
             section = section.child(self.pool_card(pool, now));
         }
-        if codex {
-            section = section.child(self.account_list(accounts));
+        if group.command.is_some() {
+            section = section.child(self.account_list(&group.accounts));
         }
         section
     }
@@ -152,7 +139,7 @@ impl Studio {
         let mut card = col()
             .gap(12.)
             .padding(16.)
-            .radius(10.)
+            .radius(c.soft(10.))
             .border(1., c.line.alpha(0.6))
             .child(row().gap(24.).center_y().child(summary).child(bars));
         if let Some(member) = pool.members.iter().find(|m| {
@@ -164,7 +151,7 @@ impl Studio {
         card.children(self.reset_status(pool))
     }
 
-    fn reset_status(&self, pool: &Pool<'_>) -> Option<El> {
+    pub(super) fn reset_status(&self, pool: &Pool<'_>) -> Option<El> {
         let c = self.data.colors;
         let state = &self.accounts.limits;
         let first = pool.members.first()?;
@@ -205,13 +192,13 @@ impl Studio {
         .min_w(0.)
         .h(20.)
         .px(0.)
-        .radius(6.)
+        .radius(c.soft(6.))
         .fill(c.text.alpha(0.08));
         let gone = ((100. - share) / 100.).to_f32().unwrap_or(1.);
         if share > 0. {
             bar = bar.child(
                 el().pin_frac(Some(0.), Some(0.), Some(gone), Some(0.))
-                    .radius(6.)
+                    .radius(c.soft(6.))
                     .fill(c.text.alpha(0.35)),
             );
         }
@@ -261,7 +248,7 @@ impl Studio {
         let mut chip = row()
             .gap(4.)
             .px(6.)
-            .radius(4.)
+            .radius(c.soft(4.))
             .fill(c.background.alpha(0.85))
             .center_y();
         if let Some(back) = back {
@@ -276,36 +263,9 @@ impl Studio {
     }
 }
 
-/// Another provider's limits drawn the same way, as a pool of one.
-fn single_account(p: &omarchycode::Provider) -> Option<UsageAccount> {
-    let windows: Vec<UsageWindow> = p
-        .limits
-        .iter()
-        .filter(|l| !l.credit)
-        .filter_map(|l| {
-            Some(UsageWindow {
-                label: l.label.clone(),
-                used: l.used?,
-                resets_at: l.resets_at.clone(),
-                minutes: None,
-            })
-        })
-        .collect();
-    (!windows.is_empty()).then(|| UsageAccount {
-        name: p.name.clone(),
-        enabled: true,
-        signed_in: true,
-        plan: None,
-        status: p.usage_status.clone(),
-        windows,
-        credits: None,
-        credit_expires: None,
-    })
-}
-
 impl Studio {
     /// T3's segment popover, shown under the pool for the chosen account.
-    fn account_card(&self, pool: &Pool<'_>, member: &Member<'_>, now: i64) -> El {
+    pub(super) fn account_card(&self, pool: &Pool<'_>, member: &Member<'_>, now: i64) -> El {
         let c = self.data.colors;
         let a = member.account;
         let w = member.window;
@@ -344,7 +304,7 @@ impl Studio {
             .w(288.)
             .gap(10.)
             .padding(12.)
-            .radius(10.)
+            .radius(c.soft(10.))
             .fill(c.rail)
             .border(1., c.line)
             .child(
@@ -373,7 +333,8 @@ impl Studio {
                 .wrap()
                 .shrink(),
         );
-        if a.credits.unwrap_or_default() > 0 {
+        // Only a linked account can redeem its credit from here.
+        if a.credits.unwrap_or_default() > 0 && self.data.usage.iter().any(|u| u.name == a.name) {
             let busy = self.accounts.limits.busy.is_some();
             line = line.child(el().grow(1.)).child(
                 outline(
@@ -388,7 +349,7 @@ impl Studio {
         line
     }
 
-    /// Easier account management: every linked `ChatGPT` account in one list.
+    /// Easier account management: a provider's accounts in one list.
     fn account_list(&self, accounts: &[UsageAccount]) -> El {
         let c = self.data.colors;
         let mut list = col().gap(2.);
@@ -410,20 +371,20 @@ impl Studio {
         let detail = match (&a.plan, a.signed_in) {
             (_, false) => "Signed out".to_owned(),
             (Some(plan), true) if a.status == "Current" => plan.clone(),
-            (Some(plan), true) => format!("{plan} · {}", a.status),
+            (Some(plan), true) => format!("{plan} · {}", quiet_status(a)),
             (None, true) if a.status == "Current" => String::new(),
-            (None, true) => a.status.clone(),
+            (None, true) => quiet_status(a).to_owned(),
         };
         let mut line = row()
             .key(format!("limits-row-{}", a.name))
             .h(36.)
             .gap(10.)
             .center_y()
-            .child(badge(c, index))
+            .child(badge(c, index).opacity(if a.enabled { 1. } else { 0.45 }))
             .child(
                 text(a.name.clone())
                     .font(LABEL)
-                    .color(c.text)
+                    .color(if a.enabled { c.text } else { c.muted })
                     .truncate()
                     .shrink(),
             )
@@ -443,33 +404,51 @@ impl Studio {
                 act(Input::SignIn(a.name.clone())),
             ));
         }
-        line.child(text("Model picker").font(CAPTION).color(c.muted))
-            .child(
-                button(
-                    format!("limits-picker-{}", a.name),
-                    if a.enabled {
-                        "Hide from model picker"
-                    } else {
-                        "Show in model picker"
-                    },
-                    c,
-                    Action::Enabled(a.name.clone(), !a.enabled),
-                )
-                .px(4.)
-                .h(28.)
-                .child(switch(c, a.enabled)),
+        let help = if a.enabled {
+            "On: in the model picker and counted in what is left"
+        } else {
+            "Off: kept signed in, but not offered or counted"
+        };
+        line.child(
+            small(
+                format!("limits-open-{}", a.name),
+                "Manage this account",
+                Icon::Settings,
+                c,
+                Action::Account(crate::accounts::Input::Open(a.name.clone())),
             )
+            .group_opacity(0.6, 1.),
+        )
+        .child(self.account_switch("limits-picker", a).help(help))
+    }
+
+    /// Turns an account on or off everywhere: the picker, new threads and totals.
+    pub(super) fn account_switch(&self, key: &str, a: &UsageAccount) -> El {
+        let c = self.data.colors;
+        button(
+            format!("{key}-{}", a.name),
+            format!("Use {}", a.name),
+            c,
+            Action::Enabled(a.name.clone(), !a.enabled),
+        )
+        .role("switch")
+        .px(4.)
+        .h(28.)
+        .hover(c.text.alpha(0.))
+        .child(switch(c, a.enabled))
     }
 
     /// T3's dimmed backdrop under the dialog.
     pub fn reset_scrim(&self, width: f32, height: f32) -> Option<El> {
         self.accounts.limits.review.as_ref()?;
         Some(
-            el().key("limits-scrim")
-                .w(width)
-                .h(height)
-                .pin(Some(0.), Some(0.), None, None)
-                .fill(self.data.colors.background.alpha(0.6)),
+            self.animate_panel(
+                el().key("limits-scrim")
+                    .w(width)
+                    .h(height)
+                    .pin(Some(0.), Some(0.), None, None)
+                    .fill(self.data.colors.background.alpha(0.6)),
+            ),
         )
     }
 
@@ -482,18 +461,14 @@ impl Studio {
         let confirm = primary("limits-use-credit", "Use credit", c, act(Input::Confirm))
             .disabled(!ready)
             .group_opacity(if ready { 1. } else { 0.5 }, 1.);
-        Some(
-            col()
-                .key("limits-dialog")
+        Some(self.pop_centred(
+            c.popover(col().key("limits-dialog"))
                 .role("alertdialog")
                 .label("Use a reset credit?")
                 .w(w)
                 .h(h)
                 .padding(24.)
                 .gap(10.)
-                .radius(16.)
-                .fill(c.rail.mix(c.text, 0.009))
-                .border(1., c.text.alpha(0.14))
                 .pin(Some((width - w) / 2.), Some((height - h) / 2.), None, None)
                 .modal_tx(true, |s: &mut Self, tx| s.limits(Input::Cancel, tx))
                 .child(text("Use a reset credit?").font(TextStyle::new(18., 610.)).color(c.text))
@@ -511,26 +486,26 @@ impl Studio {
                         .child(outline("limits-cancel", "Cancel", c, act(Input::Cancel)).h(36.).px(15.))
                         .child(confirm),
                 ),
-        )
+        ))
     }
 }
 
-/// "Dec 20, 01:46 UTC", short enough for the account card.
+/// Why an account shows no share of its limits, in words.
+pub(super) fn quiet_status(a: &UsageAccount) -> &str {
+    match a.status.as_str() {
+        _ if !a.signed_in => "Signed out",
+        "Current" | "No limits reported" => "No limits reported",
+        "Unsupported" | "No reading" => "No usage reading",
+        other => other,
+    }
+}
+
+/// "Dec 20, 1:46 AM", short enough for the account card.
 fn short_time(raw: &str) -> String {
-    use time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
-    let Some(t) = OffsetDateTime::parse(raw, &Rfc3339)
-        .ok()
-        .and_then(|t| t.checked_to_offset(UtcOffset::UTC))
-    else {
-        return raw.into();
-    };
-    let month = t.month().to_string();
-    format!(
-        "{} {}, {:02}:{:02} UTC",
-        month.get(..3).unwrap_or(&month),
-        t.day(),
-        t.hour(),
-        t.minute()
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+    OffsetDateTime::parse(raw, &Rfc3339).map_or_else(
+        |_| raw.to_owned(),
+        |t| crate::clock::moment(t.unix_timestamp()),
     )
 }
 
@@ -549,11 +524,16 @@ fn fact(c: Colors, label: &'static str, value: String) -> El {
 }
 
 /// T3's outline `xs` button.
-fn outline(key: impl Into<String>, label: &'static str, c: Colors, action: Action) -> El {
+pub(super) fn outline(
+    key: impl Into<String>,
+    label: &'static str,
+    c: Colors,
+    action: Action,
+) -> El {
     button(key, label, c, action)
         .h(24.)
         .px(8.)
-        .radius(8.)
+        .radius(c.soft(8.))
         .border(1., c.line)
         .child(text(label).font(SMALL).color(c.text))
 }

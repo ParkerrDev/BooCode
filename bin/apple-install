@@ -129,6 +129,7 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py', *, smoke=False):
         if old:
             old.rename(current)
         raise
+    link_skills(dst / tools.relative_to(app).parent / 'boocode/skill')
     print('Installed Mac app and CLI')
     if (Path('/Applications/Brave Browser.app')).exists():
         manifest = HOME / 'Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/dev.parkerr.omarchycode.json'
@@ -139,6 +140,15 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py', *, smoke=False):
         host = json.loads(manifest.read_bytes())
         require(Path(host['path']).is_file(), 'Browser host missing')
         print('Brave native host registered')
+
+
+def link_skills(source):
+    """The app's own skills, for each agent that has none of that name."""
+    for skill in sorted(source.glob('*/SKILL.md')):
+        for home in ('.claude/skills', '.codex/skills', '.agents/skills'):
+            link = HOME / home / skill.parent.name
+            if link.parent.is_dir() and not (link.exists() or link.is_symlink()):
+                link.symlink_to(skill.parent)
 
 
 def device():

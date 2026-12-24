@@ -361,9 +361,11 @@ def interrupted_grok(root):
     stub = root/'grok'
     stub.write_bytes(Path(__file__).with_name('provider-fixture.py').read_bytes())
     stub.chmod(0o700)
-    env = dict(HOME=str(root), PATH=str(root)+os.pathsep+os.environ['PATH'])
+    env = dict(OMARCHYCODE_KEEP='off', HOME=str(root), PATH=str(root)+os.pathsep+os.environ['PATH'])
     flags = ['--prompt-file', '/dev/stdin', '--model', 'test-id', '--reasoning-effort', 'low']
     (root/'providers.json').write_text(json.dumps([dict(name='TestGrok', command='grok', args=flags)]))
+    subprocess.run([binary, 'harness', 'access', 'project'], check=True, timeout=10, capture_output=True,
+                   env=dict(env, OMARCHYCODE_HOME=str(root), PBRAINCODE_HOME=str(root), TASTO_HOME=str(root)))
     exercise(root, [
         (b'', b'TestGrok  /  1'),
         (b'Grok case hold\r\r', b'Waiting for the sample'),

@@ -31,6 +31,16 @@ pub(super) fn combine(
         custom: membership(&b.custom, &l.custom, &r.custom),
         order: resolve.field("model order", &b.order, &l.order, &r.order)?,
         presets: resolve.field("model presets", &b.presets, &l.presets, &r.presets)?,
+        accounts: resolve.field("accounts to use", &b.accounts, &l.accounts, &r.accounts)?,
+        strategy: resolve.field("preset mode", &b.strategy, &l.strategy, &r.strategy)?,
+        automatic: resolve.field(
+            "automatic presets",
+            &b.automatic,
+            &l.automatic,
+            &r.automatic,
+        )?,
+        auto: resolve.field("auto model", &b.auto, &l.auto, &r.auto)?,
+        chart: resolve.field("saved chart", &b.chart, &l.chart, &r.chart)?,
     };
     let (b, l, r) = (base.chat, left.chat, right.chat);
     let chat = Chat {

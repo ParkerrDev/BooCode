@@ -1,6 +1,6 @@
 use anyhow::Result;
 use omarchycode::Store;
-use omarchycode_remote::{Access, Command, Jobs, USAGE, command, router, sync_file};
+use omarchycode_remote::{Access, Command, Jobs, Phones, USAGE, command, router, sync_file};
 use std::{io::Write, net::Ipv4Addr, sync::Arc};
 use tokio::net::TcpListener;
 
@@ -82,6 +82,8 @@ async fn serve(access: Access) -> Result<()> {
     let jobs = Arc::new(Jobs::default());
     let store = Store::open()?;
     store.monitor_actions();
+    // This one is always up, so phones find the computer with no window open.
+    let _phones = Phones::start(&store)?;
     let app = router(store, access, jobs.clone());
     let listener = TcpListener::bind(address).await?;
     writeln!(std::io::stderr(), "Listening on {}", listener.local_addr()?)?;

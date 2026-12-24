@@ -13,12 +13,24 @@ impl Store {
     /// # Errors
     /// Returns errors for unknown projects and folders.
     pub fn review_folder(&self, project: i64, folder: Option<&str>) -> Result<String> {
+        self.review_changes(project, folder, false)
+    }
+
+    /// `review_folder`, leaving out edits that only change spaces when `spaces` is set.
+    /// # Errors
+    /// Reports an unknown project and storage failures.
+    pub fn review_changes(
+        &self,
+        project: i64,
+        folder: Option<&str>,
+        spaces: bool,
+    ) -> Result<String> {
         let mut sections = self.project_failures(project)?;
         let db = self.writer()?;
         for root in Self::scope(&db, project, folder)?.iter().take(32) {
             let path = Path::new(root);
             let changes = crate::folder::verify_root(&db, project, root)
-                .and_then(|()| diff(path))
+                .and_then(|()| diff(path, spaces))
                 .unwrap_or_else(|err| err.to_string());
             sections.push(format!("{root}\n{changes}"));
         }
@@ -82,21 +94,15 @@ fn missing() -> Error {
     Error::Invalid("Cannot find a usable project folder".into())
 }
 
-fn diff(root: &Path) -> Result<String> {
+fn diff(root: &Path, spaces: bool) -> Result<String> {
     let mut status = git(root, &["status", "--short", "--branch", "--", "."])?;
     for (label, mode) in [("Staged", "--cached"), ("Working tree", "--patch")] {
-        let patch = git(
-            root,
-            &[
-                "diff",
-                mode,
-                "--no-ext-diff",
-                "--no-textconv",
-                "--no-color",
-                "--",
-                ".",
-            ],
-        )?;
+        let mut args = vec!["diff", mode, "--no-ext-diff", "--no-textconv", "--no-color"];
+        if spaces {
+            args.push("--ignore-all-space");
+        }
+        args.extend(["--", "."]);
+        let patch = git(root, &args)?;
         if !patch.is_empty() {
             status.push('\n');
             status.push_str(label);
@@ -174,6 +180,67 @@ async fn output(root: &Path, args: &[&str], limit: u64) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Private repositories open with the account `gh` is signed in to, after any
+/// helper Git already has.
+fn clone(root: &Path, url: &str) -> Result<String> {
+    let helper = "credential.https://github.com.helper=!gh auth git-credential";
+    let args = ["-c", helper, "clone", "--quiet", "--", url, "."];
+    bounded(root, &args, 180, 131_072).map(|out| String::from_utf8_lossy(&out).into_owned())
+}
+
+/// `owner/name` with GitHub's own limits on both.
+fn shorthand(input: &str) -> bool {
+    let word = |s: &str, extra: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+    };
+    input.split_once('/').is_some_and(|(owner, name)| {
+        owner.len() <= 39
+            && word(owner, "-")
+            && !owner.starts_with('-')
+            && word(name, "-._")
+            && !matches!(name, "." | "..")
+    })
+}
+
+/// The address to clone for what a person types: `owner/name`, a page on
+/// GitHub, an SSH address or an HTTPS one.
+/// # Errors
+/// Says when only the owner was given.
+pub fn clone_address(input: &str) -> Result<String> {
+    let text = input.trim().trim_end_matches('/');
+    let secure = |path: &str| {
+        let path = path.strip_suffix(".git").unwrap_or(path);
+        format!("https://github.com/{path}.git")
+    };
+    if shorthand(text) && !text.starts_with("github.com/") {
+        return Ok(secure(text));
+    }
+    check(
+        text.contains(['/', ':']) || text.is_empty(),
+        "Enter the full owner/repository name",
+    )?;
+    let plain = text.split(['?', '#']).next().unwrap_or(text);
+    let hosted = [
+        "https://github.com/",
+        "http://github.com/",
+        "https://www.github.com/",
+        "github.com/",
+        "ssh://git@github.com/",
+        "git@github.com:",
+    ]
+    .into_iter()
+    .find_map(|start| plain.strip_prefix(start));
+    let Some(path) = hosted else {
+        return Ok(text.to_owned());
+    };
+    let repo: Vec<&str> = path.split('/').take(2).collect();
+    let repo = repo.join("/");
+    check(shorthand(&repo), "Enter the full owner/repository name")?;
+    Ok(secure(&repo))
+}
+
 fn remote_path(raw: &str) -> Result<&str> {
     let Some((host, path)) = raw.strip_prefix("https://").and_then(|s| s.split_once('/')) else {
         return Err(Error::Invalid("Enter an HTTPS Git URL".into()));
@@ -200,7 +267,8 @@ impl Store {
     /// # Errors
     /// Refuses an existing destination, invalid names and credential-bearing URLs.
     pub fn new_repository(&self, parent: &str, name: &str, remote: Option<&str>) -> Result<i64> {
-        let repo = remote.map(remote_path).transpose()?;
+        let remote = remote.map(clone_address).transpose()?;
+        let repo = remote.as_deref().map(remote_path).transpose()?;
         let folder = if name.trim().is_empty() {
             let leaf = repo
                 .and_then(|path| path.rsplit('/').next())
@@ -226,10 +294,15 @@ impl Store {
         let path = root
             .to_str()
             .ok_or_else(|| Error::Invalid("Folder name needs UTF-8".into()))?;
+        if let Some(url) = &remote
+            && let Some(id) = self.already(&root, path, url)?
+        {
+            return Ok(id);
+        }
         std::fs::create_dir(&root)
             .map_err(|error| Error::Invalid(format!("Could not create {folder}. {error}")))?;
-        let created = if let Some(url) = remote {
-            git(&root, &["clone", "--quiet", "--", url, "."])
+        let created = if let Some(url) = &remote {
+            clone(&root, url)
         } else {
             git(&root, &["init", "-b", "master"])
         };
@@ -239,5 +312,53 @@ impl Store {
             return Err(error);
         }
         self.project(folder, &[path.to_owned()])
+    }
+
+    /// The project for a repository that was cloned here before.
+    fn already(&self, root: &Path, path: &str, url: &str) -> Result<Option<i64>> {
+        if !root.join(".git").exists() {
+            return Ok(None);
+        }
+        let origin = git(root, &["remote", "get-url", "origin"])?;
+        if !clone_address(&origin)?.eq_ignore_ascii_case(url) {
+            return Ok(None);
+        }
+        let known = self
+            .snapshot()?
+            .projects
+            .into_iter()
+            .find(|p| p.roots.iter().any(|r| r == path));
+        if let Some(project) = known {
+            return Ok(Some(project.id));
+        }
+        let name = root.file_name().and_then(|n| n.to_str());
+        self.project(name.unwrap_or("Project"), &[path.to_owned()])
+            .map(Some)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clone_address;
+
+    #[test]
+    fn a_repository_can_be_named_the_short_way() -> crate::Result<()> {
+        let wanted = "https://github.com/ParkerrDev/vetro.git";
+        for typed in [
+            "ParkerrDev/vetro",
+            " ParkerrDev/vetro.git ",
+            "github.com/ParkerrDev/vetro",
+            "https://github.com/ParkerrDev/vetro",
+            "https://github.com/ParkerrDev/vetro/tree/master/src?tab=readme#top",
+            "git@github.com:ParkerrDev/vetro.git",
+        ] {
+            assert_eq!(clone_address(typed)?, wanted, "{typed}");
+        }
+        let other = "https://codeberg.org/someone/tool.git";
+        assert_eq!(clone_address(other)?, other);
+        for bad in ["ParkerrDev", "ParkerrDev/", "https://github.com/ParkerrDev"] {
+            assert!(clone_address(bad).is_err(), "{bad}");
+        }
+        Ok(())
     }
 }

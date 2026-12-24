@@ -1,7 +1,12 @@
-use crate::link::{Link, PAIR, UNPAIR};
 use crate::{
     files::{Dispatch, Pending},
     upload,
+};
+use crate::{
+    home::{Home, NAME},
+    link::{Link, PAIR, UNPAIR},
+    pocket::{Choose, Desk, Model, Organize, Pulls, Task, TaskEdit, Usage},
+    vault,
 };
 pub const TUNNEL: bool = cfg!(any(target_abi = "sim", test));
 const LIMIT: u64 = 16 * 1024 * 1024;
@@ -28,12 +33,11 @@ pub struct Thread {
 #[derive(Deserialize)]
 pub struct Provider {
     pub name: String,
-    pub usage: Option<String>,
-    pub usage_status: Option<String>,
-    pub reset: Option<String>,
 }
 #[derive(Deserialize, Default)]
 pub struct Workspace {
+    #[serde(default)]
+    pub desk: Desk,
     #[serde(default)]
     pub pending_reviews: std::collections::BTreeSet<i64>,
     #[serde(default)]
@@ -42,8 +46,6 @@ pub struct Workspace {
     pub project_drafts: bool,
     #[serde(default)]
     pub draft_edits: Option<u8>,
-    #[serde(default)]
-    pub palette: std::collections::BTreeMap<String, u32>,
     pub control: bool,
     pub projects: Vec<Project>,
     pub threads: Vec<Thread>,
@@ -115,6 +117,24 @@ pub struct Revision {
 pub enum Gateway {
     Manual(Url, header::HeaderValue),
     Paired(Link),
+    /// A computer that stays paired.
+    Home(Home),
+}
+
+/// The computer does not know this phone, or no longer.
+#[derive(Debug)]
+struct Removed;
+
+impl std::fmt::Display for Removed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The computer rejected this key.")
+    }
+}
+
+impl std::error::Error for Removed {}
+
+pub fn removed(error: &anyhow::Error) -> bool {
+    error.is::<Removed>()
 }
 
 #[derive(Deserialize)]
@@ -189,13 +209,23 @@ pub enum Query {
     Redo(i64, i64),
     Fork(i64, i64, String, bool),
     Tree(i64, i64),
+    Usage(&'static str),
+    Pulls,
+    Tasks(i64),
+    ChangeTask(TaskEdit),
+    Organize(Organize),
+    Models,
+    Choose(Choose),
 }
 
 pub enum Reply {
     Picked(i64, Vec<upload::Part>),
     Drafts(i64, DraftOperation, DraftPage),
     Disconnected,
-    Paired(Box<Gateway>),
+    /// Connected, and whether the phone will remember it.
+    Paired(Box<Gateway>, bool),
+    /// No computer is remembered.
+    Alone,
     Projects(Workspace),
     Catalog(String, Vec<String>),
     Tree(Vec<Branch>),
@@ -205,6 +235,12 @@ pub enum Reply {
     Sent(i64, Pending),
     Delivered(i64, Pending, Delivery, Delivery),
     Changed,
+    Usage(Box<Usage>),
+    Pulls(Pulls),
+    Tasks(i64, Vec<Task>),
+    Models(Vec<Model>),
+    Organized,
+    Chosen(i64, Box<Choose>),
 }
 
 impl Gateway {
@@ -244,7 +280,46 @@ impl Gateway {
         let invitation = Self::Paired(link.clone());
         let data = invitation.exchange(PAIR, Some(&link.claim()), 1024)?;
         link.accept(serde_json::from_slice(&data)?)?;
-        Ok(Reply::Paired(Box::new(Self::Paired(link))))
+        Ok(Reply::Paired(Box::new(Self::Paired(link)), true))
+    }
+
+    /// Trade a scanned code for this phone's own key, and remember it.
+    pub fn join(mut home: Home) -> Result<Reply> {
+        let data = Self::Home(home.clone())
+            .exchange(PAIR, Some(&home.claim()), 1024)
+            .map_err(|error| {
+                if removed(&error) {
+                    anyhow::anyhow!("This code was used or is too old. Show a new one.")
+                } else {
+                    error
+                }
+            })?;
+        home.accept(serde_json::from_slice(&data)?)?;
+        let kept = vault::save(&home).is_ok();
+        Ok(Reply::Paired(Box::new(Self::Home(home)), kept))
+    }
+
+    /// The computer from last time.
+    #[expect(clippy::unnecessary_wraps, reason = "answers like every other request")]
+    pub fn recall((): ()) -> Result<Reply> {
+        Ok(vault::load().map_or(Reply::Alone, |home| {
+            Reply::Paired(Box::new(Self::Home(home)), true)
+        }))
+    }
+
+    /// Drop the remembered computer.
+    pub fn forget(&self) {
+        if matches!(self, Self::Home(_)) {
+            vault::forget();
+        }
+    }
+
+    /// Follow the computer to the addresses it has now.
+    pub fn follow(&mut self, addresses: &[String]) -> bool {
+        match self {
+            Self::Home(home) => home.moved(addresses, TUNNEL),
+            _ => false,
+        }
     }
 
     fn destination(&self) -> Result<(Url, header::HeaderValue)> {
@@ -254,6 +329,7 @@ impl Gateway {
                 let url = Url::parse(link.route(TUNNEL)?)?;
                 Ok((url, Self::authorize(&link.secret)?))
             }
+            Self::Home(home) => Ok((Url::parse(&home.origin())?, Self::authorize(&home.secret)?)),
         }
     }
 
@@ -278,8 +354,9 @@ impl Gateway {
         let tls = match self {
             Self::Manual(..) => crate::link::tls()?,
             Self::Paired(link) => link.phone_tls()?,
+            Self::Home(home) => home.tls()?,
         };
-        let client = Client::builder()
+        let mut client = Client::builder()
             .use_preconfigured_tls(tls)
             .retry(reqwest::retry::never())
             .no_proxy()
@@ -288,8 +365,11 @@ impl Gateway {
                 95
             } else {
                 20
-            }))
-            .build()?;
+            }));
+        if let Self::Home(home) = self {
+            client = client.resolve(NAME, home.reach(TUNNEL)?);
+        }
+        let client = client.build()?;
         let (origin, auth) = self.destination()?;
         let endpoint = origin.join(path)?;
         let request = if let Some((mime, data)) = body {
@@ -321,7 +401,7 @@ impl Gateway {
     fn check_status(path: &str, code: u16) -> Result<()> {
         match code {
             200 | 202 => (),
-            401 => bail!("The computer rejected this key."),
+            401 => bail!(Removed),
             403 if path == "v1/decision" => {
                 bail!("Review tools on the computer for this connection.")
             }
@@ -356,6 +436,13 @@ impl Gateway {
                 && ws.prompts.len() <= 100,
             "Workspace index exceeds its limit."
         );
+        let mut next = self.clone();
+        if next.follow(&ws.desk.addresses)
+            && let Self::Home(home) = &next
+        {
+            // It is saved again with the next list if this fails.
+            let _kept = vault::save(home);
+        }
         Ok(Reply::Projects(ws))
     }
 
@@ -510,31 +597,70 @@ impl Gateway {
         }))
     }
 
+    /// What the pages around a conversation need.
+    fn beside(&self, query: Query) -> Result<Reply> {
+        let none = None::<&()>;
+        Ok(match query {
+            Query::Usage(range) => {
+                let data = self.request(&format!("usage/{range}"), none)?;
+                Reply::Usage(serde_json::from_slice(&data)?)
+            }
+            Query::Pulls => Reply::Pulls(serde_json::from_slice(&self.request("pulls", none)?)?),
+            Query::Tasks(id) => {
+                let data = self.request(&format!("tasks/{id}"), none)?;
+                Reply::Tasks(id, serde_json::from_slice(&data)?)
+            }
+            Query::ChangeTask(edit) => {
+                let data = self.request("tasks", Some(&edit))?;
+                Reply::Tasks(edit.thread, serde_json::from_slice(&data)?)
+            }
+            Query::Models => Reply::Models(serde_json::from_slice(&self.request("models", none)?)?),
+            Query::Organize(order) => {
+                self.request("organize", Some(&order))?;
+                Reply::Organized
+            }
+            Query::Choose(choice) => {
+                let data = self.request("model", Some(&choice))?;
+                Reply::Chosen(serde_json::from_slice(&data)?, Box::new(choice))
+            }
+            _ => bail!("Invalid request"),
+        })
+    }
+
+    fn earlier(&self, id: i64, version: i64, depth: u32) -> Result<Reply> {
+        let body = json!({"id":id,"version":version,"depth":depth});
+        let prior: Revision = serde_json::from_slice(&self.request("revision", Some(&body))?)?;
+        ensure!(
+            depth > 0 && prior.depth == depth && depth <= prior.total,
+            "Unexpected revision."
+        );
+        Ok(Reply::Earlier(prior))
+    }
+
     pub fn execute(&self, query: Query) -> Result<Reply> {
         match query {
             Query::Upload(send) => self.send_files(*send),
             Query::Disconnect => {
+                self.forget();
                 self.exchange(UNPAIR, Some(&()), 1024).context(
                     "Disconnected here. Check the computer's device list to confirm removal.",
                 )?;
                 Ok(Reply::Disconnected)
             }
             Query::Projects => self.workspace(),
+            q @ (Query::Usage(_)
+            | Query::Pulls
+            | Query::Tasks(_)
+            | Query::ChangeTask(_)
+            | Query::Organize(_)
+            | Query::Models
+            | Query::Choose(_)) => self.beside(q),
             Query::Drafts(project, action, managed) => self.drafts(project, action, managed),
             q @ (Query::Fork(..) | Query::Tree(..) | Query::Redo(..) | Query::Rewind(..)) => {
                 self.branch_action(q)
             }
             Query::Catalog(search) => self.catalog(search),
-            Query::Earlier(id, version, depth) => {
-                let body = json!({"id":id,"version":version,"depth":depth});
-                let prior: Revision =
-                    serde_json::from_slice(&self.request("revision", Some(&body))?)?;
-                ensure!(
-                    depth > 0 && prior.depth == depth && depth <= prior.total,
-                    "Unexpected revision."
-                );
-                Ok(Reply::Earlier(prior))
-            }
+            Query::Earlier(id, version, depth) => self.earlier(id, version, depth),
             Query::Messages(id, before) => self.messages(id, before),
             Query::Create(project, provider, parent) => self.create(project, provider, parent),
             Query::Run(id, body, target) => {

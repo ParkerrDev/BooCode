@@ -1,9 +1,10 @@
+//! Maintenance: reviews of the projects this one follows, for the people who
+//! develop it. No screen of the app opens this and no install sets it up.
 mod implement;
-use super::{Store, sibling};
-use anyhow::{Context, Result, bail};
+use super::Store;
+use anyhow::{Result, bail};
 use std::{
     io::{self, Write},
-    os::unix::process::CommandExt,
     process::Command,
 };
 
@@ -25,14 +26,16 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
         [op, repo, sha] if op == "include" => {
             writeln!(io::stdout(), "{}", store.include_upstream(repo, sha)?)?;
         }
-        [op] if op == "open" => {
-            return Err(Command::new(sibling("omarchycode-desktop")?)
-                .env("PBRAINCODE_UPSTREAM", "1")
-                .exec())
-            .context("Could not open upstream reviews");
+        [op, id, sha] if op == "approve" || op == "decline" => {
+            let approve = op == "approve";
+            store.decide_port(id.parse()?, sha, approve)?;
+            let done = if approve { "Approved" } else { "Declined" };
+            writeln!(io::stdout(), "{done} review {id}")?;
         }
         [op] if op == "watch" => watch(store)?,
-        _ => bail!("Use upstream check, include REPO SHA, list [BEFORE], open or watch"),
+        _ => bail!(
+            "Use upstream check, include REPO SHA, list [BEFORE], approve ID SHA, decline ID SHA or watch"
+        ),
     }
     Ok(())
 }
@@ -47,7 +50,7 @@ fn watch(store: &Store) -> Result<()> {
             });
             if let Ok(Some(id)) = result {
                 notify(&format!(
-                    "Port {id} finished. Check upstream reviews for the result."
+                    "Port {id} finished. Read it with boocode upstream list."
                 ));
             }
             if let Err(omarchycode::Error::Incompatible) = result {
@@ -64,7 +67,10 @@ fn watch(store: &Store) -> Result<()> {
         match store.poll_upstream() {
             Ok(result) => {
                 if !result.ready.is_empty() {
-                    notify(&format!("{} upstream reviews ready", result.ready.len()));
+                    notify(&format!(
+                        "{} upstream reviews ready. Read them with boocode upstream list.",
+                        result.ready.len()
+                    ));
                 }
                 for message in result.failed {
                     writeln!(io::stderr(), "{message}")?;
@@ -83,11 +89,7 @@ fn watch(store: &Store) -> Result<()> {
 }
 
 fn notify(message: &str) {
-    if let Ok(app) = std::env::current_exe() {
-        let _status = Command::new("omarchy-notification-send")
-            .args(["--app-name", "BooCode", "BooCode", message, "--exec"])
-            .arg(app)
-            .args(["upstream", "open"])
-            .status();
-    }
+    let _status = Command::new("omarchy-notification-send")
+        .args(["--app-name", "BooCode", "BooCode", message])
+        .status();
 }

@@ -151,8 +151,7 @@ pub(super) fn key(host: &dyn Host, ctx: &Context, args: &[String]) -> Result<Rep
 /// A time stamp for a screenshot's name, from `date`.
 fn stamp(host: &dyn Host) -> String {
     host.run(&Call::new("date", &["+%Y%m%d-%H%M%S-%N"]))
-        .map(|ran| ran.text().trim_end_matches('\n').to_owned())
-        .unwrap_or_default()
+        .map_or_default(|ran| ran.text().trim_end_matches('\n').to_owned())
 }
 
 fn need_grim(host: &dyn Host) -> Result<()> {

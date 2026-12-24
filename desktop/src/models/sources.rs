@@ -1,5 +1,4 @@
-//! Slopalytics and Hugging Face beside Artificial Analysis on the model page.
-//! Each source loads on the worker, stays for six hours, retries a failure
+//! The lists behind the model page. Each source loads on the worker, stays for six hours, retries a failure
 //! after a minute and keeps its saved copy offline, like the scores.
 use super::scores::Update;
 use crate::{Event, Studio};
@@ -157,6 +156,7 @@ impl Studio {
     }
 
     fn pick_source(&mut self, source: ModelSource, tx: &mut Tx) {
+        self.selector.plans.visible = false;
         let sources = &mut self.selector.sources;
         if sources.current == source {
             return;
@@ -164,15 +164,19 @@ impl Studio {
         sources.current = source;
         sources.metric = 0;
         sources.reset();
+        self.selector.index.close();
         self.field.clear();
-        if source == ModelSource::Analysis {
-            if self.models.is_none() && self.pending.benchmark.is_none() {
-                self.submit();
-            }
-        } else {
+        self.load_shown(tx);
+    }
+
+    /// Reads what the open source shows, unless it is fresh.
+    pub(crate) fn load_shown(&mut self, tx: &mut Tx) {
+        let source = self.selector.sources.current;
+        self.load_scores();
+        if self.library_ui.page_mode && source == ModelSource::HuggingFace {
             self.load_source(source, false);
+            tx.focus("field", false);
         }
-        tx.focus("field", false);
     }
 
     /// Read a source unless a fresh copy is here. `refresh` asks the source
@@ -203,7 +207,8 @@ impl Studio {
     pub(crate) fn refresh_source(&mut self, tx: &mut Tx) {
         let current = self.selector.sources.current;
         if self.panel != Some(crate::Panel::Models)
-            || current == ModelSource::Analysis
+            || current != ModelSource::HuggingFace
+            || !self.library_ui.page_mode
             || self.pending.quit
             || !self.library_ui.interactive
         {

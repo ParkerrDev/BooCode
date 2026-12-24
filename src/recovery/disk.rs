@@ -18,8 +18,7 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW);
 
 pub(super) fn identity(dir: &File) -> Result<String> {
-    let meta = dir.metadata()?;
-    Ok(format!("{}:{}", meta.dev(), meta.ino()))
+    Ok(crate::folder::mark::of(&dir.metadata()?))
 }
 
 pub(super) fn root(path: &str) -> Result<File> {

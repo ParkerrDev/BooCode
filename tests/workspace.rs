@@ -861,6 +861,39 @@ fn a_replacement_at_the_same_path_needs_explicit_approval_per_project() -> Resul
 }
 
 #[test]
+fn a_restart_renumbers_the_drive_without_losing_the_folder() -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let (dir, store, _) = fixture()?;
+    let path = dir.path().join("source");
+    let root = repository(&path, "master")?;
+    let project = store.project("project", std::slice::from_ref(&root))?;
+    let thread = store.thread_in_folder(project, "Echo", None, Some(&root))?;
+    // What an earlier version saved, under the device number of another boot.
+    let old = format!("9999:{}", fs::metadata(&path)?.ino());
+    let db = rusqlite::Connection::open(dir.path().join("state.db"))?;
+    db.execute(
+        "UPDATE folder_identities SET identity=?1 WHERE project=?2",
+        rusqlite::params![old, project],
+    )?;
+    db.execute(
+        "INSERT INTO name_formats(revision,project,root,identity,action,parent,model,source)
+         VALUES(1000000000000,?1,?2,?3,'name-branch',0,'{}','Echo')",
+        rusqlite::params![project, root, old],
+    )?;
+    assert_eq!(send(&store, thread, "still here")?, "still here");
+    let kept: (String, String) = db.query_row(
+        "SELECT i.identity,n.identity FROM folder_identities i JOIN name_formats n USING(project)
+         WHERE i.project=?",
+        [project],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    assert_eq!(kept.0, kept.1);
+    assert_ne!(kept.0, old);
+    store.verify_directory(project, &root)?;
+    Ok(())
+}
+
+#[test]
 fn stale_and_offline_readings_do_not_count_as_zero_or_hide_fresh_windows() -> Result<()> {
     let (dir, store, _) = fixture()?;
     let path = dir.path().join("observed.json");

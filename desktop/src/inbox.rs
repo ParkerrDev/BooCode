@@ -17,7 +17,6 @@ pub struct Inbox {
 
 #[derive(Clone, Copy)]
 pub enum Action {
-    Review(crate::upstream::Action),
     Select(i64),
     Repair,
     Close,
@@ -28,7 +27,6 @@ pub enum Action {
 }
 
 pub enum Response {
-    Reviews(Vec<omarchycode::upstream::Review>),
     List(Vec<Incident>, Option<Incident>, Option<String>),
     Preview(Preview),
     /// The prompt to put in the composer, unsent.
@@ -73,7 +71,6 @@ impl Studio {
                     ..Inbox::default()
                 }
             }
-            Ok(Response::Reviews(items)) => self.upstream.set(items),
             Ok(Response::Preview(p)) => self.inbox.preview = Some(p),
             Ok(Response::Draft(prompt)) => {
                 self.panel = None;
@@ -85,10 +82,6 @@ impl Studio {
     }
 
     pub fn inbox_action(&mut self, action: Action, tx: &mut Tx) {
-        if let Action::Review(act) = action {
-            self.review_action(act, tx);
-            return;
-        }
         if self.panel != Some(Panel::Inbox) {
             return;
         }
@@ -136,7 +129,7 @@ impl Studio {
             Action::Back if self.inbox.preview.is_some() => self.inbox.preview = None,
             Action::Back if self.inbox.destination.is_some() => self.inbox.destination = None,
             Action::Back => self.open_inbox(),
-            Action::Select(_) | Action::Review(_) => (),
+            Action::Select(_) => (),
         }
     }
 

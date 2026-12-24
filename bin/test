@@ -9,6 +9,8 @@ cd "$(dirname "$0")/.."
 if [[ -z ${P3_GUARDED:-} ]]; then
   P3_GUARDED=1 exec bin/guard bin/test "$@"
 fi
+# No test may reach this person's own passwords.
+export OMARCHYCODE_KEEP=off
 
 rust_half() {
   cargo fmt --all -- --check
@@ -56,10 +58,12 @@ python3 tests/handoff.py "$app"
 python3 tests/structured.py "$app"
 python3 tests/phone_review.py "$app"
 python3 -B tests/phone_grok.py "$app"
+python3 -B tests/phone_home.py "$app"
 python3 tests/delegation.py "$app"
 python3 tests/github.py "$app"
 python3 tests/created.py "$app"
 python3 tests/first_request.py "$app"
+python3 tests/password_gate.py "$app"
 python3 tests/watches.py "$app"
 python3 -B tests/claude_notices.py "$app"
 python3 tests/incidents.py "$app"
@@ -83,7 +87,7 @@ fi
 node omarchy/check.mjs
 node omarchy/check-accounts.mjs "$app"
 shellcheck openair/package openair/adapter/activity \
-  bin/{apple-stage,build-pbrain,check-mount,install,package-update,update-linux,port-ci,activate,mac-build,test,guard,offload,refresh-watchers} \
+  bin/{apple-stage,build-pbrain,check-mount,install,package-update,update-linux,port-ci,activate,mac-build,test,guard,offload,refresh-watchers,upstream-service} \
   tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
 desktop-file-validate assets/omarchycode.desktop
 if command -v omarchy >/dev/null; then

@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as folder:
     move = fault/'mv'
     move.write_text('''#!/bin/sh
 case "$2" in
-  */new/manifest.json) exit 77 ;;
+  */new/browser_extension_manifest.json) exit 77 ;;
 esac
 exec /usr/bin/mv "$@"
 ''')
@@ -125,7 +125,7 @@ exec /usr/bin/mv "$@"
     subprocess.run([command],cwd=package,env=env,timeout=45,check=True)
     assert proxy.is_symlink() and other.read_text() == 'Independent installation'
     print('PASS bundled lazy proxy, unmarked directory and custom link')
-    for skill in ('skills/artificial-analysis/SKILL.md','skills/organize-threads/SKILL.md'):
+    for skill in ('skills/artificial-analysis/SKILL.md','skills/organize-threads/SKILL.md','skills/task-list/SKILL.md'):
         assert filecmp.cmp(root/skill,home/'.local/share/omarchycode'/skill,shallow=False)
     helper = home/'.local/share/omarchycode/refresh-watchers'
     assert filecmp.cmp(root/'bin/refresh-watchers',helper,shallow=False)

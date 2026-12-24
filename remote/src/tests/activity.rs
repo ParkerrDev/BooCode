@@ -28,6 +28,7 @@ fn preview_preserves_utf8_and_never_includes_tool_arguments_or_diagnostics() {
     let p = Permission {
         what: "edit".into(),
         ticket: "unique".into(),
+        wants: omarchycode::access::Wants::default(),
     };
     a.observe(Output::Permission(Some(&p)), false);
     assert!(a.waiting && a.review.is_none());

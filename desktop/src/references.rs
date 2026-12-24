@@ -2,13 +2,9 @@
 //! pull request, or else its link, and Copy link always copies the link. A
 //! pasted link to a thread here becomes a chip that names it.
 
-use crate::{
-    Action, Studio, Target,
-    controls::{CAPTION, Icon, LABEL, button},
-    theme::Colors,
-};
+use crate::{Studio, Target, controls::Icon, theme::Colors};
 use omarchycode::thread_link::{self, Reference, ThreadLink};
-use rune::{Align, ClipboardContent, El, Mark, MarkRange, Side, TextEdit, Tx, col, row, text};
+use rune::{ClipboardContent, El, Mark, MarkRange, TextEdit, Tx};
 use std::ops::Range;
 
 /// Chips one paste or one restored draft can hold.
@@ -27,21 +23,24 @@ pub struct State {
     pub menu: Option<i64>,
 }
 
-/// The draft as it is sent and saved: each thread chip becomes a Markdown link with its title.
+/// The draft as it is sent and saved: each thread or pull request chip becomes a Markdown link.
 pub fn markdown(edit: &TextEdit) -> String {
     let text = &edit.text;
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    for (range, id) in edit.pills().take(MAX_CHIPS) {
-        let (Some(before), Some(label), Some(link)) = (
-            text.get(at..range.start),
-            text.get(range.clone()),
-            ThreadLink::parse(id),
-        ) else {
+    let links = edit.pills().filter(|(_, id)| !crate::inline::styled(id));
+    for (range, id) in links.take(MAX_CHIPS) {
+        let (Some(before), Some(label)) = (text.get(at..range.start), text.get(range.clone()))
+        else {
             continue;
         };
+        let link = match ThreadLink::parse(id) {
+            Some(link) => link.markdown(label),
+            None if id.starts_with("https://") => format!("[{label}]({id})"),
+            None => continue,
+        };
         out.push_str(before);
-        out.push_str(&link.markdown(label));
+        out.push_str(&link);
         at = range.end;
     }
     out.push_str(text.get(at..).unwrap_or_default());
@@ -82,12 +81,26 @@ pub fn restore(text: &str, workspace: Option<u128>) -> TextEdit {
 /// the thread, and copying a chip copies its link.
 pub fn thread_chips(field: El, n: u8, c: Colors) -> El {
     field
-        .pill_colors(c.text.alpha(0.08), Some(c.text))
-        .pill_icon(|id| ThreadLink::parse(id).map(|_| Icon::Prompt.symbol()))
-        .pill_copy_text(|id| ThreadLink::parse(id).map(|l| l.url()))
+        .pill_style(move |id| crate::inline::chip(id, c))
+        .pill_icon(|id| match ThreadLink::parse(id) {
+            Some(_) => Some(Icon::Prompt.symbol()),
+            None if id.starts_with("https://") => Some(Icon::Pull.symbol()),
+            None => crate::inline::icon(id).map(Icon::symbol),
+        })
+        .pill_copy_text(|id| match ThreadLink::parse(id) {
+            Some(link) => Some(link.url()),
+            None => id.starts_with("https://").then(|| id.to_owned()),
+        })
         .on_input_paste(move |s: &mut Studio, content, tx| s.paste_threads(n, content, tx))
         .on_pill_press(|s: &mut Studio, id, _, tx| {
-            s.open_link(id, tx);
+            if crate::inline::styled(id) {
+                return false;
+            }
+            if id.starts_with("https://") {
+                s.browse_to(id, tx);
+            } else {
+                s.open_link(id, tx);
+            }
             true
         })
 }
@@ -125,13 +138,13 @@ impl Studio {
     pub fn reference_input(&mut self, input: Input, tx: &mut Tx) {
         let copy = match input {
             Input::Menu(open) => {
-                self.references.menu = open.filter(|id| self.references.menu != Some(*id));
+                self.toggle_thread_menu(open);
                 return;
             }
             Input::Reference(id) => self.reference(id).map(|r| (r.text(), r.copied())),
             Input::Link(id) => self.thread_link(id).map(|l| (l.url(), "Thread copied")),
         };
-        self.references.menu = None;
+        self.close_thread_menus();
         let Some((value, done)) = copy else {
             self.note = Some("This workspace has no thread links. Reload BooCode.".into());
             return;
@@ -222,57 +235,6 @@ impl Studio {
             })
             .take(MAX_CHIPS)
             .collect()
-    }
-
-    /// The thread menu, beside the row it belongs to. It offers only what can be copied.
-    pub fn thread_menu(&self) -> Option<El> {
-        let id = self.references.menu?;
-        let reference = self.reference(id)?;
-        self.thread_link(id)?;
-        let c = self.data.colors;
-        let what = match &reference {
-            Reference::Pull(url) => thread_link::pull_label(url),
-            Reference::Thread(_) => "Thread link".into(),
-        };
-        let shortcut = if cfg!(target_os = "macos") {
-            "Cmd Shift C"
-        } else {
-            "Ctrl Shift C"
-        };
-        let items = col()
-            .gap(1.)
-            .padding(5.)
-            .child(
-                self.menu_item(
-                    "thread-menu-reference",
-                    "Copy reference",
-                    Icon::Copy,
-                    Input::Reference(id),
-                )
-                .help(format!("{what} · {shortcut}"))
-                .child(text(what).font(CAPTION).color(c.muted)),
-            )
-            .child(self.menu_item("thread-menu-link", "Copy link", Icon::Link, Input::Link(id)));
-        Some(
-            col()
-                .key("thread-menu")
-                .w(230.)
-                .fill(c.surface.mix(c.text, 0.012))
-                .radius(10.)
-                .border(1., c.text.alpha(0.16))
-                .anchored_fit(format!("thread-row-{id}"), Side::Bottom, Align::End, 4.)
-                .modal_tx(true, |s: &mut Self, _| s.references.menu = None)
-                .child(items),
-        )
-    }
-
-    fn menu_item(&self, key: &'static str, label: &'static str, icon: Icon, input: Input) -> El {
-        let c = self.data.colors;
-        button(key, label, c, Action::Reference(input))
-            .h(32.)
-            .gap(9.)
-            .child(icon.draw(15., c.muted))
-            .child(row().grow(1.).child(text(label).font(LABEL).color(c.text)))
     }
 }
 

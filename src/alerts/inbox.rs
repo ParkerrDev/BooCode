@@ -115,10 +115,7 @@ impl crate::Store {
         let mut lines = Vec::new();
         for row in query.query_map([project], |r| r.get::<_, String>(0))? {
             let event: Failure = serde_json::from_str(&row?)?;
-            let job = event
-                .job
-                .map(|name| format!(" / {name}"))
-                .unwrap_or_default();
+            let job = event.job.map_or_default(|name| format!(" / {name}"));
             lines.push(format!(
                 "{} · {} · {}\n{}{} · attempt {}\n{}",
                 event.repo,

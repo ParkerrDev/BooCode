@@ -22,7 +22,7 @@ class Project:
         self.app = app or Path(sys.argv[1]).resolve(strict=True)
         self.root=home/'project'
         self.root.mkdir(parents=True)
-        self.env=dict(HOME=str(home), XDG_STATE_HOME=str(home/'xdg'), PBRAIN_HOME=str(home/'knowledge'), PBRAINCODE_HOME=str(home/'state'),
+        self.env=dict(OMARCHYCODE_KEEP='off', HOME=str(home), XDG_STATE_HOME=str(home/'xdg'), PBRAIN_HOME=str(home/'knowledge'), PBRAINCODE_HOME=str(home/'state'),
                       PATH=str(home)+os.pathsep+os.environ['PATH'], LANG='C.UTF-8')
         program(home/'counter','''from pathlib import Path
 import sys

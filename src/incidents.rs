@@ -1,7 +1,7 @@
 //! Local diagnosis records. No process arguments, raw errors or core data.
 mod crash;
 mod publication;
-use crate::{Result, Store, check};
+use crate::{Result, Store, check, notices};
 pub use crash::Crash;
 pub use publication::{Destination, Preview};
 use rusqlite::{Connection, params};
@@ -153,13 +153,15 @@ impl Store {
             "Application"
         };
         self.write(|db| {
-            record(
+            let id = record(
                 db,
                 source,
                 &name,
                 &format!("Process terminated by signal {signal}"),
                 (Some(pid), None),
-            )
+            )?;
+            notices::crash(db, id, &name, signal)?;
+            Ok(id)
         })
     }
 

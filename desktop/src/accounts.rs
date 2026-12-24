@@ -1,7 +1,9 @@
 use crate::{
     Action, Panel, Studio,
-    controls::{BODY, CAPTION, Icon, LABEL, TITLE, brand, button, named, primary, scroll},
+    controls::{BODY, CAPTION, Icon, LABEL, TITLE, brand, button, named, primary, scroll, small},
+    limits::groups::{add_label, title},
     settings::Page,
+    threads::Tone,
 };
 use omarchycode::{AccountRequest as Request, AccountStatus as Status, Profile};
 use rune::{El, TextStyle, Tx, col, el, row, text};
@@ -15,13 +17,16 @@ use std::{
 
 #[derive(Default)]
 pub struct Accounts {
-    next_usage: Option<std::time::Instant>,
-    usage_pending: bool,
+    pub next_usage: Option<std::time::Instant>,
+    pub usage_pending: bool,
     creating: Option<&'static str>,
     pub known: BTreeMap<String, Result<Status, String>>,
+    /// The ChatGPT website was asked whether someone is signed in.
+    asked_web: Option<std::time::Instant>,
     pub selected: Option<String>,
     pending: Option<(Profile, Request, Arc<AtomicBool>)>,
     confirm: bool,
+    removing: bool,
     challenge: Option<omarchycode::Challenge>,
     pub limits: crate::limits::State,
     pub statistics: crate::statistics::State,
@@ -38,12 +43,18 @@ pub enum Input {
     Cancel,
     Confirm,
     Reopen,
-    OpenCodeLogin,
+    /// Ask before an added account goes, then take it off this computer.
+    AskRemove,
+    Remove,
     Copy,
     Back,
     Continue,
 }
 pub struct Response(pub Profile, pub Result<Status, String>);
+
+fn account_title(command: &str) -> &str {
+    title(command).unwrap_or(command)
+}
 
 impl Accounts {
     pub fn stop(&mut self) {
@@ -51,6 +62,7 @@ impl Accounts {
             flag.store(true, Ordering::Release);
         }
         self.confirm = false;
+        self.removing = false;
         self.challenge = None;
     }
 
@@ -67,9 +79,27 @@ impl Accounts {
             .map(|(_, op, _)| *op)
     }
 
-    pub fn label(&self, name: &str) -> String {
+    /// Start over after the list of accounts changed.
+    pub fn forget(&mut self) {
+        self.reset();
+        self.known.clear();
+        self.asked_web = None;
+    }
+
+    /// Keep what a quiet check found, unless something newer is known.
+    pub fn learned(&mut self, name: String, status: Option<Status>) {
+        if let Some(status) = status {
+            self.known.entry(name).or_insert(Ok(status));
+        }
+    }
+
+    pub fn label(&self, profile: &Profile) -> String {
+        let name = profile.name.as_str();
         if let Some(op) = self.pending(name) {
             return match op {
+                Request::SignIn if profile.terminal_login().is_some() => {
+                    "Finish signing in in the terminal that opened. This page updates when it closes."
+                }
                 Request::Status => "Checking account…",
                 Request::Device => "Enter the code on the provider’s device sign-in page.",
                 Request::SignIn => {
@@ -81,7 +111,9 @@ impl Accounts {
         }
         match self.known.get(name) {
             Some(Ok(Status::SignedOut)) => "Signed out".into(),
-            Some(Ok(Status::Connected(identity))) if name == "OpenCode" => identity.clone(),
+            Some(Ok(Status::Connected(identity))) if profile.command == "opencode" => {
+                identity.clone()
+            }
             Some(Ok(Status::Connected(identity))) => format!("Signed in · {identity}"),
             Some(Err(message)) => message.clone(),
             None => "Check account".into(),
@@ -90,6 +122,43 @@ impl Accounts {
 }
 
 impl Studio {
+    /// Ask once, quietly, whether the ChatGPT website is signed in. Without
+    /// this a new conversation could start on it and only then find out.
+    pub fn check_web_chat(&mut self) {
+        let profile = self.data.profiles.iter().find(|p| p.web_chat()).cloned();
+        let (Some(profile), Some(worker)) = (profile, &self.worker) else {
+            return;
+        };
+        if self.accounts.asked_web.is_some() || self.accounts.known.contains_key(&profile.name) {
+            return;
+        }
+        let asked = worker
+            .task(move |_| {
+                let asked = profile.account(Request::Status, &AtomicBool::new(false), |_| {});
+                crate::Event::Access(profile.name, asked.ok())
+            })
+            .is_ok();
+        self.accounts.asked_web = asked.then(std::time::Instant::now);
+    }
+
+    /// A button under an error that says nobody is signed in.
+    pub fn sign_in_again(&self, account: &str, message: &omarchycode::Message) -> Option<El> {
+        let connected = matches!(
+            self.accounts.known.get(account),
+            Some(Ok(Status::Connected(_)))
+        );
+        if message.role != "error"
+            || connected
+            || !omarchycode::fallback::signed_out(&message.body)
+            || !self.data.profiles.iter().any(|p| p.name == account)
+        {
+            return None;
+        }
+        let go = Action::Limits(crate::limits::Input::SignIn(account.to_owned()));
+        let key = format!("sign-in-{}", message.id);
+        Some(row().child(primary(key, "Sign in", self.data.colors, go)))
+    }
+
     pub fn created_account(&mut self, profile: Profile) {
         self.panel = Some(Panel::Settings);
         self.set_section(Page::Accounts);
@@ -106,7 +175,7 @@ impl Studio {
         };
         if !self.pending.write {
             let name = if self.name.text.trim().is_empty() {
-                self.suggested_name(provider)
+                self.suggested_name(account_title(provider))
             } else {
                 self.name.text.clone()
             };
@@ -145,9 +214,12 @@ impl Studio {
                 self.auth_request(Request::SignIn);
             }
             Input::Reopen => self.open_login_link(tx),
-            Input::OpenCodeLogin => {
-                tx.copy("opencode auth login".to_owned());
-                self.note = Some("Copied. Run the command in a terminal, then check again.".into());
+            Input::AskRemove => self.accounts.removing = true,
+            Input::Remove => {
+                if let Some(name) = self.accounts.selected.clone() {
+                    self.accounts.reset();
+                    self.write(crate::Change::RemoveAccount(name));
+                }
             }
             Input::Copy => {
                 if let Some(v) = &self.accounts.challenge {
@@ -163,6 +235,7 @@ impl Studio {
                 }
             }
             Input::Back => self.accounts.reset(),
+            Input::Cancel if self.accounts.removing => self.accounts.removing = false,
             Input::Cancel => {
                 self.accounts.stop();
                 self.auth_request(Request::Status);
@@ -312,76 +385,113 @@ impl Studio {
         {
             return self.account_view(list, p);
         }
-        let welcome = self.panel == Some(Panel::Welcome);
-        if !welcome {
-            list = list.child(
-                text("Accounts stay with the provider’s CLI on this device.")
-                    .font(BODY)
-                    .color(c.muted)
-                    .wrap(),
-            );
-        }
-        for p in self
-            .data
-            .profiles
-            .iter()
-            .filter(|p| matches!(p.command.as_str(), "codex" | "claude" | "opencode"))
-            .take(64)
-        {
-            if welcome
-                && !self
-                    .data
-                    .overview
-                    .providers
-                    .iter()
-                    .any(|v| v.name == p.name)
-            {
-                continue;
+        if self.panel == Some(Panel::Welcome) {
+            let ready = |p: &&Profile| {
+                omarchycode::MULTI_ACCOUNT.contains(&p.command.as_str())
+                    && self
+                        .data
+                        .overview
+                        .providers
+                        .iter()
+                        .any(|v| v.name == p.name)
+            };
+            for p in self.data.profiles.iter().filter(ready).take(64) {
+                list = list.child(self.agent_row(p));
             }
-            list = list.child(self.agent_row(p));
+            return list;
         }
-        if !welcome {
-            list = list.child(self.add_accounts());
+        for family in self.families(|p| omarchycode::MULTI_ACCOUNT.contains(&p.command.as_str())) {
+            let link = (family.pool == "codex").then(|| {
+                small(
+                    "link-codex",
+                    "Link T3 Codex accounts",
+                    Icon::People,
+                    c,
+                    Action::Account(Input::Import),
+                )
+            });
+            list = list.child(self.family_card(&family, link, |p| self.account_line(p)));
         }
         list
+    }
+
+    /// Whether an account can be used: signed in, signed out, or not known yet.
+    fn account_dot(&self, p: &Profile) -> El {
+        let c = self.data.colors;
+        let ink = match self.accounts.known.get(&p.name) {
+            Some(Ok(Status::Connected(_))) => Tone::Success.ink(c),
+            Some(Ok(Status::SignedOut) | Err(_)) => Tone::Warning.ink(c),
+            None => c.muted.alpha(0.5),
+        };
+        el().w(6.).h(6.).radius(3.).shrink_by(0.).fill(ink)
+    }
+
+    /// One account: its name, and one word where something is needed.
+    fn account_line(&self, p: &Profile) -> El {
+        let c = self.data.colors;
+        let word = match self.accounts.known.get(&p.name) {
+            _ if self.accounts.pending(&p.name).is_some() => "Checking",
+            Some(Ok(Status::SignedOut)) => "Signed out",
+            Some(Err(_)) => "Needs a look",
+            _ => "",
+        };
+        button(
+            format!("account-{}", p.name),
+            format!("Manage {}", p.name),
+            c,
+            Action::Account(Input::Open(p.name.clone())),
+        )
+        .h(40.)
+        .px(14.)
+        .gap(10.)
+        .radius(0.)
+        .help(self.accounts.label(p))
+        .child(
+            row()
+                .w(18.)
+                .center()
+                .shrink_by(0.)
+                .child(self.account_dot(p)),
+        )
+        .child(
+            text(p.name.clone())
+                .font(LABEL)
+                .color(c.text)
+                .grow(1.)
+                .min_w(0.)
+                .shrink()
+                .truncate(),
+        )
+        .child(text(word).font(CAPTION).color(c.muted))
+        .child(Icon::Chevron.draw(14., c.muted))
     }
 
     pub fn add_accounts(&self) -> El {
         let c = self.data.colors;
         let mut controls = row().wrap().center_y().gap(10.);
-        for (provider, label) in [("Codex", "Add Codex"), ("Claude", "Add Claude")] {
+        // Only what runs on this computer: an account needs its command line.
+        let found = |command: &str| self.data.profiles.iter().any(|p| p.command == command);
+        for command in omarchycode::MULTI_ACCOUNT
+            .into_iter()
+            .filter(|command| matches!(*command, "codex" | "claude") || found(command))
+        {
             controls = controls.child(
                 named(
-                    format!("new-{provider}"),
-                    label,
+                    format!("new-{command}"),
+                    add_label(command),
                     Icon::Add,
                     c,
-                    Action::Account(Input::New(provider)),
+                    Action::Account(Input::New(command)),
                 )
                 .fill(c.rail),
             );
         }
-        controls = controls.child(named(
-            "link-codex",
-            "Link T3 Codex accounts",
-            Icon::People,
-            c,
-            Action::Account(Input::Import),
-        ));
-        if self.panel == Some(Panel::AddProfile) {
-            return controls;
-        }
-        controls.child(named(
-            "manage-providers",
-            "Manage providers",
-            Icon::Sliders,
-            c,
-            Action::Section(Page::Providers),
-        ))
+        controls
     }
 
     fn account_form(&self, list: El, provider: &str) -> El {
         let c = self.data.colors;
+        let provider = account_title(provider);
         list.child(row().center_y().gap(10.)
             .child(self.provider_mark(provider, 23.))
             .child(text(format!("New {provider} account")).font(TITLE).color(c.text)))
@@ -405,7 +515,7 @@ impl Studio {
         .h(66.)
         .px(16.)
         .gap(14.)
-        .radius(12.)
+        .radius(c.soft(12.))
         .border(1., c.line)
         .fill(c.rail)
         .child(self.provider_mark(&p.name, 24.))
@@ -417,7 +527,7 @@ impl Studio {
                 .min_w(0.)
                 .child(text(p.name.clone()).font(TITLE).color(c.text).truncate())
                 .child(
-                    text(self.accounts.label(&p.name))
+                    text(self.accounts.label(p))
                         .font(CAPTION)
                         .color(c.muted)
                         .truncate(),
@@ -425,15 +535,36 @@ impl Studio {
         )
         .child(Icon::Chevron.draw(16., c.muted))
     }
+    /// What happens next, under the account's state.
+    fn account_hint(&self, p: &Profile) -> Option<El> {
+        let connected = matches!(
+            self.accounts.known.get(&p.name),
+            Some(Ok(Status::Connected(_)))
+        );
+        let words = if self.accounts.removing {
+            "Its sign-in on this device goes with it. Threads that ran on it stay."
+        } else if self.accounts.pending(&p.name).is_some() || self.accounts.confirm || connected {
+            return None;
+        } else if p.terminal_login().is_some() {
+            "A terminal will open with the provider’s own sign-in. Return here when it is done."
+        } else {
+            "Your browser will open the provider’s sign-in page. Return here after authorization."
+        };
+        let c = self.data.colors;
+        Some(text(words).font(LABEL).color(c.muted).wrap())
+    }
+
     fn account_view(&self, list: El, p: &Profile) -> El {
         let c = self.data.colors;
-        let label = if self.accounts.confirm {
+        let label = if self.accounts.removing {
+            format!("Remove {} from this device?", p.name)
+        } else if self.accounts.confirm {
             format!(
                 "Sign out of {} on this device? Other apps using this CLI account will also be signed out.",
                 p.name
             )
         } else {
-            self.accounts.label(&p.name)
+            self.accounts.label(p)
         };
         let scope = p.home.as_ref().map_or_else(
             || "Default CLI account".into(),
@@ -442,7 +573,7 @@ impl Studio {
         let mut detail = col()
             .gap(15.)
             .padding(19.)
-            .radius(14.)
+            .radius(c.soft(14.))
             .fill(c.rail)
             .border(1., c.line)
             .child(
@@ -459,17 +590,7 @@ impl Studio {
             )
             .child(text(scope).font(CAPTION).color(c.muted).wrap())
             .child(text(label).font(BODY).color(c.text).wrap());
-        if p.command == "opencode" {
-            detail=detail.child(text("Connections are stored by OpenCode. Run opencode auth login in a terminal to add one, then check again.").font(LABEL).color(c.muted).wrap());
-        } else if self.accounts.pending(&p.name).is_none()
-            && !self.accounts.confirm
-            && !matches!(
-                self.accounts.known.get(&p.name),
-                Some(Ok(Status::Connected(_)))
-            )
-        {
-            detail=detail.child(text("Your browser will open the provider’s sign-in page. Return here after authorization.").font(LABEL).color(c.muted).wrap());
-        }
+        detail = detail.children(self.account_hint(p));
         list.child(named(
             "accounts-back",
             "All accounts",
@@ -505,6 +626,12 @@ impl Studio {
                 ))
                 .child(cancel);
         }
+        if self.accounts.removing {
+            let go = Action::Account(Input::Remove);
+            return actions
+                .child(primary("confirm-remove", "Remove account", c, go))
+                .child(cancel);
+        }
         let signed_in = matches!(
             self.accounts.known.get(name),
             Some(Ok(Status::Connected(_)))
@@ -522,13 +649,14 @@ impl Studio {
     fn sign_in_controls(&self, actions: El, p: &Profile, signed_in: bool) -> El {
         let c = self.data.colors;
         let command = |op| Action::Account(Input::Run(op));
-        let first = if p.command == "opencode" {
+        let first = if signed_in && p.command == "opencode" {
+            // It holds a list of connections, each added the same way.
             named(
-                "copy-opencode-login",
-                "Copy login command",
-                Icon::Copy,
+                "add-connection",
+                "Add a connection",
+                Icon::Add,
                 c,
-                Action::Account(Input::OpenCodeLogin),
+                command(Request::SignIn),
             )
         } else if signed_in {
             named(
@@ -553,13 +681,36 @@ impl Studio {
                 .child(text("Device code").font(LABEL).color(c.text)),
             );
         }
-        actions.child(named(
+        actions = actions.child(named(
             "account-recheck",
             "Check again",
             Icon::Refresh,
             c,
             command(Request::Status),
-        ))
+        ));
+        if self.removable(p) {
+            actions = actions.child(named(
+                "remove-account",
+                "Remove account",
+                Icon::Trash,
+                c,
+                Action::Account(Input::AskRemove),
+            ));
+        }
+        actions
+    }
+
+    /// Whether this app made the account's login folder, so it may delete it.
+    fn removable(&self, p: &Profile) -> bool {
+        let root = self
+            .store
+            .as_ref()
+            .and_then(|s| s.directory().canonicalize().ok());
+        p.home.as_ref().is_some_and(|h| {
+            h.parent() == root.as_deref()
+                && h.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("account-"))
+        })
     }
 }
 
@@ -634,10 +785,11 @@ impl Studio {
 impl Studio {
     pub fn refresh_limits(&mut self, tx: &mut Tx) {
         use std::time::{Duration, Instant};
-        let Some(worker) = self.worker.as_ref() else {
-            return;
-        };
-        if !self.library_ui.interactive || self.accounts.usage_pending || self.pending.quit {
+        if self.worker.is_none()
+            || !self.library_ui.interactive
+            || self.accounts.usage_pending
+            || self.pending.quit
+        {
             return;
         }
         if let Some(next) = self.accounts.next_usage
@@ -649,30 +801,36 @@ impl Studio {
         let interval = Duration::from_secs(300);
         self.accounts.next_usage = Instant::now().checked_add(interval);
         tx.wake_after(interval);
+        // The lists on this computer, for models that are new since.
+        self.read_catalog();
         let linked: Vec<_> = self
             .data
             .profiles
             .iter()
             .filter(|p| {
-                p.command == "codex"
-                    && p.home.is_some()
-                    && p.usage_file.is_some()
-                    && self
-                        .data
-                        .usage
-                        .iter()
-                        .any(|item| item.name == p.name && item.signed_in)
+                let read = |item: &omarchycode::UsageAccount| {
+                    item.name == p.name && item.added && item.signed_in
+                };
+                p.usage_file.is_some()
+                    && self.data.usage.iter().chain(&self.data.accounts).any(read)
             })
             .take(64)
-            .map(|p| p.name.clone())
+            .map(|p| (p.name.clone(), p.command == "codex"))
             .collect();
         if linked.is_empty() {
             return;
         }
+        let Some(worker) = self.worker.as_ref() else {
+            return;
+        };
         self.accounts.usage_pending = worker
             .task(move |store| {
-                for name in linked {
-                    let _result = store.refresh_codex_usage(&name);
+                for (name, codex) in linked {
+                    if codex {
+                        let _result = store.refresh_codex_usage(&name);
+                    } else {
+                        let _result = store.refresh_account_usage(&name);
+                    }
                 }
                 crate::Event::Usage
             })

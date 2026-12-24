@@ -134,6 +134,7 @@ mod tests {
                 | Output::Preview(_)
                 | Output::Context(_)
                 | Output::Usage(_)
+                | Output::Meter(_)
                 | Output::Confirmed(_) => (),
                 Output::Tool(t) => tools.push((t.name.clone(), t.state.problem())),
             };

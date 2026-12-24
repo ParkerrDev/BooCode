@@ -186,6 +186,24 @@ impl Reading {
         false
     }
 }
+/// The parts of a collector's record this app draws. The account's address and
+/// everything about past sessions stay out of the saved copy.
+pub(super) fn display_fields(data: &Value) -> Value {
+    let keys = [
+        "ready",
+        "offline",
+        "tierLabel",
+        "limits",
+        "limitsStale",
+        "limitsFetchedAt",
+        "resetCredits",
+    ];
+    Value::Object(
+        keys.into_iter()
+            .filter_map(|key| Some((key.to_owned(), data.get(key)?.clone())))
+            .collect(),
+    )
+}
 fn field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key)?
         .as_str()

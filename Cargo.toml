@@ -15,6 +15,9 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
+# Types the person's password for agents, which never see it. Ours.
+boocode-sudo = { path = "integrations/sudo" }
 blake3 = "1"
 percent-encoding = "2"
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
@@ -29,6 +32,7 @@ unicode-width = "0.2"
 tempfile = "3"
 rustix = { version = "1.1", features = ["event", "fs", "process"] }
 walkdir = "2.5"
+zeroize = "1.9"
 time = { version = "0.3", default-features = false, features = ["parsing", "formatting"] }
 
 [build-dependencies]

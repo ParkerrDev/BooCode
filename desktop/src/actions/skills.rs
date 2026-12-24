@@ -26,10 +26,31 @@ fn invoke(op: Op) -> Action {
 }
 
 impl Studio {
-    pub(super) fn open_skills_button(&self) -> El {
-        self.skill_button("project-skills", "Skills", invoke(Op::Status))
-            .disabled(self.library.loading || self.library.thread.is_none())
-            .help("Learn project instructions from a reply")
+    /// Opens on what this project already taught. A conversation is needed to
+    /// teach more, so without one the page only says that.
+    pub(crate) fn load_skills(&mut self) {
+        self.aim_library();
+        self.library.skills = Some(PanelState::default());
+        self.library.loading = false;
+        self.request_skill(&Op::Status);
+    }
+
+    pub(crate) fn leave_skills(&mut self, tx: &mut Tx) {
+        self.library.skills = None;
+        self.show(Panel::Settings, tx);
+        self.set_section(crate::settings::Page::Skills);
+    }
+
+    pub(super) fn use_skill(&mut self, op: &Use) {
+        match op {
+            Use::Skill(op) => self.request_skill(op),
+            Use::ConfirmSkill(revision) => {
+                if let Some(state) = &mut self.library.skills {
+                    state.undo = Some(*revision);
+                }
+            }
+            _ => (),
+        }
     }
 
     fn skill_button(&self, key: impl Into<String>, label: &'static str, action: Action) -> El {
@@ -87,7 +108,9 @@ impl Studio {
     }
 
     pub(crate) fn skills_loaded(&mut self, loaded: Loaded, tx: &mut Tx) {
-        if self.panel != Some(Panel::Actions)
+        // The conversation shows what changed, even with this panel closed.
+        self.refresh();
+        if self.panel != Some(Panel::Skills)
             || self.library.generation != loaded.generation
             || self.active.target.thread != Some(loaded.thread)
         {
@@ -104,7 +127,7 @@ impl Studio {
             }
             Ok(page) if page.root == self.library.root => page,
             Ok(_) => {
-                state.error = Some("Project changed. Open Actions again.".into());
+                state.error = Some("Project changed. Open this page again.".into());
                 return;
             }
         };
@@ -130,26 +153,28 @@ impl Studio {
         self.dismiss(tx);
     }
 
-    pub(super) fn skills_view(
-        &self,
-        state: &PanelState,
-        width: f32,
-        frame: crate::frame::Frame,
-    ) -> El {
+    pub(crate) fn skills_view(&self, width: f32, frame: crate::frame::Frame) -> El {
+        let none = PanelState::default();
+        let state = self.library.skills.as_ref().unwrap_or(&none);
         let bar = self.skill_header(state, frame);
         self.skill_content(state, width, bar)
     }
 
     fn skill_header(&self, state: &PanelState, frame: crate::frame::Frame) -> El {
         let c = self.data.colors;
-        let back = Action::Use(Use::CloseSkills);
         frame
             .band(row())
             .pr(frame.trailing)
             .center_y()
             .gap(8.)
-            .child(small("skills-back", "Back to Actions", Icon::Back, c, back))
-            .child(text("Project skills").font(TITLE).color(c.text))
+            .child(small(
+                "skills-back",
+                "Back to Settings",
+                Icon::Back,
+                c,
+                Action::Dismiss,
+            ))
+            .child(text("Learned in this project").font(TITLE).color(c.text))
             .child(
                 text(self.library.root.clone())
                     .font(LABEL)

@@ -14,6 +14,7 @@ pub const USAGE: &str =
     "Usage: boocode remote KEY_FILE [--control [--stop-local] [--review-tools]] [--sync] [--port PORT]
        boocode remote invite KEY_FILE sync|view|control LAN_URL QR.svg [FALLBACK_URL]
        boocode remote pair PROFILE    Read a scanned sync invitation from stdin
+       boocode remote phone view|control    Make a link that pairs one phone
        boocode remote devices | revoke ID
        boocode remote links offer DEVICE_ID THREAD
        boocode remote links available PROFILE
@@ -42,7 +43,7 @@ impl Command {
         let (first, rest) = args.split_first().context(USAGE)?;
         if matches!(
             first.to_str(),
-            Some("invite" | "pair" | "devices" | "revoke" | "links")
+            Some("invite" | "pair" | "devices" | "revoke" | "links" | "phone")
         ) {
             return Ok(Self::Pair(args));
         }

@@ -18,6 +18,8 @@ use crate::Shared;
 pub(crate) enum ReviewScope {
     ComputerOnly,
     GatewayRuns,
+    /// The person's own phone answers for every run on this computer.
+    Everything,
 }
 
 pub struct Access {
@@ -48,7 +50,17 @@ impl Access {
     }
 
     pub(crate) fn review_tools(&self) -> bool {
-        self.review == ReviewScope::GatewayRuns
+        self.review != ReviewScope::ComputerOnly
+    }
+
+    pub(crate) fn review_everything(&self) -> bool {
+        self.review == ReviewScope::Everything
+    }
+
+    /// What a phone paired for control may do: stop and answer any run here.
+    pub(crate) fn own_phone(&mut self) {
+        self.stop_local = true;
+        self.review = ReviewScope::Everything;
     }
 
     pub(crate) fn issuer(&self) -> String {

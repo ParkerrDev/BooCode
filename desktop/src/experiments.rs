@@ -231,14 +231,10 @@ impl Studio {
         } else {
             self.experiment_start(list)
         };
-        col()
-            .key("experiment-panel")
+        c.popover(col().key("experiment-panel"))
             .w(w)
             .h(h)
             .pin(Some((width - w) / 2.), Some((height - h) / 2.), None, None)
-            .fill(c.rail.mix(c.text, 0.01))
-            .border(1., c.line)
-            .radius(14.)
             .padding(16.)
             .gap(12.)
             .modal_tx(true, |s: &mut Self, tx| s.dismiss(tx))
@@ -306,7 +302,7 @@ impl Studio {
         bar = bar.child(el().grow(1.)).child(
             named(
                 "run-experiment",
-                "Run locally",
+                "Run",
                 Icon::Play,
                 c,
                 Action::Experiment(Input::Run),

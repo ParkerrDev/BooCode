@@ -154,10 +154,10 @@ impl Store {
                 })
                 .ok_or_else(|| invalid("Action changed. Review the current revision."))?;
             let data = self.run_choice(&scope, choice).await?;
-            Ok(super::commands::report(
-                &super::Brain::Run(intent.request),
-                &data,
-            ))
+            let run = super::Brain::Run(intent.request);
+            let report = super::commands::report(&run, &data);
+            self.tell_brain(thread, &run, &data, &report);
+            Ok(report)
         })
     }
 
@@ -224,14 +224,11 @@ pub(super) fn report(data: &Value) -> String {
             "{reason}\n{request}\nRetry once with /brain pick {menu} {retry} --consent\n0 skips · Expires in 5 minutes"
         );
     }
-    let preview = field("preview")
-        .map(|s| format!(" → {s}"))
-        .unwrap_or_default();
+    let preview = field("preview").map_or_default(|s| format!(" → {s}"));
     let history = data
         .get("history")
         .and_then(|value| serde_json::from_value::<super::PickHistory>(value.clone()).ok())
-        .map(super::PickHistory::label)
-        .unwrap_or_default();
+        .map_or_default(super::PickHistory::label);
     format!(
         "{reason} · {request}{preview}\n{history}Review before use. Run once with /brain pick {menu} {n} --consent\n0 skips · Expires in 5 minutes"
     )

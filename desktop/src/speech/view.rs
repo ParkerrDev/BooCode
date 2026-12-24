@@ -292,7 +292,7 @@ impl Studio {
             .px(14.)
             .h(60.)
             .gap(12.)
-            .radius(10.)
+            .radius(c.soft(10.))
             .fill(if on { c.text.alpha(0.08) } else { c.rail })
             .child(
                 if n.is_none() {

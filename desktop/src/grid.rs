@@ -1,4 +1,9 @@
-use crate::{Action, Pane, Studio, controls::CAPTION, controls::button};
+use crate::{
+    Action, Pane, Studio,
+    controls::CAPTION,
+    controls::button,
+    sidebar::{WIDTH, WIDTHS},
+};
 use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, Tx, col, el, row, text};
 use serde::{Deserialize, Serialize};
 
@@ -165,7 +170,7 @@ impl Studio {
             .help(label)
             .hit()
             .hover(c.tint)
-            .radius(5.)
+            .radius(c.soft(5.))
             .child(handle.fill(c.line).radius(1.))
             .on_drag(move |app: &mut Self, d: &mut Drag, tx| {
                 if d.phase == Phase::Down {
@@ -218,7 +223,7 @@ impl Studio {
 
 impl Splits {
     pub fn rail(self) -> f32 {
-        self.rail.unwrap_or(crate::sidebar::WIDTH).clamp(210., 384.)
+        self.rail.unwrap_or(WIDTH).clamp(WIDTHS.0, WIDTHS.1)
     }
     pub fn inspector(self) -> f32 {
         self.inspector.unwrap_or(265.).clamp(220., 460.)
@@ -257,7 +262,8 @@ impl Studio {
                     split.inspector =
                         (d.clicks != 2).then(|| (d.data - d.dx).round().clamp(220., 460.));
                 } else {
-                    split.rail = (d.clicks != 2).then(|| (d.data + d.dx).round().clamp(210., 384.));
+                    split.rail =
+                        (d.clicks != 2).then(|| (d.data + d.dx).round().clamp(WIDTHS.0, WIDTHS.1));
                 }
                 tx.settle();
             })

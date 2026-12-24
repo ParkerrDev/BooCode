@@ -35,7 +35,7 @@ fn segmented<T: Copy + PartialEq>(
         .label(label.to_owned())
         .padding(2.)
         .gap(2.)
-        .radius(9.)
+        .radius(c.soft(9.))
         .fill(c.text.alpha(0.06));
     for (value, name) in options.iter().take(8) {
         let active = *value == current;
@@ -43,7 +43,7 @@ fn segmented<T: Copy + PartialEq>(
         let mut item = button(format!("{key}-{slug}"), *name, c, action(*value))
             .h(26.)
             .px(10.)
-            .radius(7.);
+            .radius(c.soft(7.));
         if active {
             item = item.fill(c.background).border(1., c.line);
         }
@@ -488,7 +488,7 @@ fn type_bar(c: Colors, t: &Tokens, key: &str) -> Option<El> {
             .key(key.to_owned())
             .gap(10.)
             .child(text("Tokens by type").font(HEADING).color(c.text))
-            .child(bar.radius(4.))
+            .child(bar.radius(c.soft(4.)))
             .child(legend),
     )
 }

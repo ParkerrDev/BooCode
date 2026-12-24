@@ -8,7 +8,7 @@ use omarchycode::ActionMatch;
 use rune::{El, TextEdit, Tx, col, row, text};
 
 impl Studio {
-    fn draft_action(&self) -> Option<ActionMatch> {
+    pub(super) fn draft_action(&self) -> Option<ActionMatch> {
         let pane = &self.active;
         if pane.organizing()
             || !pane.files.is_empty()
@@ -26,7 +26,7 @@ impl Studio {
             return card;
         }
         let Some(intent) = self.draft_action() else {
-            return card;
+            return self.shell_hint(pane, card);
         };
         let c = self.data.colors;
         let review = button(
@@ -209,7 +209,7 @@ impl Studio {
             .gap(8.)
             .child(primary(
                 "run-reviewed",
-                "Run locally",
+                "Run",
                 c,
                 Action::Use(Use::Reviewed(prompt, revision)),
             ))
@@ -282,7 +282,7 @@ mod tests {
         rt.paste("x");
         rt.frame(0.);
         assert!(rt.find("run-reviewed").is_none());
-        click(&mut rt, "close-panel")?;
+        rt.update(|s, tx| s.act(crate::Action::Dismiss, tx));
         assert_eq!(rt.state.panel, None);
         assert_eq!(rt.state.active.draft.text, text);
         assert!(rt.state.jobs.is_empty());

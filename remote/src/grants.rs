@@ -14,7 +14,8 @@ use omarchycode::Store;
 use rusqlite::{Connection, params};
 use std::{fs::File, io::Read, os::unix::fs::OpenOptionsExt};
 
-const PHONE_LIFETIME: i64 = 24 * 60 * 60;
+/// A phone that stays away this long has to pair again.
+const PHONE_ABSENCE: i64 = 90 * 24 * 60 * 60;
 
 pub fn random() -> Result<String> {
     let mut bytes = [0u8; 32];
@@ -30,7 +31,7 @@ pub fn workspace(store: &Store) -> Result<String> {
     Ok(format!("{:032x}", u128::from_be_bytes(identity(store)?)))
 }
 
-fn database(store: &Store) -> Result<Connection> {
+pub(super) fn database(store: &Store) -> Result<Connection> {
     let path = store.directory().join("pairing.db");
     File::options()
         .mode(0o600)
@@ -42,7 +43,9 @@ fn database(store: &Store) -> Result<Connection> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS invitations(
         issuer TEXT PRIMARY KEY, digest TEXT NOT NULL, scope TEXT NOT NULL, workspace TEXT NOT NULL, deadline INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS devices(
-        id INTEGER PRIMARY KEY AUTOINCREMENT, issuer TEXT NOT NULL, digest TEXT NOT NULL UNIQUE, scope TEXT NOT NULL, workspace TEXT NOT NULL, created INTEGER DEFAULT(unixepoch()));")?;
+        id INTEGER PRIMARY KEY AUTOINCREMENT, issuer TEXT NOT NULL, digest TEXT NOT NULL UNIQUE, scope TEXT NOT NULL, workspace TEXT NOT NULL, created INTEGER DEFAULT(unixepoch()));
+        CREATE TABLE IF NOT EXISTS device_notes(
+        id INTEGER PRIMARY KEY, name TEXT, seen INTEGER, granted TEXT);")?;
     Ok(db)
 }
 
@@ -59,10 +62,11 @@ pub fn issue(store: &Store, issuer: &str, scope: Scope, secret: &str) -> Result<
     Ok(())
 }
 
-fn expire_phones(db: &Connection) -> Result<()> {
+pub(super) fn expire_phones(db: &Connection) -> Result<()> {
     db.execute(
-        "DELETE FROM devices WHERE scope!='sync' AND created<=unixepoch()-?",
-        [PHONE_LIFETIME],
+        "DELETE FROM devices WHERE scope!='sync' AND created<=unixepoch()-?1 AND id NOT IN
+         (SELECT id FROM device_notes WHERE seen>unixepoch()-?1)",
+        [PHONE_ABSENCE],
     )?;
     Ok(())
 }
@@ -115,6 +119,7 @@ pub fn revoke(store: &Store, id: i64) -> Result<()> {
                 |r| r.get(0),
             )
             .context("No matching device")?;
+        db.execute("DELETE FROM device_notes WHERE id=?", [id])?;
         store.revoke_links(&peer)?;
     }
     Ok(())
@@ -193,28 +198,13 @@ pub async fn unpair(
     .map(Json)
 }
 
-pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope> {
-    let token = digest(headers).context("Missing key")?;
-    let issuer = s.access.issuer();
-    let name = blocking(s, move |store| {
-        let db = Connection::open_with_flags(
-            store.directory().join("pairing.db"),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )?;
-        Ok::<_, anyhow::Error>(db.query_row(
-            "SELECT scope FROM devices WHERE issuer=? AND digest=? AND workspace=?
-                AND (scope='sync' OR created>unixepoch()-?)",
-            params![issuer, token, workspace(&store)?, PHONE_LIFETIME],
-            |r| r.get::<_, String>(0),
-        )?)
-    })
-    .await
-    .map_err(|_| anyhow::anyhow!("Unknown device"))?;
-    let grant = Scope::parse(&name)?;
+fn allowed(grant: Scope, path: &str) -> bool {
     let visible = path == "/v1/workspace"
         || path.starts_with("/v1/messages/")
-        || path.starts_with("/v1/history/");
-    let allowed = path == crate::link::UNPAIR
+        || path.starts_with("/v1/history/")
+        || path.starts_with("/v1/usage/")
+        || path.starts_with("/v1/tasks/");
+    path == crate::link::UNPAIR
         || match grant {
             Scope::Sync => matches!(
                 path,
@@ -223,6 +213,7 @@ pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope>
                     | crate::sync::drafts::PATH
                     | "/v2/sync/prompts"
                     | "/v2/sync/alerts"
+                    | crate::sync::threads::PATH
                     | crate::sync::links::PATH
             ),
             Scope::View => visible,
@@ -244,26 +235,37 @@ pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope>
                             | "/v1/run"
                             | crate::upload::PATH
                             | "/v1/edit"
+                            | "/v1/organize"
+                            | "/v1/tasks"
+                            | "/v1/models"
+                            | "/v1/model"
+                            | "/v1/pulls"
                     )
             }
-        };
-    ensure!(allowed, "Insufficient permissions");
+        }
+}
+
+pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope> {
+    let token = digest(headers).context("Missing key")?;
+    let issuer = s.access.issuer();
+    let name = blocking(s, move |store| {
+        let db = Connection::open_with_flags(
+            store.directory().join("pairing.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        let (id, scope) = db.query_row(
+            "SELECT id,scope FROM devices WHERE issuer=?1 AND digest=?2 AND workspace=?3
+                AND (scope='sync' OR created>unixepoch()-?4 OR EXISTS(SELECT 1 FROM device_notes n
+                WHERE n.id=devices.id AND n.seen>unixepoch()-?4))",
+            params![issuer, token, workspace(&store)?, PHONE_ABSENCE],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )?;
+        crate::clients::seen(&store, &db, id);
+        Ok::<_, anyhow::Error>(scope)
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("Unknown device"))?;
+    let grant = Scope::parse(&name)?;
+    ensure!(allowed(grant, path), "Insufficient permissions");
     Ok(grant)
-}
-
-pub(super) fn phone_connected(store: &Store, issuer: &str) -> Result<bool> {
-    Ok(database(store)?.query_row(
-        "SELECT EXISTS(SELECT 1 FROM devices WHERE issuer=? AND created>unixepoch()-?)",
-        params![issuer, PHONE_LIFETIME],
-        |r| r.get(0),
-    )?)
-}
-
-pub(super) fn end_phone(store: &Store, issuer: &str) -> Result<()> {
-    let mut db = database(store)?;
-    let tx = db.transaction()?;
-    tx.execute("DELETE FROM invitations WHERE issuer=?", [issuer])?;
-    tx.execute("DELETE FROM devices WHERE issuer=?", [issuer])?;
-    tx.commit()?;
-    Ok(())
 }

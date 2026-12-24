@@ -1,5 +1,6 @@
 //! Repository-scoped GitHub views shared by the desktop and terminal.
 pub(crate) mod created;
+pub mod forge;
 mod links;
 pub mod sharing;
 pub(crate) mod watch;

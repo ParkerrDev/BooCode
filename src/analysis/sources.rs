@@ -9,10 +9,10 @@ use std::{io::Read, process::Stdio};
 
 mod hub;
 mod literal;
-mod slop;
+pub(super) mod slop;
 
 /// Six hours, the same lifetime as the Artificial Analysis snapshot.
-const LIFETIME: i64 = 21_600;
+pub(super) const LIFETIME: i64 = 21_600;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub enum Source {
@@ -38,7 +38,7 @@ impl Source {
     #[must_use]
     pub fn website(self) -> &'static str {
         match self {
-            Self::Analysis => "https://artificialanalysis.ai/leaderboards/models",
+            Self::Analysis => "https://artificialanalysis.ai/",
             Self::Slopalytics => slop::HOME,
             Self::HuggingFace => "https://huggingface.co/inference/models",
         }
@@ -195,7 +195,7 @@ pub(super) fn now() -> String {
 }
 
 /// Read one public HTTPS address, at most `limit` bytes, within `seconds`.
-pub(super) fn download(url: &str, limit: u64, seconds: u32) -> Result<String> {
+pub(crate) fn download(url: &str, limit: u64, seconds: u32) -> Result<String> {
     check(
         url.starts_with("https://"),
         "Only public HTTPS sources are read",
@@ -258,12 +258,9 @@ impl Store {
     /// Reports storage failures, and source failures with nothing saved.
     pub fn model_source(&self, source: Source, refresh: bool) -> Result<Listing> {
         let read = match source {
-            Source::Analysis => {
-                return Err(Error::Invalid(
-                    "Artificial Analysis has its own reader".into(),
-                ));
+            Source::Analysis | Source::Slopalytics => {
+                return Err(Error::Invalid("The scores have their own reader".into()));
             }
-            Source::Slopalytics => slop::fetch,
             Source::HuggingFace => hub::fetch,
         };
         self.source_with(source, refresh, read)
@@ -355,27 +352,23 @@ mod tests {
         let offline = || Err(Error::Invalid("Offline".into()));
         assert!(
             store
-                .source_with(Source::Slopalytics, false, offline)
+                .source_with(Source::HuggingFace, false, offline)
                 .is_err()
         );
-        let first = store.source_with(Source::Slopalytics, false, || {
-            Ok(listing(Source::Slopalytics, "One"))
+        let first = store.source_with(Source::HuggingFace, false, || {
+            Ok(listing(Source::HuggingFace, "One"))
         })?;
-        let reused = store.source_with(Source::Slopalytics, false, || {
-            Ok(listing(Source::Slopalytics, "Two"))
+        let reused = store.source_with(Source::HuggingFace, false, || {
+            Ok(listing(Source::HuggingFace, "Two"))
         })?;
         assert_eq!(reused, first);
-        let saved = store.source_with(Source::Slopalytics, true, offline)?;
+        let saved = store.source_with(Source::HuggingFace, true, offline)?;
         assert_eq!(saved.entries, first.entries);
         assert_eq!(
             saved.warning.as_deref(),
             Some("Saved results from 2026-12-12 · Offline")
         );
-        assert!(
-            store
-                .source_with(Source::HuggingFace, false, offline)
-                .is_err()
-        );
+        assert!(store.model_source(Source::Analysis, false).is_err());
         let wrong = store.source_with(Source::HuggingFace, true, || {
             Ok(listing(Source::Slopalytics, "X"))
         });
@@ -409,13 +402,12 @@ mod live {
     fn public_sources_still_parse() -> anyhow::Result<()> {
         let slop = super::slop::fetch()?;
         let hub = super::hub::fetch()?;
-        let scored =
-            |l: &super::Listing| l.entries.iter().filter(|e| e.reading(0).is_some()).count();
-        anyhow::ensure!(
-            scored(&slop) >= 50,
-            "Slopalytics: {} scored models",
-            scored(&slop)
-        );
+        let scored = slop
+            .variants
+            .iter()
+            .filter(|v| v.all.intelligence.is_some());
+        let scored = scored.count();
+        anyhow::ensure!(scored >= 50, "Slopalytics: {scored} scored models");
         anyhow::ensure!(
             hub.entries.len() >= 20,
             "Hugging Face: {} models",

@@ -1,10 +1,11 @@
-//! The model page for Slopalytics and Hugging Face: search, rank by any
+//! The model page's own list, for Hugging Face: search, rank by any
 //! column, open one model's numbers in a popup and compare two. Every number
 //! says where it came from and when; a number the source leaves out reads
 //! "not reported". Numbers are muted gray; green marks the winner of a
 //! comparison and red is kept for errors.
 use super::{
-    chart::{brand, graph},
+    plans::graph,
+    site::creator,
     sources::{Shelf, Step, ranked},
 };
 use crate::{
@@ -12,7 +13,6 @@ use crate::{
     controls::{CAPTION, CODE, Icon, LABEL, button, scroll, small},
     picker::Input,
 };
-use num_traits::ToPrimitive;
 use omarchycode::{
     ModelSource, SourceEntry, SourceListing, SourceMetric, SourceReading, source_number,
 };
@@ -66,18 +66,20 @@ pub(super) fn provenance(metric: &SourceMetric, reading: Option<&SourceReading>)
     }
 }
 
-/// The maker's brand color where the scores already use one, else gray.
-/// One maker's teal becomes light gray, as on Slopalytics, because green means a win.
+/// The maker's own color, or gray for one that has none here.
 fn tone(entry: &SourceEntry, c: crate::theme::Colors) -> Color {
-    let known = match entry.maker.as_str() {
-        "Anthropic" => "Claude",
-        "OpenAI" | "openai" => return c.text.alpha(0.72),
-        "Google" | "google" => "Gemini",
-        "xAI" => "Grok",
-        "Alibaba" | "Qwen" => "Qwen",
-        _ => return c.muted,
+    let maker = match entry.maker.as_str() {
+        "Qwen" => "Alibaba",
+        "openai" => "OpenAI",
+        "google" => "Google",
+        "moonshotai" => "Kimi",
+        "deepseek-ai" => "DeepSeek",
+        "zai-org" => "Z.ai",
+        "meta-llama" => "Meta",
+        "mistralai" => "Mistral",
+        other => other,
     };
-    brand(known)
+    creator(maker).tone(c.dark())
 }
 
 /// Which of two readings wins, if both exist and differ: `Some(true)` when
@@ -92,33 +94,6 @@ pub(super) fn winner(metric: &SourceMetric, a: Option<f64>, b: Option<f64>) -> O
 }
 
 impl Studio {
-    pub(super) fn source_switch(&self) -> El {
-        let c = self.data.colors;
-        let current = self.selector.sources.current;
-        let mut switch = row().gap(2.).padding(2.).radius(9.).fill(c.rail);
-        for source in ModelSource::ALL {
-            let on = source == current;
-            switch = switch.child(
-                button(
-                    format!("source-{source:?}"),
-                    source.name(),
-                    c,
-                    act(Step::Source(source)),
-                )
-                .h(28.)
-                .px(10.)
-                .fill(if on { c.tint } else { Color::TRANSPARENT })
-                .help(format!("Read model numbers from {}", source.name()))
-                .child(
-                    text(source.name())
-                        .font(LABEL)
-                        .color(if on { c.text } else { c.muted }),
-                ),
-            );
-        }
-        row().child(switch)
-    }
-
     pub(super) fn browse_source(&self, source: ModelSource) -> El {
         let held = self.selector.sources.shelf(source);
         let content = col()
@@ -135,7 +110,7 @@ impl Studio {
     }
 
     fn browse_tools(&self, source: ModelSource, held: Option<&Shelf>) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let loading = held.is_some_and(|s| s.loading);
         row()
             .center_y()
@@ -180,7 +155,7 @@ impl Studio {
     }
 
     fn source_state(&self, source: ModelSource, held: Option<&Shelf>) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let state = col().gap(8.).padding(6.);
         if let Some(error) = held.and_then(|s| s.error.as_ref()) {
             return state
@@ -208,7 +183,7 @@ impl Studio {
     }
 
     fn column_bar(&self, listing: &SourceListing) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let mut bar = row().gap(3.).flex_wrap();
         for (index, metric) in listing.metrics.iter().enumerate().take(16) {
             let on = index == self.selector.sources.metric;
@@ -237,7 +212,7 @@ impl Studio {
     }
 
     fn browse_results(&self, listing: &SourceListing) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let sources = &self.selector.sources;
         let metric = sources.metric;
         let rows = ranked(listing, metric, &self.field.text);
@@ -284,7 +259,7 @@ impl Studio {
     }
 
     fn source_legend(&self, listing: &SourceListing) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let metric = listing.metrics.get(self.selector.sources.metric);
         let title = metric.map_or_else(String::new, |m| {
             let order = if m.higher {
@@ -326,7 +301,7 @@ impl Studio {
     }
 
     fn source_hint(&self, pin: &str) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         row()
             .center_y()
             .gap(8.)
@@ -371,7 +346,7 @@ impl Studio {
         listing: &SourceListing,
         max: f64,
     ) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let (index, rank) = place;
         let column = self.selector.sources.metric;
         let reading = entry.reading(column);
@@ -414,14 +389,9 @@ impl Studio {
                 .truncate(),
         )
         .child(
-            graph(
-                reading.and_then(|r| r.value.to_f32()),
-                max.to_f32().unwrap_or(0.),
-                tone(entry, c),
-                8.,
-            )
-            .min_w(24.)
-            .grow(1.),
+            graph(reading.map(|r| r.value), max, tone(entry, c))
+                .min_w(24.)
+                .grow(1.),
         )
         .child(text(value).font(CODE).color(c.muted).min_w(58.))
         .child(Icon::Chevron.draw(13., c.muted));
@@ -446,26 +416,22 @@ impl Studio {
             .as_ref()
             .filter(|p| *p != name)
             .and_then(|p| sources.find(p));
-        let c = self.data.colors;
+        let c = self.site();
         Some(
-            col()
-                .key("source-popup")
-                .w(620.)
-                .padding(12.)
-                .gap(8.)
-                .fill(c.surface.mix(c.text, 0.012))
-                .radius(10.)
-                .border(1., c.text.alpha(0.16))
-                .anchored_fit(format!("source-row-{index}"), Side::Bottom, Align::End, 4.)
-                .modal_tx(true, |s: &mut Self, _| s.selector.sources.open = None)
-                .child(self.popup_title(entry, pin))
-                .child(self.popup_cells(listing, entry, pin))
-                .child(self.popup_footer(listing, entry)),
+            self.attach(
+                c.popover(col().key("source-popup").w(620.).padding(12.).gap(8.))
+                    .modal_tx(true, |s: &mut Self, _| s.selector.sources.open = None)
+                    .child(self.popup_title(entry, pin))
+                    .child(self.popup_cells(listing, entry, pin))
+                    .child(self.popup_footer(listing, entry)),
+                format!("source-row-{index}"),
+                (Side::Bottom, Align::End, 4.),
+            ),
         )
     }
 
     fn popup_title(&self, entry: &SourceEntry, pin: Option<&SourceEntry>) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let mut title = col()
             .gap(2.)
             .child(text(entry.name.clone()).font(LABEL).color(c.text).wrap())
@@ -514,7 +480,7 @@ impl Studio {
         entry: &SourceEntry,
         pin: Option<&SourceEntry>,
     ) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let mine = entry.reading(i);
         let theirs = pin.map(|p| p.reading(i));
         let won = theirs.and_then(|t| winner(metric, mine.map(|r| r.value), t.map(|r| r.value)));
@@ -555,7 +521,7 @@ impl Studio {
     }
 
     fn popup_footer(&self, listing: &SourceListing, entry: &SourceEntry) -> El {
-        let c = self.data.colors;
+        let c = self.site();
         let pinned = self.selector.sources.pin.is_some();
         let compare = if pinned {
             "Clear comparison"

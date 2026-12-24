@@ -89,7 +89,8 @@ fn begin(
     }
     let candidates = candidates(db, thread)?;
     db.execute(
-        "UPDATE threads SET status='running',title='Organize threads' WHERE id=?",
+        "UPDATE threads SET status='running',title=CASE WHEN EXISTS
+            (SELECT 1 FROM messages WHERE thread=threads.id) THEN title ELSE 'Organize threads' END WHERE id=?",
         [thread],
     )?;
     db.execute(
@@ -131,7 +132,9 @@ impl Run {
                 "Reviewing conversations {} to {end} of {total}",
                 start.saturating_add(1)
             )));
+            let gate = store.gate()?;
             let text = organizer_input(batch, prompt, &self.guidance);
+            let (text, _) = gate.outgoing(&text, "")?;
             check(text.len() < 120_000, "Shorten the organizer request")?;
             let scratch = tempfile::tempdir()?;
             let path = scratch.path().canonicalize()?;
@@ -141,13 +144,19 @@ impl Run {
             let request = Request {
                 files: None,
                 link_pulls: false,
+                session: crate::run::Session::Resume,
+                control: None,
                 lean: false,
+                reach: crate::harness::Reach::Project,
+                command: None,
                 delegated: false,
                 profile: self.profile.clone(),
                 roots: vec![root.into()],
                 watch: Some(Watch::new(store, self.thread, &self.turn, &text, None)?),
+                patience: None,
                 text,
                 thread: self.thread,
+                gate,
             };
             let response = provider::execute(&request, cancel, |event| match event {
                 Output::Tool(tool) => {
@@ -243,6 +252,8 @@ impl Store {
             triggered(prompt) && prompt.len() <= 8192,
             "Start with $organize-threads and keep the request within 8 KiB",
         )?;
+        let (prompt, _) = self.gate()?.outgoing(prompt, "a message")?;
+        let prompt = prompt.as_str();
         let _guard = self.lock(thread)?;
         let mut run = self.write(|db| begin(self, db, thread, prompt, target))?;
         let (on_saved, emit) = callbacks;

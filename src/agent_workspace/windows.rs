@@ -264,8 +264,7 @@ pub(super) fn watch_window(ctx: &Context) -> Vec<String> {
 pub fn screen(host: &dyn Host, ctx: &Context) -> Result<String> {
     let clock = host
         .run(&Call::new("date", &["+%H:%M:%S"]))
-        .map(|ran| ran.text().trim_end_matches('\n').to_owned())
-        .unwrap_or_default();
+        .map_or_default(|ran| ran.text().trim_end_matches('\n').to_owned());
     let mut text = format!("\x1b[1mCoding agents running\x1b[0m   ({clock})\n\n");
     text.push_str(&agents::command(host, ctx, &[])?.out);
     text.push_str("\n\x1b[1mWindows on this workspace\x1b[0m\n\n");

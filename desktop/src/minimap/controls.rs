@@ -146,7 +146,7 @@ impl Studio {
                 .h(2.)
                 .radius(1.)
                 .fill(color);
-            if self.display.look.reduced() {
+            if self.options.now.panel_ms == 0 {
                 line = line.motion(rune::Spring::NONE);
             } else {
                 line = line.frame_motion(Curve::tween(0.15, Easing::EASE_OUT));
@@ -164,7 +164,7 @@ impl Studio {
             .w(width)
             .gap(4.)
             .padding(12.)
-            .radius(12.)
+            .radius(c.soft(12.))
             .border(1., c.line)
             .fill(c.rail)
             .shadow(5., 18., Color::BLACK.alpha(0.25))
@@ -210,14 +210,14 @@ impl Studio {
             .key("scroll-end")
             .label("Scroll to end")
             .role("button")
-            .absolute(((w - width) * 0.5).round(), h - 42.)
+            .absolute(((w - width) * 0.5).round(), h - 38.)
             .w(width)
             .h(30.)
             .center()
             .gap(5.)
             .radius(15.)
             .border(1., c.line)
-            .fill(c.surface)
+            .fill(c.surface.mix(c.text, 0.02))
             .hover(c.line)
             .shadow(3., 10., Color::BLACK.alpha(0.23))
             .cursor(Cursor::Pointer)
@@ -260,7 +260,7 @@ impl Studio {
             .w(22.)
             .h(22.)
             .center()
-            .radius(6.)
+            .radius(c.soft(6.))
             .hover(c.tint)
             .hover_group()
             .cursor(Cursor::Pointer)

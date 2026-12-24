@@ -1,12 +1,15 @@
 use crate::{
-    Action, Panel, Studio, Target, Thread,
-    controls::{CAPTION, Icon, LABEL, TITLE, brand, button, scroll, small},
+    Action, Panel, Studio, Thread,
+    controls::{CAPTION, Icon, LABEL, brand, button, scroll, small},
     frame::{Frame, HEIGHT},
-    identity::monogram,
 };
-use rune::{El, col, el, row, text};
+use omarchycode::extensions::Place;
+use rune::{Align, El, Side, col, el, row, text};
 
-pub const WIDTH: f32 = 266.;
+/// Wide enough for a thread's title on one line.
+pub const WIDTH: f32 = 360.;
+/// How far it can be dragged.
+pub const WIDTHS: (f32, f32) = (210., 520.);
 
 impl Studio {
     pub fn sidebar(&self, frame: Frame, width: f32) -> El {
@@ -19,7 +22,7 @@ impl Studio {
             .center_y()
             .pl(6. + frame.leading)
             .pr(6.)
-            .child(brand(36., Some(c.text)))
+            .child(brand(30., Some(c.text)))
             .child(el().grow(1.))
             .child(small(
                 "sidebar",
@@ -28,31 +31,27 @@ impl Studio {
                 c,
                 Action::ToggleSidebar,
             ));
-        let search = self.sidebar_search();
+        let search = row()
+            .center_y()
+            .gap(4.)
+            .child(self.thread_search_box().grow(1.).min_w(0.).shrink())
+            .child(small(
+                "scratch",
+                "New thread without a project",
+                Icon::Chat,
+                c,
+                Action::Thread(crate::threads::Input::Scratch),
+            ))
+            .child(small("new", "New thread", Icon::New, c, Action::New));
         let rail = col()
             .key("rail")
             .w(width - 5.)
             .h_full()
             .px(12.)
             .gap(5.)
-            .fill(c.rail)
+            .fill(c.side())
             .child(header)
             .child(search)
-            .child(self.quick_actions())
-            .child(
-                crate::controls::named(
-                    "actions",
-                    "Actions",
-                    Icon::Actions,
-                    c,
-                    Action::Page(Panel::Actions),
-                )
-                .fill(if self.panel == Some(Panel::Actions) {
-                    c.tint
-                } else {
-                    c.rail
-                }),
-            )
             .child(el().h(6.))
             .child(self.projects());
         row()
@@ -62,92 +61,109 @@ impl Studio {
             .child(self.edge(false))
     }
 
-    fn quick_actions(&self) -> El {
+    fn footer(&self, rail: El) -> El {
         let c = self.data.colors;
-        row()
-            .center_y()
-            .gap(4.)
-            .child(
-                button("new", "New thread", c, Action::New)
-                    .grow(1.)
-                    .child(Icon::New.draw(17., c.text))
-                    .child(text("New thread").font(LABEL).color(c.text)),
-            )
-            .child(small(
-                "prompts",
-                "Prompt catalog",
-                Icon::Catalog,
-                c,
-                Action::Page(Panel::Catalog),
-            ))
-            .child(small(
-                "models",
-                "Model scores",
-                Icon::Models,
-                c,
-                Action::Page(Panel::Models),
-            ))
-    }
-
-    fn footer(&self, mut rail: El) -> El {
-        let c = self.data.colors;
-        for provider in self
-            .data
-            .overview
-            .providers
-            .iter()
-            .filter(|p| p.peak.is_some())
-            .take(3)
-        {
-            let Some(peak) = provider.peak else { continue };
-            let usage = button(
-                format!("quota-{}", provider.name),
-                provider.name.clone(),
-                c,
-                Action::Show(Panel::Providers),
-            )
-            .h(25.)
-            .help(provider.usage.clone().unwrap_or_default())
-            .child(self.provider_mark(&provider.name, 14.))
-            .child(
-                text(provider.name.clone())
-                    .font(CAPTION)
-                    .color(c.text)
-                    .min_w(0.)
-                    .grow(1.)
-                    .shrink()
-                    .truncate(),
-            )
-            .child(
-                text(format!("{peak:.0}% used"))
-                    .font(CAPTION)
-                    .color(c.muted),
-            );
-            rail = rail.child(usage);
-        }
+        let rail = self.usage_rows(rail);
         let mut tools = row().center_y().gap(4.);
         for (key, label, symbol, panel) in [
             ("settings", "Settings", Icon::Settings, Panel::Settings),
-            (
-                "providers",
-                "Providers and limits",
-                Icon::People,
-                Panel::Providers,
-            ),
-            ("upstream", "Upstream reviews", Icon::Pull, Panel::Upstream),
-            ("inbox", "Crash reports", Icon::Reports, Panel::Inbox),
+            ("pulls", "Pull requests", Icon::Pull, Panel::Pulls),
+            ("issues", "Issues", Icon::Issue, Panel::Issues),
         ] {
-            tools = tools.child(small(key, label, symbol, c, Action::Show(panel)));
+            if !self.extend.hides(key) {
+                tools = tools.child(small(key, label, symbol, c, Action::Show(panel)));
+            }
         }
-        rail.child(el().h(1.).fill(c.line.alpha(0.6)))
-            .child(tools.child(el().grow(1.)).child(small(
+        if !self.extend.hides("usage") {
+            let usage = Action::Limits(crate::limits::Input::Toggle);
+            tools = tools.child(small("providers", "Usage", Icon::Usage, c, usage));
+        }
+        tools = tools
+            .child(self.bell())
+            .children(self.extension_buttons(Place::Sidebar));
+        let own = self.extension_panels(Place::Sidebar);
+        rail.children(own.map(|panels| panels.px(4.).py(6.)))
+            .child(el().h(1.).fill(c.line.alpha(0.6)))
+            .child(
+                tools
+                    .child(el().grow(1.))
+                    .child(
+                        small(
+                            "more",
+                            "More",
+                            Icon::More,
+                            c,
+                            Action::More(!self.notices.more),
+                        )
+                        .children(self.talk.fresh().then(|| {
+                            el().w(6.).h(6.).radius(3.).fill(c.signal).pin(
+                                None,
+                                Some(4.),
+                                Some(4.),
+                                None,
+                            )
+                        })),
+                    )
+                    .child(self.update_pill()),
+            )
+            .child(el().h(6.))
+    }
+
+    /// The pages that are not needed every day, behind one button.
+    pub fn tools_menu(&self) -> Option<El> {
+        if !self.notices.more || self.panel.is_some_and(|p| self.popup(p)) {
+            return None;
+        }
+        let c = self.data.colors;
+        let mut list = col().w_full().padding(5.).gap(1.);
+        for (key, title, symbol, panel, id) in [
+            (
+                "talk",
+                "Agents' chat",
+                Icon::Talk,
+                Panel::Talk,
+                "agent-chat",
+            ),
+            (
+                "market",
+                "Marketplace",
+                Icon::Store,
+                Panel::Market,
+                "market",
+            ),
+            ("storage", "Storage", Icon::Disk, Panel::Storage, "storage"),
+            (
                 "help",
                 "Keyboard shortcuts",
                 Icon::Keyboard,
-                c,
-                Action::Show(Panel::Help),
-            )))
-            .child(el().h(6.))
+                Panel::Help,
+                "help",
+            ),
+        ] {
+            let fresh = panel == Panel::Talk && self.talk.fresh();
+            list = list.child(
+                button(key, title, c, Action::Show(panel))
+                    .w_full()
+                    .h(32.)
+                    .px(9.)
+                    .gap(10.)
+                    .child(symbol.draw(15., c.muted))
+                    .child(text(title).font(LABEL).color(c.text).grow(1.))
+                    .children(fresh.then(|| el().w(6.).h(6.).radius(3.).fill(c.signal)))
+                    .child(text(self.keys.label(id)).font(CAPTION).color(c.muted)),
+            );
+        }
+        Some(
+            self.attach(
+                c.popover(col().key("more-menu").w(240.))
+                    .role("menu")
+                    .label("More")
+                    .modal_tx(true, |s: &mut Self, _| s.notices.more = false)
+                    .child(list),
+                "more",
+                (Side::Top, Align::Center, 6.),
+            ),
+        )
     }
 
     pub fn fold_project(&mut self, id: i64) {
@@ -157,6 +173,9 @@ impl Studio {
     }
 
     pub fn projects(&self) -> El {
+        if let Some(results) = self.thread_results() {
+            return results;
+        }
         let c = self.data.colors;
         let recent = self.display.recent;
         let head = self.order_buttons(recent);
@@ -165,12 +184,11 @@ impl Studio {
         } else {
             "project-list"
         })
-        .gap(2.);
+        .gap(if recent { 4. } else { 2. });
+        list = self.pinned_rows(list);
         if recent {
-            for thread in self.data.overview.threads.iter().take(256) {
-                list = list.child(self.thread_row(thread));
-            }
-            if self.data.overview.threads.is_empty() {
+            list = self.recent_rows(list);
+            if !self.data.overview.threads.iter().any(|t| self.listed(t)) {
                 list = list.child(
                     text("New conversations appear here.")
                         .color(c.muted)
@@ -180,16 +198,97 @@ impl Studio {
                 );
             }
         } else {
-            for project in self.data.overview.projects.iter().take(256) {
-                list = list.child(self.project_row(project));
+            let (used, others): (Vec<_>, Vec<_>) = self
+                .ordered_projects()
+                .into_iter()
+                .take(256)
+                .filter(|p| self.in_use(p.id) || !self.scratch(p))
+                .partition(|p| self.in_use(p.id));
+            for project in used {
+                list = list.child(self.project_row(project, true));
                 if self.collapsed.contains(&project.id) {
                     continue;
                 }
                 list = self.grouped(list, project.id);
                 list = list.child(el().key(format!("project-gap-{}", project.id)).h(7.));
             }
+            list = self.other_projects(list, &others);
         }
-        col().grow(1.).min_h(0.).gap(6.).child(head).child(list)
+        list = self.away_rows(list);
+        list = self.shelf_rows(list);
+        col()
+            .grow(1.)
+            .min_h(0.)
+            .gap(6.)
+            .child(head)
+            .child(list)
+            .children(self.undo_row())
+    }
+
+    /// A project worth a place in the list: it shows threads, was pinned, or
+    /// is the one being written in.
+    fn in_use(&self, id: i64) -> bool {
+        id == self.active.target.project
+            || self.data.sidebar.pins.contains_key(&id)
+            || self
+                .data
+                .overview
+                .threads
+                .iter()
+                .any(|t| t.project == id && self.listed(t))
+    }
+
+    /// The projects with nothing to show, behind one heading.
+    fn other_projects(&self, mut list: El, others: &[&omarchycode::Project]) -> El {
+        if others.is_empty() {
+            return list;
+        }
+        let c = self.data.colors;
+        let open = self.threads.others;
+        let count = others.len().to_string();
+        let act = Action::Thread;
+        let mut head = row()
+            .key("other-projects-row")
+            .hover_group()
+            .center_y()
+            .child(
+                button(
+                    "other-projects",
+                    format!("Projects without threads, {count}"),
+                    c,
+                    act(crate::threads::Input::Others),
+                )
+                .expanded(open)
+                .grow(1.)
+                .gap(6.)
+                .child(crate::controls::turning(open, 12., c.muted))
+                .child(
+                    text("Without threads")
+                        .font(CAPTION)
+                        .color(c.muted)
+                        .grow(1.),
+                )
+                .child(text(count).font(CAPTION).color(c.muted)),
+            );
+        if self.empty_projects() > 0 {
+            head = head.child(
+                small(
+                    "remove-empty",
+                    "Remove empty projects",
+                    Icon::Trash,
+                    c,
+                    act(crate::threads::Input::AskEmpty),
+                )
+                .group_opacity(0., 1.),
+            );
+        }
+        list = list.child(head);
+        if open {
+            for project in others {
+                list = list.child(self.project_row(project, false));
+            }
+        }
+        list
     }
 
     fn grouped(&self, mut list: El, project: i64) -> El {
@@ -199,7 +298,7 @@ impl Studio {
             .overview
             .threads
             .iter()
-            .filter(|t| t.project == project)
+            .filter(|t| t.project == project && self.listed(t))
             .take(256)
         {
             let label = self.data.groups.get(&thread.id).map_or("", String::as_str);
@@ -220,7 +319,7 @@ impl Studio {
                 );
             }
             for thread in threads {
-                list = list.child(self.thread_row(thread));
+                list = list.child(self.project_thread(thread));
             }
         }
         list
@@ -272,106 +371,6 @@ impl Studio {
         head
     }
 
-    fn project_row(&self, project: &omarchycode::Project) -> El {
-        let c = self.data.colors;
-        let target = Target::blank(project.id);
-        let hidden = self.collapsed.contains(&project.id);
-        let mut item = button(
-            format!("project-{}", project.id),
-            project.name.clone(),
-            c,
-            Action::Select(target),
-        )
-        .grow(1.)
-        .min_w(0.)
-        .shrink()
-        .help("Start a thread in this project")
-        .child(monogram(&project.name, 20., c))
-        .child(
-            text(project.name.clone())
-                .color(c.text)
-                .font(TITLE)
-                .truncate()
-                .shrink()
-                .min_w(0.),
-        );
-        if target == self.active.target {
-            item = item.fill(c.tint);
-        }
-        let id = project.id;
-        let item = item.on_secondary_press(move |s: &mut Self, _, tx| {
-            s.act(Action::Library(crate::library::Input::Project(id)), tx);
-        });
-        row()
-            .key(format!("project-row-{id}"))
-            .hover_group()
-            .center_y()
-            .child(item)
-            .child(
-                small(
-                    format!("manage-{id}"),
-                    "Edit project",
-                    Icon::Edit,
-                    c,
-                    Action::Library(crate::library::Input::Project(id)),
-                )
-                .group_opacity(0., 1.),
-            )
-            .child(small(
-                format!("fold-{}", project.id),
-                if hidden {
-                    "Show threads"
-                } else {
-                    "Collapse threads"
-                },
-                if hidden { Icon::Chevron } else { Icon::Down },
-                c,
-                Action::Fold(project.id),
-            ))
-    }
-
-    /// A thread in the sidebar, with its menu behind a hover button and a right click. The
-    /// row, not the thread's button, shows hover and selection, so they span the menu button.
-    fn thread_row(&self, t: &Thread) -> El {
-        if self.data.workspace.is_none() {
-            return self.thread_item(t);
-        }
-        let c = self.data.colors;
-        let id = t.id;
-        let open = self.references.menu == Some(id);
-        let menu = crate::references::Input::Menu(Some(id));
-        let item = self
-            .thread_button(t, false)
-            .hover(c.text.alpha(0.))
-            .grow(1.)
-            .min_w(0.)
-            .shrink()
-            .on_secondary_press(move |s: &mut Self, _, tx| {
-                s.references.menu = None;
-                s.act(Action::Reference(menu), tx);
-            });
-        let selected = self.active.target.thread == Some(id) && self.active.target.parent.is_none();
-        row()
-            .key(format!("thread-row-{id}"))
-            .hover_group()
-            .center_y()
-            .radius(7.)
-            .hover(c.text.alpha(0.07))
-            .fill(c.text.alpha(if selected { 0.09 } else { 0. }))
-            .child(item)
-            .child(
-                small(
-                    format!("thread-more-{id}"),
-                    "Thread actions",
-                    Icon::More,
-                    c,
-                    Action::Reference(menu),
-                )
-                .label(format!("Thread actions for {}", self.display_title(t)))
-                .group_opacity(if open { 1. } else { 0. }, 1.),
-            )
-    }
-
     pub fn display_title<'a>(&self, t: &'a Thread) -> &'a str {
         if t.title == "New thread"
             && self
@@ -385,119 +384,7 @@ impl Studio {
         }
     }
 
-    pub fn thread_item(&self, t: &Thread) -> El {
-        self.thread_button(t, true)
-    }
-
-    /// A thread's button, shaded when it is the active thread and `shade` is set.
-    fn thread_button(&self, t: &Thread, shade: bool) -> El {
-        let c = self.data.colors;
-        let target = Target {
-            project: t.project,
-            thread: Some(t.id),
-            parent: None,
-        };
-        let slot = self.panes().find(|p| p.target == target).map(|p| p.number);
-        let selected = self.active.target == target;
-        let dense = self.display.compact;
-        let title = self.display_title(t);
-        let mut item = button(format!("thread-{}", t.id), title, c, Action::Select(target))
-            .help(format!("{} · {title}", t.provider))
-            .h(if dense { 34. } else { 54. });
-        if selected && shade {
-            item = item.fill(c.text.alpha(0.09));
-        }
-        if t.parent.is_some() {
-            item = item.child(Icon::Branch.draw(14., c.muted));
-        }
-        let title = text(title)
-            .font(LABEL)
-            .color(c.text)
-            .min_w(0.)
-            .shrink()
-            .truncate();
-        if dense {
-            item = item
-                .child(self.provider_mark(&t.provider, 15.))
-                .child(title.grow(1.));
-        } else {
-            let detail = row()
-                .w_full()
-                .center_y()
-                .gap(6.)
-                .child(self.provider_mark(&t.provider, 13.))
-                .child(
-                    text(self.thread_detail(t))
-                        .font(CAPTION)
-                        .color(c.muted)
-                        .truncate()
-                        .min_w(0.)
-                        .shrink(),
-                );
-            item = item.child(
-                col()
-                    .gap(4.)
-                    .grow(1.)
-                    .shrink()
-                    .min_w(0.)
-                    .child(title)
-                    .child(detail),
-            );
-        }
-        self.thread_status(t, item, slot, selected)
-    }
-
-    fn thread_status(&self, t: &Thread, mut item: El, slot: Option<u8>, selected: bool) -> El {
-        let c = self.data.colors;
-        let job = self.jobs.get(&t.id);
-        let status = match job {
-            Some(j) if j.stopping() => Some(("Stopping", c.muted)),
-            Some(j) if j.permission.is_some() => Some(("Approve", c.signal)),
-            Some(j) if !j.live.reply.is_empty() => Some(("Writing", c.signal)),
-            Some(_) => Some(("Working", c.signal)),
-            None => match t.status.as_str() {
-                "running" => Some(("Working", c.signal)),
-                "failed" => Some(("Failed", c.error)),
-                "stopped" => Some(("Stopped", c.muted)),
-                _ => None,
-            },
-        };
-        if let Some((label, color)) = status {
-            item = item.child(
-                row()
-                    .center_y()
-                    .gap(5.)
-                    .child(el().w(6.).h(6.).radius(3.).fill(color))
-                    .child(text(label).font(CAPTION).color(color)),
-            );
-        } else if let Some(n) = slot {
-            item = item.child(
-                el().w(18.)
-                    .h(18.)
-                    .radius(5.)
-                    .center()
-                    .fill(c.text.alpha(0.06))
-                    .child(text(n.to_string()).font(CAPTION.mono()).color(if selected {
-                        c.signal
-                    } else {
-                        c.muted
-                    })),
-            );
-        }
-        item
-    }
-
-    fn thread_detail(&self, t: &Thread) -> String {
-        if (self.display.recent || self.panel == Some(Panel::Find))
-            && let Some(p) = self
-                .data
-                .overview
-                .projects
-                .iter()
-                .find(|p| p.id == t.project)
-        {
-            return format!("{} · {}", p.name, t.provider);
-        }
+    pub fn thread_detail(&self, t: &Thread) -> String {
         let defaults = self.selector.defaults.get(&t.provider);
         let model = t
             .model
@@ -516,24 +403,5 @@ impl Studio {
             (Some(m), None) => self.model_name(&t.provider, m),
             _ => format!("{} default", t.provider),
         }
-    }
-
-    fn sidebar_search(&self) -> El {
-        let c = self.data.colors;
-        button("find", "Find threads", c, Action::Show(Panel::Find))
-            .help("Search projects, threads and messages")
-            .child(Icon::Search.draw(16., c.muted))
-            .child(text("Search").font(LABEL).color(c.muted).grow(1.))
-            .child(
-                text(if cfg!(target_os = "macos") {
-                    "⇧⌘F"
-                } else {
-                    "Ctrl Shift F"
-                })
-                .font(CAPTION)
-                .color(c.muted),
-            )
-            .fill(c.text.alpha(0.045))
-            .border(1., c.text.alpha(0.06))
     }
 }

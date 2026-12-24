@@ -63,7 +63,8 @@ def exercise(home, helper, kind, locks, source):
     unit = 'pbraincode-' + kind + '.service'
     service = home/'.local/share/systemd/user'/unit
     service.parent.mkdir(parents=True)
-    shutil.copyfile(ROOT/'omarchy'/unit, service)
+    folder = 'omarchy/maintenance' if kind == 'upstream' else 'omarchy'
+    shutil.copyfile(ROOT/folder/unit, service)
     state = home/'store'
     state.mkdir()
     gh = home/'gh'

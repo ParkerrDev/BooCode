@@ -120,10 +120,6 @@ pub struct State {
 }
 
 impl State {
-    pub fn needs_list(&self) -> bool {
-        !self.discovery && self.voices.is_empty() && self.error.is_none()
-    }
-
     pub fn enabled(&self) -> bool {
         self.prefs.voice.is_some()
     }

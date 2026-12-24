@@ -12,6 +12,13 @@ pub struct Turn {
     pub stopping: bool,
 }
 
+impl Turn {
+    #[must_use]
+    pub fn running(&self) -> bool {
+        self.status == "running"
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Origin {
     Local,
@@ -85,6 +92,12 @@ pub(crate) struct Watch {
     pub(crate) db: Connection,
     pub(crate) id: i64,
     pub inbox: Option<crate::alerts::inbox::Inbox>,
+    /// The folder of the `sudo` its agent finds first.
+    pub shims: Option<std::path::PathBuf>,
+    /// The thread's throwaway folder.
+    pub scratch: Option<std::path::PathBuf>,
+    /// Its agent gives way to everything else on the computer.
+    pub gentle: bool,
 }
 impl Watch {
     pub fn new(
@@ -103,6 +116,11 @@ impl Watch {
             turn: turn.to_owned(),
             prompt: prompt.to_owned(),
             inbox,
+            // Without it plain sudo asks for a password nobody can type, and
+            // the root tools still work.
+            shims: store.shims().ok().flatten(),
+            scratch: store.work_folder(id).ok(),
+            gentle: store.switch(crate::switches::Switch::Gentle).unwrap_or(1) != 0,
             completed: std::cell::OnceCell::new(),
         })
     }
@@ -130,6 +148,8 @@ impl Watch {
 pub struct Permission {
     pub ticket: String,
     pub what: String,
+    /// What it takes to say yes.
+    pub wants: crate::access::Wants,
 }
 
 impl Store {
@@ -141,13 +161,14 @@ impl Store {
         Ok(self
             .db()?
             .query_row(
-                "SELECT ticket,what FROM bs_permissions JOIN live_turns USING(thread)
-             WHERE thread=? AND decision IS NULL AND stopping=0",
+                "SELECT ticket,what,coalesce(kind,0) FROM bs_permissions JOIN live_turns USING(thread)
+             LEFT JOIN sudo_questions USING(ticket) WHERE thread=? AND decision IS NULL AND stopping=0",
                 [thread],
                 |row| {
                     Ok(Permission {
                         ticket: row.get(0)?,
                         what: row.get(1)?,
+                        wants: crate::access::Wants::of(row.get(2)?),
                     })
                 },
             )

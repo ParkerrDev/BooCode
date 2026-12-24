@@ -39,7 +39,7 @@ fn end(provider: &str, model: Option<&str>) -> Endpoint {
 }
 
 fn row(from: Vec<Endpoint>, to: Endpoint, state: TransferState) -> Transfer {
-    let sender = from.last().map(|e| e.provider.clone()).unwrap_or_default();
+    let sender = from.last().map_or_default(|e| e.provider.clone());
     Transfer {
         sender,
         from,

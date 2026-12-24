@@ -57,7 +57,23 @@ fn resolve(profile: &Profile) -> (String, String) {
     }
     .unwrap_or_default();
     apply_args(&profile.args, &mut pair);
+    full_name(&profile.command, &mut pair);
     pair
+}
+
+/// Settings may hold a short name such as `opus`: the model it stands for is
+/// what runs, so that is what is kept. With nothing set, Claude Code runs on
+/// the model new conversations start on.
+fn full_name(command: &str, pair: &mut (String, String)) {
+    let list = omarchycode::manifest::current();
+    if command == "claude"
+        && pair.0.is_empty()
+        && let Some(start) = list.start(command)
+    {
+        start.clone_into(&mut pair.0);
+    } else if let Some(model) = list.find(command, &pair.0) {
+        pair.0.clone_from(&model.id);
+    }
 }
 fn apply_args(input: &[String], pair: &mut (String, String)) {
     let mut args = input.iter().take(128);

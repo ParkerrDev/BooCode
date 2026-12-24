@@ -124,7 +124,7 @@ def check_views(gh,git,root):
 
 
 def exercise(app,root):
-    env=dict(PATH=str(root)+os.pathsep+os.environ['PATH'],HOME=str(root),
+    env=dict(OMARCHYCODE_KEEP='off', PATH=str(root)+os.pathsep+os.environ['PATH'],HOME=str(root),
              PBRAINCODE_HOME=str(root/'data'))
     stub=root/'gh'
     stub.write_text(f'#!{sys.executable}\n'+STUB)

@@ -22,7 +22,8 @@ def event(number,turn="turn",status="completed",exit_code=0):
               aggregatedOutput=url,status=status,exitCode=exit_code)
     send(method="item/completed",params=dict(threadId="native",turnId=turn,item=item))
 
-assert sys.argv[1:] == ["app-server"]
+assert sys.argv[1] == "app-server"
+assert all(a == "-c" or a.startswith(("mcp_servers.boocode.", "hooks.", "features.hooks=")) for a in sys.argv[2:])
 for line in sys.stdin:
     request=json.loads(line)
     if request["method"]=="initialized": continue

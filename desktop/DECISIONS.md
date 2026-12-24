@@ -36,8 +36,9 @@ The desktop takes its [workspace reference](https://github.com/pingdotgg/t3code/
 - The picker follows T3 Code's [row](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/ModelListRow.tsx), [list](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/ModelPickerContent.tsx) and [popup](https://github.com/pingdotgg/t3code/blob/3cc5aa270d81899ec1b9820df9de7791886d0f6f/apps/web/src/components/chat/ProviderModelPicker.tsx) measurements: a 360 by 346 list with a 44 rail, a 192 effort column, 32 rows 2 apart, a 16 provider mark on every row, a 24 star target, 4 row corners, 6 rail corners and 8 popup corners. The footer with usage, Artificial Analysis and **Done** is BooCode's addition.
 - Model names read as they do in T3 Code. `src/names.rs` ports its two rules: a known slug becomes a name (`claude-opus-5-5` reads Claude Opus 5.5, `gpt-6.3-astra` reads GPT-6.3-Astra, where the dashes are Codex's own spelling) and the composer and sidebar drop the family their provider mark already shows (Opus 5.5, 6.3 Astra). Claude lists its full catalog instead of three aliases. OpenCode models take the names OpenCode gives them through `opencode api model.list`. Beside Send the effort follows the model in muted text and brightens with the button, with no separator. Effort rows use T3 Code's 9% hover and a dimmer Default marker. Not carried over: Claude's Ultrathink level, which is a prompt keyword in T3 Code, and effort levels for OpenCode, which BooCode cannot pass yet.
 - The sidebar pairs the [Boo mark](../assets/boo.svg) with BooCode in the interface font. The wordmark follows the current text color. The phone and welcome screen use the same bird on its own. Run `assets/render-brand` after changing the source mark.
+- Pull requests and Issues follow T3 Code's pages: one list over every project's repository with the open item beside it, or in its place in a narrow window. A press that others see or that is hard to take back asks once more on the same button. What you wrote stays until GitHub confirms it, and blocks opening another item until then. Starting a thread only fills its composer. The older GitHub card stays in the inspector for one repository, its watches and publishing.
 - A project's edit button appears while the pointer or keyboard focus is on its row. A secondary click on the project opens the same card. Thread rows carry no edit button.
-- Routine tasks open as a card over the conversation: edit a message, find a thread, change folders, add or edit a provider, import, review an upstream port or a report. Settings and first run keep a page. In a card the fields scroll and the actions stay pinned below them, so Save, Send test and every approval remain visible at any window size. [Edit provider](edit-provider.png) folds the account folder and usage fields under one row. That row opens by itself when the profile already uses one of them.
+- Routine tasks open as a card over the conversation: edit a message, find a thread, change folders, add or edit a provider, import or review a report. Settings and first run keep a page. In a card the fields scroll and the actions stay pinned below them, so Save, Send test and every approval remain visible at any window size. [Edit provider](edit-provider.png) folds the account folder and usage fields under one row. That row opens by itself when the profile already uses one of them.
 - **Experiments** in Actions opens [Auto Hillclimb](experiments.png) as a card. It compares naming rules for Organize threads on sample conversations with the local model, within a stated request limit. A result changes nothing until you review and apply it, and an applied revision can be undone. See [the bundled source](../integrations/auto-hillclimb/README.md).
 - Open [Actions](actions.png) in the sidebar to search the selected folder's actions. Without a folder selection BooCode uses the project's first root. **Inspect** shows the operation, supported file measurements and number of examples for one revision. Each revision shows the reported source, UTC timestamp and author when available. A provider name alone cannot identify a human author.
 - On a first launch, [connect an agent](welcome.png) or continue locally. The [Codex sign-in screen](sign-in.png) offers browser and device sign-in. Claude uses its local command line login. Signing out of the default CLI account also signs out other apps that share it.
@@ -54,14 +55,32 @@ The desktop takes its [workspace reference](https://github.com/pingdotgg/t3code/
 | [Models](models.png) | Refresh a catalog, add custom IDs, star favorites and choose which models appear in this window. |
 | [Usage limits](usage.png) | Refresh reported limits, reset times and free reset credits. Missing readings stay unknown. Times use UTC. |
 | Workspace | Change the sidebar density and initial order. Open folders, worktrees or GitHub. |
+| Source control | Sign in to GitHub with `gh`, copy its one-time code, switch accounts or sign out. |
 | Keyboard | Check platform shortcuts and the current send and line break keys. |
-| Diagnostics | Open crash reports or upstream reviews and identify the build and platform. |
+| Diagnostics | Open crash reports and identify the build and platform. |
 
 Open windows share model preferences, text size, chat width, send shortcut, plain text mode, compact rows and sidebar sorting. Tasto records edits in SQLite with an expected revision. A refresh cannot replace a newer edit. The primary window supplies the initial values for older workspaces. Window snapshots still keep a copy for older clients. The inspector, open panes, drafts and reading positions remain local to each window.
 
 [Settings > Devices](../remote/README.md) uses the same Rust sync code as the CLI. The file picker supplies an owner-only profile. The window holds its addresses, workspace ID and a content digest. A worker checks the digest before exchanging data, so a replacement profile requires fresh review.
 
 The [narrow Mac view](mac-settings.png) uses the same controls. Screenshots use an isolated example project with illustrative messages, branches and readings. Run `tasto-desktop --check-render NEW_DIRECTORY` to reproduce them with the machine's renderer and System palette.
+
+## Beside the conversation
+
+- Agents talk in their own rooms, never in a thread. A room is per project,
+  one is for everyone. What is said reaches a working agent with its next tool
+  call where the provider has hooks, and with its next prompt elsewhere.
+- Nothing is deleted without a press on Clear and a second one, except a
+  thread's own scratch folder after the days set on the Storage page. Unused
+  build files can go by themselves too, which is off at first.
+- Folders with changes, unpushed commits or files outside a repository are
+  never called safe.
+- A prompt is written down after a short pause, before a large deletion, when
+  it leaves the box and when the window closes. Versions stay for 14 days.
+- An extension is off when it is added and shows what it runs first. It is a
+  folder with one JSON file, so an agent can write one in a minute.
+- Refining runs on the lightest model with usage left, apart from the thread.
+  Filler goes on this computer before a model is asked.
 
 ## Window frame
 
@@ -92,7 +111,8 @@ Use Command in place of Control on macOS. Press F1 to see the shortcuts in the a
 | Previous or next provider in the picker | Ctrl+Shift+Up or Ctrl+Shift+Down |
 | Choose a visible picker row | Ctrl+1 through Ctrl+9 |
 | Choose model, enter reasoning levels, apply | Up or Down, Right, Enter |
-| Prompt catalog, settings, refresh | Ctrl+K, Ctrl+Comma, Ctrl+R |
+| Search keyboard shortcuts and run one | Ctrl+K |
+| Prompt catalog, settings, refresh | Ctrl+Shift+K, Ctrl+Comma, Ctrl+R |
 | Send, insert a line break | Enter, Shift+Enter |
 | Save a message edit, dismiss a panel | Ctrl+Enter, Esc |
 

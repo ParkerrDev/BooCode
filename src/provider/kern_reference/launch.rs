@@ -93,8 +93,14 @@ pub(super) fn request(
         thread: 17,
         delegated: false,
         link_pulls: false,
+        session: crate::run::Session::Resume,
+        control: None,
         lean: matches!(case, "lean" | "full"),
+        reach: crate::harness::Reach::Project,
+        command: None,
         watch: Some(Watch::new(store, thread, "fixture", text, None)?),
+        patience: None,
+        gate: crate::keep::Gate::default(),
     })
 }
 
