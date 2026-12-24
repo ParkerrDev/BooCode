@@ -63,7 +63,12 @@ both in the workspace folder.
 
 ## Beside the threads
 
-- **Activity** (the pulse at the top right): processor, memory and disk, the
+Three buttons stand above a thread: its details, **Open in terminal** and the
+side panel. The side panel has Changes, Activity, Tokens and Experiments as tabs. It
+stays where it is while they change, and opens on the last one. The rest is in
+the menu on the thread's title.
+
+- **Activity** (in the side panel): processor, memory and disk, the
   agents at work and every command they run, with what it uses and a Stop
   button. Agents and their builds give way to everything else.
 - **Agents' chat** (the three dots in the sidebar): agents hear who else works
@@ -86,15 +91,41 @@ both in the workspace folder.
 
 ## Bring your conversations over
 
-Choose **Import projects and history** on the welcome screen or in
-**Settings > Projects**. Review the detected T3 Code, Codex, Claude Code
-and OpenCode sources, then choose **Import selected**. Sign in to each
-provider separately. The native importers copy text and leave credential
-files and tool output behind. T3 imports include compatible preferences.
-New conversations keep the last compatible model reported by the source
-and Codex reasoning effort when available. Repeat imports keep your
-BooCode edits. For OpenCode, check existing connections or copy the
-login command, finish in your terminal and check again.
+The welcome page finds what is on the computer and lets you choose: threads by
+agent, accounts, MCP servers and skills by agent or one by one. All of it is on
+to begin with. Then it shows the code for your phone. Threads that T3 Code's
+agents started for themselves stay out.
+
+### Beside T3 Code, or instead of it
+
+- **Use both** keeps T3 Code. Its new threads and replies show up here while
+  BooCode is open. Turn that off under **Settings > About**.
+- **Both ways**: link them once and new turns go to T3 Code too. In T3 Code open
+  **Settings > Sharing & access**, choose **Create link** and paste it under
+  **Settings > About** here.
+  Link the two there, and your new turns in BooCode go to T3 Code as well, once
+  a thread is quiet for three minutes.
+- **Move here** closes T3 Code, which stops its running threads, checks that
+  every thread is here and then empties it. Its settings, accounts, checkouts
+  and worktrees stay.
+
+A linked thread goes to T3 Code after 3 quiet minutes, or at once with **Sync
+now**. T3 Code has to be open: until then it waits. The whole thread goes there
+as a new one, up to 2,000 messages, and the older copy is archived there once
+nothing is missing here. Files stay here and only their names go along. Side
+threads, archived threads and threads of other computers stay out. **Unlink**
+ends it, in T3 Code as well while that is open.
+
+`boocode setup` and `boocode setup --move` do the same in a terminal.
+
+### Codex, Claude Code and OpenCode
+
+Codex, Claude Code and OpenCode conversations are under **Threads** on the
+welcome page and in **Settings > Projects**. The native importers copy text
+and leave credential files and tool output behind. New conversations keep the
+last compatible model reported by the source and Codex reasoning effort when
+available. Repeat imports keep your BooCode edits. For OpenCode, check existing
+connections or copy the login command, finish in your terminal and check again.
 
 The folder with two lines beside **Projects** opens [Organize threads](desktop/organize.png).
 It creates a separate thread with an unsent [`$organize-threads` draft](skills/organize-threads/SKILL.md).
@@ -144,44 +175,26 @@ Choose the plus beside **Projects** to start a new Git repository on
 you type. The speech bubble beside search starts a thread without a project. New repositories need
 a fresh destination inside an existing parent folder.
 
-Desktop, terminal and [iPhone](docs/phone-composer.md) sends wait three
-seconds. Press **Escape** or choose **Undo send** to keep the prompt local.
-Choose **Send now** to skip the wait. In the terminal, press Enter again to
-send immediately. Typing cancels the terminal countdown. Switching apps
-cancels it on the phone. Local `/brain` and `/github` commands run immediately
-on the computer.
+A message goes as soon as you send it, on the desktop, in the terminal and on
+[iPhone](docs/phone-composer.md). If it cannot be saved or the conversation
+changed on another device, nothing is sent and your draft stays.
 
-If the provider configuration changes, someone edits the conversation or
-another device sends a message during those three seconds, the desktop and
-terminal keep your [draft on this computer](docs/first-send-restored.png).
-Review the thread and account, then send again. **Send now** skips the
-timer and still checks the destination.
+While an agent works, **Enter** puts your message in line, up to eight per
+thread. **Send now** on a waiting message stops the agent and sends that one
+instead. **Ctrl+Shift+Enter** on the desktop and **Ctrl+S** in the terminal
+do it for what you just typed. **Escape** takes the newest one back. In the
+terminal, select one with **Up/Down**, move it with **Ctrl+Up/Down** and pause
+or resume with **Ctrl+G**. After a restart, waiting messages stay paused.
 
-On desktop and in the terminal, press **Enter** during a reply to queue
-up to eight follow-ups per thread. **Escape** takes a follow-up back
-without stopping the reply. The desktop takes back the newest message.
-In the terminal, select one with **Up/Down**, move it with **Ctrl+Up/Down**
-and pause or resume with **Ctrl+G**. Each follow-up gets its own three
-seconds to undo. If you already started another draft, Undo keeps it
-separate and pauses the queue.
+To change a waiting message, click its pencil or press **Ctrl+O** on the
+selected terminal entry. It keeps its files and its place in line. **Escape**
+cancels your edit.
 
-If the desktop or terminal exits during the countdown, reopen it to recover
-the message. A first send comes back as a draft. A queued follow-up stays
-paused. Neither restarts its timer. If the client cannot save your message,
-it cancels the send and keeps the draft in the open window.
-
-To change the text without replacing your draft, click the pencil beside
-the queued message or press **Ctrl+O** on the selected terminal entry.
-Saving keeps its files and place in line. **Escape** cancels your edit.
-Either way, resume the queue when you're ready.
-
-On iPhone, drafts are back when you open the app again. If it closes
-during the countdown, the draft returns without sending.
-If someone else replied, tap **Refresh** and review the conversation
+On iPhone, drafts are back when you open the app again. If someone else replied, tap **Refresh** and review the conversation
 before sending again.
 
-Type while the agent replies and tap **Queue**. Tap **Undo**
-to recover the newest message. Tap the count to reorder or edit any
+Type while the agent replies and tap **Queue**, then **Send now** to stop it
+and send at once. Tap the count to reorder or edit any
 follow-up, then return to the chat and tap **Resume**. The
 phone keeps paused follow-ups across a restart. Forgetting the computer
 discards them.
@@ -236,7 +249,7 @@ above the composer. This reads the
 lists that Claude, Codex, OpenCode and Grok keep anyway. You can add, edit or
 remove a step while the agent works: it hears of the change with its next
 step. Select a step to see its
-details. The **Tasks** button at the top right of a thread shows or hides the list.
+details. The **Tasks** button above a thread with a list shows or hides it.
 The arrow there leads to every finished task and the bigger goals of the
 project. In **Settings > Chat** choose whether agents keep a
 list and whether a thread goes on until the list is done.
@@ -249,7 +262,7 @@ you type. Choosing a model yourself turns it off.
 
 ### Experiments
 
-The flask in a thread's header opens **Experimental**. It can send only the
+**Experiments** is a tab of the side panel. It can send only the
 messages a prompt is about, only the newest, or none, and leave out old code,
 MCP servers or tools. The panel shows how much the next prompt carries. All
 of it is off at first and may change answers.
@@ -300,6 +313,25 @@ notices within ten seconds and offers the restart.
 This requires access to ParkerrDev/pBrainCode and a published, immutable
 versioned release. The source installer works independently.
 
+## Start over
+
+**Settings > Maintenance > Factory reset** restarts BooCode on its welcome page,
+as a new person sees it. Nothing is deleted: threads, accounts, settings and
+paired devices move to a dated folder in `~/.local/share/omarchycode/backups`.
+Agents have to be done and terminals closed first. It can be repeated as often as you like.
+
+- **Undo** is on the same page for every earlier setup, until you add something
+  new. To bring one back later, reset first.
+- 20 setups are kept at most. The page shows their size and opens the folder. At
+  20 it asks you to delete some. It never does that by itself.
+- The link to T3 Code goes along with the rest. Undo brings it back.
+- Saved passwords, the sync key for other networks, skills, worktrees and T3
+  Code's, Codex's, Claude Code's and OpenCode's own data stay where they are.
+- Paired devices are unknown after a reset, until an undo or a new code.
+
+In a terminal, with BooCode closed: `boocode reset --yes` and
+`boocode restore [DATE]`.
+
 ## Work in panes
 
 Use Cmd on macOS in place of Ctrl for desktop shortcuts. Press F1 for help.
@@ -322,12 +354,14 @@ for later** on the desktop to add a project draft for your next sync.
 
 | Action | Desktop | Terminal |
 | --- | --- | --- |
-| Start a new pane | Ctrl+T or Split | Ctrl+N or Ctrl+B then % |
+| Start a new pane | Ctrl+T, **Split pane** in the title's menu, or drag a thread onto a pane | Ctrl+N or Ctrl+B then % |
+| Move a pane to a terminal, or bring it back | Ctrl+Shift+T | Not available |
 | Focus a pane | Ctrl+1 to Ctrl+4 | Tab or Ctrl+B then 1 to 4 |
 | Maximize or restore | Ctrl+M | Ctrl+Z |
 | Resize a split | Drag a divider, Ctrl+[ or Ctrl+] for columns, Ctrl+- or Ctrl+= for rows | Ctrl+B then arrow keys |
 | Reset split sizes | Ctrl+0 | Ctrl+B then 0 |
-| Delegate to another provider | Ctrl+D | Ctrl+D |
+| Pass the thread to another provider | Pick it in the model picker | Ctrl+D |
+| Send now, even while the agent works | Ctrl+Shift+Enter | Ctrl+S |
 | Inspect usage windows and resets | Open the provider menu | Ctrl+L |
 | Review and restore a file | Project changes or Conversation history, then File history | Ctrl+K, then File history |
 | Search projects, threads and messages | Ctrl+Shift+F or Search in the sidebar | `boocode find TEXT` in a shell |
@@ -341,6 +375,25 @@ for later** on the desktop to add a project draft for your next sync.
 | Refresh | Ctrl+R | Ctrl+R |
 | Exit and stop local jobs | Ctrl+Q | Ctrl+Q |
 
+### Open in terminal
+
+**Open in terminal** moves a thread to a terminal window of its own, with its
+draft, files and waiting messages. It is on every pane, in the menus of the title
+and the sidebar, in the command search (Ctrl+K) and on Ctrl+Shift+T. The usage
+popup and the Changes tab have it too and open as a page there.
+
+Click the thread in the sidebar, where a small icon marks it, and it comes back
+with what you wrote. An agent that was working goes on in the app that started
+it: one in the desktop app stays there. One in the terminal keeps the thread, so
+click again when it is done. Closing that terminal stops it. If no terminal opens, nothing moves.
+
+For a plain shell in the project's folder, choose **Open a shell here** in the
+title's menu.
+
+The program is `omarchycode-terminal`, also installed as `boocode-terminal`,
+`p3code-terminal`, `tasto-terminal` and `pbraincode-terminal`. Pass it up to four
+threads, or `--page usage` or `--page changes`. It uses the same workspace.
+
 Run `boocode tui` or pass up to four thread IDs. **Ctrl+T** attaches a
 copy of a file by path. Relative paths start at the thread's working
 folder or the first project folder. **Ctrl+U** clears the current draft
@@ -352,11 +405,11 @@ start of its current page. Use Ctrl+B then Page Up or Page Down to jump a
 page at a time. End or sending a prompt returns to the live conversation.
 Ctrl+N cycles through enabled providers. A short terminal shows just the
 focused pane. Tab still switches panes. Desktop users can choose a provider in
-the composer. Delegate opens a child with recent context up to the point
-of delegation. Both agents can write to the same checkout. For isolation,
+the composer. In the terminal, Ctrl+D opens a child thread with recent
+context. Both agents can write to the same checkout. For isolation,
 choose a single folder and use Ctrl+G to create a worktree on a new branch.
 
-Choose **Project folders** in the desktop header or **Choose working folder**
+Choose the project's name above a desktop thread or **Choose working folder**
 in Ctrl+K in the terminal. Selecting one folder directs the next agent turn,
 terminal, diff and worktree to that folder. Child threads inherit the choice.
 Use **All project folders** to include every root again. A missing folder
@@ -445,14 +498,17 @@ them. This text is shortened, stays in this computer's store and is never sent
 to the phone. BooCode's own work, such as an Action that ran or a skill that
 changed, has its own lines below the reply.
 
-Turn on **Expert mode** with the gauge button above a thread, or in
-**Settings > General**, for tokens, speed, model requests and compactions.
+Open **Tokens** in the side panel for tokens, speed, model requests and
+compactions, or turn on **Expert mode** in **Settings > General** to have them
+under every reply.
 A number the provider does not send reads **Not reported**.
 
 ### Organize threads
 
+Every thread is a card in its project's color, with the project, the branch
+and any unsent draft on it. A speech bubble marks a chat without a project.
 Right-click a thread or a project in the sidebar for its menu. Threads can be
-renamed, pinned, snoozed, settled, archived, moved, forked and deleted.
+renamed, snoozed, settled, archived, moved, forked and deleted.
 Names are edited in place: Enter keeps the new one and Escape the old one.
 A thread with no message and no draft is discarded when you leave it.
 **F2** renames the open thread and **Delete** asks before deleting the focused
@@ -463,9 +519,24 @@ Projects with no conversations fold under **Without threads**, where one
 button removes them all from the list. **Settings > Projects** lists every
 project with edit and delete. Removing a project never touches its files.
 
-Once another computer is paired and has synced, each row shows which device
-its thread is on, and recent threads from the other computers are listed with
-the device's name. Both computers need this version.
+### Threads on your other computers
+
+Once another computer is [paired](remote/README.md#sync-a-second-linux-or-macos-computer),
+its recent threads are in the sidebar with its name. Open one and use it like
+any other: send, attach files, stop, answer a request, pick its model. The
+agent runs there, beside its files, and goes on when you close this window.
+
+The computer's name stands beside the project at the top. Before the first
+message, click it to start the thread on another computer and to pick one of
+its projects.
+
+What you see here is a copy of up to 2,000 messages that follows the other
+computer. Accounts, rules, files, changes, Actions and the thread's access stay
+there. Where one of those is needed, BooCode says to open it on that computer.
+
+When the connection breaks while a message is on its way, BooCode says **It may
+have arrived**. It never sends such a message again by itself. **Send again** or
+**Remove** it. It goes away by itself once it is seen in the thread there.
 
 ### Reference a thread
 
@@ -628,7 +699,8 @@ pool is out, the next provider follows. **Who takes over** in
 
 Agents have full access to this computer by default, as in T3 Code. Skills
 and MCP servers need it, since nothing can answer a permission question
-during a run. The shield below the prompt changes that for one thread:
+during a run. The access button among the prompt's tools, or Ctrl+Shift+A,
+changes that for one thread:
 
 | Access | Files and network | `sudo` |
 | --- | --- | --- |
@@ -638,7 +710,7 @@ during a run. The shield below the prompt changes that for one thread:
 
 The first command that needs your password asks for it once. It stays
 encrypted in your login keyring, agents never see it, and
-**Settings > Providers** forgets it. The last line of the shield's popup makes
+**Settings > Providers** forgets it. The last line of the button's popup makes
 a level the default for new threads. On the command line that is
 `boocode harness access project`. `boocode sudo` checks commands and shows
 the log. **Settings > Skills & MCP** shows what each agent has.
@@ -698,8 +770,13 @@ The circular arrow beside Codex checks the signed-in account for a free
 reset. Review the account, balance and expiry when available, then choose
 **Reset usage** to use one credit. Cancel is selected initially. Press
 Right then Return to confirm by keyboard. BooCode asks Codex to reset its
-eligible limits. This leaves token history intact. Other providers show
-their reported reset times. BooCode cannot redeem credits for them.
+eligible limits. This leaves token history intact.
+
+When an account has a reset to use, a line over the usage at the bottom left
+says so. For Codex, **Use** asks first and then does it here. For Claude, the
+count is what Claude Code last wrote down on this computer, and **Use** opens
+its own reset menu in a terminal, because only Claude Code may use one. Other
+providers show their reported reset times.
 
 When Omarchy collects several subscriptions in one file, run
 `boocode usage-accounts Codex` to see the available local IDs. Enter
@@ -1010,9 +1087,11 @@ imports, verification, learning, optimization and feedback through the host.
   See [Apple installation](docs/apple.md) for signing, upgrade checks and
   deployment from strixy.
 - **iPhone**. [Connect it](remote/README.md) by scanning the code behind the
-  devices button at the top right. Scan every computer you use: the phone lists
+  devices button at the bottom left. Scan every computer you use: the phone lists
   all threads together and lets the computers sync with each other. Device
   builds need Apple signing.
+- **Other computers**. Pair two and each can use the threads of the other. See
+  [Threads on your other computers](#threads-on-your-other-computers).
 - **Signed-in browser**. On Omarchy, [agent-browser](integrations/agent-browser/README.md)
   comes with BooCode and gives agents a Brave window on their own workspace.
 - **Shared tab**. Run `boocode tool browser install brave` on each machine.
@@ -1053,6 +1132,9 @@ Use a private directory and avoid entering credentials in prompts.
 ```sh
 boocode import-t3 "$HOME/.t3/userdata/statev2.sqlite"
 ```
+
+This brings every thread, with those agents started for themselves, and no
+folded turns. Most people want `boocode setup`.
 
 Import reads active T3 v2 projects, threads, completed messages and file
 references. It retains worktree paths, including missing directories. A

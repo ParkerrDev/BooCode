@@ -11,46 +11,85 @@ import select
 import statistics
 import struct
 import subprocess
+import sys
 import termios
 import time
 
 from terminal_resources import family
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tests'))
+from terminal import Screen  # noqa: E402
 
-def observe(master, target, start):
-    output = bytearray()
+SIZE = 38, 132
+
+
+class Shown:
+    """BooCode draws only what changed, so its words are read off the screen.
+    The time to follow its bytes counts against it."""
+
+    def __init__(self):
+        self.screen = Screen(*SIZE)
+        self.size = 0
+
+    def add(self, data):
+        self.size += len(data)
+        self.screen.feed(data)
+
+    def holds(self, words):
+        return self.screen.holds(words)
+
+    def full(self):
+        return self.size > 1024 * 1024
+
+
+class Written(Shown):
+    """The bytes of a program that writes its words in one piece."""
+
+    def __init__(self):
+        self.output = bytearray()
+
+    def add(self, data):
+        self.output.extend(data)
+
+    def holds(self, words):
+        return words.encode() in self.output
+
+    def full(self):
+        return len(self.output) > 1024 * 1024
+
+
+def observe(master, view, target, start):
     while time.monotonic_ns() - start < 5_000_000_000:
         if not select.select([master], [], [], 0.25)[0]:
             continue
-        output.extend(os.read(master, 16384))
-        if target in output:
+        view.add(os.read(master, 16384))
+        if view.holds(target):
             return time.monotonic_ns()
-        if len(output) > 1024 * 1024:
+        if view.full():
             break
     raise RuntimeError(f"Missing terminal output for {target!r}")
 
 
-def open_palette(master, marker, start):
-    output = bytearray()
+def open_palette(master, view, marker, start):
     for attempt in range(1, 21):
         os.write(master, b'\x0b')
         deadline = min(start + 5_000_000_000, time.monotonic_ns() + 250_000_000)
-        while time.monotonic_ns() < deadline and len(output) < 1024 * 1024:
+        while time.monotonic_ns() < deadline and not view.full():
             timeout = max(0, (deadline - time.monotonic_ns()) / 1e9)
             if select.select([master], [], [], timeout)[0]:
-                output.extend(os.read(master, 16384))
-                if marker in output:
+                view.add(os.read(master, 16384))
+                if view.holds(marker):
                     return attempt
         if time.monotonic_ns() - start > 5_000_000_000:
             break
     raise RuntimeError(f"Command palette did not appear for {marker!r}")
 
 
-def resources(master, pid):
-    letter = 'λ'.encode()
+def resources(master, view, pid):
+    letter = 'λ'
     typed = time.monotonic_ns()
-    os.write(master,letter)
-    visible = observe(master,letter,typed)
+    os.write(master,letter.encode())
+    visible = observe(master,view,letter,typed)
     time.sleep(.25)
     start = time.monotonic()
     before = family(pid)
@@ -67,25 +106,26 @@ def resources(master, pid):
             "processes":len(after)}
 
 
-def trial(command, marker, ready):
+def trial(command, marker, ready, kind):
+    view = kind()
     master, slave = pty.openpty()
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 38, 132, 0, 0))
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', *SIZE, 0, 0))
     start = time.monotonic_ns()
     process = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=slave)
     os.close(slave)
     try:
-        first = observe(master, marker, start)
+        first = observe(master, view, marker, start)
         if not ready:
             return {"marker": (first - start) / 1e6}
         if termios.tcgetattr(master)[3] & termios.ECHO:
             raise RuntimeError("The terminal is echoing input")
-        attempts = open_palette(master, ready, start)
+        attempts = open_palette(master, view, ready, start)
         typed = time.monotonic_ns()
         os.write(master, b'ocprobe')
-        shown = observe(master, b'ocprobe', start)
+        shown = observe(master, view, 'ocprobe', start)
         result = {"launch_to_search": (shown - start) / 1e6, "query_echo": (shown - typed) / 1e6, "attempts": attempts}
         if args.resources:
-            result.update(resources(master,process.pid))
+            result.update(resources(master,view,process.pid))
         return result
     finally:
         process.kill()
@@ -99,27 +139,29 @@ parser.add_argument("--interactive", action="store_true")
 parser.add_argument("--resources", action="store_true")
 parser.add_argument("--keep-failures", action="store_true",
                     help="Finish the trial schedule, recording timeouts alongside successful samples")
+parser.add_argument("--binary", type=Path, default=Path("target/release/omarchycode"))
 parser.add_argument("--runs", type=int, default=10)
 args = parser.parse_args()
 if args.resources and not args.interactive:
     parser.error("--resources requires --interactive")
 if not 1 <= args.runs <= 200:
     parser.error("Choose 1 to 200 trials")
-binary = Path('target/release/omarchycode').resolve(strict=True)
+binary = args.binary.resolve(strict=True)
+terminal = binary.with_name('omarchycode-terminal').resolve(strict=True)
 sandbox = ['bwrap', '--ro-bind','/usr','/usr','--symlink','usr/lib','/lib',
            '--symlink','usr/lib','/lib64','--symlink','usr/bin','/bin',
            '--proc','/proc','--dev','/dev','--tmpfs','/tmp',
-           '--ro-bind',str(binary),'/oc','--unshare-all','--die-with-parent',
+           '--ro-bind',str(binary),'/oc','--ro-bind',str(terminal),'/omarchycode-terminal','--unshare-all','--die-with-parent',
            '--clearenv','--setenv','HOME','/tmp','--setenv','TERM','xterm-256color',
            '--setenv','PATH','/t1/node_modules/@oven/bun-linux-x64/bin:/usr/bin',
            '--chdir','/tmp']
-cases = {'Tasto': (['/oc','tui'], b'Codex  /  1', b'New agent pane')}
+cases = {'Tasto': (['/oc','tui'], 'Ask anything', 'Search threads and commands', Shown)}
 if args.t1:
     sandbox.extend(['--ro-bind',str(args.t1.resolve(strict=True)),'/t1'])
-    cases['T1 Code'] = (['bun','/t1/package/bin/t1code.js'], b'New thread', b'navigate')
+    cases['T1 Code'] = (['bun','/t1/package/bin/t1code.js'], 'New thread', 'navigate', Written)
 if args.interactive:
     if args.t1:
-        cases["T1 Code"] = (cases["T1 Code"][0], b"Select branch", b"navigate")
+        cases["T1 Code"] = (cases["T1 Code"][0], "Select branch", "navigate", Written)
     sandbox.extend(['--dir','/project','--chdir','/project'])
 samples = {key: {} for key in cases}
 completed = {key: [] for key in cases}
@@ -127,9 +169,9 @@ failures = 0
 initial_load = os.getloadavg()
 for i in range(args.runs + 2):
     for name in (list(cases) if i % 2 == 0 else reversed(cases)):
-        argv, target, menu = cases[name]
+        argv, target, menu, kind = cases[name]
         try:
-            result = trial(sandbox + argv, target, menu if args.interactive else None)
+            result = trial(sandbox + argv, target, menu if args.interactive else None, kind)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             if not args.keep_failures:
                 raise

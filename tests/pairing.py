@@ -174,6 +174,12 @@ def exercise(root):
             assert profile.stat().st_mode & 0o777 == 0o600
             grant = json.loads(profile.read_text())
             assert grant['secret'] not in raw
+            # It may use the threads here too, but not pair more computers.
+            assert request(lan, grant['secret'], '/v1/workspace')[1]['control']
+            assert request(lan, grant['secret'], '/v1/introduce', {})[0] == 401
+            # Once that is taken back it only syncs.
+            with sqlite3.connect(home/'pairing.db') as db:
+                assert db.execute('DELETE FROM device_uses').rowcount == 1
             assert request(lan, grant['secret'], '/v1/workspace')[0] == 401
             assert request(lan, grant['secret'], '/v1/run', {})[0] == 401
             cli(receiver, 'remote', 'sync', profile)

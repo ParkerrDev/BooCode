@@ -10,6 +10,18 @@ ParkerrDev/pbrain at a pinned revision by [`bin/build-pbrain`](../bin/build-pbra
 and installed beside the CLI as `pbraincode-engine`, so BooCode and pBrain
 ship as one product. pBrainShell is optional.
 
+Threads on other computers are Rust on every side:
+[`src/away.rs`](../src/away.rs) keeps the copies,
+[`remote/src/far.rs`](../remote/src/far.rs) reaches the other computer and
+[`desktop/src/guests.rs`](../desktop/src/guests.rs) shows them. So are the
+factory reset in [`src/setup`](../src/setup), the way to T3 Code in
+[`src/history/send.rs`](../src/history/send.rs) and
+[`remote/src/t3.rs`](../remote/src/t3.rs), and moving a thread between the two
+apps in [`src/seat.rs`](../src/seat.rs) and
+[`desktop/src/popout.rs`](../desktop/src/popout.rs). The terminal app that opens
+from the desktop is the crate in [`terminal`](../terminal), installed as
+`omarchycode-terminal`. `boocode tui` starts that program too.
+
 This page lists every tracked file that is not Rust, what kind of boundary it
 is and why it stays outside Rust. Run `python3 -B tests/boundaries.py` to
 check that the list is complete: it fails when a tracked file outside Rust
@@ -70,6 +82,7 @@ checkout. Work that has no implementation contributes no lines.
 | `bin/source-id` | Packaging | Prints one hash for the source `bin/install` built. BooCode compares it with the installed one to offer a newer build. |
 | `bin/refresh-watchers` | Packaging | Installed as `~/.local/share/omarchycode/refresh-watchers`. Three lines that run `omarchycode refresh-watchers`, which holds every check. Kept so both installers and the documented recovery step keep their path. |
 | `remote/phone/src/scanner.m` | Platform binding | The iPhone camera page. Rune draws no camera, so AVFoundation reads one QR code here and hands its text to the app as a link. |
+| `remote/phone/native/src/*.m`, `remote/phone/native/src/boo.h` | Platform binding | Apple's own bars, buttons, menus, lists and text fields on the iPhone. UIKit has no Rust interface here, so these draw the controls and hand taps and text back to the Rust app. |
 | `omarchy/theme-icon` | Platform binding | Omarchy's theme-set hook directory runs executables. One line that runs `tasto icon install`, which draws and replaces the icon. |
 | `omarchy/pbraincode-alerts.service` | Platform binding | systemd user unit that starts the Rust CLI's `alerts watch`. |
 | `omarchy/watch.conf` | Platform binding | systemd drop-in for Omarchy's crash watcher. It puts the crash adapter first on that service's search path, the only hook Omarchy offers into its crash notifications. |
@@ -134,6 +147,8 @@ checkout. Work that has no implementation contributes no lines.
 | `integrations/*/README.md` | Documentation | What each bundled program does. |
 | `integrations/keep/src/import/fixtures/*` | Proof | Exports made by other password managers, with made-up entries, that the import tests read. |
 | `integrations/check`, `integrations/tests/*`, `integrations/*/tests/*` | Dev tool | The integration bundle's test suite. |
+| `remote/tests/t3/both_ways.py`, `remote/tests/t3/box.sh` | Proof | Runs a real T3 Code in a closed box with an empty store and passes threads both ways. |
+| `terminal/src/stream/tests/rich.md` | Proof | A made-up reply with every kind of Markdown, for the terminal app's drawing tests. |
 | `remote/phone/src/fleet/tests/certificate.txt` | Proof | A made-up certificate, without its key, for codes in tests. |
 | `remote/phone/src/view/samples/*.json` | Proof | Made-up answers of a computer. The phone tests draw every page with them. |
 | `openair/cases.json` | Dev tool | Cases for `bin/check-openair`. |

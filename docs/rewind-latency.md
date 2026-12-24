@@ -5,7 +5,9 @@ installed release. Use two groups of 20 measured pairs with a warmup
 pair per group. Alternate the order and reverse it in the second group.
 Each run opens a fresh workspace and a 132 by 40 terminal. Seed two or
 1,000 messages of 256 bytes each. Complete one additional local turn.
-Open Commands, type `rewind`, then press Enter.
+Open Commands, type `last turn back`, then press Enter. The runs below used
+the earlier terminal, where the words were `rewind`. Its records stay
+unverified until both builds are measured with the current runner.
 
 Measure from writing Enter to receiving the final success notice on
 the PTY. Report the median and nearest-rank p95 per group and size.

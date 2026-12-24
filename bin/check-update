@@ -14,7 +14,7 @@ root = Path(__file__).resolve().parents[1]
 release = root / 'target/release'
 archive = root / 'target/p3code-linux-x86_64.tar.gz'
 previous = Path(sys.argv[1]) if len(sys.argv) > 1 else release
-suffixes = ('', '-desktop', '-remote')
+suffixes = ('', '-desktop', '-remote', '-terminal')
 
 with tempfile.TemporaryDirectory() as folder:
     home = Path(folder)
@@ -23,7 +23,8 @@ with tempfile.TemporaryDirectory() as folder:
     binary.mkdir(parents=True)
     with tarfile.open(archive, 'r:gz') as tar:
         tar.extractall(package, filter='data')
-    for suffix in suffixes:
+    # The first update meets an install from before the terminal app.
+    for suffix in suffixes[:3]:
         shutil.copy2(previous/('omarchycode'+suffix), binary)
     env = {'HOME':folder,'PATH':'/usr/bin:/bin','XDG_RUNTIME_DIR':folder}
     command = package/'install'
@@ -69,6 +70,7 @@ exec /usr/bin/mv "$@"
     interrupted = subprocess.run([command], cwd=package, timeout=45,
                                  env=dict(env, PATH=str(fault)+':'+env['PATH']))
     assert interrupted.returncode == 77
+    assert not os.path.lexists(binary/'omarchycode-terminal')
     assert notification.read_bytes() == old_action
     assert host.read_text() == 'Previous host' and proxy.read_text() == 'Previous proxy'
     assert (bundle/'run').read_text() == 'Previous dispatcher'

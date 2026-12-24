@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import runpy
 import select
 import subprocess
 import sys
@@ -13,9 +14,10 @@ import tempfile
 import threading
 import time
 
-from countdown_desktop import Project, wait_for, workspace
+from action_learning_desktop import wait_for, workspace
 from naming_model import request
 
+Project = runpy.run_path(Path(__file__).resolve().parents[1] / 'bin/check-knowledge')['Project']
 SHORTCUT = 'ctrl+shift+y'
 TASK = 'Open the page that lists the changes in the most recent release.'
 BRAVE = '/opt/brave-bin/brave'

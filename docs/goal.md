@@ -72,9 +72,7 @@ on each computer. Both clients use local test providers.
 Run `python3 -B tests/first_send.py ~/.local/bin/p3code /tmp/p3-first-send`
 in a new output directory on either host. Add `--desktop` on Omarchy
 to exercise the installed Rune client in an isolated desk.
-To repeat one in a private Omarchy desk, run
-`python3 -B tests/countdown_desktop.py ~/.local/bin/p3code ~/.local/bin/omarchycode-desktop /tmp/p3-countdown-check`
-with a fresh output directory. Use `tests/active_turn_desktop.py` with
+Use `tests/active_turn_desktop.py` with
 the CLI and a new output directory to check Escape during a running turn.
 For [repeated Escape](escape-draft.json), use
 `python3 -B tests/escape_draft.py ~/.local/bin/p3code /tmp/p3-escape`
@@ -89,8 +87,8 @@ write and `--desktop` for Rune on Omarchy. To test continuous input and
 a new draft during Undo, run
 `python3 -B tests/draft_typing.py ~/.local/bin/p3code /tmp/p3-typing`.
 Run
-`python3 -B tests/terminal.py ~/.local/bin/p3code --countdown-only` for
-a terminal restart with an attachment and three failed session writes.
+`python3 -B tests/terminal.py ~/.local/bin/p3code --send-only` for
+a failed session write and a send that interrupts the agent.
 Run `bin/request-results --installed` to compare the installed CLI,
 desktop, gateway and engine to the [installed build](installed-checks.json).
 It replays 164 count requests and checks failed inputs, explicit retries,

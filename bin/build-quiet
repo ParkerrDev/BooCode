@@ -26,8 +26,8 @@ else
       build+=(--bin omarchycode-desktop statistics::)
     fi
   else
-    build=(cargo build --locked --jobs 1 -p omarchycode -p omarchycode-remote -p omarchycode-desktop
-      --bin omarchycode --bin omarchycode-remote --bin omarchycode-desktop)
+    build=(cargo build --locked --jobs 1 -p omarchycode -p omarchycode-remote -p omarchycode-desktop -p omarchycode-terminal
+      --bin omarchycode --bin omarchycode-remote --bin omarchycode-desktop --bin omarchycode-terminal)
   fi
 fi
 

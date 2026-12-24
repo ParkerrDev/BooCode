@@ -18,33 +18,37 @@ import tempfile
 import termios
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tests'))
+from terminal import Screen  # noqa: E402
 
-def until(fd, marker):
+
+def until(fd, screen, marker):
     deadline = time.monotonic() + 6
-    data = bytearray()
     for _ in range(2048):
+        if screen.holds(marker):
+            return time.monotonic_ns()
         if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
             break
-        data.extend(os.read(fd, 16384))
-        if marker in data:
-            return time.monotonic_ns()
-    raise RuntimeError(f'Missing {marker!r} in {data[-240:]!r}')
+        screen.feed(os.read(fd, 16384))
+    raise RuntimeError(f'Missing {marker!r} on the screen:\n{screen.text()}')
 
 
 def terminal(app, options):
     master, slave = pty.openpty()
+    screen = Screen(40, 132)
     try:
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 132, 0, 0))
         process = subprocess.Popen([app, 'tui', '1'], stdin=slave, stdout=slave, stderr=slave, **options)
         try:
-            until(master, b'Echo  /  1')
+            until(master, screen, 'omitted')
             os.write(master, b'\x0b')
-            until(master, b'Rewind last turn')
-            os.write(master, b'rewind')
-            until(master, b'> rewind')
+            until(master, screen, 'Search threads and commands')
+            os.write(master, b'last turn back')
+            # The search has found it once the other commands are gone.
+            until(master, screen, lambda s: 'Take the last turn back' in s.text() and '1 of ' in s.text())
             start = time.monotonic_ns()
             os.write(master, b'\r')
-            end = until(master, b'Rewound. Original chat and file changes kept. Nothing sent.')
+            end = until(master, screen, 'Went back in a new thread. The old one and its files stay.')
             os.write(master, b'\x11')
             if process.wait(timeout=5):
                 raise RuntimeError('Terminal did not exit cleanly')
@@ -59,7 +63,7 @@ def terminal(app, options):
 
 
 def trial(app, root, size):
-    env = dict(os.environ, TERM='xterm-256color', TASTO_HOME=str(root),
+    env = dict(os.environ, TERM='xterm-256color', HOME=str(root), TASTO_HOME=str(root),
                PBRAINCODE_HOME=str(root), OMARCHYCODE_HOME=str(root))
     options = dict(cwd=root, env=env)
     provider = dict(name='Echo', command='sh',
@@ -95,6 +99,7 @@ def trial(app, root, size):
 def run(app):
     result = dict(system=platform.system(), machine=platform.machine(), kernel=platform.release(),
                   sha256=hashlib.sha256(app.read_bytes()).hexdigest(),
+                  terminal=hashlib.sha256(app.with_name('omarchycode-terminal').read_bytes()).hexdigest(),
                   runner=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   units='ms', target_p95=100, groups=[])
     for group in range(2):

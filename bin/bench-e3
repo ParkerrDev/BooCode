@@ -41,6 +41,7 @@ def command(work, binary, app):
         "--ro-bind", str(work/"e3build/release/e3code"), "/test/e3code",
         "--ro-bind", str(work/"t3"), "/test/t3",
         "--ro-bind", str(binary), "/test/p3",
+        "--ro-bind", str(binary.with_name("omarchycode-terminal")), "/test/omarchycode-terminal",
         "--dir", "/tmp/home", "--setenv", "HOME", "/tmp/home",
         "--setenv", "PATH", "/test:/usr/bin", "--setenv", "TERM", "xterm-256color",
         "--setenv", "LANG", "en_US.UTF-8", "--dir", "/project", "--chdir", "/project",
@@ -64,7 +65,7 @@ def wait_for(master, screen, stream, target, start):
 
 
 def inputs(master, screen, stream, app, start):
-    ready = "Codex  /  1" if app == "p3" else "No projects yet"
+    ready = "Ask anything" if app == "p3" else "No projects yet"
     visible = wait_for(master, screen, stream, ready, start)
     if termios.tcgetattr(master)[3] & termios.ECHO:
         raise RuntimeError("Terminal still echoing")
@@ -114,7 +115,8 @@ def measure(cmd, app):
 
 
 def run(work, binary, output, groups, pairs):
-    header = dict(event="build", p3=digest(binary), e3=digest(work/"e3build/release/e3code"),
+    header = dict(event="build", p3=digest(binary),
+                  p3_terminal=digest(binary.with_name("omarchycode-terminal")), e3=digest(work/"e3build/release/e3code"),
                   source=VERSION, t3=digest(work/"t3.AppImage"), cli=digest(work/"t3"),
                   runner=digest(Path(__file__)), resources=digest(TOOLS/"terminal_resources.py"),
                   groups=groups, pairs=pairs, pyte=importlib.metadata.version("pyte"),

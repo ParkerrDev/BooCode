@@ -329,7 +329,7 @@ visible, but the importers do not merge them yet.
   The latest transcript tells the phone which turn it may cancel.
   A change of access returns the connection to view only. Keep private
   text and require a new control connection before offering actions.
-- Keep the same countdown and queue rules across destinations. Opening
+- Keep the same queue rules across destinations. Opening
   a group pauses queued sends. A switch saves the draft first. Opening
   the current thread again keeps the page the reader had open.
 - Keep the iPhone simulator and physical installation checks separate.
@@ -456,15 +456,16 @@ visible, but the importers do not merge them yet.
 - Only agents that take BooCode's tools hear of the list.
 - Auto is a switch, never the default. A model picked by hand turns it off.
 - Experiments are off by default and never change what is stored.
-- Say who asks. BooCode reads Claude's limits under its own name, so it
-  cannot see every usage reset. It never claims one unasked.
+- Say who asks. BooCode reads Claude's limits under its own name and never as
+  Claude Code. The count of Claude's resets is what Claude Code wrote down, and
+  using one opens its own menu. Codex's are used here, after a question.
 - Take the agents' own to-do lists as they come. Do not ask an agent to keep a
   second one. What the person changed or removed wins over the agent's list.
 - A thread that ends in a question does not go on by itself, even with open
   tasks.
 - Replies carry no provider logo or name, as in T3 Code.
-- Threads without a project share one "No project". Their scratch folders stay
-  apart on the disk and out of the names.
+- A thread without a project has no label at all, only a speech bubble. They are
+  kept together under "Chats".
 - A button for a rare need appears with the need. Prompt history shows after
   an undo.
 - Holding Ctrl shows the shortcuts in place, so nothing has to be looked up.
@@ -474,9 +475,53 @@ visible, but the importers do not merge them yet.
   with the project's own color.
 - The task list is a card beside the conversation, where T3 Code has its thread
   card. It is not a popup.
+- Threads are cards in their project's color, so they can be told apart without
+  reading. Nothing is pinned: it only made order harder to keep.
+- Few buttons above a thread, as in T3 Code. What used to have its own button
+  is a tab of the one side panel or a line in the title's menu. Splitting has no
+  button: it is in that menu, on Ctrl+T, and a thread dragged onto a pane.
+- No delay before a send. A message in line can go at once and interrupts.
+- A message is edited where it stands, not in a popup.
+- To change who answers is the model picker's job. There is no Delegate button.
 - Refine sits at the prompt's top right corner, away from the buttons for
   every message. Selected text is refined in place.
 - A phone is connected with a camera, not with a link. The code is in view
   where the devices are, and is renewed by itself.
 - One phone, several computers, one list. The phone introduces them, so nobody
   carries a code from one computer to another.
+- Moving in is one button. It brings the person's own threads. What an agent
+  started for itself stays in the turn that used it.
+- Moving empties T3 Code only once it is closed, nobody else has its database
+  open and every thread is checked to be here. It never happens by itself.
+- A reset deletes nothing. The old setup is put aside, 20 at most, and can come
+  back until something new would be lost. At 20 the person deletes some. The
+  welcome page does not mention any of it: it is for everybody.
+- A thread runs on the computer that has its files. The others read a copy and
+  send to it. Pairing goes both ways. A pairing from before threads could be
+  shared stays with sync until the person says otherwise.
+- The person picks what comes over, by agent and one by one. Everything is on
+  to begin with, so most press one button.
+- Using both is the default. T3 Code's new threads show up here. New turns go
+  there only after the person links the two, and only through T3 Code's own
+  import, never into its database. A thread goes whole and once it is quiet,
+  because each time makes a new one there. The older copy is archived, not
+  deleted, and only when all that was said in it is here.
+- One icon means the terminal app: it moves a thread there, and a click in the
+  list brings it back. A plain shell is a line in the menu. A turn never moves:
+  it ends in the app that runs it.
+- What is unsent in a thread has one place while it moves between the two apps:
+  `seats` in the workspace folder. Whoever sits there holds a lock and alone
+  writes it. The system lets go of the lock when that app ends, however it ends.
+- A message that may have reached another computer is never sent again by itself.
+  The person says so. It goes away once it is seen there.
+- Revoking a computer ends both directions here. Removing one ends only the use
+  of it, and says so.
+- Moving closes T3 Code first. It is asked to end, as by its own window, and is
+  never killed.
+- A thread card shows what T3 Code's does: device, branch, time or state, side
+  threads, issues, pull request and agent, and our tasks. No model and no pane
+  number.
+- The device stands to the right of the project's name, always with its name.
+  On a new thread a click there picks another computer. How far agents may go
+  stands among the prompt's tools, named until the first message.
+- What folds has an arrow that is always in view.

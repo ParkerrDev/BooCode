@@ -891,8 +891,8 @@ def check_draft_restarts(current):
         if any(type(row[k]) is not int or row[k] != 0 for k in ('provider_calls', 'prompts', 'messages')):
             raise ValueError('Drafts must stay private')
     sources = ('tests/draft_restart.py', 'tests/draft_typing.py', 'src/session/drafts.rs',
-               'desktop/src/session.rs', 'desktop/src/view.rs', 'src/tui/grid.rs', 'src/tui.rs',
-               'docs/escape-release-checks.json', 'docs/draft-restarts.json')
+               'desktop/src/session.rs', 'desktop/src/view.rs', 'terminal/src/app/saved.rs',
+               'terminal/src/app/desk.rs', 'docs/escape-release-checks.json', 'docs/draft-restarts.json')
     if changed_inputs(sources, current['inputs']):
         raise ValueError('Changed draft restart evidence')
     print('Private editor recovery after a forced exit. 0/3 before, 3/3 after, 3/3 after a failed save.')
@@ -919,7 +919,8 @@ def check_draft_escape(current):
                     or row['draft_preserved'] is not True or row['provider_calls'] != 1):
                 raise ValueError('Check the original turn and the withdrawn draft')
     sources = ('tests/escape_draft.py', 'tests/escape_stop.py', 'tests/active_turn_desktop.py',
-               'desktop/src/unsend.rs', 'src/tui/hold.rs', 'docs/phone-queue-release-checks.json',
+               'desktop/src/unsend.rs', 'terminal/src/app/queue.rs', 'terminal/src/app/keys.rs',
+               'docs/phone-queue-release-checks.json',
                'docs/escape-draft.json')
     if changed_inputs(sources, current['inputs']):
         raise ValueError('Changed Escape evidence')
@@ -949,8 +950,8 @@ def check_first_send(current):
                 elif counters != [1, 2, 1] or row['draft_restored'] is not False or stage == 'release':
                     raise ValueError('Changed destination did not preserve a private draft')
         print(f'{stage:10} {protected}/5 drafts restored without a message or provider call')
-    files = ('tests/first_send.py', 'docs/first-send.json', 'src/tui/hold.rs',
-             'src/tui.rs', 'src/organize/agent.rs', 'src/run.rs', 'desktop/src/branches.rs',
+    files = ('tests/first_send.py', 'docs/first-send.json', 'terminal/src/app/send.rs',
+             'terminal/src/app/queue.rs', 'src/organize/agent.rs', 'src/run.rs', 'desktop/src/branches.rs',
              'desktop/src/main.rs', 'desktop/src/worker.rs', 'desktop/src/outbox/tests/countdown.rs')
     changed = changed_inputs(files, current['inputs'])
     if changed:
@@ -1154,10 +1155,26 @@ def benchmark_reports(checks, selected):
     return failures
 
 
-def benchmarks(checks):
-    desktop = comparison("website/desktop-input.jsonl")
+def e3_timings():
+    """A changed runner leaves these records unverified, like any other group."""
     original = comparison("website/e3-original.jsonl", "--terminal")
     e3 = comparison("website/e3-terminal.jsonl", "--terminal", "--updated")
+    print("\nTerminal against E3 Code with a fresh local T3 server")
+    timing_rows([(g["p3"], g["e3"]) for g in e3["groups"]],
+                [("launch_ms", "Launch to query"), ("palette_ms", "Open commands"),
+                 ("query_ms", "Enter query"), ("key_ms", "Append letter")])
+    print("Terminal timing criteria", "met" if e3["passed"] else "missed", "in the repeated test.")
+    for i, group in enumerate(e3["groups"], 1):
+        for criterion, outcome in group["outcomes"].items():
+            if outcome != "p3":
+                print(f"Group {i}   {criterion}   {outcome}")
+    print("Earlier build, before incremental updates")
+    timing_rows([(g["p3"], g["e3"]) for g in original["groups"]], [("key_ms", "Append letter")])
+    print("See docs/e3-terminal.md for the original trials and the effect of server startup.")
+
+
+def benchmarks(checks):
+    desktop = comparison("website/desktop-input.jsonl")
     refs = json.loads((DOCS/"comparison-builds.json").read_text())
     selected = {r["id"]: r for r in refs}
     expected = {key for key in checks if key.startswith("F2-")} - {"F2-1", "F2-3"}
@@ -1178,25 +1195,18 @@ def benchmarks(checks):
                  ("key_ms", "Add letter"), ("capture_ms", "Capture")])
     print("Desktop timing criteria", "met" if desktop["passed"] else "missed", "in the repeated test.")
     print("The interrupted attempt is excluded. See docs/desktop-input.md.")
-    print("\nTerminal against E3 Code with a fresh local T3 server")
-    timing_rows([(g["p3"], g["e3"]) for g in e3["groups"]],
-                [("launch_ms", "Launch to query"), ("palette_ms", "Open commands"),
-                 ("query_ms", "Enter query"), ("key_ms", "Append letter")])
-    print("Terminal timing criteria", "met" if e3["passed"] else "missed", "in the repeated test.")
-    for i, group in enumerate(e3["groups"], 1):
-        for criterion, outcome in group["outcomes"].items():
-            if outcome != "p3":
-                print(f"Group {i}   {criterion}   {outcome}")
-    print("Earlier build, before incremental updates")
-    timing_rows([(g["p3"], g["e3"]) for g in original["groups"]], [("key_ms", "Append letter")])
-    print("See docs/e3-terminal.md for the original trials and the effect of server startup.")
+    failures = []
+    try:
+        e3_timings()
+    except ValueError as error:
+        failures.append(f"Terminal against E3 Code ({error})")
     print("\nTerminal against T1 Code. The P3 build used the name OmarchyCode.")
     timing_rows(terminal, [("launch_to_search", "Launch to search"), ("query_echo", "Type query"),
                            ("single_key_echo", "Add letter")])
     counts = loaded["completed_trials"]
     print(f'Separate run under load completed {len(counts["pBrainCode"])}/{loaded["runs"]} for P3'
           f' and {len(counts["T1 Code"])}/{loaded["runs"]} for T1. See docs/startup.md.')
-    failures = benchmark_reports(checks, selected)
+    failures += benchmark_reports(checks, selected)
     print("\nRecorded comparison coverage")
     for key, item in checks.items():
         if "evidence" in item:

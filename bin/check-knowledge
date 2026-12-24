@@ -173,7 +173,11 @@ def selection(project):
     other=project.cli('new','1','Count')
     project.cli('brain','pick',other,ticket,'2','--consent',fail=True)
     project.cli('brain','pick',project.tid,ticket,'2',fail=True)
-    for arg in ('4','02','2;','2\n1','2 and z.txt','3.14'):
+    # The naming Actions made 4 a number, so one that is not listed uses the menu up.
+    assert 'listed number' in brain('pick',ticket,4,fail=True)
+    assert 'expired' in brain('pick',ticket,2,fail=True)
+    ticket=brain('menu','d.txt')['menu']
+    for arg in ('10','02','2;','2\n1','2 and z.txt','3.14'):
         brain('pick',ticket,arg,fail=True)
     (project.root/'d.txt').write_text('one two\nthree\u2003four five\n')
     (project.root.parent/'counter').unlink()
@@ -285,6 +289,8 @@ def reject_untrusted(project):
 
 
 def clients(project, capture):
+    # Beside this script, and not in the copy that goes to the Mac.
+    from emulator import emulator
     app = project.app
     def workspace(*args):
         return subprocess.check_output(['agent-ws',*args],timeout=15,text=True).strip()
@@ -292,13 +298,17 @@ def clients(project, capture):
     capture.mkdir(parents=True,exist_ok=True)
     project.train()
     (project.root.parent/'counter').unlink()
+    # The person's own ActionShell is on the PATH and runs real devices. This one is found first.
+    own=project.root.parent/'.local/bin'
+    own.mkdir(parents=True,exist_ok=True)
+    program(own/'actionshell','raise SystemExit(1)\n')
     project.cli('settings','black')
     second=project.cli('new','1','Count')
     with sqlite3.connect(Path(project.env['PBRAINCODE_HOME'])/'state.db') as db:
         db.executemany('INSERT INTO panes(position,thread) VALUES(?,?)',[(0,project.tid),(1,second)])
     db.close()
-    for name,command in [('rune',[str(app)+'-desktop']),('foot',['foot','--config=/dev/null','--',str(app),'tui',project.tid,second])]:
-        desk=workspace('new','knowledge-'+name+'-'+str(os.getpid()))
+    for name,command in [('rune',[str(app)+'-desktop']),('terminal',[*emulator('Knowledge check')[1],str(app),'tui',project.tid,second])]:
+        desk=workspace('new','check-'+name+'-'+str(os.getpid()))
         try:
             workspace('run','--desk',desk,'env',*[f'{k}={v}' for k,v in project.env.items()],*command)
             for _ in range(60):
@@ -310,17 +320,18 @@ def clients(project, capture):
             (project.root/'d.txt').write_text('fresh\n'*11)
             if name=='rune':
                 question='How many lines are in c.txt?'
-                workspace('mouse',desk,'click','left','451','892')
+                workspace('mouse',desk,'click','left','600','912')
                 workspace('type',desk,question)
                 time.sleep(.5)
                 workspace('shot',desk,str((capture/'hint.png').resolve()))
-                workspace('mouse',desk,'click','left','823','868')
+                workspace('mouse',desk,'click','left','885','883')
                 time.sleep(.8)
                 workspace('shot',desk,str((capture/'review.png').resolve()))
                 assert question not in json.loads(project.cli('prompts'))
-                workspace('mouse',desk,'click','left','697','689')
+                workspace('mouse',desk,'click','left','333','721')
             else:
-                workspace('type',desk,'/brain run '+prompt+' --consent')
+                # The space ends the search for a command that the slash began.
+                workspace('type',desk,'/brain run '+prompt+' --consent ')
                 workspace('key',desk,'Return')
             for _ in range(40):
                 if prompt in json.loads(project.cli('prompts')):

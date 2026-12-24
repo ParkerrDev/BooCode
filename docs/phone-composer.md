@@ -1,12 +1,10 @@
-# Undo a phone message
+# Send from the phone
 
-Tap **Send** to start a three-second countdown. Tap **Undo send** or press
-Escape on a hardware keyboard to return to the draft. **Send now** skips
-the rest of the countdown. If you switch apps before the countdown ends,
-the message stays in the editor. Back keeps it with its original thread.
+Tap **Send** and the message goes. It is saved on the phone first and stays in
+the editor until the computer has it.
 
 Open the latest messages before sending. If someone replies on the
-computer or switches the provider while you wait, the phone keeps
+computer or switches the provider meanwhile, the phone keeps
 your draft. Tap **Refresh**, read the new messages and decide whether
 to send it. A server that cannot identify the destination needs an
 update before the phone can send.
@@ -46,11 +44,10 @@ message and one unfinished project edit. Each text field holds up to
 24 MiB limit. These limits include file references. The attachments
 themselves live in separate files.
 
-A phone paired by QR saves the draft before starting the timer and
-again before handing it to the computer. A failed save stops the send.
+A phone paired by QR saves the draft before handing it to the computer.
+A failed save stops the send.
 Keep the editor open and save a copy on the computer when connected.
-A restart during the countdown restores a draft. You decide when to
-send it. If the app closed while sending, refresh the conversation
+If the app closed while sending, refresh the conversation
 before trying again. The computer may already have received it.
 
 Manual connections keep drafts for the session. View access cannot
@@ -73,7 +70,7 @@ out. A failed selection leaves earlier files alone.
 
 You can attach 16 files totaling up to 50 MiB. Each image can be up to
 10 MiB. The phone allows 256 MiB of selections across the workspace.
-**Undo send** brings the files back with the text. **Prompts › Save
+**Prompts › Save
 text only** shares the words with the computer and keeps the complete
 draft on the phone. Files in both the composer and the queue survive
 a restart after pairing again with the same control workspace.
@@ -124,8 +121,9 @@ see [Review a tool request](../remote/README.md#review-a-tool-request).
 ## Queue a follow-up
 
 With control access, open the latest messages. While a reply is coming
-in, type and tap **Queue**. You can keep writing. Tap **Undo** to bring
-the newest follow-up back without stopping the reply. If the editor
+in, type and tap **Queue**. You can keep writing. **Send now** stops the
+reply and sends the first one in line. The arrow back brings the newest
+follow-up into the editor without stopping the reply. If the editor
 already has text or files, the queue pauses and your draft stays put.
 
 Tap the count to pause and see the order. Use **Earlier** or **Later**
@@ -133,8 +131,7 @@ to move a message. Tap **Edit** to change the text in place. **Save changes**
 keeps its files and position. **Back** cancels your edit. To change the
 files too, use **Take back** with an empty composer.
 
-Return to the chat and tap **Resume** when ready. Each follow-up gets
-a fresh three seconds to undo after the prior turn ends.
+Return to the chat and tap **Resume** when ready.
 
 Leaving the chat, switching apps, losing the connection or stopping
 a reply pauses delivery. After a failed turn, check the transcript
@@ -148,11 +145,10 @@ the provider, model or folders change, or someone edits or undoes a
 message, including one inherited from a parent thread.
 
 1. If you're already typing, **Send draft** sends only what's in the
-   editor. **Undo send** keeps both the draft and the paused queue.
+   editor. The queue stays paused.
 2. With the editor empty, tap **Review** and **Take back** on the
    message you want. Check its text and attachments in the editor.
-3. Tap **Send draft** to send this message with a fresh countdown.
-   The rest stay paused. Once the queue is empty the button reads **Send**.
+3. Tap **Send draft** to send this message. The rest stay paused. Once the queue is empty the button reads **Send**.
 
 Check the conversation before retrying a message when the connection
 drops during delivery. A missing receipt can mean a message arrived.
@@ -166,24 +162,16 @@ prompt across devices, use **Save for later** instead.
 
 ## Decisions
 
-- Hold the message on the phone. Previously the Send button constructed
-  a gateway run directly, so even an immediate cancellation reached the
-  provider. Use the desktop grace period and a single pending send tied
-  to the current thread and exact text. Only the deadline and Send now
-  can release it. Neither action retries an uncertain delivery.
-- Keep the original editor during the hold. Undo send returns to that
-  editor. Put Undo send where Send was so a second tap there is harmless.
-  Navigation, loss of focus or visibility, a connection change and
-  disconnect end the hold. Returning to a chat cannot submit it.
+- Send at once. An earlier version waited three seconds with an Undo. Taking a
+  message back is what Stop, Rewind and the queue are for.
 - Save queues and drafts together in one private file per paired
   workspace. A single rename moves text and attachment references
   together when you queue or take back a message. The app reads back
   the new file and checks both parts against any old files before
   removing either original. A conflict or unreadable file stops the
-  migration. The connection grant and countdown stay in memory.
+  migration. The connection grant stays in memory.
 - Check the exact conversation and provider at the gateway before
-  starting a turn, including a plain text send. A late tap on an old
-  Send now button cannot release a replacement message.
+  starting a turn, including a plain text send.
 - Edit a paused item in a separate text field. Check the original
   message, thread, position and delivery target before replacing its
   text. Keep the original in the queue and the edit on screen if
@@ -214,20 +202,6 @@ a loopback gateway. The interaction test compared conversation history
 before and after canceled sends, then checked for one new prompt and one
 reply. The second provider kept a turn open so the test could stop it from
 the computer while the phone showed Prompts.
-
-The countdown check made another client send during the countdown.
-The phone kept its draft and the host had no record of that prompt. The
-test then closed the app mid-countdown, paired again, waited past the
-deadline and checked that **Send now** added the message once.
-
-The pending check used the simulator's stock photos to send from the
-desktop during a queued upload countdown. It checked the host database,
-restarted the app, paired again and checked Undo on a separate draft. It
-then sent that draft, took back the first follow-up, sent its two JPEGs
-and verified that the other message remained local. The [old composer](../website/images/queue-before.png)
-could only queue the draft. The [new composer](../website/images/queue-restart.png)
-separates the draft from the paused queue. [Take back](../website/images/queue-photos.png)
-restores the attachments.
 
 The recovery check stopped the gateway while editing, restarted the app
 and paired after a competing change. It checked two conversations,
@@ -265,21 +239,8 @@ had since been edited or a provider configuration that had changed.
 
 ## Earlier checks
 
-On December 12, 2026 all 23 phone tests passed on Linux. The iOS 27.2
-simulator on the iPhone 18 Pro Max profile passed the countdown tests
-with Undo send, Back, a trip to the Home Screen, explicit Send now and
-automatic delivery. Returning from Prompts picked up a desktop stop
-without a manual refresh. The queue test took back a message while the
-provider kept working. It reordered two messages, saved one edit,
-canceled another and checked a separate unsent draft. It restarted the
-app, paired again and verified both stayed paused past the countdown. Resume
-delivered each exactly once and preserved the text still in the editor.
-A rewind check covered the retained history, live cancellation, paused
-queue and draft on return. The simulator used a decoded QR link and
-loopback HTTP. A files check on the six-photo stock simulator covered
-Files cancellation, selection, photo conversion recovery, Undo and a
-queued pair of JPEGs. It edited the text, restarted, paired again and
-checked for both files with the revised message after Resume.
+On December 12, 2026 all 23 phone tests passed on Linux and in the iOS 27.2
+simulator, with files, queue, rewind and restart checks.
 The [release record](phone-files-checks.json) includes the boundary tests.
 Physical camera pairing, real network transitions and a
 hardware keyboard still need device checks.

@@ -26,11 +26,11 @@ case ${1:-} in
   --rust-on)
     bin/offload "${2:?--rust-on needs a host, such as mac}" &
     remote=$!
-    cargo build --locked -p omarchycode -p omarchycode-remote
+    cargo build --locked -p omarchycode -p omarchycode-remote -p omarchycode-terminal
     ;;
   '')
     rust_half
-    cargo build --locked -p omarchycode -p omarchycode-remote
+    cargo build --locked -p omarchycode -p omarchycode-remote -p omarchycode-terminal
     ;;
   *) echo "usage: bin/test [--rust-on HOST | --portable]" >&2; exit 2 ;;
 esac
@@ -38,7 +38,7 @@ esac
 app=target/debug/omarchycode
 python3 tests/desktop_results.py
 python3 tests/composer_results.py
-python3 tests/terminal.py "$app" --rewind-only
+python3 -B tests/terminal.py "$app"
 python3 tests/terminal.py "$app" --queue-files
 python3 -B tests/terminal.py "$app" --grok-only
 python3 -B tests/phone_delivery.py "$app" > /dev/null
