@@ -181,7 +181,7 @@ impl<W: Write> Shim<W> {
             "cold: no cache, starting the server"
         };
         self.log
-            .info(format_args!("mcp-lazy[{}]: {mode}", self.config.name));
+            .info(format_args!("boocode lazy[{}]: {mode}", self.config.name));
         if !self.warm {
             self.start_server();
         }
@@ -200,7 +200,7 @@ impl<W: Write> Shim<W> {
         }
         let ms = self.born.elapsed().as_millis();
         self.log.info(format_args!(
-            "mcp-lazy[{}]: session ended after {ms} ms",
+            "boocode lazy[{}]: session ended after {ms} ms",
             self.config.name
         ));
     }
@@ -226,7 +226,7 @@ impl<W: Write> Shim<W> {
             Event::Line(Side::Server, raw) => self.on_server_line(&raw),
             Event::TooLong(Side::Client) => {
                 self.log.warn(format_args!(
-                    "mcp-lazy[{}]: dropped a client message over 64 MiB",
+                    "boocode lazy[{}]: dropped a client message over 64 MiB",
                     self.config.name
                 ));
                 self.write_value(&msg::error(
@@ -238,13 +238,13 @@ impl<W: Write> Shim<W> {
             }
             Event::TooLong(Side::Server) => {
                 self.log.warn(format_args!(
-                    "mcp-lazy[{}]: dropped a server message over 64 MiB",
+                    "boocode lazy[{}]: dropped a server message over 64 MiB",
                     self.config.name
                 ));
             }
             Event::Eof(Side::Client, _) => {
                 self.log.info(format_args!(
-                    "mcp-lazy[{}]: client closed stdin",
+                    "boocode lazy[{}]: client closed stdin",
                     self.config.name
                 ));
                 self.stopping = true;
@@ -264,7 +264,7 @@ impl<W: Write> Shim<W> {
         }
         if self.lists_by.is_some_and(|by| by <= now) {
             self.log.warn(format_args!(
-                "mcp-lazy[{}]: list calls timed out, caching what came",
+                "boocode lazy[{}]: list calls timed out, caching what came",
                 self.config.name
             ));
             self.finish_lists();
@@ -334,7 +334,7 @@ impl<W: Write> Shim<W> {
             self.wake(item);
         } else {
             self.log.info(format_args!(
-                "mcp-lazy[{}]: {} absorbed",
+                "boocode lazy[{}]: {} absorbed",
                 self.config.name, item.method
             ));
         }
@@ -358,7 +358,7 @@ impl<W: Write> Shim<W> {
         match answer {
             Some(Ok(result)) => {
                 self.log.info(format_args!(
-                    "mcp-lazy[{}]: {} answered from cache",
+                    "boocode lazy[{}]: {} answered from cache",
                     self.config.name, item.method
                 ));
                 self.write_value(&msg::result(&id, result));
@@ -374,8 +374,7 @@ impl<W: Write> Shim<W> {
         let result = self
             .cache
             .as_ref()
-            .map(|c| c.initialize_result(requested))
-            .unwrap_or_default();
+            .map_or_default(|c| c.initialize_result(requested));
         self.told_version = result
             .get("protocolVersion")
             .and_then(Value::as_str)
@@ -390,7 +389,7 @@ impl<W: Write> Shim<W> {
 
     fn wake(&mut self, item: Incoming) {
         self.log.info(format_args!(
-            "mcp-lazy[{}]: {} needs the server, starting it",
+            "boocode lazy[{}]: {} needs the server, starting it",
             self.config.name, item.method
         ));
         self.start_server();
@@ -430,7 +429,7 @@ impl<W: Write> Shim<W> {
         }
         if let Some(id) = item.id {
             let text = format!(
-                "mcp-lazy: too many requests while server '{}' starts",
+                "BooCode: too many requests while server '{}' starts",
                 self.config.name
             );
             self.write_value(&msg::error(&id, SERVER_ERROR, &text, None));
@@ -463,7 +462,7 @@ impl<W: Write> Shim<W> {
         }
         if let Some(id) = item.id {
             self.log.info(format_args!(
-                "mcp-lazy[{}]: {} -> server",
+                "boocode lazy[{}]: {} -> server",
                 self.config.name, item.method
             ));
             if self.inflight.len() < INFLIGHT_MAX {
@@ -523,7 +522,7 @@ impl<W: Write> Shim<W> {
                 if let Some(done) = self.inflight.remove(&key) {
                     let ms = done.at.elapsed().as_millis();
                     self.log.info(format_args!(
-                        "mcp-lazy[{}]: {} answered in {ms} ms",
+                        "boocode lazy[{}]: {} answered in {ms} ms",
                         self.config.name, done.method
                     ));
                 }
@@ -539,7 +538,7 @@ impl<W: Write> Shim<W> {
             }
             Some(Kind::Request { method, .. } | Kind::Notification { method }) => {
                 self.log.info(format_args!(
-                    "mcp-lazy[{}]: {method} <- server",
+                    "boocode lazy[{}]: {method} <- server",
                     self.config.name
                 ));
             }
@@ -563,11 +562,7 @@ impl<W: Write> Shim<W> {
         let requested = params
             .and_then(|p| p.get("protocolVersion"))
             .and_then(Value::as_str);
-        let earlier = self
-            .cache
-            .as_ref()
-            .map(|c| c.versions.clone())
-            .unwrap_or_default();
+        let earlier = self.cache.as_ref().map_or_default(|c| c.versions.clone());
         fresh.note_version(requested, &earlier);
         self.fresh = Some(fresh);
     }
@@ -612,13 +607,13 @@ impl<W: Write> Shim<W> {
                 answered.as_deref().unwrap_or("?"),
             );
             self.log.warn(format_args!(
-                "mcp-lazy[{}]: client was told {told}, server chose {got}",
+                "boocode lazy[{}]: client was told {told}, server chose {got}",
                 self.config.name
             ));
         }
         let ms = self.started.elapsed().as_millis();
         self.log.info(format_args!(
-            "mcp-lazy[{}]: server ready in {ms} ms",
+            "boocode lazy[{}]: server ready in {ms} ms",
             self.config.name
         ));
         self.sent_initialized = true;
@@ -673,11 +668,11 @@ impl<W: Write> Shim<W> {
         }
         match fresh.save(&self.cache_path, &self.config.name) {
             Ok(()) => self.log.info(format_args!(
-                "mcp-lazy[{}]: cache written",
+                "boocode lazy[{}]: cache written",
                 self.config.name
             )),
             Err(e) => self.log.warn(format_args!(
-                "mcp-lazy[{}]: cache not written: {e}",
+                "boocode lazy[{}]: cache not written: {e}",
                 self.config.name
             )),
         }
@@ -700,7 +695,7 @@ impl<W: Write> Shim<W> {
                 .is_some_and(|new| old.lists.get(method) != Some(new));
             if changed && old.allows_list_changed(capability) {
                 self.log.info(format_args!(
-                    "mcp-lazy[{}]: {method} changed, sending {notice}",
+                    "boocode lazy[{}]: {method} changed, sending {notice}",
                     self.config.name
                 ));
                 self.write_value(&msg::notification(notice));
@@ -727,7 +722,7 @@ impl<W: Write> Shim<W> {
             return;
         }
         self.log.warn(format_args!(
-            "mcp-lazy[{}]: server unavailable: {cause}",
+            "boocode lazy[{}]: server unavailable: {cause}",
             self.config.name
         ));
         if let Some(mut server) = self.server.take() {
@@ -748,7 +743,7 @@ impl<W: Write> Shim<W> {
 
     fn refuse(&mut self, id: &Value) {
         let name = &self.config.name;
-        let text = format!("mcp-lazy: server '{name}' is unavailable: {}", self.dead);
+        let text = format!("BooCode: server '{name}' is unavailable: {}", self.dead);
         let data = json!({ "server": name, "cause": self.dead });
         let reply = msg::error(id, SERVER_ERROR, &text, Some(data));
         self.write_value(&reply);
@@ -774,7 +769,7 @@ impl<W: Write> Shim<W> {
         match serde_json::to_vec(message) {
             Ok(raw) => self.write_raw(&raw),
             Err(e) => self.log.warn(format_args!(
-                "mcp-lazy[{}]: could not encode a reply: {e}",
+                "boocode lazy[{}]: could not encode a reply: {e}",
                 self.config.name
             )),
         }

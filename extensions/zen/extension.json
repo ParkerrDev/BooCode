@@ -1,0 +1,10 @@
+{
+  "name": "Zen",
+  "about": "Only the conversation and the prompt",
+  "version": "1.0.0",
+  "author": "BooCode",
+  "look": {
+    "hide": ["pulls", "issues", "usage", "scores", "stash", "voice", "actions", "prompts"],
+    "placeholder": "What now?"
+  }
+}

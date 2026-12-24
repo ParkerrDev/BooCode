@@ -11,7 +11,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from .core import (HOME, Machine, Report, SyncError, expand, manifest, read_json,
+from .core import (HOME, PREFERENCES_FILE, Machine, Report, SyncError, expand, manifest, read_json,
                    run, secrets, write_json, write_text)
 from . import toml_sections
 
@@ -68,7 +68,7 @@ def fill(value: Any, machine: Machine, agent: str, keys: dict[str, str]) -> Any:
     if isinstance(value, dict) and set(value) == {"secret"}:
         name = value["secret"]
         if name not in keys:
-            raise SyncError(f"needs the secret {name}: {name} on this machine")
+            raise SyncError(f"needs the secret {name}: agent-sync secret set {name}")
         return keys[name]
     if isinstance(value, dict):
         return {k: fill(v, machine, agent, keys) for k, v in value.items()}
@@ -95,7 +95,8 @@ def resolve(name: str, entry: dict[str, Any], machine: Machine, agent: str,
     if not isinstance(spec, dict):
         return None
     if entry.get("shared_oauth") and (HOME / ".config/agent-sync/recipients.txt").is_file():
-        spec = {"command": "agent-sync", "args": ["serve", name]}
+        program = Path(__file__).resolve().parents[2] / "agent-sync"
+        spec = {"command": which("python3") or "python3", "args": [str(program), "serve", name]}
     spec = fill(spec, machine, agent, keys)
     for field, mappings in (("env", "optional_env_secrets"), ("headers", "optional_header_secrets")):
         for key, secret in spec.pop(mappings, {}).items():
@@ -124,13 +125,25 @@ def resolve(name: str, entry: dict[str, Any], machine: Machine, agent: str,
 NATIVE_LAZY = frozenset({"codex"})
 
 
+def starts_lazily() -> bool:
+    """Whether servers start only when they are used, as chosen on this machine."""
+    return read_json(PREFERENCES_FILE, {}).get("lazy") is not False
+
+
+def start_lazily(on: bool) -> None:
+    PREFERENCES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    write_json(PREFERENCES_FILE, {**read_json(PREFERENCES_FILE, {}), "lazy": on})
+
+
 def lazy(name: str, entry: dict[str, Any], agent: str, spec: dict[str, Any]) -> dict[str, Any]:
     """A stdio server started through mcp-lazy where it is installed: the
     agent's startup questions are answered from a cache and the real server
     starts only when the agent first needs it. `"lazy": false` in the
     manifest keeps a server eager."""
-    shim = os.environ.get("OMARCHYCODE_LAZY") or which("mcp-lazy")
-    if "command" not in spec or entry.get("lazy") is False or agent in NATIVE_LAZY or not shim:
+    # The command on PATH comes first, so every run writes the same line down.
+    shim = which("mcp-lazy") or os.environ.get("OMARCHYCODE_LAZY")
+    eager = entry.get("lazy") is False or agent in NATIVE_LAZY or not starts_lazily()
+    if "command" not in spec or eager or not shim:
         return spec
     wrapped = dict(spec)
     wrapped["command"] = shim

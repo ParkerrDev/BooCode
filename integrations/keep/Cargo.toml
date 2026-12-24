@@ -1,0 +1,53 @@
+[package]
+name = "keep"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "A persistent password manager for AI agents on Omarchy: the agent uses saved secrets by name and never sees them."
+license = "MIT"
+publish = false
+
+# One core, thin frontends. The library never prints; main.rs is the command
+# line over it and the only code that writes to stdout or stderr.
+[lib]
+name = "keep"
+path = "src/lib.rs"
+
+[[bin]]
+name = "keep"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+# The locked page a secret lives in, the scrubber that knows a secret's
+# encodings, the pty that types into a prompt, and the terminal reader.
+boocode-sudo = { path = "../sudo" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = { version = "1", features = ["alloc"] }
+getrandom = "0.3"
+shell-words = "1"
+nix = { version = "0.31", features = ["fs", "user", "signal", "process"] }
+thiserror = "2"
+anyhow = "1"
+# Reading other password managers' files. A .1pux is a zip of deflated JSON,
+# unpacked by miniz_oxide, which has no unsafe code. csv-core reads fields into
+# a buffer of the caller's, so it can be wiped.
+zip = { version = "7", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+csv-core = "0.1"
+# Bitwarden's password-protected export: PBKDF2 or Argon2id, then AES-256-CBC
+# with HMAC-SHA256. The versions boocode-sudo already brings, where it has them.
+base64 = "0.22"
+aes = { version = "0.8", features = ["zeroize"] }
+cbc = { version = "0.1", features = ["alloc", "zeroize"] }
+hmac = "0.12"
+sha2 = "0.10"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,17 @@
+{
+  "name": "Blink lights",
+  "about": "Blinks the keyboard and your lights when an agent is done or needs you",
+  "version": "1.0.0",
+  "author": "BooCode",
+  "on": {
+    "all-done": "sh blink.sh",
+    "needs-you": "sh blink.sh",
+    "turn-failed": "sh blink.sh"
+  },
+  "buttons": [{"title": "Test the blink", "icon": "bolt", "place": "sidebar", "run": "sh blink.sh"}],
+  "settings": [
+    {"key": "keyboard", "title": "Laptop keyboard", "start": true},
+    {"key": "lights", "title": "Room lights, through OpenAir when it is here", "start": true},
+    {"key": "command", "title": "Also run this command", "start": ""}
+  ]
+}

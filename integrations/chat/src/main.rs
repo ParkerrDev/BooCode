@@ -26,6 +26,28 @@ fn exchange(child: &mut Child, prompt: &str) -> Result<String> {
     limited(output, 8 * 1024 * 1024)
 }
 
+/// The adapter's exit status when nobody is signed in to `ChatGPT`.
+const SIGNED_OUT: i32 = 3;
+
+/// The last thing the adapter said to the person. What else it printed, such
+/// as a trace, stays out: it can hold the prompt.
+fn reason(errors: &str) -> String {
+    let mut lines = errors.lines().rev();
+    let said = lines.find_map(|line| line.trim().strip_prefix("chatgpt-agent: "));
+    said.unwrap_or("it gave no reason")
+        .chars()
+        .take(400)
+        .collect()
+}
+
+fn failure(code: Option<i32>, errors: &str) -> String {
+    if code == Some(SIGNED_OUT) {
+        "ChatGPT is signed out. Sign in once and it stays signed in.".into()
+    } else {
+        format!("ChatGPT could not answer: {}", reason(errors))
+    }
+}
+
 fn ask(prompt: &str) -> Result<String> {
     let turn = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let name = format!("omarchycode-{}-{turn}", process::id());
@@ -43,19 +65,23 @@ fn ask(prompt: &str) -> Result<String> {
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .context("install the signed-in chatgpt-agent adapter first")?;
+    let errors = child.stderr.take().context("missing ChatGPT diagnostics")?;
+    let errors = std::thread::spawn(move || {
+        let mut text = Vec::new();
+        let read = errors.take(65_536).read_to_end(&mut text);
+        read.map_or_else(|_| String::new(), |_| String::from_utf8_lossy(&text).into())
+    });
     let reply = exchange(&mut child, prompt);
     if reply.is_err() {
         let _terminated = child.kill();
     }
     let status = child.wait()?;
+    let errors = errors.join().unwrap_or_default();
+    ensure!(status.success(), "{}", failure(status.code(), &errors));
     let output = reply?;
-    ensure!(
-        status.success(),
-        "ChatGPT could not complete {name}. Check chatgpt-agent status before retrying"
-    );
     let value: Value = serde_json::from_str(&output).context("invalid chatgpt-agent response")?;
     ensure!(
         value.get("chat").and_then(Value::as_str) == Some(name.as_str()),
@@ -86,4 +112,20 @@ fn main() -> Result<()> {
     let result = ask(&prompt)?;
     io::stdout().lock().write_all(result.as_bytes())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_says_what_the_adapter_said() {
+        let said = "chatgpt-agent: opening\nchatgpt-agent: the chat window closed\n";
+        assert_eq!(
+            failure(Some(1), said),
+            "ChatGPT could not answer: the chat window closed"
+        );
+        assert!(failure(Some(3), said).contains("signed out"));
+        assert!(failure(None, "").contains("gave no reason"));
+    }
 }

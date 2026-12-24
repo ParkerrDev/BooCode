@@ -5,8 +5,13 @@
 From the repository root, run `integrations/build` to compile locally or
 `integrations/build "$HOME/.local/share/omarchycode/integrations"` to install
 only this bundle. The installer replaces only a marked bundle or an empty
-directory. Desktop settings, browser registration and hub sync are separate
-actions. Run `integrations/check` with Rust, Python 3.11+, Node 22+, Git,
+directory. `bin/install` then runs the bundle's `enable`, which puts `keep`,
+`agent-browser`, `agent-sync`, `mcp-lazy` and `chatgpt-agent` in
+`~/.local/bin`, installs the browser extension with its native host, links the
+skills that are missing and points an enrolled machine's sync timer at this
+copy. A program that was there before is kept in
+`~/.local/share/omarchycode/backups`. The shared workspace layout stays a
+separate action. Run `integrations/check` with Rust, Python 3.11+, Node 22+, Git,
 Bash and Lua on Linux. The tests use local hubs, temporary home directories,
 a simulated native browser port and an offline chat adapter.
 
@@ -15,19 +20,23 @@ a simulated native browser port and an offline chat adapter.
 | Command | Behavior |
 | --- | --- |
 | `boocode tool list` | Show command names and arguments. |
-| `boocode tool sync status` | Read the previous hub report without starting sync. |
-| `boocode tool sync apply` | Apply and publish the trusted hub's manifests. |
-| `boocode tool lazy --name NAME -- PROGRAM ARGS...` | Serve MCP stdio with cached startup responses. The first run populates the cache. |
+| `boocode tool keep ls` | The password manager: names what is saved, never a value. `keep help` lists the rest. |
+| `boocode tool agent-browser status` | The signed-in browser: what is installed and whether it answers. |
+| `boocode sync login SERVER` | Sign in to a shared MCP server once for every enrolled machine. |
+| `boocode sync status` | Read the previous hub report without starting sync. |
+| `boocode sync now` | Apply and publish the trusted hub's manifests. |
+| `boocode sync lazy on` | Start MCP servers when they are first used, in every agent but Codex, which does that itself. `off` starts them with the agent. |
+| `boocode lazy --name NAME -- PROGRAM ARGS...` | Serve MCP stdio with cached startup responses. The first run populates the cache. |
 | `boocode tool browser install brave` | Register the native host for Brave and print the unpacked extension directory. Also accepts `chrome` or `chromium`. |
 | `boocode tool browser mcp` | Serve the shared tab as an MCP tool. |
 | `boocode tool browser snapshot` | Read the shared tab's visible paragraph excerpts and eligible link IDs. |
 | `boocode tool browser follow LINK_ID` | Ask to open a link from the latest snapshot and wait for the decision. |
 | `boocode tool browser click LINK_ID` | Request review and return immediately with a pending result. |
-| `boocode tool chat ask` | Send a prompt on standard input through the installed chatgpt-agent adapter. |
+| `boocode tool chat ask` | Send a prompt on standard input through chatgpt-agent and print the answer. |
 | `boocode tool chat turn` | Read one normalized JSON chat turn from standard input offline. |
 | `boocode tool workspace help` | List desk and workspace commands on Omarchy. |
 | `boocode tool shared install` | Enable shared Hyprland workspace layout and keybindings. Undo with `shared uninstall`. |
-| `boocode tool elevate mcp` | Start the owner's provisioned Elevate MCP broker with its existing policy. |
+| `boocode tool sudo mcp` | Serve the root tools to any MCP client. The same as `boocode sudo mcp`, and as `elevate mcp`. |
 | `boocode tool openair mcp` | Start the installed OpenAir MCP service. Inventory commands are `status` and `devices`. |
 | `boocode tool brainshell --help` | Inspect the installed Brainshell interface. |
 
@@ -48,7 +57,18 @@ to check the default cache with two temporary homes each for Codex, Claude
 and Grok. If you specify a cache directory yourself, choose a different
 directory for each account.
 
-## Browser
+## Password manager and signed-in browser
+
+`keep/` is the password manager behind Settings, Passwords. Agents use what
+is saved by name and never see a value. It lives in the login keyring.
+`agent-browser/` is the extension, native host and MCP server that let an
+agent work in a signed-in Brave on the agents' workspace. Both are for
+Omarchy and are left out of the Mac bundle. Each folder has its own README.
+The extension is kept compiled in `agent-browser/extension/dist`: after a
+change to its TypeScript run `npm ci` and `npm run build` there. twofa stays
+a program of its own, and BooCode finds it when it is installed.
+
+## Shared tab
 
 Install the bundle in its final location before registering its host. In the
 browser's Extensions page, enable developer mode, choose **Load unpacked** and
@@ -117,7 +137,7 @@ An MCP manifest can use `any`, `linux` or `macos` command specifications.
 ```json
 {
   "omarchycode-browser":{"agents":"all","any":{"command":"tasto","args":["tool","browser","mcp"]}},
-  "elevate":{"agents":["codex"],"any":{"command":"tasto","args":["tool","elevate","mcp"]}}
+  "elevate":{"agents":["codex"],"any":{"command":"tasto","args":["tool","sudo","mcp"]}}
 }
 ```
 
@@ -125,10 +145,13 @@ Include only the services each device should be able to start. Omit an
 entry by removing it from the hub. Pre-existing unrelated registrations
 remain in place. Set `"lazy":false` on a server if discovery varies within
 an account. Account-specific default caches are partitioned by the active
-provider configuration directories. The credential service remains separate.
-This bundle never enrolls devices or imports login material. It can resolve
-existing local secret references. Shared OAuth registrations need the original
-enrolled agent-sync service.
+provider configuration directories.
+
+A machine is enrolled for shared sign-ins when it has
+`~/.config/agent-sync/recipients.txt` and `identity.age`. Then the sync
+shares MCP keys and OAuth grants, encrypted with age for the listed machines
+and one Git ref each. The installer adds the Node packages the OAuth bridge
+needs only on such a machine. It never enrolls one by itself.
 
 The two-machine check, `bin/check-device-sync`, left the suite on
 December 13, 2026. Restore it from commit 20ef2c9 to exercise both
@@ -137,8 +160,8 @@ the hub round trip, preserved local files and secret handling locally.
 
 ## Web chat and desktops
 
-The ChatGPT provider requires a separately installed, signed-in
-`chatgpt-agent` compatible with dot-code. It opens a tab in the service's
+The ChatGPT provider runs `chatgpt-agent`, which needs one sign-in to
+ChatGPT in the agents' browser. It opens a tab in the service's
 existing browser workspace for each turn, passes the prompt on stdin and
 closes the tab after the answer. Edited local conversation context travels
 with the turn. Remote chats and the service's local answer files are kept.

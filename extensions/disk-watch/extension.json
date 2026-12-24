@@ -1,0 +1,8 @@
+{
+  "name": "Disk watch",
+  "about": "Tells you before the disk is full",
+  "version": "1.0.0",
+  "author": "BooCode",
+  "routines": [{"title": "Look at the disk", "when": "every 30 minutes", "run": "sh look.sh"}],
+  "settings": [{"key": "below", "title": "Tell me below this many GB", "start": "15"}]
+}

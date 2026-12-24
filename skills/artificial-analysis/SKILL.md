@@ -5,6 +5,8 @@ description: Look up, compare, filter, and rank AI models using Artificial Analy
 
 # Artificial Analysis
 
+For a quick look at scores, run `boocode models QUERY`. It reads the copy saved on this computer, needs no key and says how old it is. Use the MCP server for anything more.
+
 The default `public` edition reads Artificial Analysis directly from its website. It works without a login or API key.
 
 Use `search_models` to resolve model names and reasoning variants. An empty search browses the catalog. The default catalog is `language`. For media, choose the modality in the tool schema. Keep the same catalog and edition across related calls. Use `next_offset` to continue a result page.

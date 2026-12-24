@@ -1,0 +1,36 @@
+{
+  // Power of Ten: strict TypeScript compiler baseline (Rule 10).
+  // Extend this from your project's tsconfig.json:
+  //   { "extends": "./power-of-ten-typescript/assets/tsconfig.strict.json",
+  //     "compilerOptions": { /* your target, module, paths, outDir, etc. */ } }
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "compilerOptions": {
+    // Rule 10: turn the whole strict family on.
+    "strict": true,
+
+    // Rule 10: pedantry beyond `strict`.
+    "noUncheckedIndexedAccess": true,        // arr[i] / obj[k] is T | undefined; forces a check
+    "exactOptionalPropertyTypes": true,      // distinguishes a missing key from one set to `undefined`
+    "noImplicitOverride": true,              // subclass overrides must say `override`
+    "noPropertyAccessFromIndexSignature": true,
+
+    // Rule 1: keep control flow clean and every path accounted for.
+    "noImplicitReturns": true,               // every code path must return
+    "noFallthroughCasesInSwitch": true,      // no accidental case fallthrough
+    "allowUnreachableCode": false,           // dead code is an error
+    "allowUnusedLabels": false,              // supports the no-goto-style-labels rule
+
+    // Rules 6 & 7: surface unused / wider-than-needed bindings.
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+
+    // Hygiene that keeps the codebase analyzable.
+    "forceConsistentCasingInFileNames": true,
+    "isolatedModules": true,
+
+    // You must keep YOUR code warning-free; you can't rewrite third-party .d.ts files,
+    // so skip checking them. (If you also want stricter ESM/CJS import hygiene, add
+    // "verbatimModuleSyntax": true. Relax it only if your build setup conflicts.)
+    "skipLibCheck": true
+  }
+}

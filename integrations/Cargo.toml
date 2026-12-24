@@ -1,9 +1,11 @@
 [workspace]
-members = ["browser", "lazy", "chat"]
+members = ["browser", "lazy", "chat", "sudo", "keep", "agent-browser"]
 resolver = "3"
 
 [profile.release]
 strip = true
+lto = true
+codegen-units = 1
 overflow-checks = true
 panic = "abort"
 

@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
+programs=(mcp-lazy omarchycode-browser omarchycode-chat)
+# The password manager and the signed-in browser are for Omarchy.
+case "${OMARCHYCODE_TARGET:-$(uname -s)}" in
+  *[Ll]inux*) programs+=(keep agent-browser) ;;
+esac
 build_release() {
   cargo build --locked --release --manifest-path "$here/Cargo.toml" --target-dir "$here/target" \
-    --bin mcp-lazy --bin omarchycode-browser --bin omarchycode-chat "$@"
+    "${programs[@]/#/--bin=}" "$@"
 }
 if [ -n "${OMARCHYCODE_TARGET:-}" ]; then
   [ "$#" -eq 1 ] || { echo 'Cross builds need a bundle destination' >&2; exit 2; }
@@ -13,14 +18,20 @@ else
   build_release
   release="$here/target/release"
   mkdir -p "$here/bin"
-  for program in mcp-lazy omarchycode-browser omarchycode-chat; do
+  for program in "${programs[@]}"; do
     install -m 755 "$release/$program" "$here/bin/.$program.$$.new"
     mv "$here/bin/.$program.$$.new" "$here/bin/$program"
   done
 fi
 
 if [ "$#" -eq 0 ]; then exit 0; fi
-python3 - "$here" "$1" "$release" <<'PY'
+# Only a machine enrolled for shared MCP sign-ins needs the bridge's modules.
+bridge="$here/sync/bridge"
+if [ -z "${OMARCHYCODE_TARGET:-}" ] && [ -f "$HOME/.config/agent-sync/recipients.txt" ] &&
+    [ ! "$bridge/node_modules/.package-lock.json" -nt "$bridge/package-lock.json" ]; then
+  npm ci --prefix "$bridge" --ignore-scripts --no-audit --no-fund
+fi
+python3 - "$here" "$1" "$release" "${programs[@]}" <<'PY'
 from pathlib import Path
 import os
 import shutil
@@ -36,8 +47,12 @@ dest.parent.mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     stage = Path(scratch) / "bundle"
     stage.mkdir()
-    for relative in ("bin/mcp-lazy", "bin/omarchycode-browser", "bin/omarchycode-chat", "run", "browser/extension",
-                     "browser/LICENSE", "shared", "workspace", "sync", "DECISIONS.md", "README.md"):
+    programs = sys.argv[4:]
+    signed_in = ("agent-browser/extension/dist", "agent-browser/shared.py", "agent-browser/workspace.py",
+                 "agent-browser/skill", "keep/skill", "keep/plugin")
+    for relative in (*(f"bin/{program}" for program in programs), "run", "enable", "browser/extension",
+                     "browser/LICENSE", "chatgpt/bin", "chatgpt/skill", "boocode/skill", "shared", "workspace", "sync",
+                     *(signed_in if "keep" in programs else ()), "DECISIONS.md", "README.md"):
         source = Path(sys.argv[3]) / Path(relative).name if relative.startswith("bin/") else src / relative
         target = stage / relative
         target.parent.mkdir(exist_ok=True, parents=True)
