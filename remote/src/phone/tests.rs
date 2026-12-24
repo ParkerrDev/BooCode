@@ -2,7 +2,7 @@ use super::*;
 use crate::link::{Grant, PAIR};
 use reqwest::{Client, StatusCode};
 
-fn client(home: &Home) -> Result<Client> {
+pub(crate) fn client(home: &Home) -> Result<Client> {
     Ok(Client::builder()
         .use_preconfigured_tls(home.tls()?)
         .resolve(NAME, home.reach(true)?)
@@ -11,11 +11,11 @@ fn client(home: &Home) -> Result<Client> {
         .build()?)
 }
 
-fn here() -> Vec<String> {
+pub(crate) fn here() -> Vec<String> {
     vec!["127.0.0.1".into()]
 }
 
-async fn invited(store: &Store, phones: &Phones, scope: Scope) -> Result<Home> {
+pub(crate) async fn invited(store: &Store, phones: &Phones, scope: Scope) -> Result<Home> {
     let (store, nudge) = (store.clone(), phones.handle());
     let home = tokio::task::spawn_blocking(move || {
         invitation(&store, scope, here(), Some(&nudge)).map(|(home, _)| home)
@@ -23,7 +23,7 @@ async fn invited(store: &Store, phones: &Phones, scope: Scope) -> Result<Home> {
     home.await?
 }
 
-async fn paired(mut home: Home) -> Result<Home> {
+pub(crate) async fn paired(mut home: Home) -> Result<Home> {
     let body = serde_json::to_vec(&home.claim())?;
     let open = || async {
         let request = client(&home)?
@@ -57,7 +57,7 @@ async fn closed(home: &Home) -> bool {
     false
 }
 
-fn store() -> Result<(tempfile::TempDir, Store)> {
+pub(crate) fn store() -> Result<(tempfile::TempDir, Store)> {
     let dir = tempfile::tempdir()?;
     let store = Store::at(dir.path())?;
     // Tests run side by side: each takes a port of its own.
@@ -136,12 +136,23 @@ fn a_code_round_trips_and_only_its_own_certificate_is_trusted() -> Result<()> {
     let raw = home.encode();
     assert!(Home::parse(&raw, false)? == home);
     assert!(Home::parse(&raw.replace("192.168.1.4", "8.8.8.8"), false).is_err());
-    assert!(Home::parse(&raw.replace("control", "sync"), false).is_err());
-    let mut moved = home.clone();
-    assert!(moved.moved(&["10.0.0.9".into()], false));
-    assert!(!moved.moved(&["1.1.1.1".into()], false));
-    assert_eq!(moved.addresses, ["10.0.0.9"]);
     let code = qr::render(&raw, home.scope)?;
     assert!(code.side < 110, "too fine to scan: {}", code.side);
     Ok(())
+}
+
+#[test]
+fn a_code_names_the_home_network_even_behind_an_exit_node() {
+    let at = |name: &str, ip: [u8; 4]| (name.to_owned(), Ipv4Addr::from(ip));
+    let all = [
+        at("lo", [127, 0, 0, 1]),
+        at("tailscale0", [100, 105, 1, 3]),
+        at("docker0", [172, 17, 0, 1]),
+        at("br-8683839cb7e4", [172, 19, 0, 1]),
+        at("eth0", [8, 8, 8, 8]),
+        at("wlo1", [192, 168, 1, 197]),
+    ];
+    assert_eq!(sorted(all.into_iter()), ["192.168.1.197", "100.105.1.3"]);
+    let many = (1..20).map(|n| at("en0", [10, 0, 0, n]));
+    assert_eq!(sorted(many).len(), ADDRESSES - 1);
 }

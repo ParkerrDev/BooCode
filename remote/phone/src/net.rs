@@ -3,6 +3,7 @@ use crate::{
     upload,
 };
 use crate::{
+    fleet::{Fleet, Machine},
     home::{Home, NAME},
     link::{Link, PAIR, UNPAIR},
     pocket::{Choose, Desk, Model, Organize, Pulls, Task, TaskEdit, Usage},
@@ -36,6 +37,9 @@ pub struct Provider {
 }
 #[derive(Deserialize, Default)]
 pub struct Workspace {
+    /// The computers these rows come from.
+    #[serde(skip)]
+    pub machines: Vec<Machine>,
     #[serde(default)]
     pub desk: Desk,
     #[serde(default)]
@@ -117,8 +121,10 @@ pub struct Revision {
 pub enum Gateway {
     Manual(Url, header::HeaderValue),
     Paired(Link),
-    /// A computer that stays paired.
+    /// One computer that stays paired.
     Home(Home),
+    /// Every computer that stays paired.
+    Fleet(Fleet),
 }
 
 /// The computer does not know this phone, or no longer.
@@ -195,7 +201,8 @@ pub enum Query {
     Drafts(i64, DraftOperation, bool),
     Disconnect,
     Projects,
-    Catalog(String),
+    /// Prompts used on a thread's computer that match.
+    Catalog(i64, String),
     Earlier(i64, i64, u32),
     Messages(i64, i64),
     Create(i64, String, Option<i64>),
@@ -214,8 +221,15 @@ pub enum Query {
     Tasks(i64),
     ChangeTask(TaskEdit),
     Organize(Organize),
-    Models,
+    /// The models of the computer a thread or project is on.
+    Models(i64),
     Choose(Choose),
+    /// Let two computers sync with each other.
+    Introduce(u16, u16),
+    /// A code for another computer, unless this one knows it.
+    Invite(String),
+    /// Use another computer's code.
+    Meet(String),
 }
 
 pub enum Reply {
@@ -241,6 +255,10 @@ pub enum Reply {
     Models(Vec<Model>),
     Organized,
     Chosen(i64, Box<Choose>),
+    /// Two computers sync now, or could not be told to.
+    Introduced((u16, u16), bool),
+    Invitation(Option<String>),
+    Met,
 }
 
 impl Gateway {
@@ -283,8 +301,10 @@ impl Gateway {
         Ok(Reply::Paired(Box::new(Self::Paired(link)), true))
     }
 
-    /// Trade a scanned code for this phone's own key, and remember it.
-    pub fn join(mut home: Home) -> Result<Reply> {
+    /// Trade a scanned code for this phone's own key, and remember it beside
+    /// the computers the phone has.
+    pub fn join((mut fleet, mut home): (Fleet, Home)) -> Result<Reply> {
+        fleet.check_room(&home)?;
         let data = Self::Home(home.clone())
             .exchange(PAIR, Some(&home.claim()), 1024)
             .map_err(|error| {
@@ -295,30 +315,33 @@ impl Gateway {
                 }
             })?;
         home.accept(serde_json::from_slice(&data)?)?;
-        let kept = vault::save(&home).is_ok();
-        Ok(Reply::Paired(Box::new(Self::Home(home)), kept))
+        fleet.put(home);
+        fleet.eager = false;
+        fleet.wake();
+        let kept = vault::change(|all| all.clone_from(&fleet)).is_ok();
+        Ok(Reply::Paired(Box::new(Self::Fleet(fleet)), kept))
     }
 
-    /// The computer from last time.
+    /// The computers from last time.
     #[expect(clippy::unnecessary_wraps, reason = "answers like every other request")]
     pub fn recall((): ()) -> Result<Reply> {
-        Ok(vault::load().map_or(Reply::Alone, |home| {
-            Reply::Paired(Box::new(Self::Home(home)), true)
+        Ok(vault::load().map_or(Reply::Alone, |mut fleet| {
+            fleet.eager = true;
+            Reply::Paired(Box::new(Self::Fleet(fleet)), true)
         }))
     }
 
-    /// Drop the remembered computer.
+    /// Drop the remembered computers.
     pub fn forget(&self) {
-        if matches!(self, Self::Home(_)) {
+        if matches!(self, Self::Fleet(_)) {
             vault::forget();
         }
     }
 
-    /// Follow the computer to the addresses it has now.
-    pub fn follow(&mut self, addresses: &[String]) -> bool {
+    pub const fn fleet(&self) -> Option<&Fleet> {
         match self {
-            Self::Home(home) => home.moved(addresses, TUNNEL),
-            _ => false,
+            Self::Fleet(fleet) => Some(fleet),
+            _ => None,
         }
     }
 
@@ -330,11 +353,17 @@ impl Gateway {
                 Ok((url, Self::authorize(&link.secret)?))
             }
             Self::Home(home) => Ok((Url::parse(&home.origin())?, Self::authorize(&home.secret)?)),
+            Self::Fleet(_) => bail!("Choose a computer."),
         }
     }
 
     fn request(&self, path: &str, body: Option<&impl Serialize>) -> Result<Vec<u8>> {
         self.exchange(&format!("v1/{path}"), body, LIMIT)
+    }
+
+    /// A path both sides name in one place.
+    fn outright(&self, path: &str, body: &str) -> Result<Vec<u8>> {
+        self.exchange(path.trim_start_matches('/'), Some(&body), LIMIT)
     }
 
     fn exchange(&self, path: &str, body: Option<&impl Serialize>, limit: u64) -> Result<Vec<u8>> {
@@ -355,6 +384,7 @@ impl Gateway {
             Self::Manual(..) => crate::link::tls()?,
             Self::Paired(link) => link.phone_tls()?,
             Self::Home(home) => home.tls()?,
+            Self::Fleet(_) => bail!("Choose a computer."),
         };
         let mut client = Client::builder()
             .use_preconfigured_tls(tls)
@@ -436,13 +466,6 @@ impl Gateway {
                 && ws.prompts.len() <= 100,
             "Workspace index exceeds its limit."
         );
-        let mut next = self.clone();
-        if next.follow(&ws.desk.addresses)
-            && let Self::Home(home) = &next
-        {
-            // It is saved again with the next list if this fails.
-            let _kept = vault::save(home);
-        }
         Ok(Reply::Projects(ws))
     }
 
@@ -614,7 +637,9 @@ impl Gateway {
                 let data = self.request("tasks", Some(&edit))?;
                 Reply::Tasks(edit.thread, serde_json::from_slice(&data)?)
             }
-            Query::Models => Reply::Models(serde_json::from_slice(&self.request("models", none)?)?),
+            Query::Models(_) => {
+                Reply::Models(serde_json::from_slice(&self.request("models", none)?)?)
+            }
             Query::Organize(order) => {
                 self.request("organize", Some(&order))?;
                 Reply::Organized
@@ -622,6 +647,14 @@ impl Gateway {
             Query::Choose(choice) => {
                 let data = self.request("model", Some(&choice))?;
                 Reply::Chosen(serde_json::from_slice(&data)?, Box::new(choice))
+            }
+            Query::Invite(workspace) => {
+                let data = self.outright(crate::home::INTRODUCE, &workspace)?;
+                Reply::Invitation(serde_json::from_slice(&data)?)
+            }
+            Query::Meet(code) => {
+                self.outright(crate::home::MEET, &code)?;
+                Reply::Met
             }
             _ => bail!("Invalid request"),
         })
@@ -638,10 +671,12 @@ impl Gateway {
     }
 
     pub fn execute(&self, query: Query) -> Result<Reply> {
+        if let Self::Fleet(fleet) = self {
+            return fleet.execute(query);
+        }
         match query {
             Query::Upload(send) => self.send_files(*send),
             Query::Disconnect => {
-                self.forget();
                 self.exchange(UNPAIR, Some(&()), 1024).context(
                     "Disconnected here. Check the computer's device list to confirm removal.",
                 )?;
@@ -653,13 +688,16 @@ impl Gateway {
             | Query::Tasks(_)
             | Query::ChangeTask(_)
             | Query::Organize(_)
-            | Query::Models
-            | Query::Choose(_)) => self.beside(q),
+            | Query::Models(_)
+            | Query::Choose(_)
+            | Query::Introduce(..)
+            | Query::Invite(_)
+            | Query::Meet(_)) => self.beside(q),
             Query::Drafts(project, action, managed) => self.drafts(project, action, managed),
             q @ (Query::Fork(..) | Query::Tree(..) | Query::Redo(..) | Query::Rewind(..)) => {
                 self.branch_action(q)
             }
-            Query::Catalog(search) => self.catalog(search),
+            Query::Catalog(_, search) => self.catalog(search),
             Query::Earlier(id, version, depth) => self.earlier(id, version, depth),
             Query::Messages(id, before) => self.messages(id, before),
             Query::Create(project, provider, parent) => self.create(project, provider, parent),

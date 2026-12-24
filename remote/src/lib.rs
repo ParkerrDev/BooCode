@@ -3,9 +3,11 @@ mod activity;
 mod api;
 mod cli;
 mod clients;
+mod computers;
 mod desk;
 mod phone;
 pub use phone::{Door, Phones, door, invite_phone, open_wall, set_door};
+pub use tokio::sync::Notify as Nudge;
 mod grants;
 #[path = "../home.rs"]
 mod home;
@@ -21,7 +23,6 @@ mod qr;
 mod receive;
 #[path = "../upload.rs"]
 mod upload;
-#[cfg(test)]
 #[path = "../visit.rs"]
 mod visit;
 pub use qr::{Code, check_addresses, invitation, invitation_from, local_name};
@@ -41,7 +42,8 @@ use omarchycode::Store;
 pub use access::Access;
 pub use cli::{Command, USAGE};
 pub use clients::{Client, clients, rename, set_scope};
-pub use grants::{devices, offer_links, revoke};
+pub use computers::{Computer, add_computer, change_computers, computers, join_computer};
+pub use grants::{Standing, devices, offer_links, revoke, standing};
 pub use jobs::Jobs;
 pub use pairing::{SyncProfile, command, join, sync as sync_file};
 pub use sync::links::Channel;
@@ -84,6 +86,8 @@ fn controls() -> Router<Shared> {
         .route("/v1/models", get(desk::models))
         .route("/v1/model", post(desk::choose))
         .route("/v1/pulls", get(desk::pulls))
+        .route(home::INTRODUCE, post(computers::introduce))
+        .route(home::MEET, post(computers::met))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .route(upload::PATH, post(receive::run))
         .route(

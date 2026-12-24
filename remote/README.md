@@ -5,12 +5,27 @@ lets phones in only after you turn it on.
 
 ## Connect a phone
 
-1. In **Settings > Sharing & access**, press **Show code** beside **Connect a phone**.
-2. Scan the code with the iPhone camera, open the link and tap **Connect**.
+1. On the computer, press the **devices** button at the top right. The code is there.
+2. In BooCode on the phone, tap **Scan code** and point it at the screen.
+
+The same code is under **Settings > Sharing & access**. After you turned
+**Phone access** off, **Show code** turns it on again. A new one follows as soon as a phone used it.
+**Copy code** and **Paste a code instead** do it without a camera.
 
 Once is enough. The phone finds the computer again after either one restarts,
 at home and through Tailscale. The code works once, for five minutes. A phone
 that stays away for 90 days has to be connected again.
+
+### Several computers
+
+Scan the code of each computer, up to eight. The phone shows all threads in
+one list and names the computer under each. The pill above the list opens the
+computers: look at one, add one or remove one.
+
+The phone also introduces the computers to each other, so they sync settings,
+prompts and thread names by themselves. It asks one for a code at
+`/v1/introduce` and hands it to the other at `/v1/meet`. Both need a phone
+with control. Computers that sync already are left as they are.
 
 **Phone access** keeps every phone out while it is off. **Authorized clients**
 lists each phone and can lower it to viewing or remove it. A connected phone
@@ -127,7 +142,7 @@ stopped or already answered request returns HTTP 409.
 
 ## Pair through a configured gateway
 
-On a configured host, choose **Pair a device with QR** during setup or
+On a configured host, choose **Connect a phone** during setup or
 **Settings > Sharing & access**. Create a code with the least access needed.
 The desktop checks the local gateway identity, workspace and scope before
 displaying a short-lived code. Scan it with iPhone Camera. Open the link,

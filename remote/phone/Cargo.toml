@@ -9,6 +9,7 @@ bundle-id = "dev.parkerr.OmarchyCode.Rune"
 display-name = "BooCode"
 [package.metadata.ios.info-plist]
 CADisableMinimumFrameDurationOnPhone = true
+NSCameraUsageDescription = "Scan the code on your computer."
 NSLocalNetworkUsageDescription = "Connect to your BooCode computer."
 [[package.metadata.ios.info-plist.CFBundleURLTypes]]
 CFBundleURLName = "dev.parkerr.pBrainCode.pair"
@@ -33,6 +34,9 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 blake3 = "1"
 tempfile = "3"
 num-traits = "0.2"
+
+[build-dependencies]
+cc = "1"
 
 [lints]
 workspace = true

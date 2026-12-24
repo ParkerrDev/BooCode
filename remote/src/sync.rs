@@ -16,7 +16,7 @@ use axum::{
     routing::{get, post},
 };
 use omarchycode::{Settings, Store};
-use reqwest::{Client, RequestBuilder, Url, header, redirect};
+use reqwest::{Client, ClientBuilder, RequestBuilder, Url, header, redirect};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::time::Duration;
 
@@ -154,6 +154,19 @@ pub struct Report {
 
 impl Peer {
     pub fn new(server: &str, bearer: &str) -> Result<Self> {
+        let client = Client::builder().use_preconfigured_tls(crate::link::tls()?);
+        Self::over(client, server, bearer)
+    }
+
+    /// A computer known by its own certificate, at the address it answers.
+    pub fn at_home(home: &crate::home::Home, near: bool) -> Result<Self> {
+        let client = Client::builder()
+            .use_preconfigured_tls(home.tls()?)
+            .resolve(crate::home::NAME, home.reach(near)?);
+        Self::over(client, &home.origin(), &format!("Bearer {}", home.secret))
+    }
+
+    fn over(client: ClientBuilder, server: &str, bearer: &str) -> Result<Self> {
         let origin = Url::parse(server)?;
         ensure!(
             origin.host_str().is_some()
@@ -169,8 +182,7 @@ impl Peer {
                 || (origin.scheme() == "http" && origin.host_str() == Some("127.0.0.1")),
             "Use HTTPS or a local tunnel"
         );
-        let client = Client::builder()
-            .use_preconfigured_tls(crate::link::tls()?)
+        let client = client
             .retry(reqwest::retry::never())
             .no_proxy()
             .redirect(redirect::Policy::none())

@@ -3,12 +3,13 @@
 //! at a time and in order, so neither waits for the other.
 use crate::{
     Page, State,
+    fleet::ids,
     net::{Gateway, Query, Reply, Thread},
     pocket::{Act, Choose, Fact, Flag, Model, Organize, Pulls, Task, TaskChange, TaskEdit, Usage},
 };
 use rune::{Haptic, HapticOutcome, Latest, TextEdit, Tx};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     time::{Duration, Instant},
 };
 
@@ -93,6 +94,13 @@ pub enum Sheet {
     Delete(i64),
     Tasks,
     Models,
+    /// Whose threads are listed, and the way to add a computer.
+    Computers,
+    Computer(u16),
+    /// A code from outside the app waits for a tap.
+    Invite,
+    /// A computer is being added, or was.
+    Joined,
 }
 
 /// What a new thread runs on.
@@ -122,6 +130,14 @@ pub struct Aside {
     pub look: Look,
     pub sheet: Option<Sheet>,
     pub project: Option<i64>,
+    /// List only this computer's threads.
+    pub computer: Option<u16>,
+    /// The camera was opened for a code.
+    pub scanning: bool,
+    /// The computer that is being added.
+    pub joining: Option<String>,
+    /// Pairs that were introduced since the app started.
+    pub introduced: BTreeSet<(u16, u16)>,
     pub finding: bool,
     pub find: TextEdit,
     pub name: TextEdit,
@@ -133,10 +149,14 @@ pub struct Aside {
     pub open_pulls: bool,
     pub tasks: Vec<Task>,
     pub models: Vec<Model>,
+    /// Whose models those are.
+    models_of: u16,
     /// The new thread's first message.
     pub first: TextEdit,
     pub pick: Pick,
     pub starting: Option<Next>,
+    /// The message being written has the whole screen.
+    large: bool,
     launch: Option<(i64, Next)>,
     /// The last list did not arrive.
     pub offline: bool,
@@ -149,6 +169,22 @@ pub struct Aside {
 }
 
 impl State {
+    /// A message is written on the whole screen.
+    pub fn writing(&self) -> bool {
+        self.aside.large && self.held.is_none()
+    }
+
+    pub fn write_large(&mut self, tx: &mut Tx) {
+        self.aside.large = true;
+        let first = self.page == Page::Start;
+        tx.focus(if first { "first" } else { "draft" }, false);
+    }
+
+    /// Back to the small field. Says whether it was large.
+    pub fn write_small(&mut self) -> bool {
+        std::mem::take(&mut self.aside.large)
+    }
+
     pub fn fact(&self, id: i64) -> Option<&Fact> {
         self.ws.desk.threads.get(&id)
     }
@@ -167,9 +203,8 @@ impl State {
         if self.aside.models.is_empty() {
             return Vec::new();
         }
-        self.ws
-            .desk
-            .commands
+        let mine = self.ws.machine(self.aside.models_of);
+        mine.map_or(&self.ws.desk.commands, |m| &m.commands)
             .keys()
             .filter(|name| !self.aside.models.iter().any(|m| m.provider == **name))
             .map(|name| Model {
@@ -279,13 +314,15 @@ impl State {
             Reply::Tasks(id, tasks) if id == self.thread => self.aside.tasks = tasks,
             Reply::Models(models) => self.aside.models = models,
             Reply::Organized => self.ask(Query::Projects),
+            Reply::Introduced(pair, true) => self.introduced(pair),
             Reply::Chosen(id, choice) => self.chosen(id, &choice, tx),
             _ => (),
         }
     }
 
     fn aside_failed(&mut self, change: bool, error: &anyhow::Error, tx: &mut Tx) {
-        if crate::net::removed(error) {
+        let last = self.fleet().is_none_or(|f| f.members.len() < 2);
+        if last && crate::net::removed(error) {
             self.removed();
             return;
         }
@@ -335,7 +372,7 @@ impl State {
             Sheet::Tasks => self.ask(Query::Tasks(self.thread)),
             Sheet::Models => {
                 self.aside.models_find.clear();
-                self.ask(Query::Models);
+                self.ask_models();
             }
             Sheet::Rename(id) => {
                 let title = self.ws.threads.iter().find(|t| t.id == id);
@@ -406,30 +443,68 @@ impl State {
         }
     }
 
+    /// The models of the computer this page is about.
+    fn ask_models(&mut self) {
+        let about = if self.page == Page::Start {
+            let empty = ids::joined(self.aside.computer.unwrap_or_default(), 0);
+            self.aside.project.unwrap_or(empty)
+        } else {
+            self.thread
+        };
+        let slot = ids::slot(about);
+        if self.aside.models_of != slot {
+            self.aside.models.clear();
+            self.aside.models_of = slot;
+        }
+        self.ask(Query::Models(about));
+    }
+
     /// The page for a new thread, on what the last one here ran on.
     pub fn start_page(&mut self, tx: &mut Tx) {
         self.error.clear();
         let project = self.aside.project.filter(|id| self.known_project(*id));
-        let latest = self
-            .ws
-            .threads
-            .iter()
-            .filter(|t| project.is_none_or(|p| t.project == p))
-            .max_by_key(|t| self.fact(t.id).and_then(|f| f.active).unwrap_or(t.id));
-        if self.aside.pick.provider.is_empty() {
-            self.aside.pick.provider = latest
-                .map(|t| t.provider.clone())
-                .or_else(|| self.ws.providers.first().map(|p| p.name.clone()))
-                .unwrap_or_default();
-        }
-        self.aside.project = project
+        let of = self.aside.computer;
+        let mine = |id: i64| of.is_none_or(|slot| ids::slot(id) == slot);
+        let threads = self.ws.threads.iter().filter(|t| mine(t.id));
+        let latest = threads.max_by_key(|t| self.fact(t.id).and_then(|f| f.active).unwrap_or(t.id));
+        let project = project
             .or_else(|| latest.map(|t| t.project))
-            .or_else(|| self.ws.projects.first().map(|p| p.id));
+            .or_else(|| self.ws.projects.iter().map(|p| p.id).find(|id| mine(*id)));
         self.page = Page::Start;
-        if self.aside.models.is_empty() {
-            self.ask(Query::Models);
+        if let Some(project) = project {
+            self.start_in(project);
+        }
+        let asked = |q: &(bool, Query)| matches!(q.1, Query::Models(_));
+        if self.aside.models.is_empty() && !self.aside.waiting.iter().any(asked) {
+            self.ask_models();
         }
         tx.focus("first", false);
+    }
+
+    /// Start the new thread in this project, on what its computer offers.
+    pub fn start_in(&mut self, project: i64) {
+        self.aside.project = Some(project);
+        self.face();
+        let pick = &self.aside.pick.provider;
+        let offered = self.ws.providers.iter().any(|p| p.name == *pick);
+        if !pick.is_empty() && (offered || self.ws.machines.is_empty()) {
+            return;
+        }
+        let near = |t: &&Thread| t.project == project;
+        let same = |t: &&Thread| ids::slot(t.id) == ids::slot(project);
+        let threads = &self.ws.threads;
+        let used = threads
+            .iter()
+            .find(near)
+            .or_else(|| threads.iter().find(same));
+        let provider = used
+            .map(|t| t.provider.clone())
+            .or_else(|| self.ws.providers.first().map(|p| p.name.clone()));
+        self.aside.pick = Pick {
+            provider: provider.unwrap_or_default(),
+            ..Pick::default()
+        };
+        self.ask_models();
     }
 
     fn known_project(&self, id: i64) -> bool {
@@ -449,6 +524,7 @@ impl State {
             return;
         }
         self.aside.starting = Some(next);
+        self.aside.large = false;
         let pick = self.aside.pick.clone();
         self.tell(Query::Choose(Choose {
             thread: None,
@@ -547,7 +623,7 @@ impl State {
         let kept = std::mem::take(&mut self.saved);
         self.leave(Gateway::forget);
         self.saved = kept;
-        self.error = "Your computer removed this phone. Scan a new code.".into();
+        self.error = "Your computer removed this phone. Scan its code again.".into();
     }
 
     /// Back to the welcome page with nothing open.

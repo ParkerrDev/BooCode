@@ -168,7 +168,10 @@ impl State {
     }
 
     pub fn install_workspace(&mut self, mut ws: Workspace) {
-        if self.page != Page::Connect && self.ws.control != ws.control {
+        ws.face(self.here());
+        // Among several computers, one that joins may add what others lack.
+        let changed = self.ws.control != ws.control && (ws.machines.len() < 2 || !ws.control);
+        if self.page != Page::Connect && changed {
             if self.page == Page::Agents {
                 self.persist_private();
                 self.pause_queue();
@@ -181,10 +184,7 @@ impl State {
         if !ws.control {
             ws.pending_reviews.clear();
         }
-        if let Some(gateway) = &mut self.gateway {
-            gateway.follow(&ws.desk.addresses);
-        }
-        self.ws = ws;
+        self.take_list(ws);
         let ids: BTreeSet<_> = self.ws.threads.iter().map(|t| t.id).collect();
         self.folded.retain(|id| ids.contains(id));
     }

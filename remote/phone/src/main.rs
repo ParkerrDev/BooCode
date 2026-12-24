@@ -1,6 +1,8 @@
 mod agents;
 mod aside;
+mod computers;
 mod files;
+mod fleet;
 #[path = "../../home.rs"]
 mod home;
 #[path = "../../link.rs"]
@@ -25,6 +27,7 @@ mod view;
 #[path = "../../visit.rs"]
 mod visit;
 
+use aside::Sheet;
 use net::{Gateway, Query, Reply, Transcript, Workspace};
 use rune::{AppSpec, Latest, TextEdit, Tx};
 use std::{
@@ -113,26 +116,28 @@ impl State {
     }
 
     fn paired(&self) -> bool {
-        matches!(self.gateway, Some(Gateway::Paired(_) | Gateway::Home(_)))
+        matches!(self.gateway, Some(Gateway::Paired(_) | Gateway::Fleet(_)))
     }
 
     fn scan(&mut self, url: &str, _: &mut Tx) {
-        if self.busy || self.page != Page::Connect || !self.key.text.is_empty() {
+        if self.busy || !self.key.text.is_empty() {
+            return;
+        }
+        if url.trim() == computers::CLOSED {
+            self.aside.scanning = false;
             return;
         }
         if url.trim().starts_with(home::PREFIX) {
-            // A computer that does not answer may have changed: a new code
-            // takes its place.
             match home::Home::parse(url, net::TUNNEL) {
-                Ok(found) => {
-                    self.error.clear();
-                    self.invitation = Some(Invite::Home(found));
+                Ok(found) if found.scope == link::Scope::Sync => {
+                    self.error = "This code is for a computer. Choose Connect a phone.".into();
                 }
+                Ok(found) => self.invited(found),
                 Err(error) => self.error = error.to_string(),
             }
             return;
         }
-        if self.invitation.is_some() || self.paired() {
+        if self.page != Page::Connect || self.invitation.is_some() || self.paired() {
             return;
         }
         match link::Link::parse(url, net::TUNNEL) {
@@ -161,16 +166,23 @@ impl State {
             return;
         }
         if let Some(invite) = self.invitation.take() {
-            self.gateway = None;
+            if let Invite::Home(home) = &invite {
+                self.aside.joining = Some(home.name.clone());
+                self.aside.sheet = (self.page != Page::Connect).then_some(Sheet::Joined);
+            }
+            let fleet = self.fleet().cloned().unwrap_or_default();
             self.busy = true;
             self.error.clear();
             self.worker.request(invite, |invite| match invite {
                 Invite::Once(link) => Gateway::pair(link),
-                Invite::Home(home) => Gateway::join(home),
+                Invite::Home(home) => Gateway::join((fleet, home)),
             });
             return;
         }
         if self.paired() {
+            if let Some(fleet) = self.fleet() {
+                fleet.wake();
+            }
             self.request(Query::Projects);
             return;
         }
@@ -223,6 +235,7 @@ impl State {
         self.shelf = Shelf::default();
         self.thread = id;
         self.page = Page::Chat;
+        self.face();
         self.aside.sheet = None;
         self.aside.tasks.clear();
         self.ask(Query::Tasks(id));
@@ -267,6 +280,9 @@ impl State {
 
     fn back(&mut self) {
         if self.aside.sheet.take().is_some() {
+            return;
+        }
+        if self.write_small() {
             return;
         }
         if matches!(self.page, Page::Review | Page::Agents) {
@@ -371,7 +387,9 @@ impl State {
         if self.held.is_some() {
             tx.wake_after(Duration::from_secs(1));
         }
-        if self.transcript.running && self.aside.sheet == Some(aside::Sheet::Tasks) {
+        // The list stands over the message while the agent works on it.
+        let doing = self.aside.tasks.iter().any(|t| t.state == "doing");
+        if self.transcript.running || doing {
             self.ask(Query::Tasks(self.thread));
         }
         self.refresh = (self.before == 0).then(Instant::now);
@@ -398,6 +416,7 @@ impl State {
                 }
             }
             Reply::Paired(gateway, kept) => {
+                self.arrived(&gateway);
                 self.gateway = Some(*gateway);
                 self.request(Query::Projects);
                 if !kept {
@@ -411,6 +430,7 @@ impl State {
                 self.aside.offline = false;
                 self.aside.seen = Some(Instant::now());
                 self.page = Page::Projects;
+                self.face();
                 self.key.clear();
                 tx.blur();
             }
@@ -535,11 +555,14 @@ impl State {
     }
 
     fn failed(&mut self, error: &anyhow::Error) {
+        if self.aside.joining.take().is_some() {
+            self.aside.sheet = None;
+        }
         if self.page == Page::Files {
             self.collect_files();
         }
         self.pause_queue();
-        if matches!(self.gateway, Some(Gateway::Home(_))) && net::removed(error) {
+        if self.fleet().is_some_and(|f| f.members.len() < 2) && net::removed(error) {
             self.removed();
             return;
         }

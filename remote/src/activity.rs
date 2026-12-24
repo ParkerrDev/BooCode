@@ -46,6 +46,7 @@ impl Activity {
             Output::Progress(_)
             | Output::Confirmed(_)
             | Output::Context(_)
+            | Output::Plan(_)
             | Output::Usage(_)
             | Output::Meter(_) => {}
         }

@@ -192,7 +192,7 @@ impl State {
         }
         let (scope, workspace) = match &self.gateway {
             Some(Gateway::Paired(link)) => (link.scope, &link.workspace),
-            Some(Gateway::Home(home)) => (home.scope, &home.workspace),
+            Some(Gateway::Fleet(fleet)) if fleet.controls() => (Scope::Control, &fleet.archive),
             _ => return,
         };
         if scope != Scope::Control {

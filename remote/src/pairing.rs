@@ -2,11 +2,13 @@ use crate::{
     access::read_key,
     cli::USAGE,
     grants,
-    link::{Grant, Link, PAIR, Scope, UNPAIR},
+    home::{Home, PREFIX},
+    link::{Claim, Grant, Link, PAIR, Scope, UNPAIR},
     sync::{Peer, Report, Resolve},
 };
 use anyhow::{Context, Result, bail, ensure};
 use omarchycode::Store;
+use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
     fs::File,
@@ -15,6 +17,9 @@ use std::{
     path::Path,
 };
 use tempfile::NamedTempFile;
+
+/// The largest pairing file.
+const LIMIT: u64 = 4096;
 
 fn create(path: &Path, body: &[u8]) -> Result<()> {
     let mut output = File::options()
@@ -126,9 +131,97 @@ async fn link_command(store: &Store, args: &[OsString]) -> Result<()> {
     Ok(())
 }
 
-async fn endpoint(link: &Link) -> Result<String> {
-    let routes = link.clone();
-    tokio::task::spawn_blocking(move || routes.route(true).map(str::to_owned)).await?
+/// How the other computer is reached: through its phone port, which has its
+/// own certificate, or through an HTTPS gateway somebody set up.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(untagged)]
+enum Route {
+    Home(Home),
+    Gateway(Link),
+}
+
+/// Tests meet on this same computer.
+const NEAR: bool = cfg!(test);
+
+impl Route {
+    fn parse(raw: &str) -> Result<Self> {
+        let raw = raw.trim();
+        let route = if raw.starts_with(PREFIX) {
+            Self::Home(Home::parse(raw, NEAR)?)
+        } else {
+            ensure!(raw.len() <= 1100, "Invalid invitation");
+            Self::Gateway(Link::parse(raw, true)?)
+        };
+        ensure!(
+            route.scope() == Scope::Sync,
+            "Scan another computer's sync invitation"
+        );
+        Ok(route)
+    }
+
+    fn validate(&self) -> Result<()> {
+        match self {
+            Self::Home(home) => home.validate(NEAR)?,
+            Self::Gateway(link) => link.validate(true)?,
+        }
+        ensure!(self.scope() == Scope::Sync, "Choose a sync profile");
+        Ok(())
+    }
+
+    fn scope(&self) -> Scope {
+        match self {
+            Self::Home(home) => home.scope,
+            Self::Gateway(link) => link.scope,
+        }
+    }
+
+    fn workspace(&self) -> &str {
+        match self {
+            Self::Home(home) => &home.workspace,
+            Self::Gateway(link) => &link.workspace,
+        }
+    }
+
+    fn claim(&self) -> Claim {
+        match self {
+            Self::Home(home) => home.claim(),
+            Self::Gateway(link) => link.claim(),
+        }
+    }
+
+    fn accept(&mut self, grant: Grant) -> Result<()> {
+        match self {
+            Self::Home(home) => home.accept(grant),
+            Self::Gateway(link) => link.accept(grant),
+        }
+    }
+
+    /// The local address people read, and the fallback.
+    fn addresses(&self) -> (String, Option<String>) {
+        match self {
+            Self::Home(home) => (format!("https://{}.local", home.name), None),
+            Self::Gateway(link) => (link.local.clone(), link.fallback.clone()),
+        }
+    }
+
+    /// Finds the computer. Says whether it is at its local address.
+    async fn connect(&self) -> Result<(Peer, bool)> {
+        let route = self.clone();
+        tokio::task::spawn_blocking(move || match route {
+            Self::Home(home) => Ok((Peer::at_home(&home, NEAR)?, true)),
+            Self::Gateway(link) => {
+                let address = link.route(true)?;
+                let peer = Peer::new(address, &format!("Bearer {}", link.secret))?;
+                Ok((peer, address == link.local))
+            }
+        })
+        .await?
+    }
+}
+
+/// The workspace a pairing code leads to.
+pub(crate) fn other(code: &str) -> Result<String> {
+    Ok(Route::parse(code)?.workspace().to_owned())
 }
 
 fn reserve_profile(profile: &Path) -> Result<NamedTempFile> {
@@ -144,7 +237,7 @@ fn reserve_profile(profile: &Path) -> Result<NamedTempFile> {
     NamedTempFile::new_in(dir).context("Cannot write a private profile in this directory")
 }
 
-fn save_profile(mut temp: NamedTempFile, profile: &Path, link: &Link) -> Result<()> {
+fn save_profile(mut temp: NamedTempFile, profile: &Path, link: &Route) -> Result<()> {
     temp.write_all(&serde_json::to_vec(link)?)?;
     temp.as_file().sync_all()?;
     temp.persist_noclobber(profile)?;
@@ -171,19 +264,17 @@ async fn pair(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
 async fn accept(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
     let temp = reserve_profile(profile)?;
     let mut raw = String::new();
-    input.take(1101).read_to_string(&mut raw)?;
-    ensure!(raw.len() <= 1100, "Invalid invitation");
-    let mut link = Link::parse(&raw, true)?;
+    input.take(2049).read_to_string(&mut raw)?;
+    let mut link = Route::parse(&raw)?;
     ensure!(
-        link.scope == Scope::Sync && link.workspace != grants::workspace(store)?,
+        link.workspace() != grants::workspace(store)?,
         "Scan another computer's sync invitation"
     );
-    let address = endpoint(&link).await?;
-    let peer = Peer::new(&address, &format!("Bearer {}", link.secret))?;
+    let (peer, _) = link.connect().await?;
     let grant: Grant = peer.post(PAIR, &link.claim()).await?;
     link.accept(grant)?;
     if let Err(err) = save_profile(temp, profile, &link) {
-        let paired = Peer::new(&address, &format!("Bearer {}", link.secret))?;
+        let (paired, _) = link.connect().await?;
         let released: Result<()> = paired.post(UNPAIR, &()).await;
         if released.is_err() {
             return Err(err).context("Profile failed. Revoke the unused device on the host");
@@ -193,7 +284,7 @@ async fn accept(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
     Ok(())
 }
 
-fn load(profile: &Path) -> Result<(Link, blake3::Hash)> {
+fn load(profile: &Path) -> Result<(Route, blake3::Hash)> {
     ensure!(
         profile.symlink_metadata()?.is_file(),
         "Expected a private profile"
@@ -202,16 +293,14 @@ fn load(profile: &Path) -> Result<(Link, blake3::Hash)> {
     let meta = file.metadata()?;
     ensure!(
         meta.is_file()
-            && meta.len() <= 2048
+            && meta.len() <= LIMIT
             && matches!(meta.permissions().mode() & 0o777, 0o600 | 0o400),
         "Expected an owner-only profile"
     );
     let mut bytes = Vec::new();
-    file.take(2049).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= 2048, "Oversized profile");
-    let link: Link = serde_json::from_slice(&bytes).context("Invalid sync profile")?;
-    link.validate(true)?;
-    ensure!(link.scope == Scope::Sync, "Choose a sync profile");
+    file.take(LIMIT).read_to_end(&mut bytes)?;
+    let link: Route = serde_json::from_slice(&bytes).context("Invalid sync profile")?;
+    link.validate()?;
     Ok((link, blake3::hash(&bytes)))
 }
 
@@ -229,12 +318,13 @@ impl SyncProfile {
     /// Rejects invalid profiles, non-private files and other grants.
     pub fn inspect(path: &Path) -> Result<Self> {
         let (link, digest) = load(path)?;
+        let (local, fallback) = link.addresses();
         Ok(Self {
             path: path.to_owned(),
             digest,
-            local: link.local,
-            fallback: link.fallback,
-            workspace: link.workspace,
+            local,
+            fallback,
+            workspace: link.workspace().to_owned(),
         })
     }
 
@@ -248,7 +338,7 @@ impl SyncProfile {
         &self.workspace
     }
 
-    fn reviewed(&self) -> Result<Link> {
+    fn reviewed(&self) -> Result<Route> {
         let (link, digest) = load(&self.path)?;
         ensure!(
             digest == self.digest,
@@ -302,11 +392,10 @@ impl SyncProfile {
         let link = self.reviewed()?;
         runtime()?.block_on(async {
             tokio::time::timeout(std::time::Duration::from_secs(8), async {
-                let address = endpoint(&link).await?;
-                let mut peer = Peer::new(&address, &format!("Bearer {}", link.secret))?;
-                peer.expected = Some(link.workspace.clone());
+                let (mut peer, local) = link.connect().await?;
+                peer.expected = Some(link.workspace().to_owned());
                 peer.handshake().await?;
-                Ok(address == link.local)
+                Ok(local)
             })
             .await
             .context("It did not answer in time")?
@@ -347,13 +436,13 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
         .build()?)
 }
 
-async fn paired(link: Link) -> Result<Peer> {
-    let mut peer = Peer::new(&endpoint(&link).await?, &format!("Bearer {}", link.secret))?;
-    peer.expected = Some(link.workspace);
+async fn paired(link: Route) -> Result<Peer> {
+    let (mut peer, _) = link.connect().await?;
+    peer.expected = Some(link.workspace().to_owned());
     Ok(peer)
 }
 
-async fn exchange(store: &Store, link: Link, policy: Resolve) -> Result<Report> {
+async fn exchange(store: &Store, link: Route, policy: Resolve) -> Result<Report> {
     paired(link).await?.sync(store, policy).await
 }
 
@@ -401,10 +490,10 @@ mod tests {
         };
         let first = reserve_profile(&path)?;
         let second = reserve_profile(&path)?;
-        save_profile(first, &path, &link)?;
+        save_profile(first, &path, &Route::Gateway(link.clone()))?;
         let mut other = link.clone();
         other.secret = "b".repeat(64);
-        assert!(save_profile(second, &path, &other).is_err());
+        assert!(save_profile(second, &path, &Route::Gateway(other)).is_err());
         assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
         let saved: Link = serde_json::from_reader(File::open(path)?)?;
         assert_eq!(saved.secret, link.secret);

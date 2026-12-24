@@ -1,8 +1,9 @@
 //! What slides up over a page: choices, a thread's options and its tasks.
-use super::{Icon, Room, Style, home::project_name};
+use super::{Icon, Room, Style, computers::computer_name, home::project_name};
 use crate::{
     Page, Query, State,
     aside::{Sheet, Shown},
+    fleet::ids,
     pocket::{Act, Flag, Model, Task, TaskChange},
 };
 use rune::{Align, Color, Curve, Easing, Edge, El, ScrollSpec, Transition, Tx, col, el, row, text};
@@ -11,12 +12,12 @@ const HOUR: i64 = 3_600;
 const MODELS: usize = 80;
 
 /// One line of a sheet.
-struct Line<'a> {
-    key: String,
-    icon: El,
-    name: &'a str,
-    color: Color,
-    end: Option<El>,
+pub(super) struct Line<'a> {
+    pub key: String,
+    pub icon: El,
+    pub name: &'a str,
+    pub color: Color,
+    pub end: Option<El>,
 }
 
 impl Style {
@@ -30,6 +31,10 @@ impl Style {
             Sheet::Delete(id) => ("Delete thread?", self.confirm_delete(s, id)),
             Sheet::Tasks => ("Tasks", self.tasks(s)),
             Sheet::Models => ("Model", self.models(s)),
+            Sheet::Computers => ("Computers", self.pick_computer(s)),
+            Sheet::Computer(slot) => (computer_name(s, slot), self.one_computer(s, slot)),
+            Sheet::Invite => ("Add this computer?", self.invite(s)),
+            Sheet::Joined => self.joined(s),
         };
         let shade = el()
             .key("sheet-shade")
@@ -109,7 +114,11 @@ impl Style {
             .child(body)
     }
 
-    fn line(&self, line: Line<'_>, action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    pub(super) fn line(
+        &self,
+        line: Line<'_>,
+        action: impl Fn(&mut State, &mut Tx) + 'static,
+    ) -> El {
         self.press(line.key, line.name, action).w_full().child(
             row()
                 .w_full()
@@ -131,7 +140,7 @@ impl Style {
         )
     }
 
-    fn act(
+    pub(super) fn act(
         &self,
         (key, icon, name): (&str, Icon, &str),
         color: Color,
@@ -147,7 +156,7 @@ impl Style {
         self.line(line, action)
     }
 
-    fn ticked(&self, on: bool) -> Option<El> {
+    pub(super) fn ticked(&self, on: bool) -> Option<El> {
         on.then(|| Icon::Check.draw(18., self.blue))
     }
 
@@ -167,17 +176,31 @@ impl Style {
                 s.aside.sheet = None;
             }));
         }
-        for project in &s.ws.projects {
+        let of = s.aside.computer.filter(|_| !start);
+        let mine = |id: i64| of.is_none_or(|slot| ids::slot(id) == slot);
+        for project in s.ws.projects.iter().filter(|p| mine(p.id)) {
             let id = project.id;
+            let on = s.aside.project == Some(id);
+            let place = s.several().then(|| {
+                row()
+                    .gap(8.)
+                    .center_y()
+                    .child(self.small(s.machine_of(id).map_or("", |m| m.name.as_str())))
+                    .children(self.ticked(on))
+            });
             let line = Line {
                 key: format!("pick-project-{id}"),
                 icon: self.letters(&project.name, 20.),
                 name: &project.name,
                 color: self.text,
-                end: self.ticked(s.aside.project == Some(id)),
+                end: place.or_else(|| self.ticked(on)),
             };
             rows.push(self.line(line, move |s, _| {
-                s.aside.project = Some(id);
+                if s.page == Page::Start {
+                    s.start_in(id);
+                } else {
+                    s.aside.project = Some(id);
+                }
                 s.aside.sheet = None;
             }));
         }
@@ -289,7 +312,7 @@ impl Style {
                 self.text,
                 |s, _| {
                     s.aside.sheet = None;
-                    s.request(Query::Catalog(String::new()));
+                    s.request(Query::Catalog(s.thread, String::new()));
                 },
             ));
             if let Some(project) = s.project().filter(|_| s.queue().is_none()) {

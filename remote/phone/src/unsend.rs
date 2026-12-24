@@ -55,6 +55,7 @@ impl State {
             if !self.protect_draft(item.clone()) {
                 return;
             }
+            self.write_small();
             self.held = Some(Held::new(self.thread, item, target, false));
         }
     }

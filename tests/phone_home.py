@@ -1,5 +1,6 @@
-"""Pair the phone app with a real gateway by its code, and use it."""
+"""Pair the phone app with real gateways by their codes, and use it."""
 from pathlib import Path
+import json
 import os
 import secrets
 import select
@@ -26,27 +27,59 @@ def reachable():
         probe.close()
 
 
+class Computer:
+    """A workspace of its own with a gateway that lets phones in."""
+
+    def __init__(self, app, root):
+        root.mkdir()
+        self.root = root
+        self.remote = app.with_name('omarchycode-remote')
+        self.env = dict(OMARCHYCODE_KEEP='off', HOME=str(root), OMARCHYCODE_HOME=str(root), PATH=os.environ['PATH'])
+        script = 'cat >/dev/null; printf ok'
+        subprocess.check_call([app, 'provider', 'Sample', 'sh', '-c', script], env=self.env, cwd=root,
+                              stdout=subprocess.DEVNULL)
+        key = root / 'key'
+        key.touch(mode=0o600)
+        key.write_text(secrets.token_hex(32))
+        self.gate = subprocess.Popen([self.remote, key, '--port', '0'], env=self.env, cwd=root,
+                                     stderr=subprocess.PIPE, text=True)
+        assert select.select([self.gate.stderr], [], [], 10)[0], 'Gateway timeout'
+
+    def code(self):
+        return subprocess.check_output([self.remote, 'phone', 'control'], env=self.env, cwd=self.root, text=True,
+                                       timeout=20).strip()
+
+    def computers(self):
+        path = self.root / 'computers.json'
+        return json.loads(path.read_text()) if path.exists() else []
+
+    def close(self):
+        self.gate.terminate()
+        self.gate.wait(timeout=10)
+
+
+def phone(test, **codes):
+    run = ['cargo', 'test', '--locked', '-q', '-p', 'omarchycode-phone', test]
+    subprocess.check_call(run, cwd=TREE, env=dict(os.environ, **codes), timeout=600)
+
+
 def exercise(app, root):
-    env = dict(OMARCHYCODE_KEEP='off', HOME=str(root), OMARCHYCODE_HOME=str(root), PATH=os.environ['PATH'])
-    script = 'cat >/dev/null; printf ok'
-    subprocess.check_call([app, 'provider', 'Sample', 'sh', '-c', script], env=env, cwd=root,
-                          stdout=subprocess.DEVNULL)
-    remote = app.with_name('omarchycode-remote')
-    key = root / 'key'
-    key.touch(mode=0o600)
-    key.write_text(secrets.token_hex(32))
-    gate = subprocess.Popen([remote, key, '--port', '0'], env=env, cwd=root, stderr=subprocess.PIPE, text=True)
+    one = Computer(app, root / 'one')
     try:
-        assert select.select([gate.stderr], [], [], 10)[0], 'Gateway timeout'
         started = time.monotonic()
-        code = subprocess.check_output([remote, 'phone', 'control'], env=env, cwd=root, text=True, timeout=20)
+        code = one.code()
         ready = time.monotonic() - started
-        run = ['cargo', 'test', '--locked', '-q', '-p', 'omarchycode-phone', 'a_scanned_code_opens']
-        subprocess.check_call(run, cwd=TREE, env=dict(os.environ, BOOCODE_PHONE_CODE=code.strip()), timeout=600)
-        print(f'phone home: code ready in {ready:.1f} s')
+        phone('a_scanned_code_opens', BOOCODE_PHONE_CODE=code)
+        other = Computer(app, root / 'other')
+        try:
+            phone('two_scanned_codes', BOOCODE_PHONE_CODE=one.code(), BOOCODE_OTHER_CODE=other.code())
+            met = one.computers() + other.computers()
+            assert len(met) == 1 and met[0]['auto'], 'the phone did not introduce the computers'
+        finally:
+            other.close()
+        print(f'phone home: code ready in {ready:.1f} s, two computers met')
     finally:
-        gate.terminate()
-        gate.wait(timeout=10)
+        one.close()
 
 
 if __name__ == '__main__':

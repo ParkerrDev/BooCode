@@ -1,5 +1,5 @@
-//! The phone's half of [`Home`]: reading a code, taking the key it is given
-//! and finding the computer again.
+//! The visitor's half of [`Home`]: reading a code, taking the key it is given
+//! and finding the computer again. A visitor is a phone or another computer.
 use crate::{
     home::{ADDRESSES, Home, NAME, PREFIX, address, hex},
     link::{Claim, Grant, Scope},
@@ -39,17 +39,6 @@ impl Home {
         };
         home.validate(near)?;
         Ok(home)
-    }
-
-    /// Take the addresses the computer has now. Anything odd is ignored.
-    pub fn moved(&mut self, addresses: &[String], near: bool) -> bool {
-        let mut next = self.clone();
-        next.addresses = addresses.to_vec();
-        if next.addresses == self.addresses || next.check_addresses(near).is_err() {
-            return false;
-        }
-        *self = next;
-        true
     }
 
     pub fn origin(&self) -> String {

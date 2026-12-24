@@ -4,6 +4,7 @@ use crate::{
     Page, State,
     agents::{self, Agent},
     aside::{Sheet, Shown, Tab},
+    fleet::ids,
     pocket::Flag,
 };
 use rune::{Color, El, PointerEvent, Tx, col, el, row, text, text_input};
@@ -61,6 +62,10 @@ fn listed(s: &State) -> Vec<Agent<'_>> {
         .flatten()
         .filter(|a| a.parent.is_none())
         .filter(|a| s.aside.project.is_none_or(|p| a.thread.project == p))
+        .filter(|a| {
+            let slot = ids::slot(a.thread.id);
+            s.aside.computer.is_none_or(|c| c == slot)
+        })
         .filter(|a| {
             let fact = s.fact(a.thread.id);
             let empty = fact.is_some_and(|f| f.has(Flag::Blank));
@@ -262,15 +267,8 @@ impl Style {
             .aside
             .project
             .map_or("All projects", |id| project_name(s, id));
-        let computer = match s.ws.desk.computer.as_str() {
-            "" => "Computer",
-            name => name,
-        };
-        let dot = el().w(7.).h(7.).radius(3.5).fill(if s.aside.offline {
-            self.warn
-        } else {
-            self.good
-        });
+        let computer = super::computers::shown_name(s);
+        let dot = el().w(7.).h(7.).radius(3.5).fill(self.light(s));
         row()
             .key("filters")
             .w_full()
@@ -279,8 +277,8 @@ impl Style {
             .pb(8.)
             .gap(7.)
             .scroll_x()
-            .child(self.pill("computer", computer, Some(dot), |s, tx| {
-                s.open_tab(Tab::Settings, tx);
+            .child(self.pill("computer", &computer, Some(dot), |s, tx| {
+                s.show_sheet(Sheet::Computers, tx);
             }))
             .child(self.pill("project-filter", project, None, |s, tx| {
                 s.show_sheet(Sheet::Projects, tx);
@@ -338,7 +336,7 @@ impl Style {
 
     fn project_icon(&self, s: &State, project: i64) -> El {
         let name = project_name(s, project);
-        if name.is_empty() || s.ws.desk.loose == Some(project) {
+        if name.is_empty() || s.loose(project) {
             Icon::Chats.draw(20., self.muted)
         } else {
             self.letters(name, 20.)
@@ -457,6 +455,10 @@ impl Style {
                     .max_lines(1)
                     .truncate(),
             ),
+            None if s.several() => {
+                let name = s.machine_of(agent.thread.id).map_or("", |m| &m.name);
+                line.child(self.words(name, 13., 400.).color(self.muted).grow(1.))
+            }
             None => line.child(el().grow(1.)),
         };
         if s.saved.contains_key(&agent.thread.id) {

@@ -31,7 +31,9 @@ fn pair(rt: &mut Runtime<State>, code: &str) -> Result<()> {
     assert!(rt.state.invitation.is_some(), "{}", rt.state.error);
     tap(rt, "pair")?;
     wait(rt, "the thread list", |s| s.page == Page::Projects)?;
-    assert!(rt.state.ws.control && !rt.state.ws.desk.computer.is_empty());
+    assert!(rt.state.ws.control && rt.state.ws.machines.len() == 1);
+    assert!(rt.state.aside.sheet == Some(aside::Sheet::Joined));
+    rt.update(|s, _| s.aside.sheet = None);
     Ok(())
 }
 
@@ -95,16 +97,16 @@ fn a_scanned_code_opens_the_computer_until_it_is_forgotten() -> Result<()> {
     pair(&mut rt, &code)?;
     start_a_thread(&mut rt)?;
     keep_order(&mut rt)?;
-    let Some(Gateway::Home(kept)) = rt.state.gateway.clone() else {
+    let Some(Gateway::Fleet(kept)) = rt.state.gateway.clone() else {
         anyhow::bail!("not a remembered computer");
     };
     // The key from pairing opens it again after a restart. The code does not.
-    let again = Gateway::Home(kept.clone());
+    let again = Gateway::Fleet(kept.clone());
     assert!(matches!(
         again.execute(Query::Projects)?,
         Reply::Projects(_)
     ));
-    assert!(Gateway::join(home::Home::parse(&code, net::TUNNEL)?).is_err());
+    assert!(Gateway::join((kept, home::Home::parse(&code, net::TUNNEL)?)).is_err());
     rt.update(|s, _| s.disconnect());
     for _ in 0..200 {
         match again.execute(Query::Projects) {
@@ -113,4 +115,34 @@ fn a_scanned_code_opens_the_computer_until_it_is_forgotten() -> Result<()> {
         }
     }
     anyhow::bail!("the computer still knows the phone")
+}
+
+/// Two computers become one list, and the phone introduces them.
+#[test]
+fn two_scanned_codes_are_one_list_and_the_computers_meet() -> Result<()> {
+    let codes = (
+        std::env::var("BOOCODE_PHONE_CODE"),
+        std::env::var("BOOCODE_OTHER_CODE"),
+    );
+    let (Ok(one), Ok(other)) = codes else {
+        return Ok(());
+    };
+    let mut rt = Runtime::new(
+        State::initial(),
+        view::screen,
+        (393., 852.),
+        Env::new(true, 3.),
+    );
+    pair(&mut rt, &one)?;
+    rt.update(|s, tx| {
+        s.aside.scanning = true;
+        s.scan(&other, tx);
+    });
+    wait(&mut rt, "both computers and their meeting", |s| {
+        s.ws.machines.len() == 2
+            && s.fleet().is_some_and(|f| f.strangers.is_empty())
+            && !s.aside.introduced.is_empty()
+    })?;
+    assert!(rt.state.error.is_empty(), "{}", rt.state.error);
+    Ok(())
 }

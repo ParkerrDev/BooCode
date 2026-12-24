@@ -272,7 +272,7 @@ impl Style {
                 "Search all",
                 false,
                 |s| {
-                    s.request(Query::Catalog(s.search.text.clone()));
+                    s.request(Query::Catalog(s.thread, s.search.text.clone()));
                 },
             )))
             .child(list)

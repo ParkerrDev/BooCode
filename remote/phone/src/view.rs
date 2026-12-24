@@ -15,6 +15,7 @@ mod marks;
 
 mod chat;
 mod composer;
+mod computers;
 mod drafts;
 mod home;
 mod pulls;
@@ -73,6 +74,7 @@ fn page(s: &State, ui: &Style, room: Room) -> El {
             Tab::Usage => ui.usage(s, room),
             Tab::Settings => ui.settings(s, room),
         },
+        Page::Start | Page::Chat if s.writing() => ui.writing(s, room),
         Page::Start => ui.start(s, room),
         Page::Chat => ui.chat(s, room),
         _ => ui.tool(s, room),
@@ -84,6 +86,7 @@ fn name(s: &State) -> (&'static str, bool) {
     match s.page {
         Page::Connect => ("page-welcome", false),
         Page::Projects => ("page-home", false),
+        Page::Start | Page::Chat if s.writing() => ("page-writing", true),
         Page::Start => ("page-start", true),
         Page::Chat => ("page-chat", true),
         _ => ("page-tool", true),

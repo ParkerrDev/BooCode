@@ -10,6 +10,10 @@ use std::net::IpAddr;
 pub const NAME: &str = "computer.boocode.internal";
 pub const PREFIX: &str = "boocode://pair#3~";
 pub const ADDRESSES: usize = 6;
+/// Ask for a code another computer can pair with, by its workspace.
+pub const INTRODUCE: &str = "/v1/introduce";
+/// Hand that code over.
+pub const MEET: &str = "/v1/meet";
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct Home {
@@ -65,8 +69,7 @@ impl Home {
 
     pub fn validate(&self, near: bool) -> Result<()> {
         ensure!(
-            self.scope != Scope::Sync
-                && hex(&self.workspace, 32)
+            hex(&self.workspace, 32)
                 && hex(&self.secret, 64)
                 && self.port >= 1024
                 && (1..=64).contains(&self.name.len())

@@ -1,7 +1,9 @@
 //! The first page: scan a code once, or wait for the computer from last time.
 use super::{Room, Style, logo};
 use crate::{Invite, State, net::Gateway};
-use rune::{Align, Color, El, LineCap, Shape, ShapeGradient as Gradient, canvas, col, el, text};
+use rune::{
+    Align, Color, El, LineCap, Shape, ShapeGradient as Gradient, canvas, col, el, row, text,
+};
 
 const SKY: f32 = 230.;
 
@@ -130,18 +132,27 @@ impl Style {
                 "Connect once?".into(),
                 format!("{} access through {}", link.scope.name(), link.local),
             ),
-            (None, Some(Gateway::Home(home))) if s.busy => {
-                (format!("Connecting to {}", home.name), String::new())
+            (None, _) if s.aside.joining.is_some() => {
+                let name = s.aside.joining.as_deref().unwrap_or_default();
+                (format!("Connecting to {name}"), String::new())
             }
-            (None, Some(Gateway::Home(home))) => (
-                format!("{} is not answering", home.name),
-                "Is it on? Away from home, both need Tailscale.".into(),
-            ),
+            (None, Some(Gateway::Fleet(fleet))) => match fleet.members.as_slice() {
+                [one] if s.busy => (format!("Connecting to {}", one.home.name), String::new()),
+                _ if s.busy => ("Connecting".into(), String::new()),
+                [one] => (
+                    format!("{} is not answering", one.home.name),
+                    "Is it on? Away from home, both need Tailscale.".into(),
+                ),
+                _ => (
+                    "Your computers are not answering".into(),
+                    "Is one on? Away from home, all need Tailscale.".into(),
+                ),
+            },
             (None, Some(_)) => ("Could not connect".into(), "Check the computer.".into()),
             (None, None) if s.busy => ("BooCode".into(), "Opening…".into()),
             (None, None) => (
                 "Welcome to BooCode".into(),
-                "Scan the code in Settings, Sharing\u{a0}&\u{a0}access on your computer.".into(),
+                "Open BooCode on your computer, choose Connect a phone, and scan the code.".into(),
             ),
         }
     }
@@ -165,17 +176,23 @@ impl Style {
                 .child(quiet("cancel-pair", "Cancel", |s, _| s.invitation = None));
         }
         if s.paired() {
+            let forget = if s.fleet().is_some_and(|f| f.members.len() > 1) {
+                "Forget all computers"
+            } else {
+                "Forget this computer"
+            };
             return list
                 .child(self.wide("retry-workspace", "Try again", true, |s, _| s.connect()))
-                .child(quiet("disconnect", "Forget this computer", |s, _| {
-                    s.disconnect();
-                }));
+                .child(
+                    row()
+                        .gap(14.)
+                        .child(quiet("scan-qr", "Scan a code", State::open_camera))
+                        .child(quiet("disconnect", forget, |s, _| s.disconnect())),
+                );
         }
-        list = list.key("scan-qr");
-        list.child(
-            self.wide("paste-code", "Paste a code instead", true, |_, tx| {
-                State::paste_code(tx);
-            }),
-        )
+        list = list.child(self.wide("scan-qr", "Scan code", true, State::open_camera));
+        list.child(quiet("paste-code", "Paste a code instead", |_, tx| {
+            State::paste_code(tx);
+        }))
     }
 }

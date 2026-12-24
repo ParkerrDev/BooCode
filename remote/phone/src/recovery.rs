@@ -121,12 +121,20 @@ impl Recovery {
 
 impl State {
     pub(super) fn restore_entries(&mut self, entries: Entries) {
+        self.recovery.entries = entries;
+        self.restore_rows(|_| true);
+    }
+
+    /// Bring back what was being written in threads that are listed now.
+    pub(super) fn restore_rows(&mut self, wanted: impl Fn(i64) -> bool) {
+        let entries = std::mem::take(&mut self.recovery.entries);
         for (&id, row) in entries.iter().take(THREAD_LIMIT) {
-            if self
-                .ws
-                .threads
-                .iter()
-                .any(|t| t.id == id && t.project == row.project)
+            if wanted(id)
+                && self
+                    .ws
+                    .threads
+                    .iter()
+                    .any(|t| t.id == id && t.project == row.project)
             {
                 self.saved.insert(id, row.draft.text().to_owned());
                 if !row.draft.parts().is_empty() {

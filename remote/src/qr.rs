@@ -166,8 +166,19 @@ pub fn invitation_from(
     Ok(code)
 }
 
+impl Code {
+    /// Draw a pairing code. A screen needs little error correction, and less
+    /// of it makes larger squares.
+    /// # Errors
+    /// Rejects a text too long for a code.
+    pub fn draw(raw: &str) -> Result<Self> {
+        let scope = raw.split('~').nth(1).context("Not a pairing code")?;
+        render(raw, Scope::parse(scope)?)
+    }
+}
+
 pub(super) fn render(raw: &str, scope: Scope) -> Result<Code> {
-    let code = qrcode::QrCode::new(raw.as_bytes())?;
+    let code = qrcode::QrCode::with_error_correction_level(raw.as_bytes(), qrcode::EcLevel::L)?;
     Ok(Code {
         text: raw.to_owned(),
         scope: scope.name(),

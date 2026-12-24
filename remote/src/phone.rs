@@ -4,7 +4,7 @@
 //! serves it, and another takes over when that one ends.
 use crate::{
     Access, Jobs, Router, Store, grants,
-    home::{Home, NAME, private},
+    home::{ADDRESSES, Home, NAME, private},
     link::Scope,
     qr, router,
 };
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::{Read, Write},
-    net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket},
+    net::{Ipv4Addr, SocketAddr, TcpStream},
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -121,28 +121,44 @@ impl Identity {
     }
 }
 
-/// The address this computer uses towards another. No packet is sent.
-fn towards(peer: Ipv4Addr) -> Option<IpAddr> {
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    socket.connect((peer, 9)).ok()?;
-    Some(socket.local_addr().ok()?.ip()).filter(|ip| private(*ip))
+/// Networks between this computer and its own guests. No phone is on them.
+fn inner(interface: &str) -> bool {
+    [
+        "docker", "br-", "virbr", "veth", "vmnet", "vmenet", "bridge", "podman", "lxc",
+    ]
+    .iter()
+    .any(|name| interface.starts_with(name))
+}
+
+/// Home networks first, then Tailscale, which works from anywhere. A route
+/// would only show one of them, and with an exit node the wrong one.
+fn sorted(all: impl Iterator<Item = (String, Ipv4Addr)>) -> Vec<String> {
+    let mut found: Vec<Ipv4Addr> = all
+        .filter(|(name, ip)| !inner(name) && private((*ip).into()))
+        .map(|(_, ip)| ip)
+        .collect();
+    found.sort_by_key(|ip| (!ip.is_private(), *ip));
+    found.dedup();
+    // The name below needs a place too.
+    found.truncate(ADDRESSES.saturating_sub(1));
+    found.iter().map(ToString::to_string).collect()
 }
 
 /// Where a phone can find this computer now: on its own network, over
 /// Tailscale from anywhere, and by name when the address changed.
 pub(crate) fn addresses() -> Vec<String> {
-    let mut found: Vec<String> = [
-        Ipv4Addr::new(192, 0, 2, 1),
-        Ipv4Addr::new(100, 100, 100, 100),
-    ]
-    .into_iter()
-    .filter_map(towards)
-    .map(|ip| ip.to_string())
-    .collect();
+    if cfg!(test) {
+        return vec![Ipv4Addr::LOCALHOST.to_string()];
+    }
+    let all = nix::ifaddrs::getifaddrs().into_iter().flatten();
+    let mut found = sorted(all.filter_map(|at| {
+        let up = at.flags.contains(nix::net::if_::InterfaceFlags::IFF_UP);
+        let ip = at.address?.as_sockaddr_in()?.ip();
+        up.then_some((at.interface_name, ip))
+    }));
     if let Ok(name) = computer() {
         found.push(format!("{name}.local"));
     }
-    found.dedup();
     found
 }
 
@@ -272,6 +288,7 @@ async fn watch(store: &Store, jobs: &Arc<Jobs>, nudge: &Notify) {
         {
             let mut access = Access::new(format!("Bearer {}", identity.secret), true);
             access.own_phone();
+            access.sync = true;
             let app = router(store.clone(), access, jobs.clone());
             tokio::select! {
                 () = serve(listener, tls, app) => sleep(LOOK).await,
@@ -314,8 +331,8 @@ async fn serve(listener: TcpListener, tls: TlsAcceptor, app: Router) {
     }
 }
 
-/// Turn phone access on and make a code that pairs one phone, once, within
-/// five minutes. `nudge` wakes this process's own [`Phones`].
+/// Turn phone access on and make a code that pairs one phone, or one computer
+/// for `sync`, once, within five minutes. `nudge` wakes this process's own [`Phones`].
 /// # Errors
 /// Reports a computer without a private address and a port that stays closed.
 pub fn invite_phone(store: &Store, scope: &str, nudge: Option<&Notify>) -> Result<qr::Code> {
@@ -331,13 +348,12 @@ pub fn phone_link(store: &Store, scope: &str) -> Result<String> {
     Ok(home.encode())
 }
 
-fn invitation(
+pub(crate) fn invitation(
     store: &Store,
     scope: Scope,
     addresses: Vec<String>,
     nudge: Option<&Notify>,
 ) -> Result<(Home, Scope)> {
-    ensure!(scope != Scope::Sync, "Choose view or control");
     set_door(store, true)?;
     let identity = read(store)?.context("The phone settings are missing")?;
     if let Some(nudge) = nudge {
@@ -396,4 +412,4 @@ pub fn open_wall(store: &Store) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

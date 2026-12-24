@@ -14,6 +14,16 @@ use omarchycode::Store;
 use rusqlite::{Connection, params};
 use std::{fs::File, io::Read, os::unix::fs::OpenOptionsExt};
 
+/// What became of a code that was shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    Waiting,
+    /// A device paired with it.
+    Used,
+    /// Another window made a newer one.
+    Replaced,
+}
+
 /// A phone that stays away this long has to pair again.
 const PHONE_ABSENCE: i64 = 90 * 24 * 60 * 60;
 
@@ -49,17 +59,44 @@ pub(super) fn database(store: &Store) -> Result<Connection> {
     Ok(db)
 }
 
+/// A code for a phone and one for a computer may wait side by side.
+fn slot(issuer: &str, scope: Scope) -> String {
+    match scope {
+        Scope::Sync => format!("{issuer} sync"),
+        Scope::View | Scope::Control => issuer.to_owned(),
+    }
+}
+
 pub fn issue(store: &Store, issuer: &str, scope: Scope, secret: &str) -> Result<()> {
     database(store)?.execute(
         "INSERT OR REPLACE INTO invitations VALUES(?,?,?,?,unixepoch()+300)",
         params![
-            issuer,
+            slot(issuer, scope),
             fingerprint(&format!("Bearer {secret}")),
             scope.name(),
             workspace(store)?
         ],
     )?;
     Ok(())
+}
+
+/// Whether a code still waits to be scanned.
+/// # Errors
+/// Reports a failure to read the pairing database.
+pub fn standing(store: &Store, code: &crate::Code) -> Result<Standing> {
+    let secret = code.text.split('~').nth(3).unwrap_or_default();
+    let mut newest = Standing::Used;
+    let db = database(store)?;
+    let mut stmt =
+        db.prepare("SELECT digest FROM invitations WHERE scope=? AND deadline>unixepoch()")?;
+    let wanted = fingerprint(&format!("Bearer {secret}"));
+    for digest in stmt.query_map([code.scope], |r| r.get::<_, String>(0))? {
+        if digest? == wanted {
+            return Ok(Standing::Waiting);
+        }
+        newest = Standing::Replaced;
+    }
+    Ok(newest)
 }
 
 pub(super) fn expire_phones(db: &Connection) -> Result<()> {
@@ -130,7 +167,7 @@ fn redeem(store: &Store, issuer: &str, digest: &str, claim: Claim) -> Result<Gra
     let mut db = database(store)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     ensure!(tx.execute("DELETE FROM invitations WHERE issuer=? AND digest=? AND scope=? AND workspace=? AND deadline>unixepoch()",
-        params![issuer,digest,claim.scope.name(),claim.workspace])?==1,"Invalid invitation");
+        params![slot(issuer,claim.scope),digest,claim.scope.name(),claim.workspace])?==1,"Invalid invitation");
     expire_phones(&tx)?;
     ensure!(
         tx.query_row("SELECT count(*) FROM devices", [], |r| r.get::<_, i64>(0))? < 64,
@@ -240,6 +277,8 @@ fn allowed(grant: Scope, path: &str) -> bool {
                             | "/v1/models"
                             | "/v1/model"
                             | "/v1/pulls"
+                            | crate::home::INTRODUCE
+                            | crate::home::MEET
                     )
             }
         }

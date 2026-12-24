@@ -80,6 +80,7 @@ impl State {
             return;
         }
         let item = self.pending();
+        self.write_small();
         let queue = self.queues.entry(self.thread).or_insert_with(|| Queue {
             items: VecDeque::new(),
             running: self.transcript.running,

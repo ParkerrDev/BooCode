@@ -7,7 +7,7 @@ use crate::{
     send_grace::MAX_PROMPT_BYTES,
     unsend::Held,
 };
-use rune::{Align, El, TextEdit, Tx, auto_grow, col, el, row, text, text_input};
+use rune::{Align, El, ScrollSpec, TextEdit, Tx, auto_grow, col, el, row, text, text_input};
 
 const LINES: usize = 7;
 
@@ -33,11 +33,25 @@ impl Style {
             .fill(self.composer)
             .border(0.5, self.line)
             .child(
-                col()
+                row()
                     .w_full()
-                    .px(8.)
-                    .pt(6.)
-                    .child(auto_grow(field, 1, LINES)),
+                    .pl(8.)
+                    .gap(4.)
+                    .child(
+                        col()
+                            .grow(1.)
+                            .flex_basis(0.)
+                            .min_w(0.)
+                            .pt(6.)
+                            .child(auto_grow(field, 1, LINES)),
+                    )
+                    .child(
+                        self.press("expand", "Write on the whole screen", State::write_large)
+                            .w(32.)
+                            .h(32.)
+                            .center()
+                            .child(Icon::Expand.draw(16., self.muted)),
+                    ),
             )
             .child(tools)
     }
@@ -113,10 +127,100 @@ impl Style {
                 .child(self.words("Approval needed", 15., 600.).color(self.warn)),
             );
         }
+        whole = whole.children(self.task_strip(s));
         if let Some(queue) = s.queue() {
             whole = whole.child(self.queue_strip(queue, s.queue_changed()));
         }
         whole.child(self.card(self.draft_field(s), self.draft_tools(s)))
+    }
+
+    /// The step the agent is on, until the list is done. Opens the list.
+    fn task_strip(&self, s: &State) -> Option<El> {
+        let tasks = &s.aside.tasks;
+        let now = tasks
+            .iter()
+            .find(|t| t.state == "doing")
+            .or_else(|| tasks.iter().find(|t| t.state != "done"))?;
+        let done = tasks.iter().filter(|t| t.state == "done").count();
+        let mark = if now.state == "doing" {
+            col().w(16.).center().child(self.pulse(9., self.blue))
+        } else {
+            Icon::Tasks.draw(16., self.muted)
+        };
+        let line = row()
+            .w_full()
+            .h(38.)
+            .px(14.)
+            .gap(8.)
+            .center_y()
+            .child(mark)
+            .child(
+                self.words(now.title.clone(), 14., 500.)
+                    .grow(1.)
+                    .min_w(0.)
+                    .shrink()
+                    .max_lines(1)
+                    .truncate(),
+            )
+            .child(self.small(format!("{done}/{}", tasks.len())));
+        let label = format!("Tasks, {done} of {} done", tasks.len());
+        Some(
+            self.press("task-strip", &label, |s, tx| {
+                s.show_sheet(Sheet::Tasks, tx);
+            })
+            .w_full()
+            .radius(19.)
+            .fill(self.group)
+            .child(line),
+        )
+    }
+
+    /// The whole screen for a long message, down to the keyboard.
+    pub fn writing(&self, s: &State, room: Room) -> El {
+        let first = s.page == Page::Start;
+        let send = if first {
+            Some(self.begin_button(s))
+        } else {
+            self.send_button(s)
+        };
+        let bar = row()
+            .w_full()
+            .h(54.)
+            .pl(14.)
+            .pr(18.)
+            .center_y()
+            .child(self.round("shrink", "Smaller", Icon::Restore, |s, _| s.back()))
+            .child(el().grow(1.))
+            .children(send);
+        let field = if first {
+            self.first_field(s)
+        } else {
+            self.draft_field(s)
+        };
+        // Short text can be tapped anywhere on the page.
+        let tall = (room.height - room.top - room.bottom - 80.).max(120.);
+        let mut page = col()
+            .w_full()
+            .h_full()
+            .pt(room.top)
+            .pb(room.bottom.max(10.))
+            .child(bar)
+            .child(
+                col()
+                    .key("writing")
+                    .scroll(ScrollSpec::default())
+                    .w_full()
+                    .h(0.)
+                    .min_h(0.)
+                    .grow(1.)
+                    .px(20.)
+                    .pt(8.)
+                    .child(field.min_h(tall)),
+            );
+        if !s.error.is_empty() {
+            page = page.child(col().w_full().px(12.).pt(8.).child(self.trouble(&s.error)));
+        }
+        page
     }
 
     fn draft_field(&self, s: &State) -> El {
@@ -335,11 +439,6 @@ impl Style {
             .model
             .as_ref()
             .map_or(pick.provider.as_str(), |m| m.name.as_str());
-        let field = self
-            .words_field(&s.aside.first, "first", "Describe a task")
-            .on_edit(|s: &mut State| &mut s.aside.first);
-        let starting = s.aside.starting.is_some();
-        let ready = !starting && !s.aside.first.text.trim().is_empty();
         let mut tools = row().w_full().center_y().gap(2.);
         if s.ws.file_uploads {
             tools = tools.child(self.mini("begin-files", "Attach files", Icon::Add, |s, _| {
@@ -349,13 +448,21 @@ impl Style {
         tools = tools
             .child(self.model_chip(s.command(&pick.provider), model))
             .child(el().grow(1.));
-        tools = if starting {
-            tools.child(self.pulse(10., self.blue).mr(12.))
-        } else {
-            tools.child(self.go("begin", ("Send", Icon::ArrowUp), ready, |s, _| {
-                s.begin(Next::Send);
-            }))
-        };
-        self.card(field, tools)
+        self.card(self.first_field(s), tools.child(self.begin_button(s)))
+    }
+
+    fn first_field(&self, s: &State) -> El {
+        self.words_field(&s.aside.first, "first", "Describe a task")
+            .on_edit(|s: &mut State| &mut s.aside.first)
+    }
+
+    fn begin_button(&self, s: &State) -> El {
+        if s.aside.starting.is_some() {
+            return self.pulse(10., self.blue).mr(12.);
+        }
+        let ready = !s.aside.first.text.trim().is_empty();
+        self.go("begin", ("Send", Icon::ArrowUp), ready, |s, _| {
+            s.begin(Next::Send);
+        })
     }
 }
