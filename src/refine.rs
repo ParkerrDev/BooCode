@@ -48,6 +48,8 @@ pub struct Ask {
     pub prompt: String,
     /// The version to work on further, and what to change about it.
     pub change: Option<(String, String)>,
+    /// The whole text, when the prompt is one part of it.
+    pub whole: Option<String>,
     pub thread: Option<i64>,
     pub with: Preset,
 }
@@ -229,6 +231,14 @@ impl Store {
                 }
                 out.push_str("\n</conversation-so-far>");
             }
+        }
+        if let Some(whole) = &ask.whole {
+            let _ = write!(
+                out,
+                "\n\n<whole-text>\n{}\n</whole-text>\n\nThe prompt below is one part of it. \
+                 Rewrite only that part, so that it fits back in its place.",
+                whole.trim()
+            );
         }
         let _ = write!(out, "\n\n<prompt>\n{}\n</prompt>", ask.prompt.trim());
         if let Some((version, change)) = &ask.change {

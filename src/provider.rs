@@ -4,6 +4,7 @@ mod codex;
 pub(crate) mod discovery;
 mod grok;
 mod native;
+mod steps;
 mod structured;
 use crate::{Error, Output, Result, check, run::Request};
 use std::{
@@ -217,6 +218,10 @@ fn configured(req: &Request, rpc: bool) -> Result<Command> {
             }
             if req.reach.free() {
                 cmd.args(format.freely());
+            }
+            if format == native::Format::Claude && req.planned() {
+                // Newer models have no list of steps until it is asked for.
+                cmd.env("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1");
             }
             if format == native::Format::Claude
                 && let Some(hooks) = crate::keep::claude_hooks(req.gate.keep(), listener(req))

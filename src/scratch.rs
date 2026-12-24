@@ -4,7 +4,7 @@
 //! Every thread also gets a folder for throwaway files. The app clears it, so
 //! agents leave nothing behind that anyone has to sort out later.
 use crate::{Error, Project, Result, Store, switches::Switch};
-use rusqlite::OptionalExtension;
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{
     fs,
     os::unix::fs::DirBuilderExt,
@@ -26,7 +26,109 @@ fn touched(folder: &Path) -> SystemTime {
         .unwrap_or_else(SystemTime::now)
 }
 
+/// Whether another app made this folder for a thread without a project.
+/// T3 Code gives each of those a folder with a date and a title in its name.
+pub(crate) fn loose(root: &str) -> bool {
+    let parts: Vec<_> = Path::new(root).iter().collect();
+    parts.windows(2).any(|two| two == [".t3", "scratch"])
+}
+
+/// Whether a thread without a project brought this folder.
+pub(crate) fn brought(db: &Connection, project: i64, path: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM loose_folders WHERE project=? AND path=?)",
+        params![project, path],
+        |r| r.get(0),
+    )?)
+}
+
+/// Where an imported thread without a project is by now.
+pub(crate) fn kept(db: &Connection, root: &str, source: &str) -> Result<Option<i64>> {
+    if !loose(root) {
+        return Ok(None);
+    }
+    Ok(db
+        .query_row(
+            "SELECT project FROM threads WHERE source=?",
+            [source],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// What names a project and goes along when its threads do.
+const FOLLOW: [&str; 6] = [
+    "UPDATE tasks SET project=?2 WHERE project=?1",
+    "UPDATE project_drafts SET project=?2 WHERE project=?1",
+    "UPDATE t3_schedules SET project=?2 WHERE project=?1",
+    "UPDATE recovery_turns SET project=?2 WHERE project=?1",
+    "UPDATE agent_chat SET project=?2 WHERE project=?1",
+    "UPDATE routines SET project=?2 WHERE project=?1",
+];
+
+/// Put the threads of one such project with the others. Each keeps its folder.
+fn gather(db: &Connection, (from, root): (i64, &str), home: i64) -> Result<bool> {
+    let busy: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM threads WHERE project=? AND status='running')",
+        [from],
+        |r| r.get(0),
+    )?;
+    if busy {
+        return Ok(false);
+    }
+    db.execute(
+        "INSERT OR IGNORE INTO loose_folders(project,path) SELECT ?1,?3
+         WHERE EXISTS(SELECT 1 FROM threads WHERE project=?2)",
+        params![home, from, root],
+    )?;
+    db.execute(
+        "INSERT OR IGNORE INTO thread_folders(thread,path) SELECT id,?2 FROM threads WHERE project=?1",
+        params![from, root],
+    )?;
+    db.execute(
+        "INSERT OR IGNORE INTO recovery_roots(project,root,identity)
+         SELECT ?2,root,identity FROM recovery_roots WHERE project=?1",
+        [from, home],
+    )?;
+    for sql in FOLLOW {
+        db.execute(sql, [from, home])?;
+    }
+    db.execute(
+        "UPDATE threads SET project=?2 WHERE project=?1",
+        [from, home],
+    )?;
+    crate::threads::drop_project(db, from)?;
+    Ok(true)
+}
+
 impl Store {
+    /// Projects that are only another app's folder for one thread go, and
+    /// their threads join the others without a project. Returns how many went.
+    /// # Errors
+    /// Leaves everything in place when any part fails.
+    pub fn gather_loose(&self) -> Result<usize> {
+        let all: Vec<(i64, String)> = self
+            .db()?
+            .prepare(
+                "SELECT id,json_extract(roots,'$[0]') FROM projects
+                 WHERE json_array_length(roots)=1 ORDER BY id LIMIT 4096",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let found: Vec<_> = all.into_iter().filter(|(_, root)| loose(root)).collect();
+        if found.is_empty() {
+            return Ok(0);
+        }
+        let home = self.scratch()?;
+        self.write(|db| {
+            let mut gone = 0_usize;
+            for (id, root) in found.iter().filter(|(id, _)| *id != home) {
+                gone = gone.saturating_add(usize::from(gather(db, (*id, root), home)?));
+            }
+            Ok(gone)
+        })
+    }
+
     fn scratch_folder(&self) -> PathBuf {
         self.directory().join("scratch")
     }
@@ -139,6 +241,43 @@ mod tests {
         store.set_switch(crate::switches::Switch::ScratchDays, 0)?;
         assert_eq!(store.sweep_work()?, 1);
         assert!(!kept.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn folders_another_app_made_for_one_thread_are_no_projects() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let base = dir.path().canonicalize()?;
+        let store = Store::at(base.join("data"))?;
+        let mut threads = Vec::new();
+        for name in ["", "2026-12-02-is-this-real", "2026-12-12-act-as"] {
+            let root = base.join(".t3/scratch").join(name);
+            std::fs::create_dir_all(&root)?;
+            let root = root.components().collect::<std::path::PathBuf>();
+            let id = store.project(
+                &format!("No project / {name}"),
+                &[root.display().to_string()],
+            )?;
+            if !name.is_empty() {
+                threads.push((store.thread(id, "Codex", None)?, root));
+            }
+        }
+        assert_eq!(store.gather_loose()?, 3);
+        assert_eq!(store.gather_loose()?, 0, "nothing is left to do");
+        let home = store.scratch()?;
+        let all = store.snapshot()?;
+        assert!(all.projects.iter().all(|p| !p.name.contains("2026")));
+        for (id, root) in &threads {
+            let thread = store.thread_by_id(*id)?;
+            assert_eq!(thread.project, home);
+            assert_eq!(thread.folder.as_deref(), root.to_str());
+            // It still works where it did, and no other thread joins it there.
+            let at = Store::context_roots(&store.writer()?, home, *id)?;
+            assert_eq!(at, [root.display().to_string()]);
+        }
+        let next = store.thread(home, "Codex", None)?;
+        assert_eq!(Store::context_roots(&store.writer()?, home, next)?.len(), 1);
+        assert_eq!(store.thread_by_id(next)?.folder, None);
         Ok(())
     }
 

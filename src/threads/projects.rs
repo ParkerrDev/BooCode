@@ -43,7 +43,7 @@ fn counts(db: &Connection, project: i64) -> Result<ProjectRemoval> {
     )?)
 }
 
-fn remove(db: &Connection, project: i64) -> Result<()> {
+pub(crate) fn remove(db: &Connection, project: i64) -> Result<()> {
     let threads = db
         .prepare("SELECT id FROM threads WHERE project=?")?
         .query_map([project], |r| r.get::<_, i64>(0))?

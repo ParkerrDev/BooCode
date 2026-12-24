@@ -61,6 +61,7 @@ icons! {
     Copy, "Copy", "M9 9h12v12H9zM5 15H3V3h12v2";
     More, "More", "M5 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2ZM12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2ZM19 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2Z";
     Devices, "Devices", "M11 16H4q-2 0-2-2V6q0-2 2-2h14q2 0 2 2v1M9 16v4m-4 0h6m5-10h5q1 0 1 1v9q0 1-1 1h-5q-1 0-1-1v-9q0-1 1-1Zm2.4 8.5h.2";
+    Scan, "Scan a code", "M4 8V6q0-2 2-2h2M16 4h2q2 0 2 2v2M20 16v2q0 2-2 2h-2M8 20H6q-2 0-2-2v-2M4 12h16";
     Archive, "Archive", "M3 4h18v5H3ZM5 9v11h14V9M10 13h4";
     Left, "Back", "M15 6l-6 6 6 6";
     ArrowUp, "Send", "M12 20V4m-7 7 7-7 7 7";

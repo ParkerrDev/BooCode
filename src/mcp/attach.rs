@@ -20,7 +20,8 @@ pub(crate) struct Attachment {
     folder: PathBuf,
     /// Servers that extensions bring, each with its extension.
     others: Vec<(String, String, Server)>,
-    /// The hook that passes on what other agents say.
+    /// The hook that passes on what other agents say and what the person
+    /// changed on the task list.
     pub(crate) listen: Option<String>,
 }
 
@@ -33,7 +34,7 @@ impl Attachment {
         let program = std::env::current_exe()?
             .canonicalize()?
             .with_file_name("omarchycode");
-        let listen = Switch::Aware.on(db)?.then(|| {
+        let listen = (Switch::Aware.on(db)? || crate::tasks::planned(db)?).then(|| {
             format!(
                 "PBRAINCODE_HOME={} {} overheard {thread}",
                 quoted(&store.directory().to_string_lossy()),

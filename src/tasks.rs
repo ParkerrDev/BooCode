@@ -7,11 +7,14 @@
 //! without another prompt. When a turn ends before the list does, the app
 //! that runs the thread sends it on.
 mod run;
+mod steps;
 #[cfg(test)]
 mod tests;
 
 pub use run::{GO_ON, Rules};
-pub(crate) use run::{begin, brief, settle};
+pub(crate) use run::{begin, brief, changed, news, planned, settle};
+pub(crate) use steps::Mirror;
+pub use steps::Step;
 
 use crate::{Error, Result, Store, check};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -241,6 +244,14 @@ fn edit(db: &Connection, edit: &Edit, by: By) -> Result<()> {
         .optional()?
         .ok_or_else(|| Error::Invalid(format!("There is no task {}", edit.id)))?;
     if edit.remove {
+        if person {
+            // The agent is told, or it would put the step back.
+            db.execute(
+                "INSERT OR IGNORE INTO task_removed(thread,title) SELECT thread,title FROM tasks
+                 WHERE id=? AND thread IS NOT NULL AND state!='done' AND away=0",
+                [edit.id],
+            )?;
+        }
         db.execute("DELETE FROM tasks WHERE id=?", [edit.id])?;
         return Ok(());
     }
@@ -289,6 +300,14 @@ fn written(db: &Connection, thread: i64) -> Result<String> {
         for goal in &open {
             line(&mut out, goal);
         }
+    }
+    let removed: Vec<String> = db
+        .prepare("SELECT title FROM task_removed WHERE thread=? ORDER BY rowid LIMIT 100")?
+        .query_map([thread], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if !removed.is_empty() {
+        let _ = write!(out, "\nRemoved by the person: {}", removed.join("; "));
+        db.execute("DELETE FROM task_removed WHERE thread=?", [thread])?;
     }
     db.execute(
         "UPDATE tasks SET fresh=0 WHERE fresh AND (thread=?1 OR (project=?2 AND kind='goal'))",

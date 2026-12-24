@@ -38,6 +38,31 @@ pub fn logo(command: &str, dark: bool) -> Option<&'static Icon> {
     })
 }
 
+/// The color a name keeps wherever it is shown.
+pub fn hue(name: &str) -> Color {
+    let hash = name
+        .bytes()
+        .take(128)
+        .fold(0_u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b)));
+    Color::srgb(match hash % 6 {
+        0 => 0x0056_c8ab,
+        1 => 0x00a7_95f7,
+        2 => 0x0070_b2fb,
+        3 => 0x00f0_ac75,
+        4 => 0x00e4_8bad,
+        _ => 0x0088_c576,
+    })
+}
+
+/// That color as text.
+pub fn readable(ink: Color, dark: bool) -> Color {
+    if dark {
+        ink
+    } else {
+        ink.mix(Color::BLACK, 0.68)
+    }
+}
+
 pub fn monogram(name: &str, size: f32, dark: bool) -> El {
     let token = name
         .split(|ch: char| !ch.is_alphanumeric())
@@ -52,24 +77,8 @@ pub fn monogram(name: &str, size: f32, dark: bool) -> El {
     } else {
         token
     };
-    let hash = name
-        .bytes()
-        .take(128)
-        .fold(0_u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b)));
-    let tone = match hash % 6 {
-        0 => 0x0056_c8ab,
-        1 => 0x00a7_95f7,
-        2 => 0x0070_b2fb,
-        3 => 0x00f0_ac75,
-        4 => 0x00e4_8bad,
-        _ => 0x0088_c576,
-    };
-    let ink = Color::srgb(tone);
-    let foreground = if dark {
-        ink
-    } else {
-        ink.mix(Color::BLACK, 0.68)
-    };
+    let ink = hue(name);
+    let foreground = readable(ink, dark);
     let glyph = if initials.is_empty() {
         "?".to_owned()
     } else {

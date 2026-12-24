@@ -421,10 +421,23 @@ impl Store {
         Ok(out)
     }
 
-    /// What others said since this agent last heard, as a note for it.
+    /// What others said since this agent last heard, and what the person
+    /// changed on its list, as a note for it.
     /// # Errors
     /// Returns storage errors.
     pub fn hear(&self, thread: i64) -> Result<Option<String>> {
+        let tasks = crate::tasks::changed(&self.db()?, thread)?
+            .then(|| self.write(|db| crate::tasks::news(db, thread)))
+            .transpose()?
+            .flatten();
+        let notes: Vec<String> = [tasks, self.overhear(thread)?]
+            .into_iter()
+            .flatten()
+            .collect();
+        Ok((!notes.is_empty()).then(|| notes.join("\n\n")))
+    }
+
+    fn overhear(&self, thread: i64) -> Result<Option<String>> {
         // Most calls find nothing, and reading does not wait for writers.
         let waiting: bool = {
             let db = self.db()?;

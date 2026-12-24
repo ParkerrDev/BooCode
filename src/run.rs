@@ -122,6 +122,8 @@ pub enum Output<'a> {
     Progress(&'a str),
     Permission(Option<&'a crate::Permission>),
     Tool(&'a crate::Tool),
+    /// The agent's own list of steps, whole, whenever it changes.
+    Plan(&'a [crate::tasks::Step]),
     /// Tokens the first model request of the turn carried, reported once.
     Context(u64),
     /// What the provider reported the whole turn used, per model. A later report replaces it.
@@ -138,6 +140,7 @@ impl Output<'_> {
             Self::Confirmed(_)
             | Self::Permission(_)
             | Self::Context(_)
+            | Self::Plan(_)
             | Self::Usage(_)
             | Self::Meter(_) => String::new(),
             Self::Progress(message) => format!("{message}\n"),
@@ -219,6 +222,11 @@ pub(crate) struct Request {
 }
 
 impl Request {
+    /// The agent's own list of steps is shown as the thread's tasks.
+    pub(crate) fn planned(&self) -> bool {
+        self.watch.as_ref().is_some_and(|w| w.planned)
+    }
+
     /// Earlier messages come along with this one, some from before a password
     /// in them was saved.
     fn checked(&mut self) -> Result<()> {
@@ -404,6 +412,7 @@ impl Store {
         let capture = recovery.map(crate::recovery::Plan::begin);
         let mut log = crate::work::Log::new();
         let mut progress = crate::delegation::Progress::default();
+        let mut steps = crate::tasks::Mirror::default();
         let mut tail = crate::TailWriter::new(self, thread, &turn);
         let mut reported = Reported::new();
         let mut flushed = std::time::Instant::now();
@@ -417,6 +426,7 @@ impl Store {
                     Output::Tool(tool) => clean = request.gate.tool(tool, &mut emit),
                     Output::Confirmed(text) => said = request.gate.reply(text, "", &mut emit),
                     Output::Permission(Some(_)) => self.fire(Event::NeedsYou, Some(thread)),
+                    Output::Plan(plan) => self.planned(&request, &mut steps, plan, &mut emit),
                     _ => (),
                 }
                 let event = match event {
@@ -443,6 +453,28 @@ impl Store {
         drop(tail);
         self.save_capture(capture, &mut emit);
         self.settle(&request, (&turn, reported, &log), outcome, emit)
+    }
+
+    /// Show the agent's own steps as the thread's tasks.
+    fn planned(
+        &self,
+        request: &Request,
+        mirror: &mut crate::tasks::Mirror,
+        plan: &[crate::tasks::Step],
+        emit: &mut impl FnMut(Output<'_>),
+    ) {
+        let mut plan = plan.to_vec();
+        for step in &mut plan {
+            if let Some(clean) = request.gate.reply(&step.title, "", emit) {
+                step.title = clean;
+            }
+        }
+        // The list is a view. A turn does not fail over it.
+        if let Err(error) = self.write(|db| mirror.follow(db, request.thread, &plan)) {
+            emit(Output::Progress(&format!(
+                "The task list is behind. {error}"
+            )));
+        }
     }
 
     /// Store how the turn ended and say so.
@@ -561,7 +593,7 @@ impl Store {
             )?;
             let said = &said;
             // Asked while the goal still counts, so only one of them goes on.
-            crate::tasks::settle(db, thread, status)?;
+            crate::tasks::settle(db, thread, status, text)?;
             crate::around::settle(db, thread)?;
             crate::goal::settle(db, thread, &crate::goal::Ended { status, said, text })?;
             Ok(review)
@@ -610,7 +642,7 @@ impl Store {
         // Only an agent with our tools can keep a list or answer the others.
         let mut notes = Vec::new();
         if control.is_some() && crate::mcp::reaches(&profile.command) {
-            notes.extend(crate::tasks::brief(db, thread)?);
+            notes.extend(crate::tasks::brief(db, thread, &profile.command)?);
             // What others run is only a help: a turn starts without it too.
             let commands = self
                 .commands(std::time::Duration::from_millis(120))

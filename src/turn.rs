@@ -98,6 +98,8 @@ pub(crate) struct Watch {
     pub scratch: Option<std::path::PathBuf>,
     /// Its agent gives way to everything else on the computer.
     pub gentle: bool,
+    /// Its agent's own list of steps is asked for and shown.
+    pub planned: bool,
 }
 impl Watch {
     pub fn new(
@@ -121,6 +123,7 @@ impl Watch {
             shims: store.shims().ok().flatten(),
             scratch: store.work_folder(id).ok(),
             gentle: store.switch(crate::switches::Switch::Gentle).unwrap_or(1) != 0,
+            planned: store.task_rules().is_ok_and(|rules| rules.plan),
             completed: std::cell::OnceCell::new(),
         })
     }

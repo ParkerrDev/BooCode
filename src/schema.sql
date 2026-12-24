@@ -88,6 +88,12 @@ CREATE TABLE IF NOT EXISTS folder_identities(
  project INTEGER NOT NULL REFERENCES projects ON DELETE CASCADE,
  path TEXT NOT NULL, identity TEXT NOT NULL, PRIMARY KEY(project,path)
 );
+-- Folders that threads without a project brought along. Only those threads
+-- work there: they are not the project's own.
+CREATE TABLE IF NOT EXISTS loose_folders(
+ project INTEGER NOT NULL REFERENCES projects ON DELETE CASCADE,
+ path TEXT NOT NULL, PRIMARY KEY(project,path)
+);
 CREATE TRIGGER IF NOT EXISTS inherit_folder AFTER INSERT ON threads WHEN NEW.parent IS NOT NULL
 BEGIN
  INSERT INTO thread_folders(thread,path)
@@ -754,6 +760,12 @@ CREATE TABLE IF NOT EXISTS task_runs(
  due INTEGER,
  turns INTEGER NOT NULL DEFAULT 0,
  finished INTEGER NOT NULL DEFAULT 0
+);
+-- Open tasks the person took off a list, until its agent has heard.
+CREATE TABLE IF NOT EXISTS task_removed(
+ thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
+ title TEXT NOT NULL,
+ PRIMARY KEY(thread,title)
 );
 -- Whether agents keep a list and go on until it is done. On without a row.
 CREATE TABLE IF NOT EXISTS task_rules(

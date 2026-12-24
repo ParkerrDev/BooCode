@@ -690,6 +690,7 @@ fn send_to(
                     omarchycode::Output::Preview(_)
                     | omarchycode::Output::Permission(_)
                     | omarchycode::Output::Context(_)
+                    | omarchycode::Output::Plan(_)
                     | omarchycode::Output::Usage(_)
                     | omarchycode::Output::Meter(_) => Ok(()),
                     omarchycode::Output::Text(s) | omarchycode::Output::Confirmed(s) => {

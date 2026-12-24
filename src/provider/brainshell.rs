@@ -133,6 +133,7 @@ mod tests {
                 | Output::Progress(_)
                 | Output::Preview(_)
                 | Output::Context(_)
+                | Output::Plan(_)
                 | Output::Usage(_)
                 | Output::Meter(_)
                 | Output::Confirmed(_) => (),

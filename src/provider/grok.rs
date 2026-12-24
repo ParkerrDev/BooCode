@@ -42,6 +42,8 @@ struct Client {
     output: Lines<BufReader<Take<ChildStdout>>>,
     session: String,
     answer: Reply,
+    /// The agent's own list is shown.
+    plan: bool,
 }
 
 fn field<'a>(data: &'a Value, path: &str) -> Result<&'a str> {
@@ -123,6 +125,7 @@ impl Client {
                 let tool = Tool::new(label, state).carry(&input, &output).identify(id);
                 emit(Output::Tool(&tool));
             }
+            "plan" if self.plan => super::steps::whole(update.get("entries"), emit),
             _ => (),
         }
         Ok(())
@@ -205,6 +208,7 @@ pub(super) async fn communicate(
         output: BufReader::new(child.stdout.take().ok_or_else(missing)?.take(33_554_432)).lines(),
         session: String::new(),
         answer: Reply::default(),
+        plan: req.planned(),
     };
     let init = json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"p3code","version":env!("CARGO_PKG_VERSION")}});
     let response = client.call(req, (1, "initialize"), init, &mut emit).await?;

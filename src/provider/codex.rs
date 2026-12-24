@@ -67,10 +67,13 @@ fn requested_model(req: &Request) -> Option<&str> {
         .map(String::as_str)
 }
 
+/// Codex's setting that gives its model a list of steps.
+const PLAN_SETTING: &str = "tools.update_plan.enabled";
+
 /// The number of the request that lists the session's hooks.
 const HOOKS: u64 = 4;
 
-fn start(req: &Request, trust: Option<Value>) -> Value {
+fn start(req: &Request, trust: Option<Value>, plan: bool) -> Value {
     let model = requested_model(req);
     let mut config = if req.lean {
         crate::harness::codex_overrides()
@@ -81,6 +84,10 @@ fn start(req: &Request, trust: Option<Value>) -> Value {
         && let (Some(control), Some(map)) = (&req.control, config.as_object_mut())
     {
         map.insert("mcp_servers".into(), control.codex_thread());
+    }
+    // Newer models have no list of steps until it is asked for.
+    if plan && let Some(map) = config.as_object_mut() {
+        map.insert(PLAN_SETTING.into(), json!(true));
     }
     if req.roots.len() > 1
         && let Some(map) = config.as_object_mut()
@@ -101,6 +108,16 @@ fn start(req: &Request, trust: Option<Value>) -> Value {
         "sandbox":if req.reach.free() {"danger-full-access"} else {"workspace-write"},"approvalPolicy":"never","model":model,"config":config}})
 }
 
+/// Whether the agent's own list of steps is shown.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Plan {
+    #[default]
+    Hidden,
+    Asked,
+    /// Shown, but this Codex does not know the setting that asks for it.
+    Refused,
+}
+
 #[derive(Default)]
 struct Session {
     thread: String,
@@ -114,6 +131,9 @@ struct Session {
     total: Option<crate::statistics::Tokens>,
     checks: crate::github::created::Checks,
     pace: pace::Pace,
+    plan: Plan,
+    /// Our hooks, as this Codex trusts them.
+    trust: Option<Value>,
 }
 
 impl Session {
@@ -191,7 +211,8 @@ impl Session {
             if trust.is_some() && req.gate.keep().is_some() {
                 req.gate.cover();
             }
-            return send(stdin, start(req, trust)).await;
+            self.trust.clone_from(&trust);
+            return send(stdin, start(req, trust, self.plan == Plan::Asked)).await;
         }
         if let Some((number, key)) = &self.waiting
             && u64::from(*number) == id
@@ -207,6 +228,10 @@ impl Session {
             self.waiting = None;
             return Ok(());
         }
+        if id == 2 && self.plan == Plan::Asked && data.get("result").is_none() {
+            self.plan = Plan::Refused;
+            return send(stdin, start(req, self.trust.clone(), false)).await;
+        }
         check(
             data.get("result").is_some(),
             "Codex could not start the requested turn",
@@ -219,7 +244,7 @@ impl Session {
                     let ask = json!({"id":HOOKS,"method":"hooks/list","params":params});
                     send(stdin, ask).await?;
                 } else {
-                    send(stdin, start(req, None)).await?;
+                    send(stdin, start(req, None, self.plan == Plan::Asked)).await?;
                 }
             }
             2 => self.opened(req, data, input, stdin).await?,
@@ -323,6 +348,9 @@ impl Session {
         self.pace.observe(data, |meter| emit(Output::Meter(&meter)));
         match data.get("method").and_then(Value::as_str) {
             Some("thread/tokenUsage/updated") => self.measure(data, emit),
+            Some("turn/plan/updated") if self.plan != Plan::Hidden => {
+                super::steps::whole(data.pointer("/params/plan"), emit);
+            }
             Some("turn/plan/updated") => activity::plan(data, emit),
             Some("item/agentMessage/delta") => {
                 if let Some(text) = data.pointer("/params/delta").and_then(Value::as_str) {
@@ -370,7 +398,14 @@ pub(super) async fn communicate(
     let mut stdin = child.stdin.take().ok_or_else(super::missing)?;
     let out = child.stdout.take().ok_or_else(super::missing)?;
     let mut lines = BufReader::new(out.take(33_554_433)).lines();
-    let mut state = Session::default();
+    let mut state = Session {
+        plan: if req.planned() {
+            Plan::Asked
+        } else {
+            Plan::Hidden
+        },
+        ..Session::default()
+    };
     send(
         &mut stdin,
         json!({"id":1,"method":"initialize","params":{

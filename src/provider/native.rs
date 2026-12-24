@@ -1,7 +1,7 @@
 mod claude;
 mod creation;
 mod pace;
-use super::{Request, missing};
+use super::{Request, missing, steps};
 use crate::{
     MAX_REPLY_BYTES, Output, Result, Tool, ToolState, check,
     rpc::invalid,
@@ -111,6 +111,8 @@ struct Answer {
     pace: pace::Pace,
     /// When usage comes back, once Claude refused a request for it.
     refused: Option<i64>,
+    /// The agent's own list, when it is shown.
+    steps: Option<steps::Claude>,
 }
 
 impl Answer {
@@ -146,15 +148,7 @@ impl Answer {
                     self.preview(text, emit)?;
                 }
             }
-            "assistant" | "user" => {
-                if let Some(parts) = v.pointer("/message/content").and_then(Value::as_array) {
-                    for part in parts.iter().take(4096) {
-                        if let Some(tool) = claude_tool(kind, part, v)? {
-                            emit(Output::Tool(&tool));
-                        }
-                    }
-                }
-            }
+            "assistant" | "user" => self.claude_parts(kind, v, emit)?,
             "rate_limit_event" => self.refused = crate::fallback::claude_event(v).or(self.refused),
             "result" => {
                 let success = item(v, "/subtype")? == "success"
@@ -182,6 +176,28 @@ impl Answer {
         Ok(())
     }
 
+    /// The tools a message uses and hears from. The agent's own list is no
+    /// work: it shows as the thread's tasks.
+    fn claude_parts(
+        &mut self,
+        role: &str,
+        v: &Value,
+        emit: &mut impl FnMut(Output<'_>),
+    ) -> Result<()> {
+        let parts = v.pointer("/message/content").and_then(Value::as_array);
+        for part in parts.into_iter().flatten().take(4096) {
+            if let Some(steps) = &mut self.steps
+                && steps.take(role, (part, v), emit)
+            {
+                continue;
+            }
+            if let Some(tool) = claude_tool(role, part, v)? {
+                emit(Output::Tool(&tool));
+            }
+        }
+        Ok(())
+    }
+
     fn opencode(&mut self, v: &Value, emit: &mut impl FnMut(Output<'_>)) -> Result<()> {
         self.pace.opencode(v, |meter| emit(Output::Meter(&meter)));
         match item(v, "/type")? {
@@ -201,8 +217,11 @@ impl Answer {
             }
             "tool_use" => {
                 self.finished = false;
-                let tool = opencode_tool(v.get("part").ok_or_else(missing)?)?;
-                emit(Output::Tool(&tool));
+                let part = v.get("part").ok_or_else(missing)?;
+                let tool = opencode_tool(part)?;
+                if self.steps.is_none() || !steps::opencode(&tool, part, emit) {
+                    emit(Output::Tool(&tool));
+                }
             }
             "text" => {
                 let delta = item(v, "/part/text")?;
@@ -389,6 +408,7 @@ pub(super) async fn read(
     let mut checks = crate::github::created::Checks::default();
     let mut answer = Answer {
         model: requested_model(req),
+        steps: req.planned().then(steps::Claude::default),
         ..Answer::default()
     };
     for _ in 0..262_144 {

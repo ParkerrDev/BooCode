@@ -100,6 +100,9 @@ impl Chat {
             root.is_absolute() && !self.root.contains('\0'),
             "Missing working directory",
         )?;
+        if let Some(kept) = crate::scratch::kept(db, &self.root, key)? {
+            return Ok(kept);
+        }
         let project_id: Option<i64> = db
             .query_row(
                 "SELECT p.id FROM projects p LEFT JOIN import_roots i ON i.project=p.id
@@ -399,6 +402,7 @@ impl Store {
                 }
             }
         }
+        self.gather_loose()?;
         Ok(report)
     }
 }

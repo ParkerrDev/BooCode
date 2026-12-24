@@ -70,12 +70,38 @@ fn the_agent_hears_of_the_persons_changes_with_its_next_step() -> anyhow::Result
 }
 
 #[test]
+fn a_working_agent_is_told_once_of_what_the_person_changed() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, id) = agent(dir.path())?;
+    let made = store.add_tasks(Place::Thread(id), &[new("One"), new("Two")], By::Agent)?;
+    assert_eq!(store.hear(id)?, None, "its own steps are no news");
+    let gone = Edit {
+        id: made.last().copied().context("two")?,
+        remove: true,
+        ..Edit::default()
+    };
+    store.edit_tasks(&[gone], By::Person)?;
+    store.add_tasks(Place::Thread(id), &[new("Three")], By::Person)?;
+    let told = store.hear(id)?.context("nothing was said")?;
+    assert!(told.contains("Three (changed by the person)"), "{told}");
+    assert!(told.contains("Removed by the person: Two"), "{told}");
+    assert_eq!(store.hear(id)?, None, "told twice");
+    // A list that waits for an answer is not sent on.
+    let claude = store.write(|db| super::brief(db, id, "claude"))?;
+    assert!(claude.is_some_and(|text| text.contains("your own to-do list")));
+    store.write(|db| super::settle(db, id, "idle", "Blue or **green?**"))?;
+    assert_eq!(store.due_tasks()?, [] as [i64; 0]);
+    store.write(|db| super::settle(db, id, "idle", "Done so far."))?;
+    Ok(())
+}
+
+#[test]
 fn a_thread_goes_on_until_its_list_is_done() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let (store, id) = agent(dir.path())?;
     let asked = turn(&store, dir.path(), id, "Hello")?;
     assert!(!asked.contains("add_tasks"), "it has none of our tools");
-    let plan = store.write(|db| super::brief(db, id))?;
+    let plan = store.write(|db| super::brief(db, id, "agy"))?;
     assert!(plan.is_some_and(|text| text.contains("add_tasks")));
     assert_eq!(store.due_tasks()?.len(), 0, "no list, nothing to go on");
     let made = store.add_tasks(Place::Thread(id), &[new("One"), new("Two")], By::Agent)?;
@@ -83,7 +109,9 @@ fn a_thread_goes_on_until_its_list_is_done() -> anyhow::Result<()> {
         anyhow::bail!("two tasks")
     };
     turn(&store, dir.path(), id, "Do it")?;
-    let told = store.write(|db| super::brief(db, id))?.unwrap_or_default();
+    let told = store
+        .write(|db| super::brief(db, id, "agy"))?
+        .unwrap_or_default();
     assert!(told.contains("[todo] One") && told.contains("Work through it"));
     assert_eq!(store.due_tasks()?, [id]);
     assert!(store.claim_tasks(id)?);

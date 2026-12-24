@@ -98,7 +98,8 @@ def exercise(root, app):
     # Codex reports cached input inside input and no cost; Claude reports both, per model.
     assert usage == [("codex", "", 13000, 13000, 0, 9, None), ("claude", "claude-test", 40, 9000, 3000, 7, 20000)] * 2, usage
     starts = [json.loads(line) for line in (root / "codex-starts").read_text().splitlines()]
-    assert starts[0] is None, starts
+    # Codex's own launch keeps its settings; it is only asked for its to-do list.
+    assert starts[0] == {"tools.update_plan.enabled": True}, starts
     assert list(starts[1]["mcp_servers"]) == ["boocode"] and starts[1]["features.plugins"] is False, starts
     args = [json.loads(line) for line in (root / "claude-args").read_text().splitlines()]
     assert "--strict-mcp-config" not in args[0] and "--disable-slash-commands" not in args[0], args

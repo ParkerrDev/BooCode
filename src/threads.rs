@@ -13,6 +13,7 @@ mod tests;
 pub use facts::{Facts, Sidebar};
 pub use place::Place;
 pub use projects::ProjectRemoval;
+pub(crate) use projects::remove as drop_project;
 pub use remove::Removal;
 pub use snooze::Wake;
 

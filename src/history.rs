@@ -77,7 +77,7 @@ impl Store {
         source.pragma_update(None, "trusted_schema", false)?;
         let read = source.transaction()?;
         let files = archive::Files::open(&path, archive)?;
-        self.write(|db| {
+        let report = self.write(|db| {
             projects(&read, db)?;
             let mut report = ImportReport::default();
             if let Some(data) = &config {
@@ -95,7 +95,9 @@ impl Store {
                 report.work = work::import(&read, db)?;
             }
             Ok(report)
-        })
+        })?;
+        self.gather_loose()?;
+        Ok(report)
     }
 }
 
@@ -208,7 +210,11 @@ fn import_thread(
     let parent: i64 = db.query_row("SELECT id FROM projects WHERE source=?", [&source], |r| {
         r.get(0)
     })?;
-    let target = if let Some(path) = row.get::<_, Option<String>>(6)?.filter(|v| *v != root) {
+    let path: Option<String> = row.get(6)?;
+    let kept = crate::scratch::kept(db, path.as_deref().unwrap_or(&root), key)?;
+    let target = if let Some(kept) = kept {
+        kept
+    } else if let Some(path) = path.filter(|v| *v != root) {
         let label = Path::new(&path)
             .file_name()
             .and_then(|s| s.to_str())

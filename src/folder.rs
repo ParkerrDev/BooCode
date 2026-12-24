@@ -90,7 +90,9 @@ impl Store {
     ) -> Result<Vec<String>> {
         let roots = Self::roots(db, project)?;
         if let Some(path) = folder {
-            check(roots.iter().any(|r| r == path), "Choose a project folder")?;
+            let own =
+                roots.iter().any(|r| r == path) || crate::scratch::brought(db, project, path)?;
+            check(own, "Choose a project folder")?;
             return Ok(vec![path.into()]);
         }
         Ok(roots)

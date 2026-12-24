@@ -63,6 +63,7 @@ fn a_model_gets_the_style_and_the_edits_but_no_thread() -> anyhow::Result<()> {
     let ask = Ask {
         prompt: "um fix it".into(),
         change: Some(("Fix".into(), "Longer".into())),
+        whole: Some("Say um fix it today".into()),
         with: Preset {
             provider: "Agent".into(),
             ..Preset::default()
@@ -73,6 +74,7 @@ fn a_model_gets_the_style_and_the_edits_but_no_thread() -> anyhow::Result<()> {
     assert_eq!(done, "Fix it");
     let text = std::fs::read_to_string(asked)?;
     assert!(text.contains("Always in haiku") && text.contains("They changed it to:\nFix it"));
+    assert!(text.contains("Say um fix it today") && text.contains("only that part"));
     assert!(text.contains("The person asks: Longer") && !text.contains("conversation-so-far"));
     assert_eq!(store.snapshot()?.threads.len(), 0);
     assert_eq!(store.refine_lessons(true)?, 0);
