@@ -13,13 +13,15 @@ mod logo;
 #[path = "../../../assets/marks.rs"]
 mod marks;
 
+mod apple;
 mod chat;
 mod composer;
 mod computers;
 mod drafts;
 mod home;
+mod over;
 mod pulls;
-#[cfg(test)]
+#[cfg(any(test, feature = "samples"))]
 pub mod samples;
 mod settings;
 mod sheets;
@@ -27,6 +29,7 @@ mod style;
 mod tools;
 mod usage;
 mod welcome;
+mod writer;
 
 use icons::Icon;
 use style::Style;
@@ -65,7 +68,7 @@ struct Room {
     height: f32,
 }
 
-fn page(s: &State, ui: &Style, room: Room) -> El {
+fn page(s: &State, ui: &Style<'_>, room: Room) -> El {
     match s.page {
         Page::Connect => ui.welcome(s, room),
         Page::Projects => match s.aside.tab {
@@ -105,6 +108,7 @@ pub fn screen(s: &State, cx: &mut Cx<State>) -> El {
         height: cx.window_size().1,
     };
     let (key, inner) = name(s);
+    ui.dress(s, key);
     let mut view = col()
         .key(key)
         .w_full()

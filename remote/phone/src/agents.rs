@@ -144,7 +144,7 @@ pub fn visible<'a>(
 
 impl State {
     pub fn open_agents(&mut self) {
-        if self.busy || self.held.is_some() || self.page != Page::Chat {
+        if self.busy || self.page != Page::Chat {
             return;
         }
         self.page = Page::Agents;

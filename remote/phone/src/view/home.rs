@@ -1,5 +1,10 @@
 //! The threads: the page the phone opens on.
-use super::{Icon, Room, Style, logo, scroll, viewport};
+use super::{
+    Icon, Room, Style,
+    apple::{self, BAR, Bar, Item},
+    computers::known_name,
+    logo, scroll, sheets, viewport,
+};
 use crate::{
     Page, State,
     agents::{self, Agent},
@@ -7,10 +12,14 @@ use crate::{
     fleet::ids,
     pocket::Flag,
 };
-use rune::{Color, El, PointerEvent, Tx, col, el, row, text, text_input};
+use rune::{Color, El, PointerEvent, TextEdit, Tx, col, el, row, text, text_input};
+use serde_json::json;
 
 /// Rows shown before "More" is tapped.
 const FIRST: usize = 60;
+/// More projects than this are a sheet, not a menu.
+const MENU: usize = 12;
+const PILLS: f32 = 44.;
 const TABS: [(Tab, Icon, &str); 4] = [
     (Tab::Threads, Icon::Chats, "Threads"),
     (Tab::Pulls, Icon::Pull, "Pull requests"),
@@ -54,14 +63,18 @@ fn stand(s: &State, agent: &Agent<'_>) -> Stand {
     }
 }
 
-/// The threads people started, the pinned and then the latest first.
+/// The threads people started, the latest first.
 fn listed(s: &State) -> Vec<Agent<'_>> {
     let find = s.aside.find.text.trim().to_lowercase();
     let mut rows: Vec<Agent<'_>> = agents::projects(&s.ws)
         .into_values()
         .flatten()
         .filter(|a| a.parent.is_none())
-        .filter(|a| s.aside.project.is_none_or(|p| a.thread.project == p))
+        .filter(|a| {
+            let at = a.thread.project;
+            let chosen = |p| at == p || (s.loose(p) && s.loose(at));
+            s.aside.project.is_none_or(chosen)
+        })
         .filter(|a| {
             let slot = ids::slot(a.thread.id);
             s.aside.computer.is_none_or(|c| c == slot)
@@ -81,23 +94,41 @@ fn listed(s: &State) -> Vec<Agent<'_>> {
         })
         .collect();
     rows.sort_by_key(|a| {
-        let fact = s.fact(a.thread.id);
-        let pinned = fact.is_some_and(|f| f.has(Flag::Pinned));
-        let active = fact.and_then(|f| f.active).unwrap_or_default();
-        std::cmp::Reverse((pinned, active, a.thread.id))
+        let active = s.fact(a.thread.id).and_then(|f| f.active);
+        std::cmp::Reverse((active.unwrap_or_default(), a.thread.id))
     });
     rows
 }
 
+/// A project's name. A chat has none.
 pub fn project_name(s: &State, id: i64) -> &str {
-    s.ws.projects
-        .iter()
-        .find(|p| p.id == id)
+    let mut all = s.ws.projects.iter();
+    all.find(|p| p.id == id && !s.loose(id))
         .map_or("", |p| p.name.as_str())
 }
 
-impl Style {
+/// The same where something has to be chosen, so a chat needs a word too.
+pub fn place_name(s: &State, id: i64) -> &str {
+    if s.loose(id) {
+        "Chat"
+    } else {
+        project_name(s, id)
+    }
+}
+
+impl Style<'_> {
     pub fn threads(&self, s: &State, room: Room) -> El {
+        if self.native.is_some() {
+            let pills = if s.aside.finding { 0. } else { PILLS + 8. };
+            let head = room.top + BAR + pills;
+            let page = self.under(
+                room,
+                head + 10.,
+                self.thread_list(s, room, head + 8.),
+                self.home_bars(s),
+            );
+            return self.tabbed(s, room, page);
+        }
         let mut page = col()
             .w_full()
             .h_full()
@@ -113,21 +144,109 @@ impl Style {
         if !s.error.is_empty() {
             page = page.child(col().w_full().px(20.).pb(8.).child(self.trouble(&s.error)));
         }
-        self.tabbed(s, room, page.child(self.thread_list(s, room)))
+        self.tabbed(s, room, page.child(self.thread_list(s, room, 2.)))
     }
 
     /// A tab's page with the bar floating over it.
     pub fn tabbed(&self, s: &State, room: Room, page: El) -> El {
-        let mut whole = el().w_full().h_full().child(page);
-        if !room.keyboard {
-            whole = whole.child(self.tab_bar(s, room).pin(
-                Some(0.),
-                None,
-                Some(0.),
-                Some((room.bottom - 13.).max(12.)),
-            ));
+        let whole = el().w_full().h_full().child(page);
+        if room.keyboard {
+            return whole;
         }
-        whole
+        if let Some(native) = self.native {
+            let items = Self::tabs(s);
+            self.teach(&items);
+            let all: Vec<_> = items.iter().map(Item::json).collect();
+            let bar = native.place("home/tabs", &json!({"kind": "tabs", "items": all}));
+            let edge = Some(0.);
+            return whole.child(bar.pin(edge, edge, edge, edge));
+        }
+        whole.child(self.tab_bar(s, room).pin(
+            Some(0.),
+            None,
+            Some(0.),
+            Some((room.bottom - 13.).max(12.)),
+        ))
+    }
+
+    /// The system's tabs, with the button for a new thread set apart.
+    fn tabs(s: &State) -> Vec<Item> {
+        let mut all: Vec<Item> = TABS
+            .into_iter()
+            .map(|(tab, icon, name)| {
+                let key = format!("tab-{}", name.to_lowercase());
+                Item::new(key, name, move |s, tx| s.open_tab(tab, tx))
+                    .always()
+                    .icon(icon)
+                    .when("ticked", s.aside.tab == tab)
+            })
+            .collect();
+        if s.ws.control && boocode_native::glass() {
+            all.push(Self::compose().when("apart", true));
+        }
+        all
+    }
+
+    fn compose() -> Item {
+        Item::new("compose", "New thread", State::start_page).icon(Icon::New)
+    }
+
+    /// The name, the search and the filters over the threads.
+    fn home_bars(&self, s: &State) -> El {
+        let mut bar = Bar::default();
+        if s.aside.finding {
+            let find = Item::still("find-text", "Search threads").hears(|s, text, _| {
+                s.aside.find = TextEdit::new(text);
+            });
+            bar.search = Some(self.typed(find, "find-text", &s.aside.find.text));
+            let close = Item::new("find-close", "Close search", |s, _| {
+                s.aside.finding = false;
+                s.aside.find.clear();
+            });
+            bar.trailing.push(close.always().icon(Icon::X));
+            return self.nav("home/nav", &bar);
+        }
+        // Older systems have no place of their own for it beside the tabs.
+        if s.ws.control && !boocode_native::glass() {
+            bar.trailing.push(Self::compose());
+        }
+        let find = Item::new("find", "Search threads", |s, tx| {
+            s.aside.finding = true;
+            s.aside.find.clear();
+            s.focus("find-text", tx);
+        });
+        bar.trailing.push(find.always().icon(Icon::Search));
+        let name = self
+            .home_name(s)
+            .h(44.)
+            .pin(Some(20.), Some(0.), None, None);
+        let top = el().w_full().child(name).child(self.nav("home/nav", &bar));
+        let pills = self.together(("pills", "home/filters"), PILLS, &self.filter_items(s));
+        col().w_full().child(top).child(pills)
+    }
+
+    fn filter_items(&self, s: &State) -> Vec<Item> {
+        let open = |sheet| move |s: &mut State, tx: &mut Tx| s.show_sheet(sheet, tx);
+        let glass = |item: Item| item.titled().when("small", true).with("style", "glass");
+        let name = s
+            .aside
+            .project
+            .map_or("All projects", |id| place_name(s, id));
+        let mut project = Item::new("project-filter", name, open(Sheet::Projects));
+        if s.ws.projects.len() <= MENU {
+            project = project.menu(self.projects(s));
+        }
+        vec![
+            glass(
+                Item::still("computer", super::computers::shown_name(s))
+                    .with("symbol", "circle.fill")
+                    .when("dot", true)
+                    .color("ink", self.light(s))
+                    .menu(self.pick_computer(s)),
+            ),
+            glass(project),
+            glass(Item::still("shown-filter", s.aside.shown.name()).menu(sheets::shown(s))),
+        ]
     }
 
     fn tab_bar(&self, s: &State, room: Room) -> El {
@@ -183,8 +302,8 @@ impl Style {
             .child(self.words(title, 18., 600.).grow(1.))
     }
 
-    fn home_bar(&self, s: &State) -> El {
-        let name = if s.aside.offline {
+    fn home_name(&self, s: &State) -> El {
+        if s.aside.offline {
             row()
                 .center_y()
                 .gap(10.)
@@ -197,18 +316,21 @@ impl Style {
                 .child(logo::brand(27., None))
                 .child(self.words("Boo", 21., 700.).pl(7.))
                 .child(self.words("Code", 21., 400.).color(self.muted))
-        };
+        }
+    }
+
+    fn home_bar(&self, s: &State) -> El {
         row()
             .w_full()
             .h(44.)
             .px(20.)
             .center_y()
-            .child(name)
+            .child(self.home_name(s))
             .child(el().grow(1.))
             .child(self.round("find", "Search threads", Icon::Search, |s, tx| {
                 s.aside.finding = true;
                 s.aside.find.clear();
-                tx.focus("find-text", false);
+                s.focus("find-text", tx);
             }))
     }
 
@@ -266,7 +388,7 @@ impl Style {
         let project = s
             .aside
             .project
-            .map_or("All projects", |id| project_name(s, id));
+            .map_or("All projects", |id| place_name(s, id));
         let computer = super::computers::shown_name(s);
         let dot = el().w(7.).h(7.).radius(3.5).fill(self.light(s));
         row()
@@ -290,14 +412,21 @@ impl Style {
             )
     }
 
-    fn thread_list(&self, s: &State, room: Room) -> El {
+    fn thread_list(&self, s: &State, room: Room, top: f32) -> El {
         let rows = listed(s);
         let limit = FIRST.saturating_add(s.aside.rows);
-        let mut list = scroll("projects", false).pb(if room.keyboard {
-            room.bottom
-        } else {
-            room.bottom + 84.
-        });
+        let mut list = scroll("projects", false)
+            .px(12.)
+            .pt(top)
+            .gap(8.)
+            .pb(if room.keyboard {
+                room.bottom
+            } else {
+                room.bottom + 84.
+            });
+        if self.native.is_some() && !s.error.is_empty() {
+            list = list.child(self.trouble(&s.error));
+        }
         for agent in rows.iter().take(limit) {
             list = list.child(self.thread_row(s, agent));
         }
@@ -334,15 +463,15 @@ impl Style {
             .child(self.small(words))
     }
 
-    fn project_icon(&self, s: &State, project: i64) -> El {
-        let name = project_name(s, project);
-        if name.is_empty() || s.loose(project) {
-            Icon::Chats.draw(20., self.muted)
-        } else {
-            self.letters(name, 20.)
+    pub fn place_icon(&self, s: &State, project: i64, size: f32) -> El {
+        match project_name(s, project) {
+            "" => Icon::Chat.draw(size, self.muted),
+            name => self.letters(name, size),
         }
     }
 
+    /// A thread is a card in its project's color. The project is on the first
+    /// line and the title under it. A chat has no project, so no such line.
     fn thread_row(&self, s: &State, agent: &Agent<'_>) -> El {
         let id = agent.thread.id;
         let stand = stand(s, agent);
@@ -350,65 +479,117 @@ impl Style {
             "" => "New thread",
             title => title,
         };
-        let body = col()
+        let project = project_name(s, agent.thread.project);
+        let tone = (!project.is_empty()).then(|| self.tone(project));
+        let mut body = col().w_full().px(14.).py(11.).gap(5.);
+        let mut head = row().w_full().gap(8.).items_start();
+        let name = self
+            .card_title(s, id, title, stand)
             .grow(1.)
             .min_w(0.)
-            .shrink()
-            .gap(2.)
-            .child(self.first_line(s, agent, title, stand))
-            .child(self.second_line(s, agent, stand));
-        let inside = row()
-            .w_full()
-            .pt(10.)
-            .pb(8.)
-            .pr(20.)
-            .gap(9.)
-            .items_start()
-            .child(
-                col()
-                    .pt(1.)
-                    .child(self.project_icon(s, agent.thread.project)),
+            .shrink();
+        if let Some(tone) = tone {
+            head = head
+                .child(self.card_place(project, tone).children(self.branch(s, id)))
+                .child(self.card_state(s, agent, stand));
+            body = body.child(head).child(name);
+        } else {
+            head = head
+                .child(col().pt(1.).child(Icon::Chat.draw(19., self.muted)))
+                .child(name.grow(1.).min_w(0.).shrink())
+                .child(self.card_state(s, agent, stand));
+            body = body.child(head);
+        }
+        let card = self.tinted(body, tone);
+        let card = if self.native.is_some() {
+            card.system_context_menu(
+                move |s: &State| apple::popup(&sheets::thread(s, id)),
+                move |s: &mut State, key, tx| {
+                    for group in sheets::thread(s, id) {
+                        group.run(key, s, tx);
+                    }
+                },
             )
-            .child(body);
-        col()
-            .key(format!("thread-{id}"))
+        } else {
+            card.on_long_press(move |s: &mut State, _: PointerEvent, tx: &mut Tx| {
+                tx.haptic(rune::Haptic::Impact(rune::ImpactStrength::Medium));
+                s.show_sheet(Sheet::Thread(id), tx);
+            })
+        };
+        card.key(format!("thread-{id}"))
             .role("button")
             .label(format!("{title}, {}", stand_name(stand)))
-            .w_full()
-            .pl(20.)
-            .press_fill(self.group)
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 tx.blur();
                 s.select_agent(id);
             })
-            .on_long_press(move |s: &mut State, _: PointerEvent, tx: &mut Tx| {
-                tx.haptic(rune::Haptic::Impact(rune::ImpactStrength::Medium));
-                s.show_sheet(Sheet::Thread(id), tx);
-            })
-            .child(inside)
-            .child(el().w_full().h(1.).fill(self.line))
+            .children(self.draft_line(s, id))
+            .child(self.last_line(s, agent, stand))
     }
 
-    fn first_line(&self, s: &State, agent: &Agent<'_>, title: &str, stand: Stand) -> El {
-        let fact = s.fact(agent.thread.id);
-        let unread = fact.is_some_and(|f| f.has(Flag::Unread));
-        let loud = unread || !matches!(stand, Stand::Quiet | Stand::Working);
-        let name = text(title.to_owned())
-            .font(self.font(16., if loud { 600. } else { 400. }))
-            .color(if loud {
-                self.text
-            } else {
-                self.text.alpha(0.82)
-            })
+    fn card_place(&self, project: &str, tone: Color) -> El {
+        let name = self
+            .words(project, 13., 600.)
+            .color(tone)
+            .min_w(0.)
+            .shrink()
+            .max_lines(1)
+            .truncate();
+        row()
             .grow(1.)
             .min_w(0.)
             .shrink()
-            .max_lines(2);
-        let mut line = row().w_full().gap(8.).items_start().child(name);
+            .h(22.)
+            .gap(7.)
+            .center_y()
+            .child(self.letters(project, 18.))
+            .child(name)
+    }
+
+    fn tinted(&self, card: El, tone: Option<Color>) -> El {
+        let (fill, edge, press) = tone.map_or((self.group, self.line, self.track), |tone| {
+            (tone.alpha(0.09), tone.alpha(0.24), tone.alpha(0.2))
+        });
+        card.radius(18.)
+            .fill(fill)
+            .border(1., edge)
+            .press_fill(press)
+    }
+
+    fn branch(&self, s: &State, id: i64) -> Option<El> {
+        let branch = s.fact(id)?.branch.clone()?;
+        Some(
+            row()
+                .gap(4.)
+                .center_y()
+                .min_w(0.)
+                .shrink_by(3.)
+                .child(Icon::Git.draw(12., self.muted))
+                .child(
+                    self.words(branch, 13., 400.)
+                        .color(self.muted)
+                        .min_w(0.)
+                        .shrink()
+                        .max_lines(1)
+                        .truncate(),
+                ),
+        )
+    }
+
+    fn card_title(&self, s: &State, id: i64, title: &str, stand: Stand) -> El {
+        let unread = s.fact(id).is_some_and(|f| f.has(Flag::Unread));
+        let loud = unread || !matches!(stand, Stand::Quiet | Stand::Working);
+        text(title.to_owned())
+            .font(self.font(16., if loud { 600. } else { 500. }))
+            .color(self.text)
+            .max_lines(2)
+    }
+
+    /// Its state, or how long ago it was used.
+    fn card_state(&self, s: &State, agent: &Agent<'_>, stand: Stand) -> El {
+        let fact = s.fact(agent.thread.id);
+        let unread = fact.is_some_and(|f| f.has(Flag::Unread));
         let mut end = row().h(22.).gap(6.).center_y();
-        if fact.is_some_and(|f| f.has(Flag::Pinned)) {
-            end = end.child(Icon::Pin.draw(12., self.muted));
-        }
         end = match stand {
             Stand::Working => end
                 .child(self.pulse(8., self.blue))
@@ -426,44 +607,62 @@ impl Style {
         if unread && stand == Stand::Quiet {
             end = end.child(el().w(8.).h(8.).radius(4.).fill(self.blue));
         }
-        line = line.child(end);
-        line
+        end
     }
 
     fn label(&self, words: &str, color: Color) -> El {
         self.words(words, 14., 600.).color(color)
     }
 
-    fn second_line(&self, s: &State, agent: &Agent<'_>, stand: Stand) -> El {
+    /// What was typed there and not sent.
+    fn draft_line(&self, s: &State, id: i64) -> Option<El> {
+        let words = s.saved.get(&id)?.lines().find(|l| !l.trim().is_empty())?;
+        let words: String = words.trim().chars().take(120).collect();
+        Some(
+            row()
+                .w_full()
+                .h(20.)
+                .gap(7.)
+                .center_y()
+                .child(Icon::Edit.draw(13., self.warn))
+                .child(self.cut(words, self.warn)),
+        )
+    }
+
+    fn cut(&self, words: impl Into<String>, color: Color) -> El {
+        text(words.into())
+            .font(self.font(13., 400.))
+            .color(color)
+            .grow(1.)
+            .min_w(0.)
+            .shrink()
+            .max_lines(1)
+            .truncate()
+    }
+
+    /// Where it runs, or what went wrong, and what it is linked to.
+    fn last_line(&self, s: &State, agent: &Agent<'_>, stand: Stand) -> El {
         let fact = s.fact(agent.thread.id);
         let trouble = fact
             .and_then(|f| f.trouble.as_deref())
             .filter(|_| matches!(stand, Stand::Limited | Stand::Failed));
         let mut line = row().w_full().h(20.).gap(9.).center_y();
         line = match trouble {
-            Some(words) => line.child(
-                text(words.lines().next().unwrap_or_default().to_owned())
-                    .font(self.font(13., 400.))
-                    .color(if stand == Stand::Limited {
-                        self.warn
-                    } else {
-                        self.danger
-                    })
-                    .grow(1.)
-                    .min_w(0.)
-                    .shrink()
-                    .max_lines(1)
-                    .truncate(),
-            ),
-            None if s.several() => {
-                let name = s.machine_of(agent.thread.id).map_or("", |m| &m.name);
-                line.child(self.words(name, 13., 400.).color(self.muted).grow(1.))
+            Some(words) => {
+                let ink = if stand == Stand::Limited {
+                    self.warn
+                } else {
+                    self.danger
+                };
+                line.child(self.cut(words.lines().next().unwrap_or_default(), ink))
             }
-            None => line.child(el().grow(1.)),
+            None => match known_name(s, crate::fleet::ids::slot(agent.thread.id)) {
+                Some(name) => line
+                    .child(Icon::Devices.draw(13., self.muted))
+                    .child(self.cut(name, self.muted)),
+                None => line.child(el().grow(1.)),
+            },
         };
-        if s.saved.contains_key(&agent.thread.id) {
-            line = line.child(Icon::Edit.draw(13., self.muted));
-        }
         if let Some(fact) = fact {
             if fact.tasks > 0 {
                 let count = format!("{}/{}", fact.done, fact.tasks);

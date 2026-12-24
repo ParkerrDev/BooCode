@@ -1,15 +1,21 @@
 //! The computers on the phone: the list, one of them, and adding another.
-use super::{Icon, Style, sheets::Line};
+use super::{
+    Icon, Style,
+    apple::{Group, Item},
+};
 use crate::{Invite, State, aside::Sheet, fleet::Place, net::Gateway};
 use rune::{Align, Color, El, col, el, row};
 
-const SCAN: (&str, Icon, &str) = ("add-computer", Icon::Scan, "Add a computer");
-
 pub fn computer_name(s: &State, slot: u16) -> &str {
+    known_name(s, slot).unwrap_or("Computer")
+}
+
+/// What a computer calls itself, once it said so.
+pub fn known_name(s: &State, slot: u16) -> Option<&str> {
     s.ws.machine(slot)
         .map(|m| m.name.as_str())
         .or_else(|| Some(s.fleet()?.member(slot)?.home.name.as_str()))
-        .unwrap_or("Computer")
+        .filter(|name| !name.is_empty())
 }
 
 /// What the filter over the threads says.
@@ -39,7 +45,7 @@ fn places(s: &State) -> Vec<(u16, Place)> {
     all.map(|m| (m.slot, place(m.place))).collect()
 }
 
-impl Style {
+impl Style<'_> {
     fn state(&self, place: Place) -> (Color, &'static str) {
         match place {
             Place::Here => (self.good, "Connected"),
@@ -71,97 +77,107 @@ impl Style {
             .child(self.value(words))
     }
 
-    fn scan_line(&self) -> El {
-        self.act(SCAN, self.blue, State::open_camera)
-    }
-
     /// Settings: each computer with how it stands, and the way to add one.
-    pub(super) fn computers(&self, s: &State) -> El {
-        let mut rows: Vec<El> = places(s)
+    pub(super) fn computers(&self, s: &State) -> Group {
+        let mut rows: Vec<Item> = places(s)
             .into_iter()
             .map(|(slot, place)| {
-                let line = Line {
-                    key: format!("computer-{slot}"),
-                    icon: Icon::Devices.draw(20., self.text),
-                    name: computer_name(s, slot),
-                    color: self.text,
-                    end: Some(self.standing(place)),
-                };
-                self.line(line, move |s, tx| s.show_sheet(Sheet::Computer(slot), tx))
+                let row = Item::new(
+                    format!("computer-{slot}"),
+                    computer_name(s, slot),
+                    move |s, tx| s.show_sheet(Sheet::Computer(slot), tx),
+                );
+                self.stands(row, place).when("more", true)
             })
             .collect();
         if rows.is_empty() {
             // A session with an address and key, which is not remembered.
-            rows.push(
-                self.act(("leave", Icon::X, "Disconnect"), self.danger, |s, _| {
-                    s.remove_computer(0);
-                }),
-            );
+            let leave = Item::new("leave", "Disconnect", |s, _| s.remove_computer(0));
+            rows.push(leave.icon(Icon::X).when("danger", true));
         }
-        rows.push(self.scan_line());
-        self.group(rows)
+        rows.push(scan());
+        Group::of(rows)
     }
 
-    /// The sheet of the first filter: whose threads to list.
-    pub(super) fn pick_computer(&self, s: &State) -> El {
+    /// Says whether the computer answers.
+    fn stands(&self, row: Item, place: Place) -> Item {
+        let (light, words) = self.state(place);
+        let row = row.icon(Icon::Devices).with("detail", words);
+        if self.native.is_none() {
+            row.tail(self.standing(place))
+        } else if place == Place::Here {
+            row
+        } else {
+            row.color("ink", light)
+        }
+    }
+
+    /// The first filter: whose threads to list.
+    pub(super) fn pick_computer(&self, s: &State) -> Vec<Group> {
         let all = places(s);
+        let several = all.len() > 1;
         let mut rows = Vec::new();
-        if all.len() > 1 {
-            let line = Line {
-                key: "pick-computer-all".into(),
-                icon: Icon::Devices.draw(19., self.text),
-                name: "All computers",
-                color: self.text,
-                end: self.ticked(s.aside.computer.is_none()),
-            };
-            rows.push(self.line(line, |s, _| {
+        if several {
+            let every = Item::new("pick-computer-all", "All computers", |s, _| {
                 s.aside.computer = None;
                 s.aside.sheet = None;
-            }));
+            });
+            rows.push(
+                every
+                    .icon(Icon::Devices)
+                    .when("ticked", s.aside.computer.is_none()),
+            );
         }
-        let several = all.len() > 1;
         for (slot, place) in all {
-            let (light, _) = self.state(place);
-            let line = Line {
-                key: format!("pick-computer-{slot}"),
-                icon: el().w(9.).h(9.).radius(4.5).fill(light),
-                name: computer_name(s, slot),
-                color: self.text,
-                end: self.ticked(!several || s.aside.computer == Some(slot)),
-            };
-            rows.push(self.line(line, move |s, _| {
+            let (light, words) = self.state(place);
+            let key = format!("pick-computer-{slot}");
+            let mut row = Item::new(key, computer_name(s, slot), move |s, _| {
                 s.aside.computer = several.then_some(slot);
                 s.aside.project = None;
                 s.aside.sheet = None;
-            }));
+            })
+            .when("ticked", !several || s.aside.computer == Some(slot));
+            row = if self.native.is_none() {
+                row.lead(el().w(9.).h(9.).radius(4.5).fill(light))
+            } else if place == Place::Here {
+                row
+            } else {
+                row.with("detail", words)
+            };
+            rows.push(row);
         }
-        rows.push(self.scan_line());
-        self.group(rows)
+        if self.native.is_some() {
+            return vec![Group::of(rows), Group::of([scan()])];
+        }
+        rows.push(scan());
+        vec![Group::of(rows)]
     }
 
-    pub(super) fn one_computer(&self, s: &State, slot: u16) -> El {
+    pub(super) fn one_computer(&self, s: &State, slot: u16) -> Vec<Group> {
         let place = places(s).into_iter().find(|(at, _)| *at == slot);
         let mut rows = Vec::new();
         if let Some((_, place)) = place {
-            rows.push(self.setting(Icon::Devices, "Status", self.standing(place)));
+            rows.push(self.stands(Item::still("status", "Status"), place));
         }
         if let Some(home) = s.fleet().and_then(|f| f.member(slot)).map(|m| &m.home) {
             let at = home.addresses.first().map_or("", String::as_str);
-            rows.push(self.setting(Icon::Link, "Address", self.value(at)));
+            let row = Item::still("address", "Address").icon(Icon::Link);
+            rows.push(row.with("detail", at));
         }
         let full = s.ws.machine(slot).is_none_or(|m| m.control);
         let access = if full { "Full" } else { "View only" };
-        rows.push(self.setting(Icon::Shield, "Access", self.value(access)));
-        let remove = self.act(
-            ("leave", Icon::Trash, "Forget this computer"),
-            self.danger,
-            move |s, _| s.remove_computer(slot),
+        rows.push(
+            Item::still("access", "Access")
+                .icon(Icon::Shield)
+                .with("detail", access),
         );
-        col()
-            .w_full()
-            .gap(12.)
-            .child(self.group(rows))
-            .child(self.group([remove]))
+        let remove = Item::new("leave", "Forget this computer", move |s, _| {
+            s.remove_computer(slot);
+        });
+        vec![
+            Group::of(rows.into_iter().map(|row| row.when("still", true))),
+            Group::of([remove.icon(Icon::Trash).when("danger", true)]),
+        ]
     }
 
     /// A code that came from outside the app.
@@ -213,4 +229,10 @@ impl Style {
             ));
         ("Connected", whole)
     }
+}
+
+fn scan() -> Item {
+    Item::new("add-computer", "Add a computer", State::open_camera)
+        .icon(Icon::Scan)
+        .when("link", true)
 }

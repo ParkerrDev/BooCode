@@ -1,4 +1,4 @@
-use super::{Page, Query, State, net::Delivery, unsend::Held};
+use super::{Page, Query, State, net::Delivery};
 use crate::files::Pending;
 use rune::{TextEdit, Tx};
 use std::{collections::VecDeque, time::Instant};
@@ -61,7 +61,6 @@ impl State {
             && self.gateway.is_some()
             && self.project().is_some()
             && self.before == 0
-            && self.held.is_none()
             && !self.transcript.stopping
             && !self.queue_changed()
             && self.transcript.delivery.is_some_and(|d| d.after.is_some())
@@ -107,7 +106,7 @@ impl State {
     }
 
     pub fn review_queue(&mut self) {
-        if self.page == Page::Chat && self.queue().is_some() && !self.busy && self.held.is_none() {
+        if self.page == Page::Chat && self.queue().is_some() && !self.busy {
             self.pause_queue();
             self.error.clear();
             self.page = Page::Outbox;
@@ -115,7 +114,7 @@ impl State {
     }
 
     pub fn toggle_queue(&mut self) {
-        if self.busy || self.held.is_some() || self.page != Page::Chat {
+        if self.busy || self.page != Page::Chat {
             return;
         }
         if self.queue_changed() {
@@ -130,6 +129,27 @@ impl State {
         if queue.running {
             // Resume always reads the latest page. It never trusts a cached idle state.
             self.request(Query::Messages(self.thread, 0));
+        }
+    }
+
+    /// Whether the agent can be stopped to take the next message now.
+    pub fn can_hurry(&self) -> bool {
+        !self.busy
+            && self.transcript.turn.is_some()
+            && self.transcript.running
+            && !self.queue_changed()
+            && self.queue().is_some()
+    }
+
+    /// Stops the agent. The first message in line goes as soon as it has.
+    pub fn hurry_queue(&mut self) {
+        let Some(turn) = self.transcript.turn.clone().filter(|_| self.can_hurry()) else {
+            return;
+        };
+        self.request(Query::Stop(self.thread, turn));
+        if let Some(queue) = self.queues.get_mut(&self.thread) {
+            queue.running = true;
+            queue.retry = true;
         }
     }
 
@@ -162,7 +182,6 @@ impl State {
         if self.busy || !matches!(self.page, Page::Chat | Page::Outbox) {
             return;
         }
-        self.held = None;
         self.pause_queue();
         if !self.draft.text.is_empty() || !self.selected().is_empty() {
             self.page = Page::Chat;
@@ -192,13 +211,16 @@ impl State {
         }
         self.draft = TextEdit::new(body.text().to_owned());
         self.draft.set_caret(self.draft.text.len());
-        tx.focus("draft", false);
+        self.focus("draft", tx);
     }
 
     pub fn advance_queue(&mut self) {
         let Some(queue) = self.queue().filter(|q| q.running) else {
             return;
         };
+        if self.transcript.stopping && queue.retry {
+            return;
+        }
         if !self.can_queue() || Some(queue.target) != self.transcript.delivery {
             self.pause_queue();
             self.error = "The chat changed. Review your paused follow-ups.".into();
@@ -211,7 +233,8 @@ impl State {
                     self.error = "Update the computer to send queued files.".into();
                     return;
                 }
-                self.held = Some(Held::new(self.thread, body.clone(), queue.target, true));
+                let (item, target) = (body.clone(), queue.target);
+                self.deliver(item, target, true);
             }
         }
     }
@@ -258,7 +281,7 @@ pub(super) struct Edit {
 
 impl State {
     pub(super) fn edit_queued(&mut self, index: usize, tx: &mut Tx) {
-        if self.busy || self.held.is_some() || self.page != Page::Outbox {
+        if self.busy || self.page != Page::Outbox {
             return;
         }
         let Some(queue) = self.queue().filter(|q| !q.running) else {
@@ -278,7 +301,7 @@ impl State {
         self.edits.set_caret(self.edits.text.len());
         self.error.clear();
         self.page = Page::QueueEdit(Instant::now());
-        tx.focus("queue-body", false);
+        self.focus("queue-body", tx);
     }
 
     pub(super) fn editing_queued(&self) -> Option<&Pending> {
@@ -294,7 +317,7 @@ impl State {
     }
 
     pub(super) fn save_queued(&mut self, opened: Instant) {
-        if self.busy || self.held.is_some() || self.page != Page::QueueEdit(opened) {
+        if self.busy || self.page != Page::QueueEdit(opened) {
             return;
         }
         if self.editing_queued().is_none() {

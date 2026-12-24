@@ -40,7 +40,6 @@ impl State {
     pub fn open_review(&mut self, ticket: &str) {
         if self.page == Page::Chat
             && !self.busy
-            && self.held.is_none()
             && self.pending_review().is_some_and(|p| p.ticket == ticket)
         {
             // Freeze the displayed request. A poll in flight cannot replace it.

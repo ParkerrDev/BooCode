@@ -1,48 +1,34 @@
 //! The pages a conversation opens: its agents, requests, files and follow-ups.
-use super::{Icon, Room, Style, scroll, viewport};
+use super::{
+    Icon, Room, Style,
+    apple::{Bar, Item},
+    scroll, viewport,
+};
 use crate::{
     Page, Query, State,
     agents::{self, Agent},
 };
 use rune::{Align, El, PhotoRepresentation, col, el, row, text};
 
+/// The way back, in the bar of an inner page.
+pub fn back() -> Item {
+    Item::new("back", "Back", |s, _| s.back()).icon(Icon::Left)
+}
+
 /// A list with room between its rows.
 pub fn pane(key: &str) -> El {
     scroll(key, false).gap(10.).pt(6.).pb(24.)
 }
 
-impl Style {
+impl Style<'_> {
     pub fn tool(&self, s: &State, room: Room) -> El {
         let (title, inner) = self.content(s);
-        let end = if s.page == Page::Agents {
-            self.round("refresh", "Refresh", Icon::Refresh, |s, _| {
-                s.request(Query::Projects);
-            })
-        } else {
-            el().w(44.)
-        };
-        let bar = row()
-            .w_full()
-            .h(54.)
-            .px(14.)
-            .gap(10.)
-            .center_y()
-            .child(self.round("back", "Back", Icon::Left, |s, _| s.back()))
-            .child(
-                self.words(title, 17., 600.)
-                    .grow(1.)
-                    .min_w(0.)
-                    .shrink()
-                    .max_lines(1)
-                    .align(Align::Center),
-            )
-            .child(end);
         let mut page = col()
             .w_full()
             .h_full()
             .pt(room.top)
             .pb(room.bottom.max(12.))
-            .child(bar);
+            .child(self.tool_bar(s, title));
         if s.recovery.failed {
             page =
                 page.child(col().w_full().px(16.).pb(8.).child(
@@ -61,6 +47,43 @@ impl Style {
                 .px(16.)
                 .child(inner),
         )
+    }
+
+    fn tool_bar(&self, s: &State, title: &str) -> El {
+        if self.native.is_some() {
+            let again = Item::new("refresh", "Refresh", |s, _| s.request(Query::Projects));
+            let trailing = (s.page == Page::Agents).then(|| again.icon(Icon::Refresh));
+            let bar = Bar {
+                title: title.into(),
+                leading: vec![back()],
+                trailing: trailing.into_iter().collect(),
+                ..Bar::default()
+            };
+            return self.nav("tool/nav", &bar);
+        }
+        let end = if s.page == Page::Agents {
+            self.round("refresh", "Refresh", Icon::Refresh, |s, _| {
+                s.request(Query::Projects);
+            })
+        } else {
+            el().w(44.)
+        };
+        row()
+            .w_full()
+            .h(54.)
+            .px(14.)
+            .gap(10.)
+            .center_y()
+            .child(self.round("back", "Back", Icon::Left, |s, _| s.back()))
+            .child(
+                self.words(title, 17., 600.)
+                    .grow(1.)
+                    .min_w(0.)
+                    .shrink()
+                    .max_lines(1)
+                    .align(Align::Center),
+            )
+            .child(end)
     }
 
     fn content(&self, s: &State) -> (&'static str, El) {
@@ -244,7 +267,7 @@ impl Style {
             return self.note("Go back to the conversation to check for new requests.");
         };
         let source = s.review_source();
-        let mut list = pane("tool-request")
+        let list = pane("tool-request")
             .child(self.note(source).max_lines(3).truncate())
             .child(
                 col()
@@ -264,17 +287,19 @@ impl Style {
                     ),
             )
             .child(self.note("Allow this request once on your computer?"));
-        for (key, label, allow) in [
-            ("allow-once", "Allow once", true),
-            ("decline", "Decline", false),
-        ] {
+        let answer = |key, label, allow: bool| {
             let ticket = request.ticket.clone();
-            list = list.child(
-                self.button(key, label, allow, move |s| s.answer(&ticket, allow))
-                    .w_full(),
-            );
-        }
-        viewport(list)
+            self.wide(key, label, allow, move |s, _| s.answer(&ticket, allow))
+        };
+        col()
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .shrink()
+            .gap(10.)
+            .child(viewport(list))
+            .child(answer("allow-once", "Allow once", true))
+            .child(answer("decline", "Decline", false))
     }
 
     fn outbox(&self, s: &State) -> El {
@@ -353,53 +378,34 @@ impl Style {
             .max_len(crate::send_grace::MAX_PROMPT_BYTES)
             .on_edit(|s: &mut State| &mut s.edits)
             .disabled(s.busy);
-        let save = self
-            .button("queue-save", "Save changes", true, move |s| {
-                s.save_queued(opened);
-            })
-            .disabled(disabled)
-            .opacity(if disabled { 0.45 } else { 1. })
-            .w_full();
+        let save = Item::new("queue-save", "Save changes", move |s, _| {
+            s.save_queued(opened);
+        });
         col()
             .w_full()
             .grow(1.)
             .gap(12.)
             .child(self.note(detail))
             .child(editor)
-            .child(save)
+            .child(self.last(save.when("off", disabled)))
     }
 
-    fn picker_actions(&self) -> El {
-        row()
-            .key("picker-actions")
-            .w_full()
-            .center_y()
-            .gap(10.)
-            .child(
-                self.button_tx("pick-files", "Files", false, |s, tx| s.pick(None, tx))
-                    .grow(1.),
-            )
-            .child(
-                self.button_tx("pick-photos", "Photos", false, |s, tx| {
-                    s.pick(Some(PhotoRepresentation::Compatible), tx);
-                })
-                .grow(1.),
-            )
+    fn pickers(&self, s: &State) -> El {
+        let files = Item::new("pick-files", "Files", |s, tx| s.pick(None, tx));
+        let photos = Item::new("pick-photos", "Photos", |s, tx| {
+            s.pick(Some(PhotoRepresentation::Compatible), tx);
+        });
+        let mut all = vec![files, photos];
+        if s.files.originals {
+            all.push(Item::new("originals", "Choose originals", |s, tx| {
+                s.pick(Some(PhotoRepresentation::Current), tx);
+            }));
+        }
+        self.buttons("tool/pickers", all)
     }
 
     fn attachment_list(&self, s: &State) -> El {
         let mut list = pane("attached");
-        if s.can_attach() {
-            list = list.child(self.picker_actions());
-            if s.files.originals {
-                list = list.child(
-                    self.button_tx("originals", "Choose originals", false, |s, tx| {
-                        s.pick(Some(PhotoRepresentation::Current), tx);
-                    })
-                    .w_full(),
-                );
-            }
-        }
         for (index, part) in s.selected().iter().enumerate().take(crate::upload::COUNT) {
             let details = col()
                 .grow(1.)
@@ -435,7 +441,16 @@ impl Style {
         } else {
             "Up to 16 files, 50 MiB total. Photos up to 10 MiB each. Files stay on this phone until you send."
         };
-        viewport(list.child(self.note(note).key("attachment-note")))
+        let list = viewport(list.child(self.note(note).key("attachment-note")));
+        let pickers = s.can_attach().then(|| self.pickers(s));
+        col()
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .shrink()
+            .gap(6.)
+            .children(pickers)
+            .child(list)
     }
 }
 

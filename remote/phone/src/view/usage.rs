@@ -1,5 +1,9 @@
 //! Usage, as T3 Code shows it: what is left, and what was spent.
-use super::{Icon, Room, Style, figures, scroll, viewport};
+use super::{
+    Icon, Room, Style,
+    apple::{BAR, Bar, Group, Item},
+    figures, scroll, viewport,
+};
 use crate::{
     State,
     aside::{RANGES, Section},
@@ -66,30 +70,20 @@ impl Gauge {
     }
 }
 
-impl Style {
+impl Style<'_> {
     pub fn usage(&self, s: &State, room: Room) -> El {
         let picker = self.segments("usage", &SECTIONS, s.aside.section, |s, section, _| {
             s.aside.section = section;
         });
-        let mut list = scroll("usage-list", false)
-            .px(16.)
-            .pt(10.)
-            .pb(room.bottom + 90.)
-            .gap(14.);
-        list = match &s.aside.usage {
-            None => list.child(self.nothing(Icon::Usage, "Loading…")),
-            Some(usage) if s.aside.section == Section::Limits => {
-                if usage.limits.is_empty() {
-                    list.child(self.nothing(Icon::Usage, "No limits reported yet"))
-                } else {
-                    list.children(usage.limits.iter().map(|l| self.limits(l)))
-                }
-            }
-            Some(usage) => list
-                .child(self.ranges(s))
-                .child(self.spent(s, usage))
-                .child(self.totals(usage)),
-        };
+        if self.native.is_some() {
+            let head = room.top + BAR + 44.;
+            let bars = col()
+                .w_full()
+                .child(self.nav("home/nav", &usage_bar(s)))
+                .child(col().w_full().px(16.).child(picker));
+            let page = self.under(room, head + 10., self.usage_list(s, room, head + 12.), bars);
+            return self.tabbed(s, room, page);
+        }
         let head = self.head("Usage").child(self.round(
             "usage-refresh",
             "Refresh",
@@ -102,8 +96,30 @@ impl Style {
             .pt(room.top)
             .child(head)
             .child(col().w_full().px(16.).pt(12.).pb(4.).child(picker))
-            .child(viewport(list));
+            .child(self.usage_list(s, room, 10.));
         self.tabbed(s, room, page)
+    }
+
+    fn usage_list(&self, s: &State, room: Room, top: f32) -> El {
+        let list = scroll("usage-list", false)
+            .px(16.)
+            .pt(top)
+            .pb(room.bottom + 90.)
+            .gap(14.);
+        viewport(match &s.aside.usage {
+            None => list.child(self.nothing(Icon::Usage, "Loading…")),
+            Some(usage) if s.aside.section == Section::Limits => {
+                if usage.limits.is_empty() {
+                    list.child(self.nothing(Icon::Usage, "No limits reported yet"))
+                } else {
+                    list.children(usage.limits.iter().map(|l| self.limits(l)))
+                }
+            }
+            Some(usage) => list
+                .children(self.native.is_none().then(|| self.ranges(s)))
+                .child(self.spent(s, usage))
+                .child(self.totals(usage)),
+        })
     }
 
     fn ranges(&self, s: &State) -> El {
@@ -113,8 +129,7 @@ impl Style {
             .map(|(i, (_, name))| (i, *name))
             .collect();
         self.segments("range", &all, s.aside.range, |s, range, _| {
-            s.aside.range = range;
-            s.load_usage();
+            pick_range(s, range);
         })
     }
 
@@ -448,4 +463,35 @@ fn bar(gauge: Gauge, height: f32) -> El {
         .w_full()
         .h(height)
         .clip_rounded(3.)
+}
+
+fn pick_range(s: &mut State, range: usize) {
+    s.aside.range = range;
+    s.load_usage();
+}
+
+/// How far back the numbers go is a menu in the bar. Limits have no past.
+fn usage_bar(s: &State) -> Bar {
+    let mut trailing = Vec::new();
+    if s.aside.section != Section::Limits {
+        let days = RANGES.iter().enumerate().map(|(at, (_, name))| {
+            Item::new(format!("range-{name}"), *name, move |s, _| {
+                pick_range(s, at);
+            })
+            .when("ticked", at == s.aside.range)
+        });
+        let name = RANGES.get(s.aside.range).map_or("", |(_, name)| *name);
+        trailing.push(
+            Item::still("range", name)
+                .titled()
+                .menu(vec![Group::of(days)]),
+        );
+    }
+    let again = Item::new("usage-refresh", "Refresh", |s, _| s.load_usage());
+    trailing.push(again.icon(Icon::Refresh));
+    Bar {
+        title: "Usage".into(),
+        trailing,
+        ..Bar::default()
+    }
 }

@@ -133,6 +133,7 @@ impl Workspace {
         let facts = std::mem::take(&mut self.desk.threads);
         self.desk.threads = facts.into_iter().map(|(id, v)| (own(id), v)).collect();
         self.desk.loose = self.desk.loose.map(own);
+        self.desk.chats = self.desk.chats.into_iter().map(own).collect();
         self
     }
 }

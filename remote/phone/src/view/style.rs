@@ -1,12 +1,14 @@
 //! T3 Code's colours and sizes for a phone, and the parts every page uses.
-use super::{Icon, marks};
-use crate::{State, aside::Look};
+use super::{Icon, apple::Item, marks};
+use crate::{State, aside::Look, native::Native};
 use rune::{
     BackdropBlur, Color, Cx, Cycle, El, Shadow, TextEdit, TextStyle, Tx, el, row, text, text_input,
 };
 
 #[derive(Clone, Copy)]
-pub struct Style {
+pub struct Style<'a> {
+    /// Apple's own controls, on the systems that have them.
+    pub native: Option<&'a Native>,
     pub dark: bool,
     pub screen: Color,
     pub group: Color,
@@ -31,19 +33,23 @@ pub struct Style {
 
 const PULSE: [(f32, f32); 3] = [(0., 1.), (0.5, 0.3), (1., 1.)];
 
-impl Style {
-    pub fn new(cx: &Cx<State>, state: &State) -> Self {
+impl<'a> Style<'a> {
+    pub fn new(cx: &Cx<State>, state: &'a State) -> Self {
         let dark = match state.aside.look {
             Look::System => cx.system_dark(),
             Look::Light => false,
             Look::Dark => true,
         };
-        Self::of(dark, cx.system_text_scale().clamp(0.9, 1.4))
+        Self {
+            native: state.native.on().then_some(&state.native),
+            ..Self::of(dark, cx.system_text_scale().clamp(0.9, 1.4))
+        }
     }
 
     fn of(dark: bool, scale: f32) -> Self {
         let pick = |light: u32, night: u32| Color::srgb(if dark { night } else { light });
         Self {
+            native: None,
             dark,
             screen: pick(0x00fc_fcfc, 0x000a_0a0a),
             group: pick(0x00f4_f4f5, 0x001a_1b1b),
@@ -66,7 +72,9 @@ impl Style {
             scale,
         }
     }
+}
 
+impl Style<'_> {
     /// Text of a size, on lines as high as T3 Code's.
     pub fn font(&self, size: f32, weight: f32) -> TextStyle {
         let line = match size {
@@ -194,6 +202,13 @@ impl Style {
         main: bool,
         action: impl Fn(&mut State, &mut Tx) + 'static,
     ) -> El {
+        if self.native.is_some() {
+            let item = Item::new(key, name, action)
+                .titled()
+                .with("wide", true)
+                .with("style", if main { "prominent" } else { "gray" });
+            return self.single(&format!("wide/{key}"), 50., item);
+        }
         self.button_tx(key, name, main, action)
             .w_full()
             .min_h(50.)
@@ -233,6 +248,19 @@ impl Style {
         now: T,
         pick: impl Fn(&mut State, T, &mut Tx) + Copy + 'static,
     ) -> El {
+        if self.native.is_some() {
+            let items: Vec<Item> = all
+                .iter()
+                .map(|(value, name)| {
+                    let value = *value;
+                    let key = format!("{key}-{}", name.to_lowercase());
+                    Item::new(key, *name, move |s, tx| pick(s, value, tx))
+                        .always()
+                        .when("ticked", value == now)
+                })
+                .collect();
+            return self.together(("segments", &format!("segments/{key}")), 36., &items);
+        }
         let mut bar = row()
             .w_full()
             .h(36.)
@@ -279,6 +307,11 @@ impl Style {
             || marks::monogram(tool, size, self.dark),
             |logo| rune::icon(logo, size).color(self.text),
         )
+    }
+
+    /// The color a project has everywhere.
+    pub fn tone(&self, name: &str) -> Color {
+        marks::readable(marks::hue(name), self.dark)
     }
 
     pub fn letters(&self, name: &str, size: f32) -> El {

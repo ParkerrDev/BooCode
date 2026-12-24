@@ -1,5 +1,10 @@
 //! The pull requests of your projects.
-use super::{Icon, Room, Style, home::age, scroll, viewport};
+use super::{
+    Icon, Room, Style,
+    apple::{BAR, Bar, Item},
+    home::age,
+    scroll, viewport,
+};
 use crate::{
     Query, State,
     pocket::{Pull, Pulls},
@@ -8,7 +13,7 @@ use rune::{Color, El, Tx, col, el, row, text};
 
 const ROWS: usize = 100;
 
-impl Style {
+impl Style<'_> {
     pub fn pulls(&self, s: &State, room: Room) -> El {
         let filter = self.segments(
             "pulls",
@@ -16,14 +21,40 @@ impl Style {
             s.aside.open_pulls,
             |s, open, _| s.aside.open_pulls = open,
         );
+        if self.native.is_some() {
+            let again = Item::new("pulls-refresh", "Refresh", |s, _| s.ask(Query::Pulls));
+            let bar = Bar {
+                title: "Pull requests".into(),
+                trailing: vec![again.icon(Icon::Refresh)],
+                ..Bar::default()
+            };
+            let head = room.top + BAR + 44.;
+            let bars = col()
+                .w_full()
+                .child(self.nav("home/nav", &bar))
+                .child(col().w_full().px(16.).child(filter));
+            let page = self.under(room, head + 10., self.pull_list(s, room, head + 4.), bars);
+            return self.tabbed(s, room, page);
+        }
         let head = self.head("Pull requests").child(self.round(
             "pulls-refresh",
             "Refresh",
             Icon::Refresh,
             |s, _| s.ask(Query::Pulls),
         ));
-        let mut list = scroll("pulls-list", false).pb(room.bottom + 84.);
-        list = match &s.aside.pulls {
+        let page = col()
+            .w_full()
+            .h_full()
+            .pt(room.top)
+            .child(head)
+            .child(col().w_full().px(20.).pt(12.).pb(6.).child(filter))
+            .child(self.pull_list(s, room, 0.));
+        self.tabbed(s, room, page)
+    }
+
+    fn pull_list(&self, s: &State, room: Room, top: f32) -> El {
+        let list = scroll("pulls-list", false).pt(top).pb(room.bottom + 84.);
+        viewport(match &s.aside.pulls {
             None => list.child(self.nothing(Icon::Pull, "Loading…")),
             Some(Pulls {
                 note: Some(note), ..
@@ -47,15 +78,7 @@ impl Style {
                     list.children(shown)
                 }
             }
-        };
-        let page = col()
-            .w_full()
-            .h_full()
-            .pt(room.top)
-            .child(head)
-            .child(col().w_full().px(20.).pt(12.).pb(6.).child(filter))
-            .child(viewport(list));
-        self.tabbed(s, room, page)
+        })
     }
 
     fn pull(&self, p: &Pull, now: i64) -> El {

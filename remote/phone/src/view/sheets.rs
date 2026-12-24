@@ -1,5 +1,10 @@
 //! What slides up over a page: choices, a thread's options and its tasks.
-use super::{Icon, Room, Style, computers::computer_name, home::project_name};
+use super::{
+    Icon, Room, Style,
+    apple::{Group, Item},
+    computers::computer_name,
+    home::project_name,
+};
 use crate::{
     Page, Query, State,
     aside::{Sheet, Shown},
@@ -20,19 +25,26 @@ pub(super) struct Line<'a> {
     pub end: Option<El>,
 }
 
-impl Style {
+impl Style<'_> {
     pub fn sheet(&self, s: &State, room: Room) -> Option<El> {
+        if let Some(native) = self.native {
+            native.over(self.over(s).as_ref());
+            return None;
+        }
         let sheet = s.aside.sheet?;
         let (title, inner) = match sheet {
-            Sheet::Projects => ("Projects", self.pick_project(s)),
-            Sheet::Shown => ("Show", self.pick_shown(s)),
-            Sheet::Thread(id) => (thread_title(s, id), self.thread_options(s, id)),
+            Sheet::Projects => ("Projects", self.drawn(self.projects(s))),
+            Sheet::Shown => ("Show", self.drawn(shown(s))),
+            Sheet::Thread(id) => (thread_title(s, id), self.drawn(thread(s, id))),
             Sheet::Rename(id) => ("Rename", self.rename(s, id)),
             Sheet::Delete(id) => ("Delete thread?", self.confirm_delete(s, id)),
             Sheet::Tasks => ("Tasks", self.tasks(s)),
             Sheet::Models => ("Model", self.models(s)),
-            Sheet::Computers => ("Computers", self.pick_computer(s)),
-            Sheet::Computer(slot) => (computer_name(s, slot), self.one_computer(s, slot)),
+            Sheet::Computers => ("Computers", self.drawn(self.pick_computer(s))),
+            Sheet::Computer(slot) => (
+                computer_name(s, slot),
+                self.drawn(self.one_computer(s, slot)),
+            ),
             Sheet::Invite => ("Add this computer?", self.invite(s)),
             Sheet::Joined => self.joined(s),
         };
@@ -140,224 +152,59 @@ impl Style {
         )
     }
 
-    pub(super) fn act(
-        &self,
-        (key, icon, name): (&str, Icon, &str),
-        color: Color,
-        action: impl Fn(&mut State, &mut Tx) + 'static,
-    ) -> El {
-        let line = Line {
-            key: key.into(),
-            icon: icon.draw(19., color),
-            name,
-            color,
-            end: None,
-        };
-        self.line(line, action)
-    }
-
     pub(super) fn ticked(&self, on: bool) -> Option<El> {
         on.then(|| Icon::Check.draw(18., self.blue))
     }
 
-    fn pick_project(&self, s: &State) -> El {
+    /// The projects to list, or the one a new thread goes to.
+    pub(super) fn projects(&self, s: &State) -> Vec<Group> {
         let start = s.page == Page::Start;
         let mut rows = Vec::new();
         if !start {
-            let line = Line {
-                key: "pick-project-all".into(),
-                icon: Icon::Folder.draw(19., self.text),
-                name: "All projects",
-                color: self.text,
-                end: self.ticked(s.aside.project.is_none()),
-            };
-            rows.push(self.line(line, |s, _| {
+            let all = Item::new("pick-project-all", "All projects", |s, _| {
                 s.aside.project = None;
                 s.aside.sheet = None;
-            }));
+            });
+            rows.push(
+                all.icon(Icon::Folder)
+                    .when("ticked", s.aside.project.is_none()),
+            );
         }
         let of = s.aside.computer.filter(|_| !start);
         let mine = |id: i64| of.is_none_or(|slot| ids::slot(id) == slot);
-        for project in s.ws.projects.iter().filter(|p| mine(p.id)) {
+        // The list has one row for all chats. A new one starts on one computer.
+        let first = s.ws.projects.iter().find(|p| mine(p.id) && s.loose(p.id));
+        let shown = |id: i64| match (s.loose(id), start) {
+            (false, _) => mine(id),
+            (true, true) => s.scratch(id),
+            (true, false) => first.is_some_and(|p| p.id == id),
+        };
+        for project in s.ws.projects.iter().filter(|p| shown(p.id)) {
             let id = project.id;
-            let on = s.aside.project == Some(id);
-            let place = s.several().then(|| {
-                row()
-                    .gap(8.)
-                    .center_y()
-                    .child(self.small(s.machine_of(id).map_or("", |m| m.name.as_str())))
-                    .children(self.ticked(on))
-            });
-            let line = Line {
-                key: format!("pick-project-{id}"),
-                icon: self.letters(&project.name, 20.),
-                name: &project.name,
-                color: self.text,
-                end: place.or_else(|| self.ticked(on)),
-            };
-            rows.push(self.line(line, move |s, _| {
+            let chat = s.loose(id);
+            let name = super::home::place_name(s, id);
+            let mut row = Item::new(format!("pick-project-{id}"), name, move |s, _| {
                 if s.page == Page::Start {
                     s.start_in(id);
                 } else {
                     s.aside.project = Some(id);
                 }
                 s.aside.sheet = None;
-            }));
-        }
-        self.group(rows)
-    }
-
-    fn pick_shown(&self, s: &State) -> El {
-        let icons = [Icon::Chats, Icon::Clock, Icon::Settle, Icon::Archive];
-        self.group(Shown::ALL.into_iter().zip(icons).map(|(shown, icon)| {
-            let line = Line {
-                key: format!("show-{}", shown.name().to_lowercase()),
-                icon: icon.draw(19., self.text),
-                name: shown.name(),
-                color: self.text,
-                end: self.ticked(s.aside.shown == shown),
-            };
-            self.line(line, move |s, _| {
-                s.aside.shown = shown;
-                s.aside.rows = 0;
-                s.aside.sheet = None;
             })
-        }))
-    }
-
-    fn thread_options(&self, s: &State, id: i64) -> El {
-        let mut whole = col().w_full().gap(12.);
-        if s.page == Page::Chat && s.thread == id {
-            whole = whole.child(self.group(self.chat_options(s)));
-        }
-        if !s.ws.control {
-            return whole;
-        }
-        let has = |flag| s.fact(id).is_some_and(|f| f.has(flag));
-        let toggle =
-            |key: &'static str, icon: Icon, (on, off): (&str, &str), flag, act: fn(bool) -> Act| {
-                let now = has(flag);
-                self.act(
-                    (key, icon, if now { off } else { on }),
-                    self.text,
-                    move |s, tx| {
-                        s.organize(id, act(!now), tx);
-                    },
-                )
-            };
-        let mut rows = vec![
-            toggle("pin", Icon::Pin, ("Pin", "Unpin"), Flag::Pinned, Act::Pin),
-            toggle(
-                "unread",
-                Icon::Bell,
-                ("Mark unread", "Mark read"),
-                Flag::Unread,
-                Act::Unread,
-            ),
-            toggle(
-                "settle",
-                Icon::Settle,
-                ("Settle", "Reopen"),
-                Flag::Settled,
-                Act::Settle,
-            ),
-            toggle(
-                "archive",
-                Icon::Archive,
-                ("Archive", "Unarchive"),
-                Flag::Archived,
-                Act::Archive,
-            ),
-        ];
-        rows.push(if has(Flag::Asleep) {
-            self.act(("wake", Icon::Clock, "Wake"), self.text, move |s, tx| {
-                s.organize(id, Act::Wake, tx);
-            })
-        } else {
-            self.snooze(s, id)
-        });
-        whole
-            .child(self.group(rows))
-            .child(self.group(self.last_options(id)))
-    }
-
-    fn last_options(&self, id: i64) -> [El; 2] {
-        let open = |line, color, sheet| self.act(line, color, move |s, tx| s.show_sheet(sheet, tx));
-        [
-            open(
-                ("rename-thread", Icon::Edit, "Rename"),
-                self.text,
-                Sheet::Rename(id),
-            ),
-            open(
-                ("delete", Icon::Trash, "Delete"),
-                self.danger,
-                Sheet::Delete(id),
-            ),
-        ]
-    }
-
-    /// What an open conversation offers besides its place in the list.
-    fn chat_options(&self, s: &State) -> Vec<El> {
-        let mut rows = Vec::new();
-        if s.ws.control {
-            rows.push(
-                self.act(("branches", Icon::Branch, "Branches"), self.text, |s, _| {
-                    s.aside.sheet = None;
-                    s.request(Query::Tree(s.thread, 0));
-                }),
-            );
-            rows.push(self.act(
-                ("catalog", Icon::Bookmark, "Prompts and drafts"),
-                self.text,
-                |s, _| {
-                    s.aside.sheet = None;
-                    s.request(Query::Catalog(s.thread, String::new()));
-                },
-            ));
-            if let Some(project) = s.project().filter(|_| s.queue().is_none()) {
-                rows.push(self.act(
-                    ("delegate", Icon::People, "New child agent"),
-                    self.text,
-                    move |s, _| {
-                        s.aside.sheet = None;
-                        s.pause_queue();
-                        s.page = Page::Provider(project, s.thread);
-                    },
-                ));
+            .icon(if chat { Icon::Chat } else { Icon::Folder })
+            .when("ticked", s.aside.project == Some(id));
+            if s.several() && (start || !chat) {
+                let place = s.machine_of(id).map_or("", |m| m.name.as_str());
+                row = row.with("detail", place);
             }
+            if self.native.is_none() {
+                row = row.lead(self.place_icon(s, id, 20.));
+            } else if !chat {
+                row = row.color("ink", self.tone(name));
+            }
+            rows.push(row);
         }
-        rows.push(
-            self.act(("refresh", Icon::Refresh, "Refresh"), self.text, |s, _| {
-                s.aside.sheet = None;
-                s.reload();
-            }),
-        );
-        rows
-    }
-
-    fn snooze(&self, s: &State, id: i64) -> El {
-        let now = s.ws.desk.now;
-        let mut line = row()
-            .w_full()
-            .min_h(48.)
-            .px(16.)
-            .gap(8.)
-            .center_y()
-            .child(Icon::Clock.draw(19., self.text))
-            .child(self.words("Snooze", 16., 400.).pl(5.).grow(1.));
-        for (name, hours) in [("3h", 3), ("1d", 24), ("7d", 168)] {
-            let until = now.saturating_add(HOUR.saturating_mul(hours));
-            line = line.child(
-                self.button_tx(format!("snooze-{name}"), name, false, move |s, tx| {
-                    s.organize(id, Act::Snooze(Some(until)), tx);
-                })
-                .min_h(30.)
-                .px(12.)
-                .fill(self.track),
-            );
-        }
-        line
+        vec![Group::of(rows)]
     }
 
     fn rename(&self, s: &State, id: i64) -> El {
@@ -520,7 +367,7 @@ impl Style {
             } else {
                 model.provider.as_str()
             };
-            let on = model.provider == provider && (model.name == now || model.id == now);
+            let on = runs(model, (provider, now));
             let line = self.model_line(s, model, on);
             match groups.iter_mut().find(|(name, _)| *name == head) {
                 Some((_, rows)) => rows.push(line),
@@ -542,7 +389,7 @@ impl Style {
     }
 
     /// The provider and model the page runs on.
-    fn chosen(s: &State) -> (&str, &str) {
+    pub(super) fn chosen(s: &State) -> (&str, &str) {
         if s.page == Page::Start {
             let pick = &s.aside.pick;
             return (
@@ -613,14 +460,14 @@ impl Style {
     }
 }
 
-fn title_case(word: &str) -> String {
+pub(super) fn title_case(word: &str) -> String {
     let mut letters = word.chars();
     letters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(letters).collect()
     })
 }
 
-fn thread_title(s: &State, id: i64) -> &str {
+pub(super) fn thread_title(s: &State, id: i64) -> &str {
     s.ws.threads
         .iter()
         .find(|t| t.id == id)
@@ -631,4 +478,127 @@ fn thread_title(s: &State, id: i64) -> &str {
             },
             title => title,
         })
+}
+
+pub(super) fn runs(model: &Model, (provider, now): (&str, &str)) -> bool {
+    model.provider == provider && (model.name == now || model.id == now)
+}
+
+/// Which threads the list shows.
+pub(super) fn shown(s: &State) -> Vec<Group> {
+    let icons = [Icon::Chats, Icon::Clock, Icon::Settle, Icon::Archive];
+    let rows = Shown::ALL.into_iter().zip(icons).map(|(shown, icon)| {
+        let key = format!("show-{}", shown.name().to_lowercase());
+        Item::new(key, shown.name(), move |s, _| {
+            s.aside.shown = shown;
+            s.aside.rows = 0;
+            s.aside.sheet = None;
+        })
+        .icon(icon)
+        .when("ticked", s.aside.shown == shown)
+    });
+    vec![Group::of(rows)]
+}
+
+/// What can be done with a thread, and more while it is open.
+pub(super) fn thread(s: &State, id: i64) -> Vec<Group> {
+    let mut all = Vec::new();
+    if s.page == Page::Chat && s.thread == id {
+        all.push(Group::of(open_thread(s)));
+    }
+    if !s.ws.control {
+        return all;
+    }
+    let has = |flag| s.fact(id).is_some_and(|f| f.has(flag));
+    let toggle = |key: &str, icon, (on, off): (&str, &str), flag, act: fn(bool) -> Act| {
+        let now = has(flag);
+        Item::new(key, if now { off } else { on }, move |s, tx| {
+            s.organize(id, act(!now), tx);
+        })
+        .icon(icon)
+    };
+    let sleep = if has(Flag::Asleep) {
+        Item::new("wake", "Wake", move |s, tx| s.organize(id, Act::Wake, tx)).icon(Icon::Clock)
+    } else {
+        snooze(s, id)
+    };
+    let read = ("Mark unread", "Mark read");
+    all.push(Group::of([
+        toggle("unread", Icon::Bell, read, Flag::Unread, Act::Unread),
+        toggle(
+            "settle",
+            Icon::Settle,
+            ("Settle", "Reopen"),
+            Flag::Settled,
+            Act::Settle,
+        ),
+        toggle(
+            "archive",
+            Icon::Archive,
+            ("Archive", "Unarchive"),
+            Flag::Archived,
+            Act::Archive,
+        ),
+        sleep,
+    ]));
+    all.push(Group::of([
+        Item::new("rename-thread", "Rename", move |s, tx| {
+            s.show_sheet(Sheet::Rename(id), tx);
+        })
+        .icon(Icon::Edit),
+        Item::new("delete", "Delete", move |s, tx| {
+            s.show_sheet(Sheet::Delete(id), tx);
+        })
+        .icon(Icon::Trash)
+        .when("danger", true),
+    ]));
+    all
+}
+
+fn snooze(s: &State, id: i64) -> Item {
+    let now = s.ws.desk.now;
+    let times = [("3h", 3), ("1d", 24), ("7d", 168)].map(|(name, hours)| {
+        let until = now.saturating_add(HOUR.saturating_mul(hours));
+        Item::new(format!("snooze-{name}"), name, move |s, tx| {
+            s.organize(id, Act::Snooze(Some(until)), tx);
+        })
+    });
+    Item::still("snooze", "Snooze")
+        .icon(Icon::Clock)
+        .menu(vec![Group::of(times)])
+}
+
+/// What an open conversation offers besides its place in the list.
+fn open_thread(s: &State) -> Vec<Item> {
+    let mut rows = Vec::new();
+    if s.ws.control {
+        rows.push(
+            Item::new("branches", "Branches", |s, _| {
+                s.aside.sheet = None;
+                s.request(Query::Tree(s.thread, 0));
+            })
+            .icon(Icon::Branch),
+        );
+        rows.push(
+            Item::new("catalog", "Prompts and drafts", |s, _| {
+                s.aside.sheet = None;
+                s.request(Query::Catalog(s.thread, String::new()));
+            })
+            .icon(Icon::Bookmark),
+        );
+        if let Some(project) = s.project().filter(|_| s.queue().is_none()) {
+            let new = Item::new("delegate", "New child agent", move |s, _| {
+                s.aside.sheet = None;
+                s.pause_queue();
+                s.page = Page::Provider(project, s.thread);
+            });
+            rows.push(new.icon(Icon::People));
+        }
+    }
+    let again = Item::new("refresh", "Refresh", |s, _| {
+        s.aside.sheet = None;
+        s.reload();
+    });
+    rows.push(again.icon(Icon::Refresh));
+    rows
 }

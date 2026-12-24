@@ -22,8 +22,8 @@ fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) -> R
     anyhow::bail!("{what} did not happen: {}", rt.state.error)
 }
 
-fn pinned(s: &State) -> bool {
-    s.fact(s.thread).is_some_and(|f| f.has(Flag::Pinned))
+fn settled(s: &State) -> bool {
+    s.fact(s.thread).is_some_and(|f| f.has(Flag::Settled))
 }
 
 fn pair(rt: &mut Runtime<State>, code: &str) -> Result<()> {
@@ -64,13 +64,13 @@ fn keep_order(rt: &mut Runtime<State>) -> Result<()> {
     wait(rt, "the task", |s| {
         s.aside.tasks.first().is_some_and(|t| t.id > 0)
     })?;
-    rt.update(|s, tx| s.organize(s.thread, Act::Pin(true), tx));
-    assert!(pinned(&rt.state), "a pin shows at once");
+    rt.update(|s, tx| s.organize(s.thread, Act::Settle(true), tx));
+    assert!(settled(&rt.state), "a settled thread shows at once");
     tap(rt, "back")?;
     wait(rt, "the list", |s| s.page == Page::Projects && !s.busy)?;
     rt.update(|s, _| s.aside.seen = None);
-    wait(rt, "the pin", |s| {
-        pinned(s) && s.fact(s.thread).is_some_and(|f| f.tasks == 1)
+    wait(rt, "the settled mark", |s| {
+        settled(s) && s.fact(s.thread).is_some_and(|f| f.tasks == 1)
     })?;
     for (tab, key) in [(Tab::Usage, "tab-usage"), (Tab::Pulls, "tab-pull requests")] {
         tap(rt, key)?;

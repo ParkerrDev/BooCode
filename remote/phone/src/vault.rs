@@ -6,7 +6,10 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use rune::credentials::Credentials;
-use std::sync::{Mutex, PoisonError};
+use std::{
+    path::Path,
+    sync::{Mutex, PoisonError},
+};
 
 const SERVICE: &str = "dev.parkerr.boocode.computer";
 const ACCOUNT: &str = "computer";
@@ -31,7 +34,26 @@ fn read(raw: &str) -> Option<Fleet> {
     serde_json::from_str(raw).ok()
 }
 
+/// Whether the app was just installed. The Keychain outlives the app, so its
+/// computers would come back by themselves after someone removed it.
+fn installed_now(home: &Path) -> bool {
+    let folder = home.join("Library/Application Support/P3 Code");
+    let mark = folder.join("installed");
+    let queued = std::fs::read_dir(folder.join("Queues")).is_ok_and(|mut d| d.next().is_some());
+    let new = !mark.exists() && !queued && !folder.join("look.json").exists();
+    if !mark.exists() {
+        let _marked = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(mark, ""));
+    }
+    new
+}
+
 pub fn load() -> Option<Fleet> {
+    if cfg!(target_os = "ios")
+        && let Some(home) = std::env::var_os("HOME")
+        && installed_now(Path::new(&home))
+    {
+        forget();
+    }
     let kept = store().read(SERVICE).ok()??;
     read(std::str::from_utf8(kept.secret()).ok()?).filter(|f| !f.members.is_empty())
 }
@@ -58,6 +80,20 @@ pub fn forget() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_new_install_forgets_its_computers() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        assert!(installed_now(home.path()));
+        assert!(!installed_now(home.path()));
+        // An update of an app from before the mark keeps them.
+        let old = tempfile::tempdir()?;
+        let folder = old.path().join("Library/Application Support/P3 Code");
+        std::fs::create_dir_all(&folder)?;
+        std::fs::write(folder.join("look.json"), "{}")?;
+        assert!(!installed_now(old.path()));
+        Ok(())
+    }
 
     #[test]
     fn one_computer_from_before_becomes_the_first_of_a_list() -> Result<()> {

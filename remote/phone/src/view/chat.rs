@@ -1,5 +1,5 @@
 //! A conversation: your words in bubbles, the agent's on the page.
-use super::{Icon, Room, Style, home::project_name, scroll, viewport};
+use super::{Icon, Room, Style, computers::known_name, home::project_name, scroll, viewport};
 use crate::{
     Page, Query, State, agents,
     aside::Sheet,
@@ -8,8 +8,11 @@ use crate::{
 use rune::{El, Haptic, TextEdit, Tx, col, el, row, text};
 use rune_kit_core::{Markdown, MarkdownStyle};
 
-impl Style {
+impl Style<'_> {
     pub fn chat(&self, s: &State, room: Room) -> El {
+        if self.native.is_some() {
+            return self.native_chat(s, room);
+        }
         let mut page = col()
             .w_full()
             .h_full()
@@ -25,7 +28,7 @@ impl Style {
         if s.before != 0 || s.transcript.older.is_some() {
             page = page.child(self.history_bar(s));
         }
-        page = page.child(self.message_list(s, room));
+        page = page.child(self.message_list(s, room, (10., 14.)));
         if !s.error.is_empty() {
             page = page.child(col().w_full().px(12.).pb(8.).child(self.trouble(&s.error)));
         }
@@ -40,9 +43,27 @@ impl Style {
             "" => "New thread",
             title => title,
         });
-        let mut under = thread.map_or_default(|t| project_name(s, t.project).to_owned());
+        let under = |words: &str, ink| {
+            self.words(words, 13., 500.)
+                .color(ink)
+                .max_lines(1)
+                .truncate()
+                .min_w(0.)
+        };
+        // The project, and the computer it is on to its right.
+        let mut place = row().gap(8.).center_y().min_w(0.);
         if s.aside.offline {
-            under = "Reconnecting…".into();
+            place = place.child(under("Reconnecting…", self.muted));
+        } else {
+            let project = thread.map_or("", |t| project_name(s, t.project));
+            if !project.is_empty() {
+                place = place.child(under(project, self.tone(project)).shrink());
+            }
+            if let Some(name) = known_name(s, crate::fleet::ids::slot(id)) {
+                let mark = Icon::Devices.draw(13., self.muted);
+                let name = under(name, self.muted).shrink();
+                place = place.child(row().gap(4.).center_y().min_w(0.).child(mark).child(name));
+            }
         }
         let names = col()
             .key("chat-title")
@@ -53,12 +74,7 @@ impl Style {
             .shrink()
             .on_press(move |s: &mut State, tx: &mut Tx| s.show_sheet(Sheet::Thread(id), tx))
             .child(self.words(title, 16., 600.).max_lines(1).truncate())
-            .child(
-                self.words(under, 13., 400.)
-                    .color(self.muted)
-                    .max_lines(1)
-                    .truncate(),
-            );
+            .child(place);
         row()
             .w_full()
             .h(54.)
@@ -74,12 +90,7 @@ impl Style {
     fn chat_tools(&self, s: &State) -> El {
         let id = s.thread;
         let mut bar = row().h(44.).px(5.).center_y();
-        let family = s.project().is_some_and(|p| {
-            let rows = agents::tree(&s.ws, p);
-            rows.iter()
-                .any(|a| a.thread.id == id && (a.parent.is_some() || a.children.total > 0))
-        });
-        if family {
+        if family(s) {
             bar = bar.child(self.tool_icon("agents", "Agents", Icon::Branch, |s, _| {
                 s.open_agents();
             }));
@@ -146,26 +157,26 @@ impl Style {
             .children(away.then(|| jump("latest", "Latest", 0)))
     }
 
-    fn message_list(&self, s: &State, room: Room) -> El {
-        let mut list = scroll("messages", true)
-            .px(18.)
-            .pt(10.)
-            .pb(14.)
-            .gap(16.)
-            .scroll_edge_fade(14.);
+    pub(super) fn message_list(&self, s: &State, room: Room, (top, bottom): (f32, f32)) -> El {
+        let mut list = scroll("messages", true).px(18.).pt(top).gap(16.);
+        if self.native.is_none() {
+            list = list.scroll_edge_fade(14.);
+        }
         let running = s.transcript.running;
         for msg in &s.transcript.messages {
-            list = list.child(self.message(s, msg, s.ws.control && !running, room));
+            list = list.child(self.message(msg, s.ws.control && !running, room));
         }
         if running {
             list = list.child(self.activity(s));
         } else if s.transcript.messages.is_empty() && !s.busy {
             list = list.child(self.nothing(Icon::Chats, "No messages yet"));
         }
-        viewport(list)
+        // A row and not padding: the list follows its end only as rows grow, and
+        // the keyboard makes this one grow.
+        viewport(list.child(el().w_full().h((bottom - 16.).max(0.))))
     }
 
-    fn message(&self, s: &State, m: &Message, editable: bool, room: Room) -> El {
+    fn message(&self, m: &Message, editable: bool, room: Room) -> El {
         let whole = col()
             .key(format!("message-{}-{}", m.id, m.version))
             .w_full()
@@ -190,12 +201,12 @@ impl Style {
                 whole
                     .items_end()
                     .child(bubble)
-                    .child(self.message_tools(s, m, editable))
+                    .child(self.message_tools(m, editable))
             }
             "assistant" => whole
                 .child(self.prose(&m.body))
                 .children(m.files.iter().take(100).map(|f| self.file_line(f)))
-                .child(self.message_tools(s, m, editable)),
+                .child(self.message_tools(m, editable)),
             _ => whole.child(self.trouble(&m.body)),
         }
     }
@@ -244,7 +255,7 @@ impl Style {
     }
 
     /// Small icons under a message, quiet until wanted.
-    fn message_tools(&self, s: &State, m: &Message, editable: bool) -> El {
+    fn message_tools(&self, m: &Message, editable: bool) -> El {
         let (id, version) = (m.id, m.version);
         let icon = |key: String, name: &str, icon: Icon, act: fn(&mut State, i64, i64, &mut Tx)| {
             self.press(key, name, move |s, tx| act(s, id, version, tx))
@@ -264,7 +275,7 @@ impl Style {
                 }
             },
         ));
-        if editable && s.held.is_none() {
+        if editable {
             bar = bar.child(icon(format!("edit-{id}"), "Edit", Icon::Edit, edit_message));
             if m.edited {
                 bar = bar.child(icon(
@@ -313,6 +324,15 @@ impl Style {
         }
         block.child(status)
     }
+}
+
+/// This thread has agents, or is one of another thread.
+pub fn family(s: &State) -> bool {
+    s.project().is_some_and(|p| {
+        let rows = agents::tree(&s.ws, p);
+        rows.iter()
+            .any(|a| a.thread.id == s.thread && (a.parent.is_some() || a.children.total > 0))
+    })
 }
 
 impl State {
