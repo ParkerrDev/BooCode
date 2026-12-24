@@ -115,7 +115,10 @@ impl Studio {
             return;
         }
         match input {
-            Input::Draft => self.start_organizer(),
+            Input::Draft => {
+                self.notices.more = false;
+                self.start_organizer();
+            }
             Input::Options => {
                 self.library_ui.preview = Review::default();
                 self.library_ui.info.clear();

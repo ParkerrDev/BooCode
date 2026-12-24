@@ -78,7 +78,7 @@ impl Studio {
                 && self.pane(n).is_some_and(|p| p.draft.text.contains('\n'))
     }
 
-    /// The sidebar's projects, pinned ones first, each part in the chosen order.
+    /// The sidebar's projects in the chosen order, those without a name last.
     /// The store lists projects by age, and threads newest first.
     pub fn ordered_projects(&self) -> Vec<&omarchycode::Project> {
         let all = &self.data.overview;
@@ -94,8 +94,7 @@ impl Studio {
                 projects.sort_by_key(|p| place.get(&p.id).copied().unwrap_or(usize::MAX));
             }
         }
-        let pins = &self.data.sidebar.pins;
-        projects.sort_by_key(|p| (std::cmp::Reverse(pins.get(&p.id)), self.scratch(p)));
+        projects.sort_by_key(|p| self.loose(p.id));
         projects
     }
 

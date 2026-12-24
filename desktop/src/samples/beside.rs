@@ -166,7 +166,7 @@ fn routines() -> Vec<Routine> {
 }
 
 /// A thread's list with this many steps behind it.
-fn tasks(thread: i64, done: usize) -> Vec<Task> {
+pub fn tasks(thread: i64, done: usize) -> Vec<Task> {
     [
         "Read how drafts are saved",
         "Keep the cursor position",
@@ -212,7 +212,8 @@ pub fn list(rt: &mut Runtime<Studio>, capture: Capture<'_>) -> Result<()> {
     });
     rt.frame(1.);
     for name in ["tasks-first", "tasks-hidden"] {
-        click(rt, &format!("pane-{pane}/tasks-open"))?;
+        let toggle = crate::tasks::Input::Toggle(pane);
+        crate::check::act(rt, crate::Action::Task(toggle));
         rt.frame(1.);
         capture(rt, name, 1420, 900)?;
     }
@@ -246,7 +247,7 @@ pub fn cues(rt: &mut Runtime<Studio>, capture: Capture<'_>) -> Result<()> {
     });
     rt.frame(1.);
     click(rt, "pane-4/close")?;
-    click(rt, "split")?;
+    crate::check::act(rt, crate::Action::Split);
     click(rt, "pane-4/project-pick")?;
     rt.frame(1.);
     capture(rt, "panes-new", 1420, 900)

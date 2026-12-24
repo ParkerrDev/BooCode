@@ -335,7 +335,6 @@ impl Studio {
             Ok(job) => {
                 self.jobs.insert(thread, job);
                 self.fallback.hops.insert(thread, hops.saturating_add(1));
-                tx.wake_after(crate::unsend::GRACE);
                 self.note = Some(format!("Continuing with {account}."));
             }
             Err(e) => {
@@ -346,7 +345,7 @@ impl Studio {
         let started = unsent.is_none();
         self.pane_follows(slot, (thread, &account), unsent, tx);
         if started {
-            self.save_hold(thread);
+            self.dispatch(thread);
         }
         let title = self.thread(origin).map_or_else(
             || format!("Thread {thread}"),

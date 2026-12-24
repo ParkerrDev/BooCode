@@ -75,7 +75,7 @@ fn side_chat_only_inherits_selected_text() -> Result<()> {
     click(&mut rt, "quote-2-0-remove")?;
     assert!(!rt.state.active.has_draft());
     click(&mut rt, "pane-2/close")?;
-    click(&mut rt, "split")?;
+    crate::check::act(&mut rt, crate::Action::Split);
     assert_eq!(rt.state.active.draft.text, "Different conversation");
     Ok(())
 }

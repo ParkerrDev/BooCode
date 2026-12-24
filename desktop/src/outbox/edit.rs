@@ -1,27 +1,12 @@
-use super::{Queue, Studio, Submission};
-use crate::{
-    Action, Panel,
-    controls::{CAPTION, Icon, LABEL, named, primary, scroll},
-    panels::with_footer,
-};
+//! Changing a waiting message where it stands.
+
+use super::{Studio, Submission, Tag};
+use crate::inplace::What;
 use anyhow::{Context, Result, ensure};
-use omarchycode::{Citation, MAX_FILES};
-use rune::{El, TextEdit, Tx, row, text};
+use omarchycode::Citation;
+use rune::{El, Tx};
 
-const STALE: &str = "The queue changed. Copy your text and reopen the message.";
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Edit {
-    thread: i64,
-    version: u64,
-    index: usize,
-}
-
-impl Edit {
-    fn matches(self, queue: &Queue) -> bool {
-        !queue.running && self.version == queue.version
-    }
-}
+const GONE: &str = "It was already sent. Copy your text to send it again.";
 
 fn body(input: &Submission) -> Result<&str> {
     let prefix = Citation::prefix(&input.quotes)?;
@@ -42,8 +27,14 @@ pub(super) fn preview(input: &Submission) -> String {
     };
     text.trim()
         .chars()
-        .take(140)
-        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .take(600)
+        .map(|ch| {
+            if ch.is_control() && ch != '\n' {
+                ' '
+            } else {
+                ch
+            }
+        })
         .collect()
 }
 
@@ -63,144 +54,48 @@ fn revised(input: &Submission, draft: &str) -> Result<String> {
 }
 
 impl Studio {
-    pub(super) fn begin_queue_edit(&mut self, slot: u8, thread: i64, index: usize, tx: &mut Tx) {
-        match self.prepare_queue_edit(slot, thread, index) {
-            Ok((edit, mut draft)) => {
-                draft.set_caret(draft.text.len());
-                self.note = None;
-                self.editing = draft;
-                self.show(Panel::Queued(edit), tx);
-                self.save_queue();
-            }
+    /// The waiting message being changed. Its line stops in front of it.
+    pub(super) fn editing_queued(&self) -> Option<Tag> {
+        match self.inplace.as_ref()?.what {
+            What::Queued(_, tag) => Some(tag),
+            What::Message(..) => None,
+        }
+    }
+
+    pub(super) fn edit_queued(&mut self, thread: i64, tag: Tag, tx: &mut Tx) {
+        let found = self
+            .home(thread)
+            .and_then(|p| p.queue.items.iter().find(|item| item.tag == tag))
+            .context(GONE)
+            .and_then(|item| body(item).map(str::to_owned));
+        match found {
+            Ok(text) => self.edit_in_place(What::Queued(thread, tag), text, tx),
             Err(error) => self.note = Some(error.to_string()),
         }
     }
 
-    fn prepare_queue_edit(
-        &mut self,
-        slot: u8,
-        thread: i64,
-        index: usize,
-    ) -> Result<(Edit, TextEdit)> {
-        let queue = &self.pane(slot).context(STALE)?.queue;
-        let draft = TextEdit::new(body(queue.items.get(index).context(STALE)?)?.to_owned());
-        // Reclaim only an unsent follow-up. A running provider keeps its job.
-        let held = self.jobs.get(&thread).filter(|job| job.hold.is_some());
-        let index = if let Some(job) = held {
-            ensure!(
-                job.input.delivery.is_some() && !queue.recovery_full(),
-                "Undo the pending send before editing the queue."
-            );
-            let next = index.checked_add(1).context(STALE)?;
-            let job = self.jobs.remove(&thread).context(STALE)?;
-            drop(job.hold);
-            self.pane_mut(slot).context(STALE)?.queue.restore(job.input);
-            next
-        } else {
-            self.pane_mut(slot).context(STALE)?.queue.pause();
-            index
-        };
-        let version = self.pane(slot).context(STALE)?.queue.version;
-        Ok((
-            Edit {
-                thread,
-                version,
-                index,
-            },
-            draft,
-        ))
-    }
-
-    pub fn save_queued_edit(&mut self, edit: Edit, tx: &mut Tx) {
-        if self.panel != Some(Panel::Queued(edit)) || self.pending.quit || self.pending.write {
-            return;
-        }
-        match self.replace_queued_text(edit) {
-            Ok(()) => {
-                self.note = None;
-                self.dismiss(tx);
-            }
-            Err(error) => self.note = Some(error.to_string()),
-        }
-    }
-
-    fn replace_queued_text(&mut self, edit: Edit) -> Result<()> {
-        let slot = self.queue_slot(edit.thread).context(STALE)?;
-        let queue = &self.pane(slot).context(STALE)?.queue;
-        ensure!(edit.matches(queue), STALE);
-        let new = revised(
-            queue.items.get(edit.index).context(STALE)?,
-            &self.editing.text,
-        )?;
-        let queue = &mut self.pane_mut(slot).context(STALE)?.queue;
-        let item = queue.items.get_mut(edit.index).context(STALE)?;
-        // Keep the original destination, version checks, quotes and staged files.
+    pub(crate) fn save_queued(&mut self, thread: i64, tag: Tag, draft: &str) -> Result<()> {
+        let item = self
+            .home_mut(thread)
+            .and_then(|p| p.queue.item_mut(tag))
+            .context(GONE)?;
+        // Its destination, quotes and files stay as they were.
+        let new = revised(item, draft)?;
         let old = std::mem::replace(&mut item.prompt, new);
         if let Err(error) = self.save_workspace() {
-            let queue = &mut self.pane_mut(slot).context(STALE)?.queue;
-            queue.items.get_mut(edit.index).context(STALE)?.prompt = old;
-            return Err(error.context("Could not save changes. Your edit is still here."));
+            if let Some(item) = self.home_mut(thread).and_then(|p| p.queue.item_mut(tag)) {
+                item.prompt = old;
+            }
+            return Err(error.context("Could not save. Your edit is still here."));
         }
-        self.pane_mut(slot).context(STALE)?.queue.changed();
         Ok(())
     }
 
-    pub fn queued_editor(&self, edit: Edit) -> El {
-        let c = self.data.colors;
-        let queue = self
-            .queue_slot(edit.thread)
-            .and_then(|slot| self.pane(slot))
-            .map(|p| &p.queue)
-            .filter(|q| edit.matches(q));
-        let item = queue.and_then(|q| q.items.get(edit.index));
-        let status = queue.map_or_else(
-            || STALE.to_owned(),
-            |q| {
-                format!(
-                    "Paused · Message {} of {}. Resume when ready.",
-                    edit.index.saturating_add(1),
-                    q.items.len()
-                )
-            },
-        );
-        let mut fields = scroll("queue-editor").gap(10.).child(
-            text(status)
-                .font(LABEL)
-                .color(c.muted)
-                .wrap_anywhere()
-                .w_full(),
-        );
-        fields = fields.child(self.editor(Panel::Queued(edit)));
-        if let Some(input) = item {
-            fields = attachments(fields, input, c);
-        }
-        let actions = row()
-            .center_y()
-            .justify_end()
-            .gap(10.)
-            .child(named("queue-cancel", "Cancel", Icon::X, c, Action::Dismiss))
-            .child(
-                primary("queue-save", "Save edit", c, Action::SaveQueued(edit))
-                    .disabled(item.is_none()),
-            );
-        with_footer(fields, actions)
+    pub(super) fn queued_editor(&self, thread: i64, input: &Submission) -> Option<El> {
+        let editor = self
+            .inplace
+            .as_ref()
+            .filter(|e| e.what == What::Queued(thread, input.tag))?;
+        Some(self.bubble_editor(editor))
     }
-}
-
-fn attachments(mut fields: El, input: &Submission, c: crate::theme::Colors) -> El {
-    let label = |value: String| {
-        text(value)
-            .font(CAPTION)
-            .color(c.muted)
-            .wrap_anywhere()
-            .w_full()
-    };
-    for file in input.files.iter().take(MAX_FILES) {
-        fields = fields.child(label(format!("Attached · {}", file.name)));
-    }
-    if !input.quotes.is_empty() {
-        let quoted = Citation::prefix(&input.quotes).unwrap_or_else(|error| error.to_string());
-        fields = fields.child(label(quoted));
-    }
-    fields
 }

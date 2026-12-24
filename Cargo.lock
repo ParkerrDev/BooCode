@@ -56,6 +56,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -567,6 +568,14 @@ dependencies = [
  "futures-io",
  "futures-lite",
  "piper",
+]
+
+[[package]]
+name = "boocode-native"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "raw-window-handle",
 ]
 
 [[package]]
@@ -2793,12 +2802,12 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "sha2",
  "shlex",
  "tempfile",
  "thiserror 2.0.21",
  "time",
  "tokio",
- "unicode-width",
  "walkdir",
  "zeroize",
 ]
@@ -2834,6 +2843,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "blake3",
+ "boocode-native",
  "cc",
  "num-traits",
  "reqwest",
@@ -2866,12 +2876,31 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
+ "sha2",
  "subtle",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
  "tower",
+]
+
+[[package]]
+name = "omarchycode-terminal"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossterm",
+ "notify",
+ "omarchycode",
+ "omarchycode-remote",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "signal-hook",
+ "tempfile",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]
@@ -4724,7 +4753,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

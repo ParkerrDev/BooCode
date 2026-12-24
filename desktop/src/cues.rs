@@ -27,19 +27,12 @@ impl State {
 
 /// Where a cue is drawn: the button, its command, and the side of it that has
 /// room.
-const BUTTONS: [(&str, &str, Side); 16] = [
+const BUTTONS: [(&str, &str, Side); 9] = [
     ("sidebar", "sidebar", Side::Bottom),
     ("new", "new", Side::Bottom),
     ("new-bar", "new", Side::Bottom),
     ("scratch", "scratch", Side::Bottom),
-    ("scratch-bar", "scratch", Side::Bottom),
     ("project", "project", Side::Bottom),
-    ("find-in-thread", "find", Side::Bottom),
-    ("delegate", "delegate", Side::Bottom),
-    ("changes", "changes", Side::Bottom),
-    ("reload", "refresh", Side::Bottom),
-    ("split", "split", Side::Bottom),
-    ("settings-bar", "settings", Side::Bottom),
     ("settings", "settings", Side::Top),
     ("pulls", "github", Side::Top),
     ("providers", "usage", Side::Top),

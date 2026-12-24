@@ -157,3 +157,23 @@ fn a_reader_finds_every_app_once() -> anyhow::Result<()> {
     assert_eq!(reader.gather(&store, roots())?.len(), 2);
     Ok(())
 }
+
+#[test]
+fn what_was_written_on_another_computer_is_no_habit_of_this_one() -> crate::Result<()> {
+    use crate::away::{Guest, Line, Origin};
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let at = Origin {
+        device: "a".repeat(32),
+        thread: 7,
+    };
+    let copy = store.open_copy(&at, &Guest::default())?;
+    let line = Line {
+        id: 3,
+        role: "user".into(),
+        body: "Repaint the wall".into(),
+    };
+    store.update_copy(copy, &[line], true)?;
+    assert_eq!(store.own_prompts()?, [] as [crate::habits::Said; 0]);
+    Ok(())
+}

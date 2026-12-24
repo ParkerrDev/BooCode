@@ -1,23 +1,32 @@
 mod native;
 use crate::{Error, Result, Store, check};
+pub(crate) use native::conversations;
 pub use native::{Imported, Source};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 mod archive;
+mod copies;
+mod follow;
 mod pending;
 mod preferences;
 mod schedules;
+mod send;
+mod turns;
 mod unsupported;
 mod work;
 pub use archive::{Activity, Attachment};
+pub use follow::{Follow, Followed};
 pub use preferences::T3Preferences;
 pub use schedules::Schedule;
+pub use send::{Parcel, Place};
 pub use unsupported::Unsupported;
 pub use work::PastWork;
 
 const MAX_THREAD_MESSAGES: u32 = 1_000_000;
+/// How long a person's import may keep other writers waiting, about.
+const BREATH: std::time::Duration = std::time::Duration::from_millis(900);
 
 #[derive(Default, Debug, Serialize)]
 pub struct ImportReport {
@@ -66,6 +75,61 @@ impl Store {
         archive: bool,
         config: bool,
     ) -> Result<ImportReport> {
+        let wanted = Wanted {
+            files: archive,
+            archive,
+            waiting: true,
+            ..Wanted::default()
+        };
+        self.migrate(path, &wanted, config, &|_| ())
+    }
+
+    /// Everything a person moving over from T3 Code needs: their own threads
+    /// with files, times and each turn folded, and compatible settings. The
+    /// threads agents started for themselves stay in the turn that used them,
+    /// and so do those of the providers in `without`. `seen` hears how many threads are here so far.
+    /// # Errors
+    /// Stops at a source that is damaged. The threads before it stay, and
+    /// doing it again goes on from there.
+    pub fn take_over(
+        &self,
+        path: &Path,
+        without: &[String],
+        seen: &dyn Fn(usize),
+    ) -> Result<ImportReport> {
+        let wanted = Wanted {
+            files: true,
+            own: Some(Own {
+                without: without.to_vec(),
+                gone: self.gone()?,
+                ..Own::default()
+            }),
+            // What T3 Code goes on with by itself is not waiting here.
+            waiting: !self.following()?.active,
+            ..Wanted::default()
+        };
+        let config = path.with_file_name("settings.json").is_file();
+        self.migrate(path, &wanted, config, seen)
+    }
+
+    /// Whether all of the person's own threads in this T3 Code database are
+    /// here, with everything they wrote.
+    pub(crate) fn has_all(&self, source: &Connection) -> Result<bool> {
+        let own = Own {
+            gone: self.gone()?,
+            ..Own::default()
+        };
+        only_own(source, &own)?;
+        turns::complete(source, &self.db()?)
+    }
+
+    fn migrate(
+        &self,
+        path: &Path,
+        wanted: &Wanted,
+        config: bool,
+        seen: &dyn Fn(usize),
+    ) -> Result<ImportReport> {
         let path = path.canonicalize()?;
         let config = if config {
             preferences::private_store(self.directory())?;
@@ -73,26 +137,51 @@ impl Store {
         } else {
             None
         };
+        if wanted.own.is_some() {
+            warm(&path);
+        }
         let mut source = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         source.pragma_update(None, "trusted_schema", false)?;
         let read = source.transaction()?;
-        let files = archive::Files::open(&path, archive)?;
+        if let Some(own) = &wanted.own {
+            only_own(&read, own)?;
+        }
+        let chosen = wanted.own.as_ref().is_some_and(|o| !o.without.is_empty());
+        let from = Origin {
+            files: archive::Files::open(&path, wanted.files)?,
+            config: config.as_ref(),
+            own: wanted.own.is_some(),
+            turns: wanted.own.is_some() && turns::known(&read)?,
+            open: wanted.waiting,
+            seen,
+        };
         let report = self.write(|db| {
-            projects(&read, db)?;
             let mut report = ImportReport::default();
+            if turns::known(&read)? {
+                report.imported = copies::gather(&read, db, &from.files)?;
+            }
+            copies::hide(&read, db)?;
+            projects(&read, db, chosen)?;
             if let Some(data) = &config {
                 report.configurations = data.store(db)?;
                 report.stale_settings = data.stale(db)?;
                 data.record_unsupported(db)?;
             }
-            threads(&read, db, &files, &mut report, config.as_ref())?;
+            threads(&read, db, &from, &mut report)?;
             report.sessions = pending::sessions(&read, db)?;
-            report.outstanding = pending::outstanding(&read, db)?;
+            if wanted.waiting {
+                report.outstanding = pending::outstanding(&read, db)?;
+            }
             report.schedules = schedules::import(&read, db)?;
             report.unsupported = unsupported::import(&read, db)?;
-            if archive {
+            if wanted.archive {
                 report.events = archive::activity(&read, db)?;
                 report.work = work::import(&read, db)?;
+            }
+            if wanted.own.is_some()
+                && let Some(since) = follow::newest(&read)?
+            {
+                follow::reached(db, &since)?;
             }
             Ok(report)
         })?;
@@ -101,12 +190,104 @@ impl Store {
     }
 }
 
-fn projects(src: &Connection, db: &Connection) -> Result<()> {
+/// How much of a T3 Code database to bring over.
+#[derive(Default)]
+struct Wanted {
+    files: bool,
+    archive: bool,
+    /// Work T3 Code had not finished, as paused.
+    waiting: bool,
+    /// Only the person's own threads, and which of them.
+    own: Option<Own>,
+}
+
+/// Which of the person's own threads.
+#[derive(Default)]
+struct Own {
+    /// Providers whose threads are left out.
+    without: Vec<String>,
+    /// Threads that were deleted here.
+    gone: Vec<String>,
+    /// Only what changed at this moment or later, as T3 Code writes it.
+    since: Option<String>,
+    /// Threads both sides go on with, whatever their provider.
+    shared: Vec<String>,
+}
+
+/// Where threads come from, and how.
+struct Origin<'a> {
+    files: archive::Files,
+    config: Option<&'a preferences::Config>,
+    own: bool,
+    turns: bool,
+    /// Turns that are still going there come too.
+    open: bool,
+    seen: &'a dyn Fn(usize),
+}
+
+/// Read the file once from start to end, so the many small reads that follow
+/// come from memory. Skipped when it would crowd out other programs.
+fn warm(path: &Path) {
+    const PIECE: usize = 8 << 20;
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return;
+    };
+    let size = file.metadata().map_or(u64::MAX, |m| m.len());
+    let gigabytes = u32::try_from(size >> 30).map_or(f64::MAX, f64::from);
+    let free = crate::machine::strain().map_or(1., |now| now.free_gb);
+    if gigabytes * 2. > free {
+        return;
+    }
+    let mut piece = vec![0; PIECE];
+    for _ in 0..=size / (1 << 16) {
+        if !std::io::Read::read(&mut file, &mut piece).is_ok_and(|n| n > 0) {
+            break;
+        }
+    }
+}
+
+/// Hide the threads agents started for themselves, and those that are not
+/// wanted, from every query that follows. The table stands in for T3's own on
+/// this connection only.
+fn only_own(src: &Connection, own: &Own) -> Result<()> {
+    src.execute_batch(
+        "CREATE TEMP TABLE orchestration_v2_projection_threads AS
+         SELECT * FROM main.orchestration_v2_projection_threads WHERE 0",
+    )?;
+    let since = if own.since.is_some() {
+        "updated_at>=?3"
+    } else {
+        "?3 IS NULL"
+    };
+    src.execute(
+        &format!(
+            "INSERT INTO temp.orchestration_v2_projection_threads
+             SELECT * FROM main.orchestration_v2_projection_threads WHERE {since}
+             AND (default_provider NOT IN (SELECT value FROM json_each(?1))
+              OR thread_id IN (SELECT value FROM json_each(?4)))
+             AND thread_id NOT IN (SELECT value FROM json_each(?2))
+             AND CASE WHEN json_valid(payload_json)
+              THEN json_extract(payload_json,'$.lineage.relationshipToParent') END IS NOT 'subagent'"
+        ),
+        params![
+            serde_json::to_string(&own.without)?,
+            serde_json::to_string(&own.gone)?,
+            own.since,
+            serde_json::to_string(&own.shared)?
+        ],
+    )?;
+    Ok(())
+}
+
+/// Every project, or only those a chosen thread is in.
+fn projects(src: &Connection, db: &Connection, chosen: bool) -> Result<()> {
     let mut stmt = src.prepare(
         "SELECT project_id,title,workspace_root FROM projection_projects
-         WHERE deleted_at IS NULL LIMIT 2049",
+         WHERE deleted_at IS NULL AND (NOT ? OR project_id IN
+          (SELECT project_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL))
+         LIMIT 2049",
     )?;
-    let mut rows = stmt.query([])?;
+    let mut rows = stmt.query([chosen])?;
     for count in 0..2049 {
         let Some(row) = rows.next()? else { break };
         check(count < 2048, "Too many projects")?;
@@ -123,10 +304,18 @@ fn project(db: &Connection, key: &str, name: &str, root: &str) -> Result<i64> {
         Path::new(root).is_absolute(),
         "Invalid T3 project directory",
     )?;
+    let roots = serde_json::to_string(&[root])?;
+    // One made here with this very folder is the same project.
+    db.execute(
+        "UPDATE projects SET source=?1 WHERE id=(SELECT min(id) FROM projects
+          WHERE source IS NULL AND roots=?2)
+          AND NOT EXISTS(SELECT 1 FROM projects WHERE source=?1)",
+        params![key, roots],
+    )?;
     db.execute(
         "INSERT INTO projects(source,name,roots) VALUES(?,?,?)
          ON CONFLICT(source) DO NOTHING",
-        params![key, name, serde_json::to_string(&[root])?],
+        params![key, name, roots],
     )?;
     let id = db.query_row("SELECT id FROM projects WHERE source=?", [key], |r| {
         r.get(0)
@@ -147,10 +336,10 @@ fn project(db: &Connection, key: &str, name: &str, root: &str) -> Result<i64> {
 fn threads(
     src: &Connection,
     db: &Connection,
-    files: &archive::Files,
+    from: &Origin<'_>,
     report: &mut ImportReport,
-    config: Option<&preferences::Config>,
 ) -> Result<()> {
+    let config = from.config;
     let has_payload: bool = src.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('orchestration_v2_projection_threads')
          WHERE name='payload_json')",
@@ -173,9 +362,14 @@ fn threads(
          WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY t.created_at,t.thread_id LIMIT 4097"
     ))?;
     let mut rows = stmt.query([])?;
-    for count in 0..4097 {
+    let mut since = std::time::Instant::now();
+    for count in 0..4097_usize {
         let Some(row) = rows.next()? else { break };
         check(count < 4096, "Too many threads")?;
+        if from.own && since.elapsed() >= BREATH {
+            crate::store::breathe(db)?;
+            since = std::time::Instant::now();
+        }
         let key: String = row.get(0)?;
         let title: String = row.get(2)?;
         let adapter: String = row.get(3)?;
@@ -183,7 +377,10 @@ fn threads(
             || preferences::provider(&adapter),
             |config| config.profile_name(&adapter),
         );
-        let (thread, checkout) = import_thread(db, row, &key, &title, profile)?;
+        let (thread, checkout) = import_thread(db, row, (&key, &title, profile), from.own)?;
+        if from.own {
+            follow::entitle(db, (&key, thread), &title)?;
+        }
         if let Some(config) = config
             && let Some(json) = row.get::<_, Option<String>>(7)?
         {
@@ -192,7 +389,12 @@ fn threads(
                 .saturating_add(usize::from(config.set_model(db, thread, &adapter, &json)?));
         }
         report.worktrees = report.worktrees.saturating_add(usize::from(checkout));
-        messages(src, db, (&key, thread), files, report)?;
+        if from.turns {
+            turns::thread(src, db, (&key, thread, from.open), &from.files, report)?;
+        } else {
+            messages(src, db, (&key, thread), &from.files, report)?;
+        }
+        (from.seen)(count.saturating_add(1));
     }
     Ok(())
 }
@@ -200,9 +402,8 @@ fn threads(
 fn import_thread(
     db: &Connection,
     row: &rusqlite::Row<'_>,
-    key: &str,
-    title: &str,
-    profile: &str,
+    (key, title, profile): (&str, &str, &str),
+    together: bool,
 ) -> Result<(i64, bool)> {
     let source: String = row.get(1)?;
     let name: String = row.get(4)?;
@@ -212,8 +413,11 @@ fn import_thread(
     })?;
     let path: Option<String> = row.get(6)?;
     let kept = crate::scratch::kept(db, path.as_deref().unwrap_or(&root), key)?;
+    let checkout = path.clone().filter(|v| together && *v != root);
     let target = if let Some(kept) = kept {
         kept
+    } else if checkout.is_some() {
+        parent
     } else if let Some(path) = path.filter(|v| *v != root) {
         let label = Path::new(&path)
             .file_name()
@@ -251,7 +455,10 @@ fn import_thread(
             params![target, id],
         )?;
     }
-    Ok((id, target != parent))
+    if let Some(path) = &checkout {
+        crate::scratch::bring(db, (id, target), path)?;
+    }
+    Ok((id, target != parent || checkout.is_some()))
 }
 
 fn locally_bound(db: &Connection, thread: i64) -> Result<bool> {
@@ -271,6 +478,13 @@ fn locally_bound(db: &Connection, thread: i64) -> Result<bool> {
 struct Content {
     text: Option<String>,
     attachments: Option<Vec<archive::Reference>>,
+}
+
+impl Content {
+    fn empty(&self) -> bool {
+        self.text.as_ref().is_none_or(String::is_empty)
+            && self.attachments.as_ref().is_none_or(Vec::is_empty)
+    }
 }
 
 fn messages(
@@ -301,12 +515,12 @@ fn messages(
             .map_err(|e| Error::Invalid(e.to_string()))?;
         check(raw.len() <= 4_194_304, "Message payload exceeds 4 MiB")?;
         let content: Content = serde_json::from_str(raw)?;
-        let body = content.text.unwrap_or_default();
-        let attachments = content.attachments.unwrap_or_default();
-        if body.is_empty() && attachments.is_empty() {
+        if content.empty() {
             report.incomplete = report.incomplete.saturating_add(1);
             continue;
         }
+        let body = content.text.unwrap_or_default();
+        let attachments = content.attachments.unwrap_or_default();
         let id: String = row.get(0)?;
         let role: String = row.get(1)?;
         let (message, inserted) = message(db, owner.1, &id, &role, &body)?;

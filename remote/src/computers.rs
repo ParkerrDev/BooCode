@@ -134,16 +134,59 @@ pub fn join_computer(store: &Store, code: &str) -> Result<Computer> {
     Ok(Computer::of(path, &profile))
 }
 
-fn known(store: &Store, workspace: &str) -> Result<bool> {
-    Ok(computers(store.directory())?
-        .iter()
-        .any(|c| c.id == workspace && SyncProfile::inspect(&c.path).is_ok()))
+/// How this computer stands with one it may already be paired with.
+enum Tie {
+    None,
+    Works,
+    /// It answers, but no longer lets this computer use its threads.
+    Refused,
+    Silent,
+}
+
+fn entry(store: &Store, workspace: &str) -> Result<Option<Computer>> {
+    let all = computers(store.directory())?;
+    Ok(all.into_iter().find(|c| c.id == workspace))
+}
+
+fn tie(store: &Store, workspace: &str) -> Result<Tie> {
+    let known = entry(store, workspace)?;
+    let Some(profile) = known.and_then(|c| SyncProfile::inspect(&c.path).ok()) else {
+        return Ok(Tie::None);
+    };
+    Ok(match profile.admits() {
+        Ok(true) => Tie::Works,
+        Ok(false) => Tie::Refused,
+        Err(_) => Tie::Silent,
+    })
+}
+
+/// Delete a pairing file this app wrote. One the person made stays.
+fn discard(store: &Store, path: &Path) -> Result<()> {
+    if path.parent() != Some(store.directory().join("devices").as_path()) {
+        return Ok(());
+    }
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != ErrorKind::NotFound => {
+            Err(e).context("Could not delete an old pairing file")
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Forget a computer whose access was revoked: its place in the list, the key
+/// this computer had for it and what it told.
+pub(crate) fn forget(store: &Store, workspace: &str) -> Result<()> {
+    if let Some(known) = entry(store, workspace)? {
+        change_computers(store.directory(), |list| list.retain(|c| c.id != workspace))?;
+        discard(store, &known.path)?;
+    }
+    crate::forget_elsewhere(store, workspace)
 }
 
 /// A code the computer with this workspace can pair with, unless this one
-/// already syncs with it.
+/// already syncs with it. A pairing that is refused there needs a new one.
 fn invite(store: &Store, workspace: &str) -> Result<Option<String>> {
-    if known(store, workspace)? {
+    if matches!(tie(store, workspace)?, Tie::Works | Tie::Silent) {
         return Ok(None);
     }
     ensure!(phone::door(store)?.on, "Phone access is off");
@@ -151,19 +194,23 @@ fn invite(store: &Store, workspace: &str) -> Result<Option<String>> {
     Ok(Some(home.encode()))
 }
 
-/// Pair with the computer that made `code` and keep syncing with it.
-fn meet(store: &Store, code: &str) -> Result<()> {
-    if known(store, &pairing::other(code)?)? {
+/// Pair with the computer that made `code`, and keep syncing with it for
+/// `auto`. A pairing that still works stays, any other one is replaced.
+pub(crate) fn meet(store: &Store, code: &str, auto: bool) -> Result<()> {
+    let tie = tie(store, &pairing::home(code)?.workspace)?;
+    if matches!(tie, Tie::Works) {
         return Ok(());
     }
     let mut next = join_computer(store, code)?;
-    next.auto = true;
-    if let Some(old) = add_computer(store.directory(), next)?
-        && old.parent() == Some(store.directory().join("devices").as_path())
-    {
-        fs::remove_file(old).context("Could not delete an old pairing file")?;
+    next.auto = auto;
+    let Some(old) = add_computer(store.directory(), next)? else {
+        return Ok(());
+    };
+    if matches!(tie, Tie::Refused) {
+        // The key may still sync. Without this it would stay in the list there.
+        let _left = SyncProfile::inspect(&old).and_then(|profile| profile.leave());
     }
-    Ok(())
+    discard(store, &old)
 }
 
 pub async fn introduce(
@@ -179,7 +226,7 @@ pub async fn met(
     State(s): State<Shared>,
     Json(code): Json<String>,
 ) -> Result<Json<()>, StatusCode> {
-    blocking(&s, move |store| meet(&store, &code))
+    blocking(&s, move |store| meet(&store, &code, true))
         .await
         .map(Json)
 }

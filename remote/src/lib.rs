@@ -8,6 +8,8 @@ mod desk;
 mod phone;
 pub use phone::{Door, Phones, door, invite_phone, open_wall, set_door};
 pub use tokio::sync::Notify as Nudge;
+mod far;
+pub use far::{Errand, Far, Heard, Offer, Place, Said, Stand, Unsure, Way, Wish};
 mod grants;
 #[path = "../home.rs"]
 mod home;
@@ -19,6 +21,8 @@ mod live;
 mod pairing;
 #[path = "../pocket.rs"]
 mod pocket;
+pub use live::Review;
+pub use pocket::{Choose, Model};
 mod qr;
 mod receive;
 #[path = "../upload.rs"]
@@ -27,6 +31,8 @@ mod upload;
 mod visit;
 pub use qr::{Code, check_addresses, invitation, invitation_from, local_name};
 mod sync;
+mod t3;
+pub use t3::{Round, T3Link, both_ways, last_round, link_t3, t3_link, unlink_t3};
 
 use std::sync::Arc;
 
@@ -41,7 +47,7 @@ use omarchycode::Store;
 
 pub use access::Access;
 pub use cli::{Command, USAGE};
-pub use clients::{Client, clients, rename, set_scope};
+pub use clients::{Client, clients, rename, set_scope, set_uses};
 pub use computers::{Computer, add_computer, change_computers, computers, join_computer};
 pub use grants::{Standing, devices, offer_links, revoke, standing};
 pub use jobs::Jobs;

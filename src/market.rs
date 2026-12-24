@@ -239,6 +239,24 @@ fn server_manifest(
     (id, manifest)
 }
 
+/// A server someone wrote down elsewhere. `asks` are the values that did not
+/// come along and have to be given before it can start.
+pub(crate) fn plain_server(name: &str, server: &Server, asks: &[String]) -> (String, Manifest) {
+    let offer = Offer {
+        shop: Shop::Servers,
+        id: name.into(),
+        name: name.into(),
+        about: String::new(),
+        by: String::new(),
+        stars: None,
+        link: None,
+        origin: Origin::Bundled(name.into()),
+        have: false,
+    };
+    let asks: Vec<_> = asks.iter().map(|a| (a.clone(), String::new())).collect();
+    server_manifest(&offer, server, &asks)
+}
+
 fn home() -> Result<PathBuf> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -413,6 +431,26 @@ impl Store {
         Ok(ready)
     }
 
+    /// Writes a server down as an extension of its own. It is on at once
+    /// unless something has to be given first.
+    pub(crate) fn add_server(
+        &self,
+        (id, manifest): (String, Manifest),
+        source: &str,
+    ) -> Result<()> {
+        check(valid_id(&id), "Its name cannot be a folder")?;
+        let folder = self.extension_home().join(&id);
+        check(!folder.exists(), "You have one with that name")?;
+        std::fs::create_dir_all(&folder)?;
+        let text = serde_json::to_string_pretty(&manifest)?;
+        std::fs::write(folder.join(crate::extensions::FILE), text)?;
+        self.note_extension(&id, source)?;
+        if manifest.settings.is_empty() {
+            self.set_extension(&id, true)?;
+        }
+        Ok(())
+    }
+
     /// Adds what was looked at. An extension stays off until it is turned on,
     /// a server is on at once unless it asks for something first.
     /// # Errors
@@ -431,18 +469,7 @@ impl Store {
                 shell.save(None, say, run).map(drop)
             }
             (Origin::Server { server, asks }, _) => {
-                let (id, manifest) = server_manifest(offer, server, asks);
-                check(valid_id(&id), "Its name cannot be a folder")?;
-                let folder = self.extension_home().join(&id);
-                check(!folder.exists(), "You have one with that name")?;
-                std::fs::create_dir_all(&folder)?;
-                let text = serde_json::to_string_pretty(&manifest)?;
-                std::fs::write(folder.join(crate::extensions::FILE), text)?;
-                self.note_extension(&id, &source)?;
-                if asks.is_empty() {
-                    self.set_extension(&id, true)?;
-                }
-                Ok(())
+                self.add_server(server_manifest(offer, server, asks), &source)
             }
             (_, Some(folder)) if offer.shop == Shop::Skills => {
                 add_skill(&home()?, folder.path(), &offer.id)

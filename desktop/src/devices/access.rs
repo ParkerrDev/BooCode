@@ -28,7 +28,7 @@ fn title(client: &Client) -> String {
 }
 
 fn issued(code: &omarchycode_remote::Code, c: Colors) -> El {
-    let detail = "Copy this into Add environment on the other computer. Works once.";
+    let detail = "Paste this into Add environment on the other computer. It works once, and lets that computer sync and use the threads here.";
     let tool = |key: &str, label: &str, input| outline(key, label, c, device(input));
     col()
         .key("pairing-code")
@@ -46,11 +46,12 @@ fn issued(code: &omarchycode_remote::Code, c: Colors) -> El {
         )
 }
 
-fn permission(scope: &str) -> &'static str {
-    match scope {
+fn permission(client: &Client) -> &'static str {
+    match client.scope.as_str() {
         "view" => "View threads",
         "control" => "Control threads",
-        "sync" => "Sync settings and prompts",
+        "sync" if client.uses => "Syncs and uses threads",
+        "sync" => "Syncs only",
         _ => "Unknown access",
     }
 }
@@ -253,20 +254,27 @@ impl Studio {
             || "Not connected yet".into(),
             |at| format!("Last connected {}", ago(at, now())),
         );
-        let info = col().grow(1.).min_w(0.).shrink().gap(3.).child(name).child(
-            text(format!(
-                "{} · {last} · Paired {}",
-                permission(&client.scope),
-                ago(client.created, now())
-            ))
-            .font(CAPTION.lh(17.))
-            .color(c.muted)
-            .wrap(),
-        );
-        let mut tools = row().center_y().gap(6.);
-        if self.devices.confirm != Some(id) {
-            tools = tools.children(self.level(client));
-        }
+        let paired = ago(client.created, now());
+        let level = self.level(client);
+        let level = level.filter(|_| self.devices.confirm != Some(id));
+        // The choice beside it already says what it may do.
+        let facts = match level {
+            Some(_) => format!("{last} · Paired {paired}"),
+            None => format!("{} · {last} · Paired {paired}", permission(client)),
+        };
+        let line = |words: String| text(words).font(CAPTION.lh(17.)).color(c.muted).wrap();
+        let info = col()
+            .grow(1.)
+            .min_w(0.)
+            .shrink()
+            .gap(3.)
+            .child(name)
+            .child(line(facts))
+            .children(
+                self.warning(client)
+                    .map(|words| line(words.into()).key(format!("access-note-{id}"))),
+            );
+        let tools = row().center_y().gap(6.).children(level);
         let line = if narrow { col() } else { row().center_y() };
         line.key(format!("device-grant-{id}"))
             .w_full()
@@ -277,24 +285,62 @@ impl Studio {
             .child(tools.child(self.devices.grant_controls(c, id)))
     }
 
-    /// View or control for a phone. One paired for view must pair again.
-    fn level(&self, client: &Client) -> Option<El> {
-        if client.scope == "sync" || client.granted != "control" {
+    /// What a computer's access means, or what revoking it does.
+    fn warning(&self, client: &Client) -> Option<&'static str> {
+        if client.scope != "sync" {
             return None;
         }
+        if self.devices.confirm == Some(client.id) {
+            return Some(if client.computer.is_some() {
+                "It can no longer sync with this computer or use the threads here. This computer forgets it too, so you cannot use its threads until you pair again."
+            } else {
+                "It can no longer sync with this computer or use the threads here."
+            });
+        }
+        client.uses.then_some(
+            "With threads, it has full control of the agents here: what you may ask of them, it may too.",
+        )
+    }
+
+    /// View or control for a phone. One paired for view must pair again. A
+    /// computer syncs, and may use the threads here too.
+    fn level(&self, client: &Client) -> Option<El> {
+        let (id, scope) = (client.id, client.scope.as_str());
+        let choices = if scope == "sync" {
+            [
+                ("Sync only", "sync", !client.uses, Input::Uses(id, false)),
+                (
+                    "Sync and threads",
+                    "uses",
+                    client.uses,
+                    Input::Uses(id, true),
+                ),
+            ]
+        } else if client.granted == "control" {
+            [
+                ("View", "view", scope == "view", Input::Allow(id, "view")),
+                (
+                    "Control",
+                    "control",
+                    scope == "control",
+                    Input::Allow(id, "control"),
+                ),
+            ]
+        } else {
+            return None;
+        };
         let c = self.data.colors;
         let mut choice = row()
             .gap(2.)
             .padding(2.)
             .radius(c.round(8.))
             .fill(c.text.alpha(0.06));
-        for (label, scope) in [("View", "view"), ("Control", "control")] {
-            let on = client.scope == scope;
+        for (label, key, on, input) in choices {
             let mut item = button(
-                format!("access-{scope}-{}", client.id),
+                format!("access-{key}-{id}"),
                 format!("{label}{}", if on { ", selected" } else { "" }),
                 c,
-                device(Input::Allow(client.id, scope)),
+                device(input),
             )
             .h(26.)
             .disabled(on)
@@ -421,6 +467,11 @@ mod tests {
         pump_until(&mut rt, |s| s.devices.ready())?;
         // Only a phone that paired for control has a choice to make.
         assert!(rt.find("access-view-2").is_none() && rt.find("access-view-1").is_none());
+        // A computer's access to threads is explained where it is given.
+        assert!(rt.find("access-note-1").is_none());
+        click(&mut rt, "access-uses-1")?;
+        pump_until(&mut rt, |s| s.devices.ready())?;
+        assert!(rt.find("access-note-1").is_some() && rt.find("access-note-3").is_none());
         click(&mut rt, "access-view-3")?;
         pump_until(&mut rt, |s| s.devices.ready())?;
         let scope = |id: i64| -> Result<String> {

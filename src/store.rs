@@ -96,6 +96,17 @@ pub(crate) fn checked_write<T>(
     Ok(out)
 }
 
+/// Long work in one write keeps everyone else out, so it stops for a moment
+/// now and then: what is done so far is saved and others get their turn.
+pub(crate) fn breathe(db: &Connection) -> Result<()> {
+    // Longer than a waiting writer sleeps between two tries.
+    const TURN: std::time::Duration = std::time::Duration::from_millis(120);
+    db.execute_batch("COMMIT")?;
+    std::thread::sleep(TURN);
+    db.execute_batch("BEGIN IMMEDIATE")?;
+    check_writable_schema(db)
+}
+
 #[derive(Clone, Debug)]
 pub struct Store {
     path: PathBuf,
@@ -177,6 +188,7 @@ impl Store {
             .mode(0o700)
             .recursive(true)
             .create(path.as_ref())?;
+        crate::setup::finish(path.as_ref())?;
         let s = Self {
             path: path.as_ref().canonicalize()?,
             decisions: std::sync::Arc::default(),
@@ -398,7 +410,10 @@ impl Store {
         let mut db = self.db()?;
         let tx = db.transaction()?;
         let mut projects = vec![];
-        let mut stmt = tx.prepare("SELECT id,name,roots FROM projects ORDER BY id LIMIT 2048")?;
+        let mut stmt = tx.prepare(
+            "SELECT id,name,roots FROM projects WHERE coalesce(source,'') NOT GLOB 'away:*'
+             ORDER BY id LIMIT 2048",
+        )?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             projects.push(Project {
@@ -414,8 +429,9 @@ impl Store {
                (SELECT path FROM thread_folders WHERE thread=threads.id), (SELECT level FROM thread_effort WHERE thread=threads.id),
                EXISTS(SELECT 1 FROM thread_speed WHERE thread=threads.id),
                (SELECT url FROM github_links WHERE thread=threads.id AND url LIKE 'https://github.com/%/pull/%' ORDER BY rowid DESC LIMIT 1) FROM threads
-             WHERE id IN (SELECT id FROM threads ORDER BY id DESC LIMIT 4096)
-             OR id IN (SELECT thread FROM panes) ORDER BY id DESC",
+             WHERE (id IN (SELECT id FROM threads ORDER BY id DESC LIMIT 4096)
+             OR id IN (SELECT thread FROM panes)) AND coalesce(source,'') NOT GLOB 'away:*'
+             ORDER BY id DESC",
             )?
             .query_map([], thread_row)?
             .collect::<rusqlite::Result<_>>()?;
@@ -440,8 +456,8 @@ impl Store {
         )?;
         let mut stmt = db.prepare(
             "SELECT t.id, p.name || ' ' || t.title || ' ' || t.provider
-             FROM (SELECT * FROM threads ORDER BY id DESC LIMIT 4096) AS t
-             JOIN projects AS p ON t.project=p.id ORDER BY t.id DESC",
+             FROM (SELECT * FROM threads WHERE coalesce(source,'') NOT GLOB 'away:*'
+              ORDER BY id DESC LIMIT 4096) AS t JOIN projects AS p ON t.project=p.id ORDER BY t.id DESC",
         )?;
         let mut rows = stmt.query([])?;
         let mut found = Vec::new();

@@ -108,7 +108,7 @@ fn threads_are_named_grouped_moved_and_put_back() -> Result<()> {
         &server,
         "update_threads",
         &json!({"changes": [
-            {"title": "Fix login", "group": "Fixes", "pinned": true},
+            {"title": "Fix login", "group": "Fixes"},
             {"thread": 2, "title": "Ship it", "group": "Releases"},
         ]}),
     )?;

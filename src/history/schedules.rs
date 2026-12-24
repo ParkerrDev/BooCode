@@ -1,7 +1,7 @@
 //! T3 scheduled tasks, kept as paused records. P3 Code has no scheduler,
 //! so an imported task never runs, and webhook credentials stay in T3.
 use crate::{Result, Store, check};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -56,8 +56,8 @@ fn query(src: &Connection) -> Result<String> {
 const SAVE: &str =
     "INSERT INTO t3_schedules(project,thread,source,title,prompt,schedule,mode,model,
   enabled,webhook,next_run,last_run,last_status,runs,updated)
- VALUES((SELECT id FROM projects WHERE source=?1),(SELECT id FROM threads WHERE source=?2),
-  ?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)
+ SELECT id,(SELECT id FROM threads WHERE source=?2),
+  ?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15 FROM projects WHERE source=?1
  ON CONFLICT(source) DO UPDATE SET thread=coalesce(excluded.thread,t3_schedules.thread),
   title=excluded.title,prompt=excluded.prompt,schedule=excluded.schedule,mode=excluded.mode,
   model=excluded.model,enabled=excluded.enabled,webhook=excluded.webhook,
@@ -99,14 +99,21 @@ fn save(db: &Connection, row: &rusqlite::Row<'_>) -> Result<usize> {
         row.get::<_, i64>(13)?,
         row.get::<_, String>(14)?,
     ])?;
-    let moved: bool = db.query_row(
-        "SELECT project IS NOT (SELECT id FROM projects WHERE source=?2)
-         FROM t3_schedules WHERE source=?1",
-        params![source, project],
-        |r| r.get(0),
-    )?;
+    let place: Option<(bool, String)> = db
+        .query_row(
+            "SELECT s.project<>p.id,coalesce(json_extract(p.roots,'$[0]'),'')
+             FROM t3_schedules s,projects p WHERE s.source=?1 AND p.source=?2",
+            params![source, project],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    // Its project was left out.
+    let Some((moved, root)) = place else {
+        return Ok(0);
+    };
+    // One without a project went to the others like it after its first import.
     check(
-        !moved,
+        !moved || crate::scratch::loose(&root),
         "A T3 scheduled task moved to another project. Review the source before merging",
     )?;
     Ok(count)

@@ -25,6 +25,23 @@ where
         .map_err(|_| StatusCode::CONFLICT)
 }
 
+/// Only threads that run on this computer are served. A copy of one from
+/// another computer is not passed on, and only that computer changes it.
+pub(crate) async fn ours(state: &Shared, thread: i64) -> Result<(), StatusCode> {
+    let copy = blocking(state, move |s| s.origin(thread)).await?.is_some();
+    if copy {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(())
+}
+
+async fn our_message(state: &Shared, message: i64) -> Result<(), StatusCode> {
+    if blocking(state, move |s| s.is_copied(message)).await? {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 struct Project {
     id: i64,
@@ -122,6 +139,7 @@ fn may_stop(state: &Shared, id: i64, turn: &str) -> Result<bool, StatusCode> {
 }
 
 pub async fn messages(State(state): State<Shared>, Path(id): Path<i64>) -> Reply<Transcript> {
+    ours(&state, id).await?;
     let (active, messages) = blocking(&state, move |s| s.conversation(id)).await?;
     transcript(
         &state,
@@ -141,6 +159,7 @@ pub async fn history(
     Path((id, cursor)): Path<(i64, u64)>,
     scope: Option<axum::Extension<crate::link::Scope>>,
 ) -> Reply<Transcript> {
+    ours(&state, id).await?;
     let cursor = i64::try_from(cursor).map_err(|_| StatusCode::BAD_REQUEST)?;
     let before = (cursor != 0).then_some(cursor);
     let control = state.access.control && scope.is_none_or(|s| s.0 == crate::link::Scope::Control);
@@ -229,6 +248,9 @@ pub struct NewThread {
 }
 
 pub async fn thread(State(state): State<Shared>, Json(input): Json<NewThread>) -> Reply<i64> {
+    if let Some(parent) = input.parent {
+        ours(&state, parent).await?;
+    }
     blocking(&state, move |s| {
         s.thread(input.project, &input.provider, input.parent)
     })
@@ -278,6 +300,7 @@ pub async fn revision(
     State(state): State<Shared>,
     Json(input): Json<Earlier>,
 ) -> Reply<omarchycode::Revision> {
+    our_message(&state, input.id).await?;
     blocking(&state, move |s| {
         s.revision(input.id, input.version, input.depth)
     })
@@ -295,6 +318,7 @@ pub async fn prompts(State(state): State<Shared>, Json(query): Json<String>) -> 
 }
 
 pub async fn edit(State(state): State<Shared>, Json(input): Json<Edit>) -> Reply<()> {
+    our_message(&state, input.id).await?;
     blocking(&state, move |s| {
         s.revise_if_unchanged(input.id, input.version, Some(&input.body))
     })
@@ -303,6 +327,7 @@ pub async fn edit(State(state): State<Shared>, Json(input): Json<Edit>) -> Reply
 }
 
 pub async fn undo(State(state): State<Shared>, Json(input): Json<Undo>) -> Reply<()> {
+    our_message(&state, input.id).await?;
     blocking(&state, move |s| {
         s.revise_if_unchanged(input.id, input.version, None)
     })
@@ -345,6 +370,7 @@ pub async fn rewind(
     State(state): State<Shared>,
     Json(target): Json<omarchycode::RewindPoint>,
 ) -> Reply<Thread> {
+    ours(&state, target.thread).await?;
     let allowed = may_stop(&state, target.thread, &target.turn)?;
     blocking(&state, move |s| s.rewind_checked(&target, allowed))
         .await
@@ -399,6 +425,7 @@ pub struct Fork {
 }
 
 pub async fn branch(State(state): State<Shared>, Json(input): Json<Fork>) -> Reply<Thread> {
+    our_message(&state, input.id).await?;
     let start = blocking(&state, move |s| {
         s.branch(
             input.id,
@@ -435,12 +462,14 @@ pub async fn branches(
     State(state): State<Shared>,
     Json(input): Json<Tree>,
 ) -> Reply<Vec<omarchycode::Branch>> {
+    ours(&state, input.id).await?;
     blocking(&state, move |s| s.branches(input.id, input.after))
         .await
         .map(Json)
 }
 
 pub async fn redo(State(state): State<Shared>, Json(input): Json<Undo>) -> Reply<()> {
+    our_message(&state, input.id).await?;
     blocking(&state, move |s| s.redo(input.id, Some(input.version)))
         .await
         .map(Json)

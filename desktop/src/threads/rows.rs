@@ -1,6 +1,10 @@
 //! Thread rows as T3 Code lays them out: title and state on one line, where
 //! the work happens and what it is linked to below, and Settle on hover.
-use super::{Field, Input, Shelf, clock};
+use super::{
+    Field, Input, Shelf,
+    cards::{Face, Shape},
+    clock,
+};
 use crate::{
     Action, Studio, Target, Thread,
     controls::{CAPTION, Icon, LABEL, TITLE, button, small, turning},
@@ -9,7 +13,7 @@ use crate::{
     theme::Colors,
 };
 use omarchycode::threads::Mark;
-use rune::{Color, El, Key, TextStyle, col, el, row, text, text_input};
+use rune::{Color, El, Key, TextStyle, row, text, text_input};
 use std::cmp::Reverse;
 
 const STATE: TextStyle = TextStyle::new(12., 500.);
@@ -58,27 +62,6 @@ impl Shelf {
     }
 }
 
-/// How much of a thread its row tells.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Shape {
-    /// One line.
-    Slim,
-    /// Title and details, inside its project.
-    Folder,
-    /// The project's name above both.
-    Card,
-}
-
-impl Shape {
-    fn height(self) -> f32 {
-        match self {
-            Self::Slim => 34.,
-            Self::Folder => 54.,
-            Self::Card => 78.,
-        }
-    }
-}
-
 impl Studio {
     pub fn shelf_of(&self, t: &Thread) -> Option<Shelf> {
         let facts = self.facts(t.id)?;
@@ -93,27 +76,24 @@ impl Studio {
         }
     }
 
-    fn pinned(&self, t: &Thread) -> Option<i64> {
-        self.facts(t.id)?.pinned
-    }
-
-    /// Threads in the main list: neither pinned above it nor put away below,
-    /// and not one that was only opened.
+    /// Threads in the main list: neither put away below, nor only opened, nor
+    /// on another computer, whose own list has them.
     pub fn listed(&self, t: &Thread) -> bool {
-        self.pinned(t).is_none() && self.shelf_of(t).is_none() && !self.unwritten(t)
+        self.shelf_of(t).is_none() && !self.unwritten(t) && self.origin(t.id).is_none()
     }
 
     /// A thread with nothing said in it and no draft for it.
     fn unwritten(&self, t: &Thread) -> bool {
         self.facts(t.id).is_some_and(|f| f.blank)
             && !self.jobs.contains_key(&t.id)
+            && !self.popped(t.id)
             && !self
                 .panes()
                 .chain(&self.drafts)
                 .any(|p| p.target.thread == Some(t.id) && p.has_draft())
     }
 
-    fn shape(&self, card: bool) -> Shape {
+    pub(super) fn shape(&self, card: bool) -> Shape {
         match (self.display.compact, card) {
             (true, _) => Shape::Slim,
             (_, true) => Shape::Card,
@@ -121,37 +101,7 @@ impl Studio {
         }
     }
 
-    /// Pinned threads, above every project.
-    pub fn pinned_rows(&self, mut list: El) -> El {
-        let mut pinned: Vec<_> = self
-            .data
-            .overview
-            .threads
-            .iter()
-            .filter(|t| self.shelf_of(t).is_none())
-            .filter_map(|t| Some((self.pinned(t)?, t)))
-            .collect();
-        if pinned.is_empty() {
-            return list;
-        }
-        pinned.sort_by_key(|(at, _)| Reverse(*at));
-        list = list.child(
-            row()
-                .key("pinned-heading")
-                .h(24.)
-                .px(9.)
-                .gap(6.)
-                .center_y()
-                .child(Icon::Pin.draw(12., self.data.colors.muted))
-                .child(text("Pinned").font(CAPTION).color(self.data.colors.muted)),
-        );
-        for (_, t) in pinned.into_iter().take(ROWS) {
-            list = list.child(self.thread_row(t, self.shape(true)));
-        }
-        list.child(el().key("pinned-gap").h(8.))
-    }
-
-    /// Every other thread, the last one worked on first.
+    /// Every listed thread, the last one worked on first.
     pub fn recent_threads(&self) -> Vec<&Thread> {
         let mut threads: Vec<_> = self
             .data
@@ -164,9 +114,21 @@ impl Studio {
         threads
     }
 
+    /// Threads of every computer in one list, the last one worked on first.
     pub fn recent_rows(&self, mut list: El) -> El {
-        for t in self.recent_threads().into_iter().take(ROWS) {
-            list = list.child(self.thread_row(t, self.shape(true)));
+        let mut all: Vec<(Option<i64>, El)> = self
+            .recent_threads()
+            .into_iter()
+            .take(ROWS)
+            .map(|t| {
+                let at = self.facts(t.id).and_then(|f| f.active);
+                (at, self.thread_row(t, self.shape(true)))
+            })
+            .collect();
+        all.extend(self.away_cards());
+        all.sort_by_key(|(at, _)| Reverse(*at));
+        for (_, card) in all {
+            list = list.child(card);
         }
         list
     }
@@ -201,7 +163,7 @@ impl Studio {
                 )
                 .expanded(open)
                 .gap(6.)
-                .child(turning(open, 12., c.muted))
+                .child(turning(open, 15., c.text))
                 .child(text(name).font(CAPTION).color(c.muted).grow(1.))
                 .child(text(threads.len().to_string()).font(CAPTION).color(c.muted)),
             );
@@ -251,7 +213,7 @@ impl Studio {
     fn thread_row(&self, t: &Thread, shape: Shape) -> El {
         let c = self.data.colors;
         let id = t.id;
-        let open = self.references.menu == Some(id);
+        let open = self.row_menu(id);
         let active = self.active.target;
         let selected = active.thread == Some(id) && active.parent.is_none();
         let editing = self
@@ -260,7 +222,7 @@ impl Studio {
             .as_ref()
             .filter(|e| e.thread == id && !e.header);
         let item = if editing.is_some() {
-            self.row_body(t, shape, row().px(9.).h(shape.height()).center_y())
+            self.row_body(t, shape, row().px(9.).center_y())
         } else {
             let menu = references::Input::Menu(Some(id));
             self.row_button(t, shape)
@@ -274,30 +236,30 @@ impl Studio {
                     s.act(Action::Reference(menu), tx);
                 })
         };
-        let mut item = row()
+        let item = row()
             .key(format!("thread-row-{id}"))
             .hover_group()
-            .radius(f32::from(self.options.shown().row_corner))
-            .hover(c.text.alpha(0.07))
-            .fill(c.text.alpha(if selected || open { 0.09 } else { 0. }))
             .child(item.grow(1.).min_w(0.).shrink());
+        let mut item = self.card(item, self.card_tone(t.project), selected || open);
         if editing.is_none() {
-            item = item.child(self.row_controls(t, open).pin(
-                None,
-                Some(if shape == Shape::Slim { 4. } else { 2. }),
-                Some(4.),
-                None,
-            ));
+            item = item.child(
+                self.row_controls(t, open)
+                    .pin(None, Some(4.), Some(4.), None),
+            );
         }
         item
     }
 
+    /// The menu beside this row is open.
+    fn row_menu(&self, id: i64) -> bool {
+        self.references.menu == Some(id) && self.top.menu.is_none()
+    }
+
     /// A thread's button outside the sidebar, as in search results.
     pub fn thread_item(&self, t: &Thread) -> El {
-        let c = self.data.colors;
         let selected = self.active.target.thread == Some(t.id);
-        self.row_button(t, self.shape(true))
-            .fill(c.text.alpha(if selected { 0.09 } else { 0. }))
+        let item = self.row_button(t, self.shape(true));
+        self.card(item, self.card_tone(t.project), selected)
     }
 
     fn row_controls(&self, t: &Thread, open: bool) -> El {
@@ -350,9 +312,8 @@ impl Studio {
             format!("thread-{id}"),
             self.display_title(t),
             c,
-            Action::Select(target),
+            self.open_action(target),
         )
-        .h(shape.height())
         .help(self.row_help(t))
         .on_press_with(rune::Mods::CMD, move |s: &mut Self, tx: &mut rune::Tx| {
             s.act(Action::Thread(Input::Beside(id)), tx);
@@ -363,47 +324,20 @@ impl Studio {
     }
 
     fn row_body(&self, t: &Thread, shape: Shape, frame: El) -> El {
-        let c = self.data.colors;
-        let title = self.row_title(t);
-        if shape == Shape::Slim {
-            return frame
-                .child(self.provider_mark(&t.provider, 14.))
-                .child(title)
-                .child(self.row_slot(t));
-        }
-        let mut lines = col().grow(1.).shrink().min_w(0.).gap(3.);
-        if shape == Shape::Card {
-            let name = self.project_name(t.project);
-            lines = lines
-                .child(
-                    row()
-                        .h(20.)
-                        .center_y()
-                        .gap(6.)
-                        .child(self.project_mark(t.project, 14.))
-                        .child(
-                            text(name.to_owned())
-                                .font(CAPTION)
-                                .color(c.muted)
-                                .truncate()
-                                .min_w(0.)
-                                .shrink()
-                                .grow(1.),
-                        )
-                        .child(self.row_slot(t)),
-                )
-                .child(row().h(20.).center_y().child(title));
-        } else {
-            lines = lines.child(
-                row()
-                    .h(20.)
-                    .center_y()
-                    .gap(6.)
-                    .child(title)
-                    .child(self.row_slot(t)),
-            );
-        }
-        frame.child(lines.child(self.row_details(t)))
+        let face = Face {
+            project: self.card_project(t.project),
+            branch: self
+                .thread_place(t.id)
+                .filter(|_| !self.loose(t.project))
+                .map(|p| p.branch.as_str()),
+            title: self.row_title(t),
+            slot: self.row_slot(t),
+            provider: self.provider_mark(&t.provider, 13.),
+            draft: self.waiting_draft(t.id),
+            device: self.own_device(),
+            marks: self.row_marks(t),
+        };
+        self.card_face(frame, shape, face)
     }
 
     /// The title, or the field that changes it or the thread's group.
@@ -502,90 +436,76 @@ impl Studio {
         })
     }
 
-    /// State when there is one, otherwise when the thread was last active. Hover
+    /// Its state, if any, and when the thread was last active. Hover
     /// swaps it for the buttons.
     fn row_slot(&self, t: &Thread) -> El {
         let c = self.data.colors;
         let slot = row().min_w(SLOT).gap(4.).center_y().justify_end();
-        let slot = if let Some(status) = self.row_status(t) {
-            slot.child(status.icon.draw(12., status.ink)).child(
-                text(status.label)
-                    .key(format!("thread-state-{}", t.id))
-                    .font(STATE)
-                    .color(status.ink),
-            )
-        } else {
-            let facts = self.facts(t.id);
-            let time = match facts {
-                Some(f) if f.asleep(self.now()) => Some(clock::wakes(self.now(), f.wake)),
-                Some(f) => f.active.map(|at| clock::age(self.now(), at)),
-                None => None,
-            };
-            let asleep = facts.is_some_and(|f| f.asleep(self.now()));
-            let clock = asleep.then(|| Icon::Clock.draw(12., c.muted));
-            slot.children(clock).children(time.map(|time| {
+        let status = self.row_status(t);
+        let facts = self.facts(t.id);
+        let asleep = status.is_none() && facts.is_some_and(|f| f.asleep(self.now()));
+        let time = match facts {
+            // How long it has been at work stands in the state itself.
+            _ if self.jobs.contains_key(&t.id) || self.thread_running(t.id) => None,
+            Some(f) if asleep => Some(clock::wakes(self.now(), f.wake)),
+            Some(f) => f.active.map(|at| clock::age(self.now(), at)),
+            None => None,
+        };
+        let state = status.map(|status| {
+            row()
+                .center_y()
+                .gap(4.)
+                .child(status.icon.draw(12., status.ink))
+                .child(
+                    text(status.label)
+                        .key(format!("thread-state-{}", t.id))
+                        .font(STATE)
+                        .color(status.ink),
+                )
+        });
+        let slot = slot
+            .children(state)
+            .children(asleep.then(|| Icon::Clock.draw(12., c.muted)))
+            .children(time.map(|time| {
                 text(time)
                     .key(format!("thread-time-{}", t.id))
                     .font(CAPTION)
                     .color(c.muted)
-            }))
-        };
-        let hidden = self.references.menu == Some(t.id);
+            }));
+        let hidden = self.row_menu(t.id);
         slot.group_opacity(if hidden { 0. } else { 1. }, 0.)
     }
 
-    /// Branch or worktree on the left, links and the provider on the right.
-    fn row_details(&self, t: &Thread) -> El {
+    /// What works beside the thread, what it is linked to and how far it is.
+    fn row_marks(&self, t: &Thread) -> Vec<El> {
         let c = self.data.colors;
-        let mut line = row().h(16.).center_y().gap(6.);
+        let mut marks = Vec::new();
         if t.parent.is_some() {
-            line = line.child(Icon::Reply.draw(12., c.muted));
+            marks.push(Icon::Reply.draw(12., c.muted));
         }
-        let place = self.thread_place(t.id);
-        let (icon, words) = match place {
-            Some(p) if p.worktree => (Some(Icon::Folder), p.branch.clone()),
-            Some(p) => (Some(Icon::Git), p.branch.clone()),
-            None => (None, self.thread_detail(t)),
-        };
-        line = line.children(icon.map(|i| i.draw(12., c.muted))).child(
-            text(words)
-                .font(CAPTION)
-                .color(c.muted)
-                .truncate()
-                .min_w(0.)
-                .shrink()
-                .grow(1.),
-        );
+        marks.extend(self.popout_mark(t.id));
         if let Some(facts) = self.facts(t.id) {
             if facts.side > 0 {
-                line = line.child(
+                marks.push(
                     counted(Icon::People, facts.side, Tone::Info.ink(c))
                         .help(format!("{} side threads working", facts.side)),
                 );
             }
             if facts.issues > 0 {
-                line = line.child(
+                marks.push(
                     counted(Icon::Issue, facts.issues, c.muted)
                         .help(format!("{} linked issues", facts.issues)),
                 );
             }
             if t.pull.is_some() || facts.pull.is_some() {
-                line = line.child(self.pull_mark(t, facts.pull.as_deref()));
+                marks.push(self.pull_mark(t, facts.pull.as_deref()));
             }
         }
-        if !self.others.is_empty()
-            && let Some(pane) = self.panes().find(|p| p.target.thread == Some(t.id))
-        {
-            let place = self.place(pane.number);
-            line = line.child(
-                text(place.to_string())
-                    .font(CAPTION.mono())
-                    .color(c.muted)
-                    .help(format!("Open in pane {place}")),
-            );
+        if let Some(done) = self.tasks_word(t.id) {
+            let help = format!("{done} tasks done");
+            marks.push(worded(Icon::Tasks, done, c.muted).help(help));
         }
-        line.children(self.own_device())
-            .child(self.provider_mark(&t.provider, 13.))
+        marks
     }
 
     /// The linked pull request in the color of its last known state.
@@ -615,11 +535,13 @@ impl Studio {
     }
 
     pub fn project_name(&self, id: i64) -> &str {
-        let projects = &self.data.overview.projects;
-        projects
-            .iter()
-            .find(|p| p.id == id)
-            .map_or("Project", |p| p.name.as_str())
+        self.any_project(id).map_or("Project", |p| {
+            if self.loose(p.id) {
+                "Chat"
+            } else {
+                p.name.as_str()
+            }
+        })
     }
 
     /// Everything the row had to shorten.
@@ -656,10 +578,14 @@ pub(super) fn in_place(edit: &rune::TextEdit, key: &'static str, font: TextStyle
         .shrink()
 }
 
-fn counted(icon: Icon, n: u32, ink: Color) -> El {
+pub(super) fn counted(icon: Icon, n: u32, ink: Color) -> El {
+    worded(icon, n.to_string(), ink)
+}
+
+fn worded(icon: Icon, words: String, ink: Color) -> El {
     row()
         .center_y()
         .gap(3.)
         .child(icon.draw(12., ink))
-        .child(text(n.to_string()).font(CAPTION).color(ink))
+        .child(text(words).font(CAPTION).color(ink))
 }

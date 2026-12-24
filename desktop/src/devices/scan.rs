@@ -53,7 +53,10 @@ impl Studio {
     pub(super) fn code_has_place(&self, sync: bool) -> bool {
         let settings =
             self.panel == Some(Panel::Settings) && self.section == crate::settings::Page::Access;
-        settings || (!sync && self.panel.is_none() && self.devices.computers.menu)
+        let welcome = self.panel == Some(Panel::Welcome) && self.welcome.shows_code();
+        settings
+            || (!sync && welcome)
+            || (!sync && self.panel.is_none() && self.devices.computers.menu)
     }
 
     pub(super) fn fresh_code(&mut self) {
@@ -185,7 +188,7 @@ impl Studio {
     }
 
     /// The top of the devices list.
-    pub(super) fn phone_card(&self) -> El {
+    pub(crate) fn phone_card(&self) -> El {
         col()
             .key("phone-card")
             .w_full()

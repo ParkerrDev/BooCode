@@ -2,10 +2,16 @@ mod body;
 mod tool;
 use crate::{Result, Store, check};
 pub use body::{Body, Edits};
-pub(crate) use body::{answered, asked};
+pub(crate) use body::{answered, asked, first_line, keep};
 use rusqlite::{Connection, OptionalExtension, params};
 use tool::{Entry, Registry, millis};
 pub use tool::{Tool, ToolState};
+
+/// The name of a line that holds what an agent said on the way to its answer.
+pub const NOTE: &str = "Note";
+/// Calls of a turn the work log shows, the newest. Notes come on top.
+const SHOWN: u32 = 64;
+const LINES: u32 = 512;
 
 #[derive(Clone, Debug)]
 pub struct Work {
@@ -16,6 +22,7 @@ pub struct Work {
 }
 
 pub fn start(db: &Connection, thread: i64, prompt: i64) -> Result<String> {
+    crate::away::stays_there(db, thread)?;
     let turn = db.query_row(
         "INSERT OR REPLACE INTO live_turns(thread) VALUES(?) RETURNING turn",
         [thread],
@@ -211,10 +218,14 @@ impl Store {
         let mut stmt = db.prepare(
             "SELECT substr(a.title,1,256),a.status,d.detail,d.elapsed_ms,coalesce(d.number,0)
              FROM activity a LEFT JOIN tool_details d ON d.activity=a.id
-             WHERE a.thread=? AND a.source GLOB ? AND a.kind='tool_call' ORDER BY a.id DESC LIMIT 64",
+             WHERE a.thread=?1 AND a.source GLOB ?2 AND a.kind='tool_call' AND (a.title=?3 OR a.id IN
+              (SELECT id FROM activity WHERE thread=?1 AND source GLOB ?2 AND kind='tool_call'
+               AND title IS NOT ?3 ORDER BY id DESC LIMIT ?4))
+             ORDER BY a.id DESC LIMIT ?5",
         )?;
+        let calls = format!("local:{turn}:*");
         let mut rows = stmt
-            .query_map(params![thread, format!("local:{turn}:*")], |r| {
+            .query_map(params![thread, calls, NOTE, SHOWN, LINES], |r| {
                 let state = ToolState::from_storage(&r.get::<_, String>(1)?);
                 let mut tool = Tool::new(&r.get::<_, String>(0)?, state);
                 tool = tool.describe(

@@ -59,8 +59,6 @@ enum Task {
     Create,
     Rename,
     AddFolder,
-    Pin,
-    Unpin,
     /// Takes the project and its conversations out of BooCode.
     Remove,
 }
@@ -165,8 +163,6 @@ impl Server<'_> {
                 self.store.edit_project(&project, name()?, &root)?;
             }
             Task::AddFolder => self.store.add_root(id, folder()?)?,
-            Task::Pin => self.store.pin_project(id, true)?,
-            Task::Unpin => self.store.pin_project(id, false)?,
             Task::Remove => {
                 check(
                     name()? == project.name,

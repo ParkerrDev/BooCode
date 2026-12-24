@@ -102,6 +102,7 @@ fn streams(store: &Store, root: &Path, dest: &Path) -> Result<()> {
             delegated: false,
             session: crate::run::Session::Resume,
             control: None,
+            without: crate::tools::Withheld::default(),
             lean: false,
             reach: crate::harness::Reach::Project,
             command: None,

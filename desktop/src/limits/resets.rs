@@ -31,8 +31,11 @@ impl Studio {
             .filter_map(|a| a.credits)
             .fold(0, u64::saturating_add);
         let linked = self.data.usage.iter().any(|u| u.name == first.name);
-        // Only a linked account can redeem its credit from here.
-        let action = if linked {
+        // A linked account redeems its credit here, Claude's own program does
+        // it for Claude, and the command line's account shows what it has.
+        let action = if first.command == "claude" {
+            Input::Claude(first.name.clone())
+        } else if linked {
             Input::Use(first.name.clone())
         } else {
             Input::Toggle
@@ -62,8 +65,8 @@ impl Studio {
         )
     }
 
-    /// Opens Claude Code's reset menu. BooCode cannot read whether there is a
-    /// reset, so the menu says.
+    /// Opens Claude Code's reset menu, which lists what there is and asks
+    /// before it uses anything. Nobody else may use a Claude reset.
     pub(super) fn claude_resets(&mut self, name: &str) {
         let Some(worker) = &self.worker else { return };
         let Some(profile) = self.data.profiles.iter().find(|p| p.name == name).cloned() else {

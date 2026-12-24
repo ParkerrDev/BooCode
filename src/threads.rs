@@ -15,6 +15,7 @@ pub use place::Place;
 pub use projects::ProjectRemoval;
 pub(crate) use projects::remove as drop_project;
 pub use remove::Removal;
+pub(crate) use remove::remove as remove_thread;
 pub use snooze::Wake;
 
 use crate::{Error, Result, Store, check};
@@ -34,7 +35,6 @@ const MAX_GROUP: usize = 32;
 /// One change to where a thread sits in the sidebar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
-    Pin(bool),
     Settle(bool),
     Archive(bool),
     /// Hide the thread until a Unix time, or until it is woken by hand.
@@ -46,7 +46,6 @@ pub enum Mark {
 /// A thread's place before a [`Mark`], which undoes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Before {
-    pinned: Option<i64>,
     settled: Option<i64>,
     archived: Option<i64>,
     snoozed: Option<i64>,
@@ -72,15 +71,14 @@ fn status(db: &Connection, thread: i64) -> Result<String> {
 fn before(db: &Connection, thread: i64) -> Result<Before> {
     Ok(db
         .query_row(
-            "SELECT pinned,settled,archived,snoozed,wake FROM thread_state WHERE thread=?",
+            "SELECT settled,archived,snoozed,wake FROM thread_state WHERE thread=?",
             [thread],
             |r| {
                 Ok(Before {
-                    pinned: r.get(0)?,
-                    settled: r.get(1)?,
-                    archived: r.get(2)?,
-                    snoozed: r.get(3)?,
-                    wake: r.get(4)?,
+                    settled: r.get(0)?,
+                    archived: r.get(1)?,
+                    snoozed: r.get(2)?,
+                    wake: r.get(3)?,
                 })
             },
         )
@@ -88,15 +86,10 @@ fn before(db: &Connection, thread: i64) -> Result<Before> {
         .unwrap_or_default())
 }
 
-/// As in T3 Code, settling unpins and wakes a thread, and pinning brings a
-/// settled or snoozed one back.
+/// As in T3 Code, settling wakes a thread.
 fn change(mark: Mark) -> &'static str {
     match mark {
-        Mark::Pin(true) => {
-            "pinned=coalesce(pinned,unixepoch()),settled=NULL,snoozed=NULL,wake=NULL"
-        }
-        Mark::Pin(false) => "pinned=NULL",
-        Mark::Settle(true) => "settled=unixepoch(),pinned=NULL,snoozed=NULL,wake=NULL",
+        Mark::Settle(true) => "settled=unixepoch(),snoozed=NULL,wake=NULL",
         Mark::Settle(false) => "settled=NULL",
         Mark::Archive(true) => "archived=unixepoch()",
         Mark::Archive(false) => "archived=NULL",
@@ -111,12 +104,12 @@ fn change(mark: Mark) -> &'static str {
     }
 }
 
-/// Take over the pins, snoozes and archive kept from T3 Code. A thread that
+/// Take over the snoozes and archive kept from T3 Code. A thread that
 /// already has a place here keeps it.
 pub(crate) fn adopt_t3(db: &Connection) -> Result<()> {
     db.execute(
-        "INSERT OR IGNORE INTO thread_state(thread,pinned,settled,archived,snoozed,wake)
-         SELECT thread,unixepoch(state->>'$.pinnedAt'),
+        "INSERT OR IGNORE INTO thread_state(thread,settled,archived,snoozed,wake)
+         SELECT thread,
           CASE state->>'$.settledOverride' WHEN 'settled' THEN unixepoch(state->>'$.settledAt') END,
           unixepoch(state->>'$.archivedAt'),
           CASE WHEN unixepoch(state->>'$.snoozedUntil')>unixepoch()
@@ -124,7 +117,7 @@ pub(crate) fn adopt_t3(db: &Connection) -> Result<()> {
           CASE WHEN unixepoch(state->>'$.snoozedUntil')>unixepoch()
            AND state->>'$.snoozedUntil'<'9999' THEN unixepoch(state->>'$.snoozedUntil') END
          FROM t3_thread_state WHERE json_valid(state)
-          AND coalesce(state->>'$.pinnedAt',state->>'$.settledAt',state->>'$.archivedAt',
+          AND coalesce(state->>'$.settledAt',state->>'$.archivedAt',
            state->>'$.snoozedUntil') IS NOT NULL",
         [],
     )?;
@@ -132,7 +125,7 @@ pub(crate) fn adopt_t3(db: &Connection) -> Result<()> {
 }
 
 impl Store {
-    /// Pin, settle, archive, snooze or mark a thread. Returns its earlier
+    /// Settle, archive, snooze or mark a thread. Returns its earlier
     /// place for [`Store::restore_thread`].
     /// # Errors
     /// Rejects an unknown thread, a past wake time, archiving or marking a
@@ -186,18 +179,11 @@ impl Store {
         self.write(|db| {
             status(db, thread)?;
             db.execute(
-                "INSERT INTO thread_state(thread,pinned,settled,archived,snoozed,wake)
-                 VALUES(?,?,?,?,?,?) ON CONFLICT(thread) DO UPDATE SET pinned=excluded.pinned,
+                "INSERT INTO thread_state(thread,settled,archived,snoozed,wake)
+                 VALUES(?,?,?,?,?) ON CONFLICT(thread) DO UPDATE SET
                   settled=excluded.settled,archived=excluded.archived,
                   snoozed=excluded.snoozed,wake=excluded.wake",
-                params![
-                    thread,
-                    old.pinned,
-                    old.settled,
-                    old.archived,
-                    old.snoozed,
-                    old.wake
-                ],
+                params![thread, old.settled, old.archived, old.snoozed, old.wake],
             )?;
             Ok(())
         })
@@ -242,6 +228,7 @@ impl Store {
         )?;
         self.write(|db| {
             status(db, thread)?;
+            crate::away::stays_there(db, thread)?;
             db.execute(
                 "UPDATE threads SET title=? WHERE id=?",
                 params![title, thread],
@@ -313,23 +300,6 @@ impl Store {
                 |r| r.get(0),
             )?;
             Ok(if waits { Moved::WhenDone } else { Moved::Now })
-        })
-    }
-
-    /// Keep a project at the top of the sidebar, or let it go back.
-    /// # Errors
-    /// Rejects an unknown project.
-    pub fn pin_project(&self, project: i64, on: bool) -> Result<()> {
-        self.write(|db| {
-            if on {
-                db.execute(
-                    "INSERT OR IGNORE INTO project_pins VALUES(?,unixepoch())",
-                    [project],
-                )?;
-            } else {
-                db.execute("DELETE FROM project_pins WHERE project=?", [project])?;
-            }
-            Ok(())
         })
     }
 }

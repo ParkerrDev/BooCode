@@ -126,6 +126,10 @@ impl Studio {
         std::mem::take(&mut self.notices.open)
             | std::mem::take(&mut self.accounts.limits.open)
             | std::mem::take(&mut self.notices.more)
+            | std::mem::take(&mut self.top.details)
+            | std::mem::take(&mut self.top.menu).is_some()
+            | std::mem::take(&mut self.devices.computers.menu)
+            | self.close_models()
             | self.close_places()
     }
 
@@ -258,10 +262,7 @@ impl Studio {
 
     fn notice_row(&self, notice: &Notice, now: i64) -> El {
         let c = self.data.colors;
-        let bad = matches!(
-            notice.kind,
-            Kind::Failed | Kind::Limit | Kind::Crash | Kind::Exposed
-        );
+        let bad = matches!(notice.kind, Kind::Failed | Kind::Crash | Kind::Exposed);
         let tone = if bad { c.error } else { c.muted };
         let mut words = col().grow(1.).shrink().min_w(0.).gap(1.).child(
             text(notice.title.clone())

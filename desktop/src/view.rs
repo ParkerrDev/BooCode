@@ -1,10 +1,9 @@
 use crate::{
     Action, Pane, PaneAction, Panel, Studio,
     controls::{
-        BODY, CAPTION, Icon, LABEL, TITLE, brand, button, named, queue_circle, send_circle, small,
+        BODY, CAPTION, Icon, LABEL, brand, button, named, queue_circle, send_circle, small,
         stop_circle, tool, tool_frame,
     },
-    theme::Colors,
 };
 use rune::{
     Curve, Cx, Easing, Edge, El, Key, ScrollSpec, TextStyle, Transition, col, el, row, text,
@@ -18,6 +17,8 @@ use omarchycode::extensions::Place;
 const PROMPT_HINT: &str = "Ask anything. @ files, $ skills, / commands, ! actions";
 /// The start screen's heading, as T3 Code sets it.
 const HEADING: TextStyle = TextStyle::new(30., 400.).tracking(-0.75);
+/// Panes from this width on also show the model scores and the fallback order.
+const ROOMY: f32 = 515.;
 
 impl Studio {
     pub fn view(&self, cx: &mut Cx<Self>) -> El {
@@ -82,19 +83,21 @@ impl Studio {
             self.grid(available - taken, height - TOOLBAR_HEIGHT)
         };
         let layout = root.child(main.child(content)).children(side);
+        let rows = rail || page == Some(Panel::Navigation);
         let popups = self
             .with_popup(layout, width, height)
             .children(self.stash_menu())
             .children(self.settings_menu())
             .children(self.update_card())
             .children(self.computers_menu())
+            .children(self.models_menu())
+            .children(self.details_card())
             .children(self.suggest_menu())
-            .children(self.usage_popup().filter(|_| rail))
+            .children(self.usage_popup().filter(|_| rows))
             .children(self.projects_menu())
             .children(self.scores_over())
-            .children(self.notice_popup().filter(|_| rail))
-            .children(self.tools_menu().filter(|_| rail));
-        let rows = rail || page == Some(Panel::Navigation);
+            .children(self.notice_popup().filter(|_| rows))
+            .children(self.tools_menu().filter(|_| rows));
         self.thread_popups(popups, rows, (width, height))
             .children(
                 self.password_card(frame.top + TOOLBAR_HEIGHT + 8.)
@@ -157,233 +160,28 @@ impl Studio {
         (main, content_frame)
     }
 
-    fn toolbar(&self, width: f32, frame: Frame) -> El {
-        let c = self.data.colors;
-        let narrow = width < 900.;
-        self.finding.narrow.set(narrow);
-        let rail = self.sidebar && !narrow;
-        let inset = if rail { 0. } else { frame.leading };
-        let mut header = frame
-            .band(row())
-            .key("toolbar")
-            .h(TOOLBAR_HEIGHT)
-            .center_y()
-            .pl(14. + inset)
-            .pr(14. + frame.trailing)
-            .gap(4.);
-        if !rail {
-            let toggle = if narrow {
-                Action::Show(Panel::Navigation)
-            } else {
-                Action::ToggleSidebar
-            };
-            header = header.child(small("sidebar", "Projects", Icon::Sidebar, c, toggle));
-        }
-        header = header.child(self.folder_button());
-        let open = self.active.target.thread;
-        let renamed = open.and_then(|id| {
-            let here = self.edit_field(id, true);
-            here.or_else(|| self.edit_field(id, false).filter(|_| !rail))
-        });
-        if let Some(field) = renamed {
-            header = header
-                .child(text("/").font(LABEL).color(c.muted))
-                .child(field);
-        } else if self.others.is_empty()
-            && let Some(id) = self.active.target.thread
-        {
-            let title = self
-                .thread(id)
-                .map_or("Conversation", |t| self.display_title(t));
-            header = header
-                .child(text("/").font(LABEL).color(c.muted))
-                .child(toolbar_title(title, id, c))
-                .child(small(
-                    format!("tree-{}", self.active.number),
-                    "Branches and history",
-                    Icon::Branch,
-                    c,
-                    Action::Show(Panel::Tree),
-                ));
-        }
-        header = header.child(el().grow(1.));
-        self.toolbar_actions(header, width, rail)
-    }
-
-    fn toolbar_actions(&self, mut header: El, width: f32, rail: bool) -> El {
-        let c = self.data.colors;
-        if !rail {
-            header = header
-                .child(small(
-                    "scratch-bar",
-                    "New thread without a project",
-                    Icon::Chat,
-                    c,
-                    Action::Thread(crate::threads::Input::Scratch),
-                ))
-                .child(small("new-bar", "New thread", Icon::New, c, Action::New))
-                .child(small(
-                    "settings-bar",
-                    "Settings",
-                    Icon::Settings,
-                    c,
-                    Action::Show(Panel::Settings),
-                ));
-        }
-        header = self.thread_controls(header, width);
-        if self.others.is_empty() {
-            header = header.children(self.tasks_button(&self.active));
-        }
-        header = header
-            .child(small(
-                "changes",
-                "Changes and worktrees",
-                Icon::Git,
-                c,
-                Action::Show(Panel::Changes),
-            ))
-            .child(small(
-                "reload",
-                "Reload workspace",
-                Icon::Refresh,
-                c,
-                Action::Refresh,
-            ))
-            .child(self.split_control());
-        header = header.child(self.computers_status());
-        header = header.children((!rail).then(|| self.update_pill()));
-        self.details_toggle(header, width - if rail { self.splits.rail() } else { 0. })
-    }
-
-    fn thread_controls(&self, mut header: El, width: f32) -> El {
-        let c = self.data.colors;
-        if self.active.target.thread.is_some() && !self.blank_draft(&self.active) && width >= 650. {
-            header = header.child(small(
-                "find-in-thread",
-                "Find in thread",
-                Icon::Search,
-                c,
-                Action::Find(crate::find::Input::Open),
-            ));
-        }
-        if self.active.target.thread.is_some() && self.space() {
-            header = header.child(small(
-                "delegate",
-                "Delegate to another agent",
-                Icon::People,
-                c,
-                Action::Show(Panel::Delegate),
-            ));
-        }
-        header
-    }
-
-    fn details_toggle(&self, mut header: El, available: f32) -> El {
-        let c = self.data.colors;
-        if self.active.target.thread.is_some()
-            && self.panel.is_none()
-            && !self.extend.hides("expert")
-        {
-            header = header.child(self.expert_toggle());
-        }
-        if self.panel.is_none() {
-            if !self.extend.hides("activity") {
-                header = header.child(self.activity_toggle());
-            }
-            header = header
-                .children((!self.extend.hides("experimental")).then(|| self.lab_toggle()))
-                .children(self.extension_toggles())
-                .children(self.extension_buttons(Place::Top));
-        }
-        if available >= 655. + self.splits.inspector() {
-            header = header.child(
-                small(
-                    "inspector",
-                    "Workspace details",
-                    Icon::Panel,
-                    c,
-                    Action::Inspector,
-                )
-                .fill(if self.display.inspector {
-                    c.tint
-                } else {
-                    c.text.alpha(0.)
-                }),
-            );
-        }
-        header
-    }
-
-    fn split_control(&self) -> El {
-        let c = self.data.colors;
-        if self.space() {
-            named("split", "Split", Icon::Split, c, Action::Split)
-                .help(self.keys.hint("Split pane", "split"))
-                .h(28.)
-                .fill(c.surface)
-                .border(1., c.line)
-        } else {
-            row()
-                .key("split-full")
-                .h(28.)
-                .px(9.)
-                .gap(8.)
-                .center_y()
-                .radius(c.soft(7.))
-                .border(1., c.line)
-                .role("button")
-                .label("Split")
-                .disabled(true)
-                .help("Close a pane to split again")
-                .child(Icon::Split.draw(17., c.muted))
-                .child(text("Split").font(LABEL).color(c.muted))
-        }
-    }
-
-    fn folder_button(&self) -> El {
-        let c = self.data.colors;
-        // A thread's own title follows, and it is the one to read first.
-        let titled = self.others.is_empty() && self.active.target.thread.is_some();
-        let name = self.project().map_or("Project", |p| p.name.as_str());
-        let loose = self.project().is_some_and(|p| self.scratch(p));
-        // Without a project the folder is nobody's business but the agent's.
-        let name = self.folder().filter(|_| !loose).map_or_else(
-            || name.to_owned(),
-            |p| {
-                let folder = std::path::Path::new(p)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(p);
-                format!("{name} / {folder}")
-            },
-        );
-        button("folder", "Project folders", c, Action::Show(Panel::Folder))
-            .help(self.folder().unwrap_or("Project folders"))
-            .shrink()
-            .min_w(0.)
-            .child(self.project_mark(self.active.target.project, 18.))
-            .child(
-                text(name)
-                    .font(if titled { LABEL } else { TITLE })
-                    .color(if titled { c.muted } else { c.text })
-                    .truncate()
-                    .shrink()
-                    .min_w(0.),
-            )
-    }
-
     pub fn blank_draft(&self, pane: &Pane) -> bool {
         let Some(id) = pane.target.thread else {
             return true;
         };
         self.thread(id)
-            .is_some_and(|t| t.status == "idle" && t.parent.is_none() && t.title == "New thread")
+            .is_some_and(|t| t.status == "idle" && t.title == "New thread")
+            && self.unsent(pane)
+    }
+
+    /// Whether nothing was sent in a pane yet, whatever its thread is called.
+    pub fn unsent(&self, pane: &Pane) -> bool {
+        let Some(id) = pane.target.thread else {
+            return true;
+        };
+        self.thread(id).is_some_and(|t| t.parent.is_none())
             && self
                 .data
                 .histories
                 .get(&id)
                 .is_some_and(|h| h.messages.is_empty() && h.before.is_none() && h.story.is_empty())
             && !self.jobs.contains_key(&id)
+            && pane.queue.is_empty()
             && !self.reports.contains_key(&id)
     }
 
@@ -450,7 +248,7 @@ impl Studio {
         body.child(self.beside_tasks(pane, stage))
     }
 
-    /// A new thread: the welcome, the composer and ways to begin.
+    /// A new thread: the welcome, the composer and what extensions add.
     fn draft_page(&self, pane: &Pane, welcome: El) -> El {
         let below = if pane.organizing() {
             text("Choose a model and send when ready. You can review every change before applying.")
@@ -458,10 +256,18 @@ impl Studio {
                 .color(self.data.colors.muted)
                 .wrap()
         } else {
-            col().center().gap(12.).child(self.starters()).children(
-                self.extension_panels(Place::Home)
-                    .map(|panels| col().w_full().max_w(560.).pt(10.).child(panels)),
-            )
+            let buttons = self.extension_buttons(Place::Home);
+            col()
+                .center()
+                .gap(12.)
+                .children(
+                    (!buttons.is_empty())
+                        .then(|| row().center().gap(7.).flex_wrap().children(buttons)),
+                )
+                .children(
+                    self.extension_panels(Place::Home)
+                        .map(|panels| col().w_full().max_w(560.).pt(10.).child(panels)),
+                )
         };
         col()
             .key("draft")
@@ -520,15 +326,7 @@ impl Studio {
             .title_bar(pane)
             .radius(c.soft(if multiple { 11. } else { 8. }))
             .fill(tone.alpha(if c.dark() { 0.1 } else { 0.13 }));
-        if pane.target.thread.is_some() {
-            header = header.child(small(
-                format!("tree-{n}"),
-                "Branches and history",
-                Icon::Branch,
-                c,
-                Action::InPane(n, PaneAction::Show(Panel::Tree)),
-            ));
-        }
+        header = header.child(self.title_button(n, None));
         header = header.children(self.tasks_button(pane));
         if !self.others.is_empty() {
             let (label, icon) = if self.expanded {
@@ -537,6 +335,7 @@ impl Studio {
                 ("Maximize", Icon::Expand)
             };
             header = header
+                .child(self.popout_button(n))
                 .child(small(
                     format!("pane-{n}/maximize"),
                     label,
@@ -600,13 +399,24 @@ impl Studio {
     fn welcome(&self, pane: &Pane, multiple: bool) -> El {
         let c = self.data.colors;
         if multiple {
+            // On another computer the project was chosen with it.
+            let project = if self.is_away(pane) {
+                text(self.project_name(pane.target.project).to_owned())
+                    .font(BODY)
+                    .color(c.text)
+            } else {
+                self.project_pick(pane)
+            };
             return col()
                 .grow(1.)
                 .min_h(0.)
                 .center()
                 .gap(8.)
                 .child(self.project_mark(pane.target.project, 30.))
-                .child(self.project_pick(pane));
+                .child(project)
+                .children(
+                    (!self.devices.computers.list.is_empty()).then(|| self.device_top(pane)),
+                );
         }
         if pane.organizing() {
             return col()
@@ -625,40 +435,6 @@ impl Studio {
             .gap(15.)
             .child(brand(46., None))
             .child(text(title).font(HEADING).color(c.text))
-    }
-
-    fn starters(&self) -> El {
-        let c = self.data.colors;
-        let mut row = row().center().gap(7.).flex_wrap();
-        for (label, symbol, fill) in [
-            (
-                "Explore project",
-                Icon::Folder,
-                "Walk me through the main entry points and how the pieces fit together.",
-            ),
-            (
-                "Review changes",
-                Icon::Git,
-                "Review the working tree for regressions, with file and line references.",
-            ),
-            (
-                "Run tests",
-                Icon::Flask,
-                "Run the relevant tests and explain any failures.",
-            ),
-        ] {
-            row = row.child(
-                button(
-                    format!("start-{label}"),
-                    label,
-                    c,
-                    Action::Fill(fill.into()),
-                )
-                .child(symbol.draw(15., c.muted))
-                .child(text(label).font(LABEL).color(c.muted)),
-            );
-        }
-        row.children(self.extension_buttons(Place::Home))
     }
 
     /// What extensions show over the prompt that is in use.
@@ -764,6 +540,9 @@ impl Studio {
         if let Some(report) = self.reports.get(&id).filter(|_| batch.before.is_none()) {
             stream = stream.child(self.knowledge_report(id, report));
         }
+        if batch.before.is_none() {
+            stream = stream.children(self.queued_rows(pane));
+        }
         let clear = (self.dock_height(pane.number) - 22.).max(0.);
         let stream = stream.child(
             el().key(format!("dock-space-{id}"))
@@ -838,14 +617,11 @@ impl Studio {
                 Marks::default()
             }
         };
-        if last.is_none_or(|m| m.role != "user" || m.body != job.input.prompt) {
+        if self.unseen(id, job, last) {
             stream = stream.child(
                 self.user_bubble(&job.input.prompt, live(Row::Prompt))
                     .key(format!("live-prompt-{id}")),
             );
-        }
-        if job.hold.is_some() {
-            return stream;
         }
         let mut block = col()
             .w_full()
@@ -865,6 +641,22 @@ impl Studio {
             stream = stream.child(self.decisions(id, request));
         }
         stream
+    }
+
+    /// Whether the prompt that runs is not yet among the messages above.
+    fn unseen(&self, id: i64, job: &crate::Job, last: Option<&omarchycode::Message>) -> bool {
+        if self.origin(id).is_none() {
+            return last.is_none_or(|m| m.role != "user" || m.body != job.input.prompt);
+        }
+        // There the message comes back with what was attached to it, and the
+        // answer may be here before the turn is over.
+        let recent = self.data.histories.get(&id).map(|h| h.messages.iter());
+        let sent = recent.is_some_and(|all| {
+            all.rev()
+                .take(2)
+                .any(|m| m.role == "user" && m.body.starts_with(&job.input.prompt))
+        });
+        !job.input.listens && !sent
     }
 
     fn collect_button(&self, id: i64, last: Option<&omarchycode::Message>, stream: El) -> El {
@@ -941,7 +733,9 @@ impl Studio {
         } else {
             line.child(self.sent_files(pane.number, message))
         };
-        if user {
+        if let Some(editor) = self.message_editor(message) {
+            line.child(editor)
+        } else if user {
             self.quoted_bubble(line, pane, message).child(head)
         } else {
             let body = self.prose(
@@ -960,6 +754,9 @@ impl Studio {
     }
 
     fn turn_actions(&self, pane: &Pane, message: &omarchycode::Message, busy: bool) -> El {
+        if self.is_away(pane) {
+            return self.guest_actions(pane, message);
+        }
         let mut actions = self.message_actions(pane, message, busy);
         if !busy
             && let Some(thread) = pane.target.thread
@@ -993,16 +790,28 @@ impl Studio {
         head = self.edit_history(head, message, busy);
         if user {
             head = head.children(self.written_at(pane, message.id));
-            head = self.edit_button(head, pane, message, busy);
+            head = self.edit_button(head, message, busy);
             head = head.child(self.copy_button(message.id));
             self.fork_button(head, pane.number, message)
         } else {
             head = head.child(self.copy_button(message.id));
             head = self.fork_button(head, pane.number, message);
             head = self.response_tools(head, pane.number, message);
-            self.edit_button(head, pane, message, busy)
+            self.edit_button(head, message, busy)
                 .children(self.written_at(pane, message.id))
         }
+    }
+
+    /// What can be done with a message of another computer's thread. It is
+    /// changed there only.
+    fn guest_actions(&self, pane: &Pane, message: &omarchycode::Message) -> El {
+        let shown = message.role != "user" && self.is_latest(pane, message.id);
+        let head = row()
+            .center_y()
+            .gap(2.)
+            .group_opacity(if shown { 1. } else { 0. }, 1.)
+            .child(self.copy_button(message.id));
+        self.response_tools(head, pane.number, message)
     }
 
     fn is_latest(&self, pane: &Pane, id: i64) -> bool {
@@ -1046,20 +855,17 @@ impl Studio {
         head
     }
 
-    fn edit_button(&self, head: El, pane: &Pane, message: &omarchycode::Message, busy: bool) -> El {
+    fn edit_button(&self, head: El, message: &omarchycode::Message, busy: bool) -> El {
         if busy {
             return head;
         }
         let id = message.id;
         head.child(tool(
             format!("edit-{id}"),
-            "Edit from here",
+            "Edit",
             Icon::Edit,
             self.data.colors,
-            Action::InPane(
-                pane.number,
-                PaneAction::Show(Panel::Edit(id, message.version)),
-            ),
+            Action::InPlace(crate::inplace::Input::Open(id, message.version)),
         ))
     }
 
@@ -1156,7 +962,10 @@ impl Studio {
         if ev.key != Key::Enter {
             return false;
         }
-        if ev.mods.shift || (!ev.mods.cmd && self.enter_breaks(n)) {
+        if ev.mods.shift && ev.mods.cmd {
+            self.activate(n);
+            self.send_now(tx);
+        } else if ev.mods.shift || (!ev.mods.cmd && self.enter_breaks(n)) {
             if let Some(pane) = self.pane_mut(n) {
                 pane.draft.insert("\n");
                 self.draft_changed(tx);
@@ -1217,6 +1026,8 @@ impl Studio {
     pub fn effective_selection<'a>(&'a self, pane: &'a Pane) -> (Option<&'a str>, Option<&'a str>) {
         let current = pane.target.thread.and_then(|id| self.thread(id));
         let defaults = self.selector.defaults.get(&pane.provider);
+        // Another computer's accounts have defaults of their own.
+        let defaults = defaults.filter(|_| !self.is_away(pane));
         let model = current
             .and_then(|t| t.model.as_deref())
             .or_else(|| defaults.map(|v| v.0.as_str()).filter(|v| !v.is_empty()));
@@ -1278,7 +1089,10 @@ impl Studio {
             format!("pane-{n}/providers"),
             "Choose a model or provider",
             c,
-            Action::InPane(n, PaneAction::Show(Panel::Presets)),
+            match pane.target.thread.filter(|_| self.is_away(pane)) {
+                Some(id) => Action::Guest(crate::guests::Input::Models(id)),
+                None => Action::InPane(n, PaneAction::Show(Panel::Presets)),
+            },
         )
         .help(format!("{provider} · {model}"))
         .hover_group()
@@ -1294,7 +1108,8 @@ impl Studio {
                 .min_w(0.)
                 .shrink(),
         );
-        if let Some(effort) = effort {
+        // In a narrow pane the model's name needs that room itself.
+        if let Some(effort) = effort.filter(|_| self.has_room_for_all(pane)) {
             trigger = trigger.child(self.effort_mark(provider, model_id, effort));
         }
         if provider == pane.provider && self.fast_on(pane) {
@@ -1309,6 +1124,8 @@ impl Studio {
         let c = self.data.colors;
         let n = pane.number;
         let trigger = self.model_trigger(pane);
+        // A narrow pane keeps what a prompt needs, down to the send button.
+        let roomy = self.places.fits(n, ROOMY);
         let tools = if pane.organizing() {
             self.organizer_options()
         } else {
@@ -1317,7 +1134,7 @@ impl Studio {
         tools
             .key(format!("pane-{n}/tools"))
             .child(el().grow(1.))
-            .children((!self.extend.hides("scores")).then(|| {
+            .children((roomy && !self.extend.hides("scores")).then(|| {
                 crate::models::site::analysis_button(
                     format!("pane-{n}/model"),
                     "Model scores",
@@ -1326,7 +1143,7 @@ impl Studio {
                 )
             }))
             .child(trigger)
-            .child(self.fallback_trigger(pane))
+            .children((roomy && !self.is_away(pane)).then(|| self.fallback_trigger(pane)))
             .children(
                 self.dictation_button(n)
                     .filter(|_| !self.extend.hides("voice")),
@@ -1342,18 +1159,6 @@ impl Studio {
             && let Some(job) = self.jobs.get(&id)
         {
             let worker = job.handle.thread().id();
-            if job.hold.is_some() {
-                return row().key(format!("undo-{worker:?}")).child(
-                    small(
-                        format!("pane-{n}/stop"),
-                        "Undo send",
-                        Icon::UndoEdit,
-                        c,
-                        Action::UndoSend(id, worker),
-                    )
-                    .fill(c.tint),
-                );
-            }
             let stop = row().key(format!("stop-{worker:?}")).child(stop_circle(
                 format!("pane-{n}/stop"),
                 c,
@@ -1443,9 +1248,8 @@ impl Studio {
             card
         };
         let card = self.goal_strip(pane, card);
-        let card = self.action_hint(pane, self.queue_strip(pane, card));
         let card = self
-            .send_strip(pane, card)
+            .action_hint(pane, card)
             .on_key_preview(Self::composer_escape)
             .child(
                 self.stretched(pane, col().w_full())
@@ -1557,39 +1361,21 @@ impl Studio {
 }
 
 /// The open thread's name. A double-click opens it for writing.
-fn toolbar_title(title: &str, id: i64, c: Colors) -> El {
-    text(title.to_owned())
-        .key("toolbar-title")
-        .font(TITLE)
-        .color(c.text)
-        .min_w(0.)
-        .shrink()
-        .truncate()
-        .help("Double-click to rename")
-        .hit()
-        .cursor(rune::Cursor::Text)
-        .on_double_press(move |s: &mut Studio, tx: &mut rune::Tx| {
-            let input = crate::threads::Input::EditHere(id);
-            s.act(Action::Thread(input), tx);
-        })
-}
-
 fn panel_size(panel: Panel) -> (&'static str, f32, f32) {
     match panel {
         Panel::Catalog => ("prompts", 300., 340.),
         Panel::Actions => ("actions", 320., 340.),
         Panel::Models => ("model", 730., 364.),
-        Panel::Quit | Panel::Discard | Panel::Update => ("", 400., 208.),
+        Panel::Quit | Panel::Discard | Panel::Update | Panel::Fresh => ("", 400., 208.),
         Panel::Project => ("", 520., 480.),
         Panel::Folder => ("", 490., 330.),
         Panel::Stash => ("", 620., 400.),
         Panel::Typed => ("", 900., 600.),
         Panel::Refine => ("", 960., 620.),
         Panel::Manage => ("", 520., 300.),
-        Panel::Providers | Panel::Delegate => ("", 490., 396.),
+        Panel::Providers => ("", 490., 396.),
         Panel::Help => ("", 530., 460.),
         Panel::Combine | Panel::Organize => ("", 590., 444.),
-        Panel::Edit(..) | Panel::Queued(_) => ("", 590., 480.),
         Panel::AddProfile | Panel::Import => ("", 620., 540.),
         _ => ("", 728., 560.),
     }
@@ -1597,41 +1383,31 @@ fn panel_size(panel: Panel) -> (&'static str, f32, f32) {
 
 impl Studio {
     fn insert_tools(&self, pane: &Pane) -> El {
-        let c = self.data.colors;
         let n = pane.number;
+        let away = self.is_away(pane);
         let shown = |part: &str| !self.extend.hides(part);
-        let prompts = shown("prompts").then(|| {
-            small(
-                format!("pane-{n}/prompts"),
-                "Prompt catalog",
-                Icon::Catalog,
-                c,
-                Action::InPane(n, PaneAction::Show(Panel::Catalog)),
-            )
+        // "/" and "!" open these two as well, so they make room first.
+        let room = self.has_room_for_all(pane);
+        let prompts = (shown("prompts") && room).then(|| {
+            let show = Action::InPane(n, PaneAction::Show(Panel::Catalog));
+            let words = ("prompts", "Prompts", "Prompt catalog");
+            self.prompt_tool(pane, words, Icon::Catalog, show)
         });
-        let actions = shown("actions").then(|| {
-            small(
-                format!("pane-{n}/actions"),
-                "Actions  !",
-                Icon::Actions,
-                c,
-                Action::InPane(n, PaneAction::Show(Panel::Actions)),
-            )
+        let actions = (shown("actions") && !away && room).then(|| {
+            let show = Action::InPane(n, PaneAction::Show(Panel::Actions));
+            let words = ("actions", "Actions", "Actions  !");
+            self.prompt_tool(pane, words, Icon::Actions, show)
         });
+        let select = Action::InPane(n, PaneAction::File(crate::files::Input::Select));
+        let attach = ("attach", "Attach", "Attach files");
         let own = n == self.active.number;
         row()
             .center_y()
             .gap(3.)
-            .child(small(
-                format!("pane-{n}/attach"),
-                "Attach files",
-                Icon::Clip,
-                c,
-                Action::InPane(n, PaneAction::File(crate::files::Input::Select)),
-            ))
+            .child(self.prompt_tool(pane, attach, Icon::Clip, select))
             .children(prompts)
             .children(actions)
-            .child(self.access_trigger(pane))
+            .children((!away).then(|| self.access_tool(pane)))
             .children(
                 (own && shown("history"))
                     .then(|| self.typed_button(n))

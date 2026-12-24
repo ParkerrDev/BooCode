@@ -49,7 +49,6 @@ enum State {
     Running,
     Waiting,
     Unread,
-    Pinned,
     Settled,
     Snoozed,
     Archived,
@@ -64,7 +63,6 @@ impl State {
             Self::Running => running,
             Self::Waiting => facts.approval,
             Self::Unread => facts.unread,
-            Self::Pinned => facts.pinned.is_some(),
             Self::Settled => facts.settled.is_some(),
             Self::Snoozed => facts.asleep(now),
             Self::Archived => facts.archived.is_some(),
@@ -99,7 +97,6 @@ pub(super) struct Edit {
     project: Option<i64>,
     /// An empty name takes the thread out of its group.
     group: Option<String>,
-    pinned: Option<bool>,
     settled: Option<bool>,
     archived: Option<bool>,
     unread: Option<bool>,
@@ -142,7 +139,6 @@ fn row(thread: &crate::Thread, facts: &Facts, now: i64) -> Value {
     let flags = [
         ("waits_for_permission", facts.approval),
         ("unread", facts.unread),
-        ("pinned", facts.pinned.is_some()),
         ("settled", facts.settled.is_some()),
         ("snoozed", facts.asleep(now)),
         ("archived", facts.archived.is_some()),
@@ -402,7 +398,6 @@ impl Server<'_> {
     fn marks(&self, id: i64, edit: &Edit) -> Result<()> {
         let mut marks = Vec::new();
         marks.extend(edit.settled.map(Mark::Settle));
-        marks.extend(edit.pinned.map(Mark::Pin));
         marks.extend(edit.archived.map(Mark::Archive));
         marks.extend(edit.unread.map(Mark::Unread));
         if let Some(hours) = edit.snooze_hours {

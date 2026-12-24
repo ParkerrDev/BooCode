@@ -41,13 +41,23 @@ pub fn click(rt: &mut Runtime<Studio>, id: &str) -> Result<()> {
 
 /// Opens a whole page, as the arrow on its popup does.
 pub fn page(rt: &mut Runtime<Studio>, panel: crate::Panel) {
+    act(rt, crate::Action::Page(panel));
+}
+
+/// Does what a shortcut or a menu's line does.
+pub fn act(rt: &mut Runtime<Studio>, action: crate::Action) {
     rt.settle_all();
     rt.frame(0.);
     rt.update(|s, tx| {
-        s.act(crate::Action::Page(panel), tx);
+        s.act(action, tx);
         tx.settle();
     });
     rt.frame(0.);
+}
+
+/// Opens the side panel on one of its tabs.
+pub fn beside(rt: &mut Runtime<Studio>, tab: crate::side::Tab) {
+    act(rt, crate::Action::Bar(crate::top::Input::Tab(tab)));
 }
 
 /// Open the full model list. The model button shows the preset slider first
@@ -148,6 +158,7 @@ fn check_organizer() -> Result<()> {
     ));
     rt.paste("Unsent draft");
     rt.frame(0.);
+    click(&mut rt, "more")?;
     click(&mut rt, "organize")?;
     wait_for_change(&mut rt)?;
     let id = rt
@@ -442,6 +453,23 @@ fn check_controls(scale: f32) -> Result<f32> {
     Ok(mid / scale)
 }
 
+/// The middle of the top bar's empty part, between the thread's title and the
+/// buttons. Names decide where that is.
+fn empty_bar(rt: &Runtime<Studio>) -> Result<f32> {
+    let rect = |key: &str| {
+        let mut all = rt.elements().into_iter();
+        let found = all.find(|e| e.key.as_deref() == Some(key));
+        found.map(|e| e.rect).with_context(|| format!("no {key}"))
+    };
+    let [title, _, wide, _] = rect("pane-1/menu")?;
+    let [buttons, ..] = rect("details")?;
+    ensure!(
+        buttons - title - wide > 60.,
+        "No place to hold the title bar"
+    );
+    Ok(f32::midpoint(title + wide, buttons))
+}
+
 fn check_frame(dir: &TempDir) -> Result<()> {
     use rune::TitlebarAction;
     let mut rt = open(dir, (1220., 790.))?;
@@ -449,7 +477,7 @@ fn check_frame(dir: &TempDir) -> Result<()> {
     ensure!(rt.find("window-edge").is_some(), "Missing window border");
     let scale = rt.zoom();
     let mid = check_controls(scale)?;
-    let (x, y) = (640., mid);
+    let (x, y) = (empty_bar(&rt)? * scale, mid);
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.pointer_move(x + 12., y);
@@ -458,11 +486,13 @@ fn check_frame(dir: &TempDir) -> Result<()> {
         "Title bar did not drag"
     );
     rt.pointer_up(x + 12., y);
-    rt.pointer_move(550., y);
-    rt.pointer_down(550., y);
+    // Beside the drag, so it does not count as a third click.
+    let x = x - 40.;
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
     let _ = rt.take_titlebar_action();
-    rt.pointer_up(550., y);
-    rt.pointer_down(550., y);
+    rt.pointer_up(x, y);
+    rt.pointer_down(x, y);
     ensure!(
         rt.take_titlebar_action() == Some(TitlebarAction::DoubleClick),
         "Double click on title bar was lost"
@@ -482,7 +512,7 @@ fn check_frame(dir: &TempDir) -> Result<()> {
         Ok(())
     };
     check(&rt, "sidebar")?;
-    click(&mut rt, "settings-bar")?;
+    act(&mut rt, crate::Action::Show(crate::Panel::Settings));
     check(&rt, "close-panel")?;
     click(&mut rt, "close-panel")?;
     rt.set_full_screen(true);
@@ -509,7 +539,7 @@ fn check_compact_frame(
     let mut rt = open(dir, (540., 420.))?;
     mac_insets(&mut rt);
     check(&rt, "sidebar")?;
-    click(&mut rt, "settings-bar")?;
+    act(&mut rt, crate::Action::Show(crate::Panel::Settings));
     check(&rt, "close-panel")
 }
 
@@ -524,7 +554,13 @@ fn check_trailing_buttons(dir: &TempDir) -> Result<()> {
     }
     let mut compact = open(dir, (540., 420.))?;
     window_insets(&mut compact, 0., 104.);
-    let (x, _) = compact.find("split").context("Split control is missing")?;
-    ensure!(x * compact.zoom() < 402., "Window controls overlap Split");
+    let (x, _) = compact
+        .find("side")
+        .or_else(|| compact.find("details"))
+        .context("The top bar is missing")?;
+    ensure!(
+        x * compact.zoom() < 420.,
+        "Window controls overlap the top bar at {x}"
+    );
     Ok(())
 }

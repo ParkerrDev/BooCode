@@ -20,13 +20,10 @@ use serde::{Deserialize, Serialize};
 pub struct Display {
     pub recent: bool,
     pub compact: bool,
-    pub inspector: bool,
-    /// Shows tokens, speed and compactions in and beside a thread.
+    /// The panel right of the conversation.
+    pub side: crate::side::Beside,
+    /// Shows tokens, speed and compactions under each reply.
     pub expert: crate::expert::Shown,
-    /// The Experimental panel is open.
-    pub lab: crate::expert::Shown,
-    /// What the computer and its agents do right now.
-    pub activity: crate::expert::Shown,
     pub chat: Chat,
     pub wide: Width,
     pub look: Look,

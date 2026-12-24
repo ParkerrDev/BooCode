@@ -5,7 +5,8 @@ use rusqlite::Connection;
 
 /// Rows that name a thread without following it when it goes. Each statement
 /// takes the thread's number, and the order respects every reference.
-pub(super) const STEPS: [&str; 24] = [
+pub(super) const STEPS: [&str; 25] = [
+    "INSERT OR IGNORE INTO t3_gone SELECT source FROM threads WHERE id=?1 AND source NOT GLOB 'away:*'",
     // Threads that continue elsewhere lose the reference, not their messages.
     "DELETE FROM handoffs WHERE child IN (SELECT id FROM threads WHERE parent=?1) OR child=?1",
     "UPDATE threads SET parent=NULL WHERE parent=?1",
@@ -48,7 +49,7 @@ pub struct Removal {
     pub changes: u32,
 }
 
-pub(super) fn remove(db: &Connection, thread: i64) -> Result<()> {
+pub(crate) fn remove(db: &Connection, thread: i64) -> Result<()> {
     for sql in STEPS {
         db.execute(sql, [thread])?;
     }

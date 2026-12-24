@@ -134,7 +134,7 @@ pub(super) fn import(src: &Connection, db: &Connection) -> Result<usize> {
         src,
         db,
         "SELECT project_id,* FROM projection_projects WHERE deleted_at IS NULL ORDER BY rowid LIMIT 4097",
-        "INSERT INTO t3_project_state(project,state) VALUES((SELECT id FROM projects WHERE source=?1),?2)
+        "INSERT INTO t3_project_state(project,state) SELECT id,?2 FROM projects WHERE source=?1
          ON CONFLICT(project) DO UPDATE SET state=excluded.state WHERE state IS NOT excluded.state",
     )?;
     record(db, "project", &projects)?;
@@ -144,7 +144,7 @@ pub(super) fn import(src: &Connection, db: &Connection) -> Result<usize> {
         "SELECT t.thread_id,t.* FROM orchestration_v2_projection_threads t
          JOIN projection_projects p ON p.project_id=t.project_id
          WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY t.rowid LIMIT 4097",
-        "INSERT INTO t3_thread_state(thread,state) VALUES((SELECT id FROM threads WHERE source=?1),?2)
+        "INSERT INTO t3_thread_state(thread,state) SELECT id,?2 FROM threads WHERE source=?1
          ON CONFLICT(thread) DO UPDATE SET state=excluded.state WHERE state IS NOT excluded.state",
     )?;
     record(db, "thread", &threads)?;

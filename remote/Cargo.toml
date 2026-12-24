@@ -13,6 +13,7 @@ hyper = { version = "1", features = ["server","http1"] }
 hyper-util = { version = "0.1", features = ["service","tokio"] }
 base64 = "0.22"
 blake3 = "1"
+sha2 = "0.10"
 nix = { version = "0.31", features = ["net"] }
 thiserror = "2"
 rusqlite = { version = "0.41", features = ["bundled"] }

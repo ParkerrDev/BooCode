@@ -66,13 +66,12 @@ fn marks_follow_t3_and_undo_restores_the_exact_place() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let store = store(&dir)?;
     let id = store.thread(1, "Echo", None)?;
-    store.mark_thread(id, Mark::Pin(true))?;
     let old = store.mark_thread(id, Mark::Settle(true))?;
     let settled = facts(&store, id)?;
-    assert!(settled.settled.is_some() && settled.pinned.is_none());
+    assert!(settled.settled.is_some());
     store.restore_thread(id, &old)?;
     let back = facts(&store, id)?;
-    assert!(back.settled.is_none() && back.pinned.is_some());
+    assert!(back.settled.is_none());
 
     store.mark_thread(id, Mark::Snooze(None))?;
     assert!(facts(&store, id)?.asleep(i64::MAX));
@@ -196,7 +195,7 @@ fn every_reference_to_a_thread_is_handled_by_delete() -> Result<()> {
 }
 
 #[test]
-fn titles_groups_and_project_pins_are_saved() -> Result<()> {
+fn titles_and_groups_are_saved() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let store = store(&dir)?;
     let id = store.thread(1, "Echo", None)?;
@@ -208,10 +207,6 @@ fn titles_groups_and_project_pins_are_saved() -> Result<()> {
     assert_eq!(store.groups()?.get(&id).map(String::as_str), Some("Fixes"));
     store.group_thread(id, None)?;
     assert!(store.groups()?.is_empty());
-    store.pin_project(1, true)?;
-    assert!(store.sidebar()?.pins.contains_key(&1));
-    store.pin_project(1, false)?;
-    assert!(store.sidebar()?.pins.is_empty());
     Ok(())
 }
 
@@ -220,17 +215,18 @@ fn t3_places_are_adopted_once() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let store = store(&dir)?;
     let id = store.thread(1, "Echo", None)?;
-    let state = r#"{"pinnedAt":"2026-01-02T03:04:05.000Z","snoozedUntil":"9999-12-31T23:59:59.000Z","snoozedAt":"2026-01-02T03:04:05.000Z"}"#;
+    let state =
+        r#"{"snoozedUntil":"9999-12-31T23:59:59.000Z","snoozedAt":"2026-01-02T03:04:05.000Z"}"#;
     store.change(
         "INSERT INTO t3_thread_state VALUES(?,?)",
         params![id, state],
     )?;
     store.write(super::adopt_t3)?;
     let seen = facts(&store, id)?;
-    assert!(seen.pinned.is_some() && seen.snoozed.is_some() && seen.wake.is_none());
-    store.mark_thread(id, Mark::Pin(false))?;
+    assert!(seen.snoozed.is_some() && seen.wake.is_none());
+    store.mark_thread(id, Mark::Wake)?;
     store.write(super::adopt_t3)?;
-    assert!(facts(&store, id)?.pinned.is_none());
+    assert!(facts(&store, id)?.snoozed.is_none());
     Ok(())
 }
 
@@ -267,7 +263,6 @@ fn removing_a_project_takes_its_threads_and_leaves_the_others() -> Result<()> {
     let kept = store.thread(1, "Echo", None)?;
     let gone = store.thread(other, "Echo", None)?;
     turn(&store, gone, "idle")?;
-    store.pin_project(other, true)?;
     store.change("UPDATE threads SET status='running' WHERE id=?", [gone])?;
     assert_eq!(store.project_removal(other)?.running, 1);
     assert!(store.remove_project(other).is_err());
@@ -289,20 +284,19 @@ fn only_projects_without_threads_are_cleared() -> Result<()> {
     let store = store(&dir)?;
     let folder = tempfile::tempdir()?;
     let mut ids = Vec::new();
-    for name in ["Used", "Pinned", "Empty", "Open"] {
+    for name in ["Used", "Empty", "Open"] {
         let root = folder.path().join(name);
         std::fs::create_dir(&root)?;
         ids.push(store.project(name, &[root.display().to_string()])?);
     }
-    let [used, pinned, _, open] = ids[..] else {
+    let [used, _, open] = ids[..] else {
         return Err(crate::Error::Invalid("projects".into()));
     };
     store.thread(used, "Echo", None)?;
-    store.pin_project(pinned, true)?;
     // The first project of a new workspace is empty too.
     assert_eq!(store.remove_empty_projects(open)?, 2);
     let left: Vec<_> = store.snapshot()?.projects.iter().map(|p| p.id).collect();
-    assert_eq!(left, [used, pinned, open]);
+    assert_eq!(left, [used, open]);
     Ok(())
 }
 

@@ -16,12 +16,13 @@ pub struct Desk {
     pub commands: BTreeMap<String, String>,
     /// The folder of threads without a project.
     pub loose: Option<i64>,
+    /// Every project that stands for no project, that folder too.
+    pub chats: BTreeSet<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Flag {
-    Pinned,
     Settled,
     Archived,
     Asleep,
@@ -50,6 +51,7 @@ pub struct Fact {
     pub model: Option<String>,
     pub done: u32,
     pub tasks: u32,
+    pub branch: Option<String>,
 }
 
 impl Fact {
@@ -185,7 +187,6 @@ pub struct TaskEdit {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Act {
-    Pin(bool),
     Settle(bool),
     Archive(bool),
     Unread(bool),

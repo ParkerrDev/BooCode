@@ -27,7 +27,6 @@
             "running",
             "waiting",
             "unread",
-            "pinned",
             "settled",
             "snoozed",
             "archived",
@@ -91,7 +90,7 @@
   },
   {
     "name": "update_threads",
-    "description": "Rename, move to another project, group, pin, settle, archive or snooze threads, or choose their model. Takes many at once. To organize the whole list: list_threads with_first_message, then short titles and a few clear groups.",
+    "description": "Rename, move to another project, group, settle, archive or snooze threads, or choose their model. Takes many at once. To organize the whole list: list_threads with_first_message, then short titles and a few clear groups.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -115,10 +114,6 @@
               "group": {
                 "type": "string",
                 "description": "Sidebar group. Empty takes it out of its group"
-              },
-              "pinned": {
-                "type": "boolean",
-                "description": "Keep it at the top"
               },
               "settled": {
                 "type": "boolean",
@@ -696,7 +691,7 @@
   },
   {
     "name": "update_project",
-    "description": "Create, rename or pin a project, add a folder to it, or remove it. Removing deletes its conversations but never touches the folder on disk.",
+    "description": "Create or rename a project, add a folder to it, or remove it. Removing deletes its conversations but never touches the folder on disk.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -706,8 +701,6 @@
             "create",
             "rename",
             "add_folder",
-            "pin",
-            "unpin",
             "remove"
           ],
           "description": "What to do"

@@ -15,7 +15,8 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|v| !v.is_empty())
 }
 
-fn location(home: &Path, config: &Value) -> Result<PathBuf> {
+/// The folder with an account's login, inside the home folder.
+pub(crate) fn login_folder(home: &Path, config: &Value) -> Result<PathBuf> {
     let raw = text(config, "shadowHomePath")
         .or_else(|| text(config, "homePath"))
         .unwrap_or("~/.codex");
@@ -24,12 +25,12 @@ fn location(home: &Path, config: &Value) -> Result<PathBuf> {
         .map_or_else(|| PathBuf::from(raw), |suffix| home.join(suffix));
     check(
         dir.is_absolute() && dir.is_dir(),
-        "T3 Codex account folder is unavailable",
+        "This T3 Code account's folder is unavailable",
     )?;
     let canonical = dir.canonicalize()?;
     check(
         canonical.starts_with(home) && canonical != home,
-        "Choose a Codex folder inside your home directory",
+        "Choose an account folder inside your home directory",
     )?;
     Ok(canonical)
 }
@@ -46,10 +47,11 @@ impl Store {
     /// Rejects ambiguous names, missing directories and invalid configuration.
     pub fn import_codex(&self) -> Result<Vec<String>> {
         let home = std::env::var_os("HOME").ok_or_else(|| Error::Invalid("Set HOME".into()))?;
-        self.link_codex(&Path::new(&home).canonicalize()?)
+        self.link_codex(&Path::new(&home).canonicalize()?, None)
     }
 
-    fn link_codex(&self, home: &Path) -> Result<Vec<String>> {
+    /// All of them, or those with these identifiers.
+    pub(crate) fn link_codex(&self, home: &Path, only: Option<&[&str]>) -> Result<Vec<String>> {
         let path = home.join(".t3/userdata/settings.json");
         let meta = path.symlink_metadata()?;
         check(
@@ -70,6 +72,7 @@ impl Store {
             let mut linked = Vec::new();
             for (id, row) in instances {
                 if text(row, "driver") != Some("codex")
+                    || only.is_some_and(|ids| !ids.contains(&id.as_str()))
                     || row.get("enabled") != Some(&Value::Bool(true))
                 {
                     continue;
@@ -78,7 +81,10 @@ impl Store {
                 if text(config, "setupMode").is_some_and(|m| m != "existing") {
                     continue;
                 }
-                let path = location(home, config)?;
+                // One missing folder must not keep the others out.
+                let Ok(path) = login_folder(home, config) else {
+                    continue;
+                };
                 if let Some(existing) = profiles
                     .iter()
                     .find(|p| p.command == "codex" && p.home.as_ref() == Some(&path))
@@ -127,9 +133,9 @@ mod tests {
              "config":{"binaryPath":"unknown","shadowHomePath":"~/other","homePath":"~/.codex"}},
           "off":{"driver":"codex","enabled":false}}}"#,
         )?;
-        assert_eq!(store.link_codex(&home)?, ["Codex", "OpenAI (work)"]);
+        assert_eq!(store.link_codex(&home, None)?, ["Codex", "OpenAI (work)"]);
         let saved = store.configured()?;
-        store.link_codex(&home)?;
+        store.link_codex(&home, None)?;
         assert_eq!(saved, store.configured()?);
         let work = store.profile("OpenAI (work)")?;
         assert_eq!(work.home, Some(home.join("other")));
@@ -139,7 +145,7 @@ mod tests {
             path,
             r#"{"providerInstances":{"bad":{"driver":"codex","enabled":true,"config":{"homePath":"/"}}}}"#,
         )?;
-        assert!(store.link_codex(&home).is_err());
+        assert!(store.link_codex(&home, None).is_err());
         assert_eq!(saved, store.configured()?);
         Ok(())
     }

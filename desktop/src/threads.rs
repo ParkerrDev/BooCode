@@ -1,12 +1,14 @@
 //! What can be done with a thread or project from the sidebar, as in T3 Code:
-//! pin, snooze, settle, rename, group, move, archive and delete.
+//! snooze, settle, rename, group, move, archive and delete.
 mod away;
+mod cards;
 pub mod clock;
 mod dialog;
 mod menu;
 pub mod projects;
 mod rows;
 
+pub use cards::GAP;
 pub use rows::Tone;
 
 use crate::{Action, Change, Event, Panel, Studio, Target, worker::App};
@@ -79,7 +81,6 @@ pub enum Input {
     Shelf(Shelf),
     Undo,
     Project(Option<i64>),
-    PinProject(i64, bool),
     ProjectPath(i64),
     /// The project's tasks, on their page.
     ProjectTasks(i64),
@@ -97,6 +98,9 @@ pub enum Input {
     CommitProject,
     /// A thread outside every project.
     Scratch,
+    /// Opens a draft without a thread, by its place among those left behind.
+    Draft(usize),
+    DropDraft(usize),
     /// Puts the cursor in the sidebar's search box.
     Search,
     SearchClear,
@@ -172,7 +176,6 @@ fn label(mark: Mark) -> Option<&'static str> {
     match mark {
         Mark::Settle(true) => Some("Settled"),
         Mark::Snooze(_) => Some("Snoozed"),
-        Mark::Pin(false) => Some("Unpinned"),
         Mark::Archive(true) => Some("Archived"),
         _ => None,
     }
@@ -222,8 +225,7 @@ impl Studio {
             Input::Search => self.open_thread_search(tx),
             Input::SearchClear => self.clear_thread_search(tx),
             Input::Project(open) => self.threads.project = open,
-            Input::PinProject(..)
-            | Input::ProjectPath(_)
+            Input::ProjectPath(_)
             | Input::ProjectTasks(_)
             | Input::ProjectIn(..)
             | Input::ProjectSettings(_)
@@ -238,6 +240,8 @@ impl Studio {
             | Input::Device(_)
             | Input::Away(..)
             | Input::NewIn(_) => self.project_input(input, tx),
+            Input::Draft(at) => self.open_draft(at, tx),
+            Input::DropDraft(at) => self.drop_draft(at),
             Input::Sub(_) | Input::Cancel => {
                 self.threads.editing = None;
                 self.threads.asked = None;
@@ -273,10 +277,6 @@ impl Studio {
 
     fn project_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
-            Input::PinProject(id, on) => self.thread_task(move |s| {
-                s.pin_project(id, on)?;
-                Ok(Reply::Done)
-            }),
             Input::ProjectTasks(id) => {
                 self.close_thread_menus();
                 self.act(Action::Page(crate::Panel::Tasks), tx);
@@ -299,7 +299,7 @@ impl Studio {
             Input::CommitProject => self.commit_project(),
             Input::Scratch => self.new_scratch(tx),
             Input::Device(at) => self.fold_device(at),
-            Input::Away(at, thread) => self.away_pressed(at, thread),
+            Input::Away(at, thread) => self.away_pressed(at, thread, tx),
             Input::Others => self.threads.others = !self.threads.others,
             Input::AskProject(id) => self.ask_project(id, tx),
             Input::AskEmpty => {
@@ -321,6 +321,7 @@ impl Studio {
         self.references.menu = None;
         self.threads.sub = None;
         self.threads.project = None;
+        self.top.menu = None;
     }
 
     fn mark(&mut self, id: i64, mark: Mark) {
@@ -437,7 +438,7 @@ impl Studio {
         });
     }
 
-    fn project_root(&self, id: i64) -> Option<String> {
+    pub fn project_root(&self, id: i64) -> Option<String> {
         let project = self.data.overview.projects.iter().find(|p| p.id == id)?;
         project.roots.first().cloned()
     }
@@ -513,7 +514,7 @@ impl Studio {
         let open = self.active.target.project;
         all.projects
             .iter()
-            .filter(|p| p.id != open && !self.data.sidebar.pins.contains_key(&p.id))
+            .filter(|p| p.id != open)
             .filter(|p| !all.threads.iter().any(|t| t.project == p.id))
             .count()
     }
@@ -560,7 +561,8 @@ impl Studio {
         let Some(overview) = self.store.as_ref().and_then(|s| s.snapshot().ok()) else {
             return;
         };
-        let known = |id: i64| overview.projects.iter().any(|p| p.id == id);
+        let away = self.data.copies.projects.clone();
+        let known = |id: i64| overview.projects.iter().chain(&away).any(|p| p.id == id);
         let gone: Vec<i64> = self
             .data
             .overview
@@ -582,7 +584,9 @@ impl Studio {
 
     /// Panes and drafts of a project that is gone go to the first one left.
     fn rehome(&mut self) {
-        let known: BTreeSet<i64> = self.data.overview.projects.iter().map(|p| p.id).collect();
+        let own = self.data.overview.projects.iter();
+        let away = self.data.copies.projects.iter();
+        let known: BTreeSet<i64> = own.chain(away).map(|p| p.id).collect();
         let Some(first) = self.data.overview.projects.first().map(|p| p.id) else {
             return;
         };
@@ -675,8 +679,10 @@ impl Studio {
 
     /// Panes and saved drafts let go of a deleted thread. A pane keeps the
     /// text being written, which then starts a new thread.
-    fn leave_deleted(&mut self, id: i64) {
+    pub fn leave_deleted(&mut self, id: i64) {
         self.drafts.retain(|p| p.target.thread != Some(id));
+        let shown = self.panes().find(|p| p.target.thread == Some(id));
+        let blank = shown.map(|p| self.blank_here(p.target.project));
         for number in crate::layout::SLOTS {
             let Some(pane) = self.pane_mut(number) else {
                 continue;
@@ -684,8 +690,10 @@ impl Studio {
             if pane.target.parent == Some(id) {
                 pane.target.parent = None;
             }
-            if pane.target.thread == Some(id) {
-                pane.target = Target::blank(pane.target.project);
+            if pane.target.thread == Some(id)
+                && let Some(blank) = blank
+            {
+                pane.target = blank;
                 pane.queue = crate::outbox::Queue::default();
                 pane.quotes.clear();
             }
@@ -831,6 +839,10 @@ impl Studio {
 
     /// F2 and Delete on a focused row. T3 Code has only the first; Delete asks first.
     pub fn row_key(&mut self, id: i64, event: &KeyEvent, tx: &mut Tx) -> bool {
+        // A thread on another computer is named and deleted there.
+        if self.origin(id).is_some() {
+            return false;
+        }
         let input = match event.key {
             Key::Function(2) => Input::Edit(id, Field::Title),
             Key::Delete => Input::Ask(id),
@@ -840,7 +852,6 @@ impl Studio {
         true
     }
 
-    /// The open thread's own shortcuts: rename, settle and pin.
     /// The thread after or before the open one, newest first, around the end.
     pub fn neighbour(&self, next: bool) -> Option<Action> {
         let mut rows = self.recent_threads();
@@ -859,12 +870,12 @@ impl Studio {
         }))
     }
 
+    /// The open thread's own shortcuts: rename and settle.
     pub fn thread_shortcut(&self, command: &str) -> Option<Action> {
         let id = self.active.target.thread.filter(|_| self.panel.is_none())?;
         let input = match command {
-            "rename" => Input::Edit(id, Field::Title),
+            "rename" if self.origin(id).is_none() => Input::Edit(id, Field::Title),
             "settle" => Input::Mark(id, Mark::Settle(self.facts(id)?.settled.is_none())),
-            "pin" => Input::Mark(id, Mark::Pin(self.facts(id)?.pinned.is_none())),
             _ => return None,
         };
         Some(Action::Thread(input))

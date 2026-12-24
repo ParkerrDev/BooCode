@@ -2,6 +2,7 @@ use super::{field, report, selected, usage, usage_file};
 use crate::{MULTI_ACCOUNT, Profile, Result, Store};
 use serde::Serialize;
 use serde_json::Value;
+use time::OffsetDateTime;
 
 /// One quota window of a linked `ChatGPT` account, as the usage page draws it.
 #[derive(Default, Clone, Debug, PartialEq, Serialize)]
@@ -99,6 +100,11 @@ fn account(profile: &Profile, enabled: bool) -> UsageAccount {
         credits: None,
         credit_expires: None,
     };
+    let banked = super::banked::read(profile, OffsetDateTime::now_utc().unix_timestamp());
+    if let Some((left, expires)) = banked.filter(|_| signed_in) {
+        view.credits = Some(left);
+        view.credit_expires = expires;
+    }
     let Some(path) = usage_file(profile) else {
         return view;
     };
@@ -117,12 +123,10 @@ fn account(profile: &Profile, enabled: bool) -> UsageAccount {
                 .filter(|w| !reading.expired(w.resets_at.as_deref()))
                 .collect();
             let credits = data.get("resetCredits");
-            view.credits = credits
-                .and_then(|c| c.get("available"))
-                .and_then(Value::as_u64);
-            view.credit_expires = credits
-                .and_then(|c| field(c, "nextExpiresAt"))
-                .map(str::to_owned);
+            if let Some(credits) = credits {
+                view.credits = credits.get("available").and_then(Value::as_u64);
+                view.credit_expires = field(credits, "nextExpiresAt").map(str::to_owned);
+            }
             if signed_in {
                 view.status = "Current".into();
             }

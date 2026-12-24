@@ -1,3 +1,4 @@
+mod banked;
 mod codex;
 mod panel;
 use super::Profile;

@@ -127,6 +127,12 @@ impl Studio {
         {
             head.rotate_right(1);
         }
+        if self.fallback.carry.is_some() {
+            // What is dragged is known by its row, so the rows stay as they
+            // were when it was picked up, whatever is read meanwhile.
+            let held = &self.fallback.held;
+            links.sort_by_key(|l| held.iter().position(|p| *p == l.pool).unwrap_or(LINKS));
+        }
         links.truncate(LINKS);
         links
     }
@@ -168,7 +174,7 @@ impl Studio {
 
     /// One mark per account, tightly packed, so several accounts of one
     /// provider read as one step.
-    fn stack(&self, names: &[String], size: f32) -> El {
+    pub(crate) fn stack(&self, names: &[String], size: f32) -> El {
         let c = self.data.colors;
         let step = size * 0.62;
         let shown = names.len().min(STACK);
@@ -474,7 +480,6 @@ impl Studio {
         let c = self.data.colors;
         let part = left(face);
         let tone = match part {
-            Some(v) if v < 10. => c.error,
             Some(v) if v < 30. => Color::srgb(0x00e0_a43a),
             _ => Color::srgb(0x004f_c27a),
         };
@@ -616,11 +621,20 @@ impl Studio {
         )
     }
 
+    /// A provider is on its way to another place.
+    pub(super) fn carry_link(&mut self, from: usize, to: usize, by: f32) {
+        if self.fallback.carry.is_none() {
+            self.fallback.held = self.links().into_iter().map(|l| l.pool).collect();
+        }
+        self.fallback.carry = Some((from, to, by));
+    }
+
     /// A provider was let go of at a new place, which makes the order the
     /// user's own. The provider in use keeps its place in it.
     pub(super) fn drop_link(&mut self, from: usize, to: usize) {
-        self.fallback.carry = None;
         let mut links = self.links();
+        self.fallback.carry = None;
+        self.fallback.held.clear();
         if from == to || from == 0 || to == 0 || from >= links.len() || to >= links.len() {
             return;
         }

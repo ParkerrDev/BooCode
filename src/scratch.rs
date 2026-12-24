@@ -1,11 +1,12 @@
 //! Threads that belong to no project. They work in one folder of their own,
-//! which stands in the list as "No project".
+//! which stands in the list as chats.
 //!
 //! Every thread also gets a folder for throwaway files. The app clears it, so
 //! agents leave nothing behind that anyone has to sort out later.
 use crate::{Error, Project, Result, Store, switches::Switch};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
+    collections::BTreeSet,
     fs,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
@@ -40,6 +41,19 @@ pub(crate) fn brought(db: &Connection, project: i64, path: &str) -> Result<bool>
         params![project, path],
         |r| r.get(0),
     )?)
+}
+
+/// Let a thread work in a checkout of its own beside its project's folder.
+pub(crate) fn bring(db: &Connection, (thread, project): (i64, i64), path: &str) -> Result<()> {
+    db.execute(
+        "INSERT OR IGNORE INTO loose_folders(project,path) VALUES(?,?)",
+        params![project, path],
+    )?;
+    db.execute(
+        "INSERT OR IGNORE INTO thread_folders(thread,path) VALUES(?,?)",
+        params![thread, path],
+    )?;
+    Ok(())
 }
 
 /// Where an imported thread without a project is by now.
@@ -193,6 +207,35 @@ impl Store {
         matches!(project.roots.as_slice(), [root] if folder.as_os_str() == root.as_str())
     }
 
+    /// Projects that stand for no project: the place for threads without one,
+    /// the home folder, and a folder that only holds other projects. Such a
+    /// folder counts as a project once somebody gives it a name of its own.
+    #[must_use]
+    pub fn loose_projects(&self, projects: &[Project]) -> BTreeSet<i64> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let roots: Vec<_> = projects
+            .iter()
+            .flat_map(|p| p.roots.iter().map(|root| (p.id, Path::new(root))))
+            .collect();
+        let holds = |p: &Project| {
+            let [root] = p.roots.as_slice() else {
+                return false;
+            };
+            let root = Path::new(root);
+            root.file_name().is_some_and(|name| *name == *p.name)
+                && !root.join(".git").exists()
+                && (home.as_deref() == Some(root)
+                    || roots.iter().any(|(id, other)| {
+                        *id != p.id && *other != root && other.starts_with(root)
+                    }))
+        };
+        projects
+            .iter()
+            .filter(|p| self.is_scratch(p) || holds(p))
+            .map(|p| p.id)
+            .collect()
+    }
+
     /// The place for threads without a project, made on first use.
     /// # Errors
     /// Reports a folder that cannot be made and storage failures.
@@ -278,6 +321,48 @@ mod tests {
         let next = store.thread(home, "Codex", None)?;
         assert_eq!(Store::context_roots(&store.writer()?, home, next)?.len(), 1);
         assert_eq!(store.thread_by_id(next)?.folder, None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_folder_that_only_holds_projects_is_none_until_it_is_named() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let base = dir.path().canonicalize()?;
+        let store = Store::at(base.join("data"))?;
+        let code = base.join("Code");
+        let app = code.join("app");
+        std::fs::create_dir_all(&app)?;
+        let roots = |at: &std::path::Path| [at.display().to_string()];
+        let holder = store.project("Code", &roots(&code))?;
+        assert!(
+            !store
+                .loose_projects(&store.snapshot()?.projects)
+                .contains(&holder)
+        );
+        let inner = store.project("app", &roots(&app))?;
+        let home = store.scratch()?;
+        let loose = store.loose_projects(&store.snapshot()?.projects);
+        assert!(loose.contains(&holder) && loose.contains(&home) && !loose.contains(&inner));
+        let mut named = store.snapshot()?.projects;
+        named.retain(|p| p.id != holder);
+        named.extend(
+            store
+                .snapshot()?
+                .projects
+                .into_iter()
+                .filter(|p| p.id == holder)
+                .map(|p| crate::Project {
+                    name: "Everything".into(),
+                    ..p
+                }),
+        );
+        assert!(!store.loose_projects(&named).contains(&holder));
+        std::fs::create_dir(code.join(".git"))?;
+        assert!(
+            !store
+                .loose_projects(&store.snapshot()?.projects)
+                .contains(&holder)
+        );
         Ok(())
     }
 

@@ -198,7 +198,7 @@ impl Studio {
         tools: impl Iterator<Item = &'a Tool>,
     ) -> El {
         let c = self.data.colors;
-        let tools: Vec<&Tool> = tools.take(64).collect();
+        let tools: Vec<&Tool> = tools.take(512).collect();
         let mut list = col().key(key.to_owned()).w_full().min_w(0.).gap(2.);
         if total > 64 {
             list = list.child(text("Latest 64 calls").font(CAPTION).color(c.muted));

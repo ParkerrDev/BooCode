@@ -63,22 +63,6 @@ impl Studio {
         }
     }
 
-    pub fn fork(&mut self, resend: bool) {
-        let Some(Panel::Edit(id, version)) = self.panel else {
-            return;
-        };
-        if resend && self.jobs.len() >= 16 {
-            self.note = Some("Stop a running agent before starting another.".into());
-            return;
-        }
-        self.write(Change::Branch(
-            id,
-            version,
-            Some(self.editing.text.clone()),
-            resend,
-        ));
-    }
-
     pub fn respond(&mut self, id: i64, version: i64, tx: &mut Tx) {
         let Some(reply) = self
             .active
@@ -138,29 +122,6 @@ impl Studio {
                 crate::worker::Submission::new(&self.active, prompt),
             ));
         }
-    }
-
-    pub fn branch_actions(&self, id: i64) -> El {
-        let c = self.data.colors;
-        let mut actions = row().flex_wrap().gap(8.).child(named(
-            "fork",
-            "Save as branch",
-            Icon::Branch,
-            c,
-            Action::Fork(false),
-        ));
-        let Some(message) = self.message_by_id(id) else {
-            return actions;
-        };
-        let send = if message.role == "user" {
-            "Resend on branch"
-        } else if message.body == self.editing.text {
-            "Regenerate on branch"
-        } else {
-            return actions;
-        };
-        actions = actions.child(named("resend", send, Icon::Refresh, c, Action::Fork(true)));
-        actions
     }
 
     fn branch_row(&self, branch: &omarchycode::Branch) -> El {

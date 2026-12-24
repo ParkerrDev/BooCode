@@ -1,4 +1,4 @@
-//! The toolbar's device button: whether paired computers answer, when they
+//! The sidebar's device button: whether paired computers answer, when they
 //! last synced, and whether a phone can connect.
 use super::{
     computers::{Act, Computer, Computers, Reach, act},
@@ -48,6 +48,12 @@ pub(super) fn tone(state: &Computers, item: &Computer, c: Colors) -> Color {
         Some(Reach::Here(_)) => Color::srgb(ONLINE),
         None => c.muted,
     }
+}
+
+/// It did not answer when it was last asked.
+pub fn asleep(state: &Computers, item: &Computer) -> bool {
+    problem(item, state.reach.get(&item.id))
+        .is_some_and(|why| why.starts_with(super::computers::OFFLINE))
 }
 
 pub(super) fn state_line(state: &Computers, item: &Computer) -> String {
@@ -100,12 +106,22 @@ impl Studio {
         if !state.menu || self.panel.is_some() {
             return None;
         }
+        if let Some(pane) = state.over.and_then(|n| self.pane(n))
+            && self.blank_draft(pane)
+            && !state.list.is_empty()
+        {
+            let key = format!("pane-{}/device", pane.number);
+            let place = (Side::Bottom, Align::Start, 6.);
+            return Some(self.attach(self.place_menu(pane), key, place));
+        }
         let c = self.data.colors;
+        // From a thread's computer it is about computers only.
+        let phone = state.over.is_none();
+        let phone = phone.then(|| [self.phone_card(), el().w_full().h(1.).fill(c.line)]);
         let mut menu = c
             .popover(col().key("devices-menu").w(360.).padding(16.).gap(14.))
             .modal_tx(true, |s: &mut Self, _| s.devices.computers.menu = false)
-            .child(self.phone_card())
-            .child(el().w_full().h(1.).fill(c.line))
+            .children(phone.into_iter().flatten())
             .child(device_line(
                 here(),
                 &format!("This device · {}", sharing_line(self.devices.sharing())),
@@ -130,6 +146,18 @@ impl Studio {
             }
             menu = menu.child(line);
         }
+        let menu = menu.child(self.computers_foot());
+        let Some(pane) = state.over.and_then(|n| self.pane(n)) else {
+            return Some(self.attach(menu, "devices-status", (Side::Top, Align::Center, 6.)));
+        };
+        let key = format!("pane-{}/device", pane.number);
+        Some(self.attach(menu, key, (Side::Bottom, Align::Start, 6.)))
+    }
+
+    /// The two things to do from the menu: sync everything, or manage it.
+    fn computers_foot(&self) -> El {
+        let c = self.data.colors;
+        let state = &self.devices.computers;
         let mut foot = row().gap(8.);
         if !state.list.is_empty() {
             foot = foot.child(
@@ -137,16 +165,11 @@ impl Studio {
                     .disabled(!state.busy.is_empty()),
             );
         }
-        let foot = foot.child(outline(
+        foot.child(outline(
             "devices-manage",
             "Manage environments",
             c,
             act(Act::Manage),
-        ));
-        Some(self.attach(
-            menu.child(foot),
-            "devices-status",
-            (Side::Bottom, Align::End, 6.),
         ))
     }
 

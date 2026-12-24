@@ -1,14 +1,14 @@
 //! The Experimental panel: what a request may leave out to be smaller.
 use crate::{
     Action, Event, Studio,
-    controls::{CAPTION, Icon, LABEL, TITLE, button, scroll, small},
+    controls::{CAPTION, Icon, LABEL, button, small},
     fallback::chain::{segment, segments},
     frame::Frame,
     harness::tokens,
-    settings::{Display, switch},
+    settings::switch,
 };
 use omarchycode::lab::{History, Lab, Preview, Trick};
-use rune::{Color, El, TextStyle, Tx, col, el, row, text};
+use rune::{El, TextStyle, Tx, col, el, row, text};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug)]
@@ -59,32 +59,7 @@ fn beside<T: Copy + PartialOrd>(all: &[T], now: T, up: bool) -> Option<T> {
 
 impl Studio {
     pub(crate) fn lab_open(&self) -> bool {
-        self.display.lab.0 && !self.display.inspector
-    }
-
-    pub fn lab_toggle(&self) -> El {
-        let c = self.data.colors;
-        let open = self.lab_open();
-        let action = Action::Display(Display {
-            lab: crate::expert::Shown(!open),
-            inspector: false,
-            activity: crate::expert::Shown(false),
-            ..self.display
-        });
-        let label = if self.data.lab.on {
-            "Experimental, on"
-        } else {
-            "Experimental"
-        };
-        button("lab", label, c, action)
-            .checked(open)
-            .w(28.)
-            .h(28.)
-            .px(0.)
-            .center()
-            .help(label)
-            .fill(if open { c.tint } else { Color::TRANSPARENT })
-            .child(Icon::Flask.draw(16., c.muted))
+        self.side_tab() == Some(crate::side::Tab::Lab)
     }
 
     /// Works out what the draft would carry, a moment after typing.
@@ -130,16 +105,6 @@ impl Studio {
     pub(crate) fn lab_panel(&self, frame: Frame) -> El {
         let c = self.data.colors;
         let lab = &self.data.lab;
-        let title = frame
-            .band(row())
-            .center_y()
-            .gap(8.)
-            .px(6.)
-            .pr(frame.trailing + 6.)
-            .h(crate::frame::HEIGHT)
-            .child(Icon::Flask.draw(16., c.muted))
-            .child(text("Experimental").font(TITLE).color(c.text).grow(1.))
-            .child(self.lab_master());
         let mut body = col().w_full().gap(10.).pb(16.);
         if !lab.on {
             body = body.child(
@@ -158,15 +123,7 @@ impl Studio {
             .child(self.lab_history())
             .children(self.lab_cards());
         let body = body.child(rest);
-        row().h_full().child(self.edge(true)).child(
-            col()
-                .key("lab-panel")
-                .w(self.splits.inspector() - 5.)
-                .h_full()
-                .px(8.)
-                .child(title)
-                .child(scroll("lab-settings").child(body)),
-        )
+        self.side_frame("lab-panel", frame, Some(self.lab_master()), body)
     }
 
     fn lab_cards(&self) -> [El; 2] {

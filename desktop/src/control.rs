@@ -77,8 +77,7 @@ impl Studio {
             }
             Some("activity") => {
                 self.panel = None;
-                let open = self.activity_action(true);
-                self.act(open, tx);
+                self.open_side(crate::side::Tab::Activity);
             }
             Some(name) => {
                 if let Some((panel, page)) = place(name) {

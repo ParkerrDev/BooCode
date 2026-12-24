@@ -118,7 +118,7 @@ impl Studio {
             rows.push(
                 col().px(16.).py(14.).gap(4.)
                     .child(text("No other computers").font(TITLE).color(c.text))
-                    .child(note("Pair another computer to sync saved drafts, sent prompts, preferences and alert receipts. Unfinished typing, attachments and sign-ins stay here.", c)),
+                    .child(note("Pair another computer to use its threads from here and to keep prompts, drafts and settings the same on both. Files and sign-ins stay where they are.", c)),
             );
         }
         col()
@@ -139,7 +139,11 @@ impl Studio {
             .py(14.)
             .gap(10.)
             .child(text("Add environment").font(TITLE).color(c.text))
-            .child(note("On the other computer, open Settings, Sharing & access, and create a code to sync a computer. Copy it and paste it here.", c))
+            .child(note("On the other computer: Settings, Sharing & access, Sync a computer. Paste its code here.", c))
+            .children((!self.devices.door.on).then(|| {
+                note("Pairing also turns on phone access here, so that computer can use the threads on this one.", c)
+                    .key("computer-door")
+            }))
             .child(entry(
                 ("computer-code", "Pairing code"),
                 &state.code,
@@ -284,7 +288,7 @@ impl Studio {
         }
         let view = view.child(fact(
             "Permissions",
-            "Syncs settings, prompts and alert receipts. It cannot open or run threads.",
+            "Syncs settings and prompts, and uses the threads there. Sharing & access there can turn that off.",
             c,
         ));
         view.child(self.removal(item))
@@ -305,35 +309,67 @@ impl Studio {
                 .child(text("Remove").font(LABEL).color(c.error)),
             );
         }
+        let copies = self.copies_from(&item.id).len();
+        let forget = |key: &str, label: &str, copies| {
+            button(
+                key.to_owned(),
+                label.to_owned(),
+                c,
+                act(Act::Forget(item.id.clone(), copies)),
+            )
+            .border(1., c.line)
+            .child(text(label.to_owned()).font(LABEL).color(c.error))
+        };
+        let (kept, choice, also) = copy_words(copies);
         col()
             .gap(8.)
             .child(
-                text(format!(
-                    "Remove {}? Syncing stops and its access to this pairing ends. Nothing already synced is deleted.",
-                    item.name
-                ))
-                .font(LABEL)
-                .color(c.text)
-                .wrap(),
+                col()
+                    .gap(3.)
+                    .child(
+                        text(format!("Remove {}?", item.name))
+                            .font(TITLE)
+                            .color(c.text)
+                            .wrap(),
+                    )
+                    .child(note(
+                        format!(
+                            "Syncing and using its threads stop.{kept} To end its access here, use Sharing & access."
+                        ),
+                        c,
+                    )),
             )
             .child(
                 row()
                     .gap(8.)
-                    .child(
-                        button(
-                            "computer-forget",
-                            "Remove environment",
-                            c,
-                            act(Act::Forget(item.id.clone())),
-                        )
-                        .border(1., c.line)
-                        .child(text("Remove environment").font(LABEL).color(c.error)),
+                    .flex_wrap()
+                    .child(forget("computer-forget", choice, false))
+                    .children(
+                        (copies > 0).then(|| forget("computer-forget-copies", also, true)),
                     )
                     .child(
                         button("computer-keep", "Cancel", c, act(Act::Remove(None)))
                             .child(text("Cancel").font(LABEL).color(c.muted)),
                     ),
             )
+    }
+}
+
+/// What to say about copies of a computer's threads, and on the buttons that
+/// keep them or not.
+fn copy_words(copies: usize) -> (String, &'static str, &'static str) {
+    match copies {
+        0 => (String::new(), "Remove environment", ""),
+        1 => (
+            " One thread you opened has a copy here.".into(),
+            "Remove, keep the copy",
+            "Remove the copy too",
+        ),
+        n => (
+            format!(" {n} threads you opened have copies here."),
+            "Remove, keep copies",
+            "Remove copies too",
+        ),
     }
 }
 

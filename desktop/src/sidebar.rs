@@ -10,6 +10,8 @@ use rune::{Align, El, Side, col, el, row, text};
 pub const WIDTH: f32 = 360.;
 /// How far it can be dragged.
 pub const WIDTHS: (f32, f32) = (210., 520.);
+/// Folds the threads without a project. No project has this number.
+const CHATS: i64 = 0;
 
 impl Studio {
     pub fn sidebar(&self, frame: Frame, width: f32) -> El {
@@ -63,7 +65,17 @@ impl Studio {
 
     fn footer(&self, rail: El) -> El {
         let c = self.data.colors;
-        let rail = self.usage_rows(rail);
+        let own = self.extension_panels(Place::Sidebar);
+        self.usage_rows(rail)
+            .children(own.map(|panels| panels.px(4.).py(6.)))
+            .child(el().h(1.).fill(c.line.alpha(0.6)))
+            .child(self.tools())
+            .child(el().h(6.))
+    }
+
+    /// The buttons for everything that is not one thread.
+    pub fn tools(&self) -> El {
+        let c = self.data.colors;
         let mut tools = row().center_y().gap(4.);
         for (key, label, symbol, panel) in [
             ("settings", "Settings", Icon::Settings, Panel::Settings),
@@ -78,35 +90,21 @@ impl Studio {
             let usage = Action::Limits(crate::limits::Input::Toggle);
             tools = tools.child(small("providers", "Usage", Icon::Usage, c, usage));
         }
-        tools = tools
+        let more = Action::More(!self.notices.more);
+        let more = small("more", "More", Icon::More, c, more);
+        tools
             .child(self.bell())
-            .children(self.extension_buttons(Place::Sidebar));
-        let own = self.extension_panels(Place::Sidebar);
-        rail.children(own.map(|panels| panels.px(4.).py(6.)))
-            .child(el().h(1.).fill(c.line.alpha(0.6)))
-            .child(
-                tools
-                    .child(el().grow(1.))
-                    .child(
-                        small(
-                            "more",
-                            "More",
-                            Icon::More,
-                            c,
-                            Action::More(!self.notices.more),
-                        )
-                        .children(self.talk.fresh().then(|| {
-                            el().w(6.).h(6.).radius(3.).fill(c.signal).pin(
-                                None,
-                                Some(4.),
-                                Some(4.),
-                                None,
-                            )
-                        })),
-                    )
-                    .child(self.update_pill()),
-            )
-            .child(el().h(6.))
+            .child(self.computers_status())
+            .children(self.extension_buttons(Place::Sidebar))
+            .child(el().grow(1.))
+            .child(more.children(self.talk.fresh().then(|| {
+                el().w(6.)
+                    .h(6.)
+                    .radius(3.)
+                    .fill(c.signal)
+                    .pin(None, Some(4.), Some(4.), None)
+            })))
+            .child(self.update_pill())
     }
 
     /// The pages that are not needed every day, behind one button.
@@ -116,6 +114,13 @@ impl Studio {
         }
         let c = self.data.colors;
         let mut list = col().w_full().padding(5.).gap(1.);
+        let organize = Action::Library(crate::library::Input::Draft);
+        list = list.child(self.tool_row(
+            ("organize", "Organize threads", "organize"),
+            Icon::Organize,
+            organize,
+            false,
+        ));
         for (key, title, symbol, panel, id) in [
             (
                 "talk",
@@ -141,17 +146,7 @@ impl Studio {
             ),
         ] {
             let fresh = panel == Panel::Talk && self.talk.fresh();
-            list = list.child(
-                button(key, title, c, Action::Show(panel))
-                    .w_full()
-                    .h(32.)
-                    .px(9.)
-                    .gap(10.)
-                    .child(symbol.draw(15., c.muted))
-                    .child(text(title).font(LABEL).color(c.text).grow(1.))
-                    .children(fresh.then(|| el().w(6.).h(6.).radius(3.).fill(c.signal)))
-                    .child(text(self.keys.label(id)).font(CAPTION).color(c.muted)),
-            );
+            list = list.child(self.tool_row((key, title, id), symbol, Action::Show(panel), fresh));
         }
         Some(
             self.attach(
@@ -164,6 +159,26 @@ impl Studio {
                 (Side::Top, Align::Center, 6.),
             ),
         )
+    }
+
+    /// One line of that menu: its key, its words and the command it stands for.
+    fn tool_row(
+        &self,
+        (key, title, command): (&str, &'static str, &str),
+        symbol: Icon,
+        action: Action,
+        fresh: bool,
+    ) -> El {
+        let c = self.data.colors;
+        button(key, title, c, action)
+            .w_full()
+            .h(32.)
+            .px(9.)
+            .gap(10.)
+            .child(symbol.draw(15., c.muted))
+            .child(text(title).font(LABEL).color(c.text).grow(1.))
+            .children(fresh.then(|| el().w(6.).h(6.).radius(3.).fill(c.signal)))
+            .child(text(self.keys.label(command)).font(CAPTION).color(c.muted))
     }
 
     pub fn fold_project(&mut self, id: i64) {
@@ -184,11 +199,12 @@ impl Studio {
         } else {
             "project-list"
         })
-        .gap(if recent { 4. } else { 2. });
-        list = self.pinned_rows(list);
+        .gap(crate::threads::GAP);
+        list = self.draft_rows(list);
         if recent {
             list = self.recent_rows(list);
-            if !self.data.overview.threads.iter().any(|t| self.listed(t)) {
+            let away = self.data.elsewhere.iter().all(|e| e.threads.is_empty());
+            if away && !self.data.overview.threads.iter().any(|t| self.listed(t)) {
                 list = list.child(
                     text("New conversations appear here.")
                         .color(c.muted)
@@ -202,7 +218,7 @@ impl Studio {
                 .ordered_projects()
                 .into_iter()
                 .take(256)
-                .filter(|p| self.in_use(p.id) || !self.scratch(p))
+                .filter(|p| !self.loose(p.id))
                 .partition(|p| self.in_use(p.id));
             for project in used {
                 list = list.child(self.project_row(project, true));
@@ -210,11 +226,11 @@ impl Studio {
                     continue;
                 }
                 list = self.grouped(list, project.id);
-                list = list.child(el().key(format!("project-gap-{}", project.id)).h(7.));
             }
+            list = self.chats(list);
             list = self.other_projects(list, &others);
+            list = self.away_rows(list);
         }
-        list = self.away_rows(list);
         list = self.shelf_rows(list);
         col()
             .grow(1.)
@@ -225,11 +241,40 @@ impl Studio {
             .children(self.undo_row())
     }
 
-    /// A project worth a place in the list: it shows threads, was pinned, or
-    /// is the one being written in.
+    /// Threads without a project, together under one heading.
+    fn chats(&self, mut list: El) -> El {
+        let c = self.data.colors;
+        let threads = self.data.overview.threads.iter();
+        let chats: Vec<_> = threads
+            .filter(|t| self.loose(t.project) && self.listed(t))
+            .take(256)
+            .collect();
+        if chats.is_empty() {
+            return list;
+        }
+        let folded = self.collapsed.contains(&CHATS);
+        let count = chats.len().to_string();
+        list = list.child(
+            button("chats", format!("Chats, {count}"), c, Action::Fold(CHATS))
+                .expanded(!folded)
+                .gap(6.)
+                .child(crate::controls::turning(!folded, 15., c.text))
+                .child(Icon::Chat.draw(16., c.muted))
+                .child(text("Chats").font(crate::controls::TITLE).color(c.text))
+                .children(folded.then(|| text(count).font(CAPTION).color(c.muted))),
+        );
+        if !folded {
+            for thread in chats {
+                list = list.child(self.project_thread(thread));
+            }
+        }
+        list
+    }
+
+    /// A project worth a place in the list: it shows threads, or is the one
+    /// being written in.
     fn in_use(&self, id: i64) -> bool {
         id == self.active.target.project
-            || self.data.sidebar.pins.contains_key(&id)
             || self
                 .data
                 .overview
@@ -261,7 +306,7 @@ impl Studio {
                 .expanded(open)
                 .grow(1.)
                 .gap(6.)
-                .child(crate::controls::turning(open, 12., c.muted))
+                .child(crate::controls::turning(open, 15., c.text))
                 .child(
                     text("Without threads")
                         .font(CAPTION)
@@ -352,22 +397,13 @@ impl Studio {
                     ),
             );
         }
-        head = head
-            .child(el().grow(1.))
-            .child(small(
-                "organize",
-                "Organize threads",
-                Icon::Organize,
-                c,
-                Action::Library(crate::library::Input::Draft),
-            ))
-            .child(small(
-                "project",
-                "New project",
-                Icon::Add,
-                c,
-                Action::Show(Panel::Project),
-            ));
+        head = head.child(el().grow(1.)).child(small(
+            "project",
+            "New project",
+            Icon::Add,
+            c,
+            Action::Show(Panel::Project),
+        ));
         head
     }
 

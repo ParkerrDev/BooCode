@@ -250,7 +250,7 @@ impl Studio {
         };
         let mut started = false;
         for id in due {
-            if !self.jobs.contains_key(&id) && self.queue_slot(id).is_none() {
+            if !self.jobs.contains_key(&id) && self.home(id).is_none_or(|p| p.queue.is_empty()) {
                 started |= self.next_task_turn(id);
             }
         }

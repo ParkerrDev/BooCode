@@ -11,7 +11,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
 };
 use omarchycode::Store;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{fs::File, io::Read, os::unix::fs::OpenOptionsExt};
 
 /// What became of a code that was shown.
@@ -23,6 +23,12 @@ pub enum Standing {
     /// Another window made a newer one.
     Replaced,
 }
+
+/// Names the computer that pairs. Older versions neither send nor read it.
+pub const COMPUTER: &str = "x-boocode-computer";
+/// Every grant of the computer that has grant `?1`. It may have paired twice.
+pub(super) const SAME: &str = "SELECT ?1 UNION SELECT o.id FROM device_computers o
+    JOIN device_computers c ON o.workspace=c.workspace WHERE c.id=?1";
 
 /// A phone that stays away this long has to pair again.
 const PHONE_ABSENCE: i64 = 90 * 24 * 60 * 60;
@@ -55,7 +61,9 @@ pub(super) fn database(store: &Store) -> Result<Connection> {
         CREATE TABLE IF NOT EXISTS devices(
         id INTEGER PRIMARY KEY AUTOINCREMENT, issuer TEXT NOT NULL, digest TEXT NOT NULL UNIQUE, scope TEXT NOT NULL, workspace TEXT NOT NULL, created INTEGER DEFAULT(unixepoch()));
         CREATE TABLE IF NOT EXISTS device_notes(
-        id INTEGER PRIMARY KEY, name TEXT, seen INTEGER, granted TEXT);")?;
+        id INTEGER PRIMARY KEY, name TEXT, seen INTEGER, granted TEXT);
+        CREATE TABLE IF NOT EXISTS device_uses(id INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS device_computers(id INTEGER PRIMARY KEY, workspace TEXT NOT NULL);")?;
     Ok(db)
 }
 
@@ -76,6 +84,15 @@ pub fn issue(store: &Store, issuer: &str, scope: Scope, secret: &str) -> Result<
             scope.name(),
             workspace(store)?
         ],
+    )?;
+    Ok(())
+}
+
+/// Take back a code nobody used.
+pub(super) fn withdraw(store: &Store, secret: &str) -> Result<()> {
+    database(store)?.execute(
+        "DELETE FROM invitations WHERE digest=?",
+        [fingerprint(&format!("Bearer {secret}"))],
     )?;
     Ok(())
 }
@@ -138,7 +155,13 @@ pub fn offer_links(store: &Store, id: i64, thread: i64) -> Result<String> {
     Ok(channel)
 }
 
-/// Revoke one grant, or clear outstanding invitations with ID zero.
+fn named(db: &Connection, id: i64) -> Result<Option<String>> {
+    let ask = "SELECT workspace FROM device_computers WHERE id=?";
+    Ok(db.query_row(ask, [id], |r| r.get(0)).optional()?)
+}
+
+/// Revoke one grant, or clear outstanding invitations with ID zero. A computer
+/// loses every grant it has here and is forgotten, so nothing is sent to it.
 /// # Errors
 /// Reports a missing grant or a failure to update the pairing database.
 pub fn revoke(store: &Store, id: i64) -> Result<()> {
@@ -149,21 +172,66 @@ pub fn revoke(store: &Store, id: i64) -> Result<()> {
             "No matching invitation"
         );
     } else {
-        let peer: String = db
-            .query_row(
-                "DELETE FROM devices WHERE id=? RETURNING digest",
-                [id],
-                |r| r.get(0),
-            )
-            .context("No matching device")?;
-        db.execute("DELETE FROM device_notes WHERE id=?", [id])?;
-        store.revoke_links(&peer)?;
+        let computer = named(&db, id)?;
+        let peers = db
+            .prepare(&format!(
+                "DELETE FROM devices WHERE id IN ({SAME}) RETURNING digest"
+            ))?
+            .query_map([id], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        ensure!(!peers.is_empty(), "No matching device");
+        tidy(&db)?;
+        for peer in peers {
+            store.revoke_links(&peer)?;
+        }
+        if let Some(computer) = computer {
+            crate::computers::forget(store, &computer)?;
+        }
     }
     Ok(())
 }
 
-fn redeem(store: &Store, issuer: &str, digest: &str, claim: Claim) -> Result<Grant> {
-    ensure!(claim.workspace == workspace(store)?, "Workspace changed");
+/// Drop what was kept about grants that are gone.
+pub(super) fn tidy(db: &Connection) -> Result<()> {
+    Ok(db.execute_batch(
+        "DELETE FROM device_notes WHERE id NOT IN (SELECT id FROM devices);
+         DELETE FROM device_uses WHERE id NOT IN (SELECT id FROM devices);
+         DELETE FROM device_computers WHERE id NOT IN (SELECT id FROM devices);",
+    )?)
+}
+
+/// A computer that called, by the key it called with.
+pub(super) struct Caller {
+    /// It may use the threads here.
+    pub uses: bool,
+    /// Its workspace, as it said when it paired. Grants from before that was
+    /// asked have none.
+    pub computer: Option<String>,
+}
+
+pub(super) fn caller(store: &Store, digest: &str) -> Result<Caller> {
+    let db = database(store)?;
+    let id = db
+        .query_row(
+            "SELECT id FROM devices WHERE digest=? AND scope='sync'",
+            [digest],
+            |r| r.get(0),
+        )
+        .context("Unknown device")?;
+    Ok(Caller {
+        uses: crate::clients::uses(&db, id),
+        computer: named(&db, id)?,
+    })
+}
+
+fn redeem(
+    store: &Store,
+    (issuer, digest): (&str, &str),
+    claim: Claim,
+    computer: Option<&str>,
+) -> Result<Grant> {
+    let own = workspace(store)?;
+    ensure!(claim.workspace == own, "Workspace changed");
     let mut db = database(store)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     ensure!(tx.execute("DELETE FROM invitations WHERE issuer=? AND digest=? AND scope=? AND workspace=? AND deadline>unixepoch()",
@@ -183,6 +251,20 @@ fn redeem(store: &Store, issuer: &str, digest: &str, claim: Claim) -> Result<Gra
             claim.workspace
         ],
     )?;
+    if claim.scope == Scope::Sync {
+        // A computer that pairs from now on may use the threads here too. The
+        // code says so where it is made, and Settings can take it back.
+        tx.execute(
+            "INSERT OR REPLACE INTO device_uses VALUES(last_insert_rowid())",
+            [],
+        )?;
+        if let Some(computer) = computer.filter(|c| crate::home::hex(c, 32) && *c != own) {
+            tx.execute(
+                "INSERT OR REPLACE INTO device_computers SELECT max(id),? FROM devices",
+                [computer],
+            )?;
+        }
+    }
     tx.commit()?;
     Ok(Grant { claim, key })
 }
@@ -207,10 +289,14 @@ pub async fn pair(
     }
     let token = digest(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let issuer = s.access.issuer();
-    blocking(&s, move |store| redeem(&store, &issuer, &token, claim))
-        .await
-        .map(Json)
-        .map_err(|_| StatusCode::UNAUTHORIZED)
+    let computer = headers.get(COMPUTER).and_then(|v| v.to_str().ok());
+    let computer = computer.map(str::to_owned);
+    blocking(&s, move |store| {
+        redeem(&store, (&issuer, &token), claim, computer.as_deref())
+    })
+    .await
+    .map(Json)
+    .map_err(|_| StatusCode::UNAUTHORIZED)
 }
 
 pub async fn unpair(
@@ -235,6 +321,12 @@ pub async fn unpair(
     .map(Json)
 }
 
+/// What a computer that may use the threads here can ask for. Pairing it with
+/// more computers stays with the person's phone.
+fn usable(path: &str) -> bool {
+    allowed(Scope::Control, path) && !matches!(path, crate::home::INTRODUCE | crate::home::MEET)
+}
+
 fn allowed(grant: Scope, path: &str) -> bool {
     let visible = path == "/v1/workspace"
         || path.starts_with("/v1/messages/")
@@ -252,6 +344,7 @@ fn allowed(grant: Scope, path: &str) -> bool {
                     | "/v2/sync/alerts"
                     | crate::sync::threads::PATH
                     | crate::sync::links::PATH
+                    | crate::sync::back::PATH
             ),
             Scope::View => visible,
             Scope::Control => {
@@ -287,7 +380,7 @@ fn allowed(grant: Scope, path: &str) -> bool {
 pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope> {
     let token = digest(headers).context("Missing key")?;
     let issuer = s.access.issuer();
-    let name = blocking(s, move |store| {
+    let (name, uses) = blocking(s, move |store| {
         let db = Connection::open_with_flags(
             store.directory().join("pairing.db"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -300,11 +393,15 @@ pub async fn scope(s: &Shared, headers: &HeaderMap, path: &str) -> Result<Scope>
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
         )?;
         crate::clients::seen(&store, &db, id);
-        Ok::<_, anyhow::Error>(scope)
+        Ok::<_, anyhow::Error>((scope, crate::clients::uses(&db, id)))
     })
     .await
     .map_err(|_| anyhow::anyhow!("Unknown device"))?;
     let grant = Scope::parse(&name)?;
+    if grant == Scope::Sync && uses && s.access.control && !allowed(grant, path) {
+        ensure!(usable(path), "Insufficient permissions");
+        return Ok(Scope::Control);
+    }
     ensure!(allowed(grant, path), "Insufficient permissions");
     Ok(grant)
 }

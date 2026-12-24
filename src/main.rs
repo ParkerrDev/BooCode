@@ -5,8 +5,8 @@ mod inbox;
 mod knowledge;
 mod openair;
 mod ports;
+mod setup_cli;
 mod sudo_cli;
-mod tui;
 mod workspace_cli;
 use anyhow::{Context, Result, bail, ensure};
 use omarchycode::{Profile, Settings, Store};
@@ -24,10 +24,15 @@ const HELP: &str = "BooCode
 Usage: boocode [COMMAND]
 
   open [DRAFT|LINK]             Desktop, or the thread a p3code://thread link names
-  tui [THREAD|LINK...]          Terminal panes
+  tui [THREAD|LINK...]          The same threads in a terminal, up to four beside each other
+                                --page usage|changes [THREAD] opens on that page
   experiments [list|run [1..3]|replay ID|hermes|license]
   experiments apply ID DIGEST --approve
   experiments undo VERSION --approve
+  setup [--move]                Bring over your threads and accounts from T3 Code
+                                --move empties T3 Code afterwards. Settings and projects stay
+  reset --yes                   Back to a first start. The old setup is kept in backups
+  restore [DATE]                Bring back the setup from before a reset, or an older one
   project NAME FOLDER...        Create a project
   root PROJECT FOLDER           Attach another folder
   reconnect PROJECT FOLDER      Accept a verified replacement at the same path
@@ -174,6 +179,7 @@ fn run() -> Result<()> {
         "--version" => writeln!(io::stdout(), "{}", env!("CARGO_PKG_VERSION"))?,
         "open" => return open(rest.join(" ")),
         "remote" => return launch(&sibling("omarchycode-remote")?, rest),
+        "tui" => return terminal(rest),
         "t3" => return launch(Path::new("t3"), rest),
         "tool" if rest.first().is_some_and(|name| name == "workspace") => {
             return workspace_cli::run(rest.get(1..).unwrap_or_default());
@@ -181,6 +187,9 @@ fn run() -> Result<()> {
         "tool" => return inbox::integration(rest),
         "sync" | "lazy" => return inbox::integration(&args),
         "mcp" => serve_agents()?,
+        "setup" => setup_cli::setup(rest)?,
+        "reset" => setup_cli::reset(rest)?,
+        "restore" => setup_cli::restore(rest)?,
         // The hook that runs after each tool of an agent.
         "overheard" => overheard(rest),
         "extension-server" => return extension_server(rest),
@@ -516,7 +525,6 @@ fn dispatch(store: &Store, cmd: &str, args: &[String]) -> Result<()> {
     let first = || arg(args, 0);
     let id = || Ok::<i64, anyhow::Error>(first()?.parse()?);
     let result = match cmd {
-        "tui" => return tui::run(store, args),
         "drafts" => drafts(store, args)?,
         "inspect" | "stop" | "openair-stop" => openair::control(store, cmd, args)?,
         "permission" | "shell-usage" | "approve" | "deny" => shell_control(store, cmd, args)?,
@@ -780,6 +788,16 @@ fn sibling(name: &str) -> Result<PathBuf> {
 fn launch(path: &Path, args: &[String]) -> Result<()> {
     Err(Command::new(path).args(args).exec())
         .with_context(|| format!("Cannot start {}", path.display()))
+}
+/// The terminal app is a program of its own beside this one.
+fn terminal(args: &[String]) -> Result<()> {
+    let path = sibling("omarchycode-terminal")?;
+    ensure!(
+        path.is_file(),
+        "The terminal app is missing. Install BooCode again so that {} is there",
+        path.display()
+    );
+    launch(&path, args)
 }
 fn tools() -> Result<PathBuf> {
     let bin = env::current_exe()?.canonicalize()?;

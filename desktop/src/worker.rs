@@ -26,6 +26,8 @@ pub struct Data {
     /// How far agents may go without asking.
     pub reach: omarchycode::Reach,
     pub goals: BTreeMap<i64, omarchycode::goal::Goal>,
+    /// Threads that live on another computer, and their projects.
+    pub copies: omarchycode::away::Copies,
     /// The task lists on screen, by thread.
     pub tasks: BTreeMap<i64, Vec<omarchycode::tasks::Task>>,
     pub task_rules: omarchycode::tasks::Rules,
@@ -48,8 +50,14 @@ pub struct Data {
     pub workspace: Option<u128>,
     /// What the sidebar tells about each thread.
     pub sidebar: omarchycode::threads::Sidebar,
+    /// Projects that stand for no project.
+    pub loose: std::collections::BTreeSet<i64>,
     /// Threads on paired computers.
     pub elsewhere: Vec<omarchycode_remote::Elsewhere>,
+    /// Whether new threads of T3 Code arrive here.
+    pub follow: omarchycode::Follow,
+    /// Servers and skills agents start without.
+    pub tools_off: std::collections::BTreeSet<omarchycode::tools::Tool>,
 }
 
 impl Default for Data {
@@ -68,6 +76,7 @@ impl Default for Data {
             reach: omarchycode::Reach::default(),
             password: false,
             goals: BTreeMap::new(),
+            copies: omarchycode::away::Copies::default(),
             goal_rules: omarchycode::goal::Rules::default(),
             tasks: BTreeMap::new(),
             task_rules: omarchycode::tasks::Rules::default(),
@@ -87,7 +96,10 @@ impl Default for Data {
             histories: BTreeMap::new(),
             workspace: None,
             sidebar: omarchycode::threads::Sidebar::default(),
+            loose: std::collections::BTreeSet::new(),
             elsewhere: Vec::new(),
+            follow: omarchycode::Follow::default(),
+            tools_off: std::collections::BTreeSet::new(),
         }
     }
 }
@@ -173,7 +185,12 @@ impl Data {
                 overview.threads.push(store.thread_by_id(*id)?);
             }
         }
+        let copies = store.copies()?;
+        let mut loose = store.loose_projects(&overview.projects);
+        loose.extend(&copies.loose);
         Ok(Self {
+            loose,
+            copies,
             overview,
             groups: store.groups()?,
             interface: store.interface().map_err(|e| e.to_string()),
@@ -200,6 +217,8 @@ impl Data {
             workspace: store.workspace_id().ok(),
             sidebar: store.sidebar()?,
             elsewhere: omarchycode_remote::elsewhere(store).unwrap_or_default(),
+            follow: store.following()?,
+            tools_off: store.tools_off()?,
         })
     }
 }
@@ -248,7 +267,6 @@ pub enum Change {
     Files(crate::files::Task),
     Launch(App, i64, String),
     Checkout(i64, Option<String>, Box<omarchycode::github::Pull>),
-    Delegate(i64, String, omarchycode::Delegation),
     Collect(i64, i64, i64, i64),
     LinkPull(i64, String, u64),
     Worktree(i64, String, Option<String>),
@@ -301,7 +319,6 @@ pub enum Done {
     Branch(Box<omarchycode::Thread>, omarchycode::BranchStart),
     Tree(crate::branches::Tree),
     Saved,
-    Delegated(Box<omarchycode::Thread>),
     Collected(i64, Box<omarchycode::ChildReply>),
     Published(String),
     GithubLinks(i64, Vec<omarchycode::github::LinkedItem>),
@@ -334,10 +351,6 @@ fn scope(
 impl Change {
     fn workspace(self, store: &Store) -> omarchycode::Result<Done> {
         match self {
-            Self::Delegate(parent, provider, options) => {
-                let id = store.delegate(parent, &provider, &options)?;
-                return Ok(Done::Delegated(Box::new(store.thread_by_id(id)?)));
-            }
             Self::Collect(parent, child, id, version) => {
                 let reply = store.collect_child(parent, child, Some((id, version)))?;
                 return Ok(Done::Collected(
@@ -423,7 +436,6 @@ impl Change {
             | Self::LinkPull(..)
             | Self::Launch(..)
             | Self::Worktree(..)
-            | Self::Delegate(..)
             | Self::Collect(..)) => return action.workspace(store),
             edit @ (Self::ImportCodex
             | Self::NewAccount(..)
@@ -499,7 +511,7 @@ pub enum Search {
     Prompts,
 }
 
-pub enum Event {
+pub(crate) enum Event {
     Usage,
     Fallback(Box<crate::fallback::Reply>),
     Drafts(Result<crate::drafts::Reply, String>),
@@ -599,6 +611,9 @@ pub struct Worker {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Submission {
+    /// Names a queued message, so a press lands on the one that was shown.
+    #[serde(skip)]
+    pub tag: crate::outbox::Tag,
     // Only the originating worker can acknowledge a send before its turn id arrives.
     #[serde(skip)]
     pub awaiting: Option<std::thread::ThreadId>,
@@ -609,6 +624,15 @@ pub struct Submission {
     first_target: Option<Box<omarchycode::DeliveryTarget>>,
     #[serde(skip)]
     pub reviewed: Option<omarchycode::CountReview>,
+    /// Only follows an agent that was started on another computer.
+    #[serde(skip)]
+    pub listens: bool,
+    /// How far it got on its way to another computer.
+    #[serde(skip)]
+    pub way: omarchycode_remote::Way,
+    /// It may have arrived there. Then only the person sends it again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doubt: Option<crate::guests::Doubt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty_draft: Option<String>,
     pub prompt: String,
@@ -617,14 +641,53 @@ pub struct Submission {
     pub organizer: bool,
 }
 
+impl From<&Submission> for omarchycode::seat::Waiting {
+    fn from(item: &Submission) -> Self {
+        Self {
+            prompt: item.prompt.clone(),
+            files: item.files.clone(),
+            quotes: item.quotes.clone(),
+            // Without a destination it is looked at before it goes.
+            delivery: item.delivery.clone().filter(|_| item.doubt.is_none()),
+            empty_draft: item.empty_draft.clone(),
+            organizer: item.organizer,
+            doubt: item.doubt.clone(),
+        }
+    }
+}
+
+impl From<omarchycode::seat::Waiting> for Submission {
+    fn from(item: omarchycode::seat::Waiting) -> Self {
+        Self {
+            tag: crate::outbox::Tag::default(),
+            awaiting: None,
+            delivery: item.delivery,
+            first_target: None,
+            reviewed: None,
+            listens: false,
+            way: omarchycode_remote::Way::default(),
+            doubt: item.doubt,
+            empty_draft: item.empty_draft,
+            prompt: item.prompt,
+            files: item.files,
+            quotes: item.quotes,
+            organizer: item.organizer,
+        }
+    }
+}
+
 impl Submission {
     /// Words the app sends by itself.
     pub fn plain(prompt: String, target: omarchycode::DeliveryTarget) -> Self {
         Self {
+            tag: crate::outbox::Tag::default(),
             awaiting: None,
             delivery: None,
             first_target: Some(Box::new(target)),
             reviewed: None,
+            listens: false,
+            way: omarchycode_remote::Way::default(),
+            doubt: None,
             empty_draft: None,
             prompt,
             files: Vec::new(),
@@ -635,10 +698,14 @@ impl Submission {
 
     pub fn new(pane: &crate::Pane, prompt: String) -> Self {
         Self {
+            tag: crate::outbox::Tag::default(),
             awaiting: None,
             delivery: None,
             first_target: None,
             reviewed: None,
+            listens: false,
+            way: omarchycode_remote::Way::default(),
+            doubt: None,
             empty_draft: None,
             prompt,
             files: pane.files.clone(),
@@ -695,9 +762,11 @@ impl Submission {
 }
 
 pub struct Job {
-    pub hold: Option<crate::unsend::Hold>,
+    /// Opened once, when the window is saved and the message may go.
+    pub gate: Option<mpsc::SyncSender<()>>,
     pub input: Submission,
     cancel: Arc<AtomicBool>,
+    leave: Arc<AtomicBool>,
     pub live: crate::work::Live,
     pub expanded: bool,
     pub permission: Option<omarchycode::Permission>,
@@ -716,6 +785,13 @@ impl Job {
     }
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Release);
+    }
+    /// Stops listening to an agent on another computer, which works on.
+    pub fn leave(&self) {
+        self.leave.store(true, Ordering::Release);
+    }
+    pub fn left(&self) -> bool {
+        self.leave.load(Ordering::Acquire)
     }
     pub fn stopping(&self) -> bool {
         self.cancel.load(Ordering::Acquire)
@@ -845,29 +921,41 @@ impl Worker {
         })
     }
 
-    pub fn run(&self, id: i64, submission: Submission) -> std::io::Result<Job> {
+    pub fn run(&self, id: i64, mut submission: Submission) -> std::io::Result<Job> {
+        // Sent again, it starts its way anew.
+        submission.way = omarchycode_remote::Way::default();
+        submission.doubt = None;
         let store = self.store.clone();
         let inbox = self.inbox.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let signal = Arc::clone(&cancel);
+        let leave = Arc::new(AtomicBool::new(false));
+        let left = Arc::clone(&leave);
         let input = submission.clone();
         let (sender, receiver) = mpsc::sync_channel(1);
-        let local = input.local();
-        let hold = if local {
-            None
-        } else {
-            Some(crate::unsend::Hold::new(sender))
-        };
+        let local = input.local() || input.listens;
+        let gate = (!local).then_some(sender);
         let handle = std::thread::Builder::new()
             .name(format!("agent-{id}"))
             .spawn(move || {
-                if local || receiver.recv().is_ok() {
+                if !local && receiver.recv().is_err() {
+                    return;
+                }
+                if matches!(store.origin(id), Ok(Some(_))) {
+                    input.execute_there(
+                        &store,
+                        id,
+                        || wish(&signal, &left),
+                        |event| inbox.send(event),
+                    );
+                } else {
                     input.execute(&store, id, &signal, &inbox);
                 }
             })?;
         Ok(Job {
-            hold,
+            gate,
             cancel,
+            leave,
             input: submission,
             live: crate::work::Live::new(),
             expanded: false,
@@ -877,10 +965,21 @@ impl Worker {
     }
 }
 
+fn wish(stop: &AtomicBool, leave: &AtomicBool) -> omarchycode_remote::Wish {
+    if leave.load(Ordering::Acquire) {
+        omarchycode_remote::Wish::Leave
+    } else if stop.load(Ordering::Acquire) {
+        omarchycode_remote::Wish::Stop
+    } else {
+        omarchycode_remote::Wish::Follow
+    }
+}
+
 fn subscribe(store: &Store, inbox: Inbox) -> notify::Result<notify::RecommendedWatcher> {
     let files = store.watched_files().unwrap_or_default();
     let mut dirs = std::collections::BTreeSet::new();
     dirs.insert(store.directory().to_owned());
+    dirs.extend(store.seats().ok());
     for dir in files
         .iter()
         .take(66)
@@ -899,6 +998,15 @@ fn subscribe(store: &Store, inbox: Inbox) -> notify::Result<notify::RecommendedW
     let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
         let update = match result {
             Ok(event) if matches!(event.kind, EventKind::Access(_)) => return,
+            Ok(event)
+                if event
+                    .paths
+                    .iter()
+                    .take(32)
+                    .any(|p| crate::popout::is_seat(p)) =>
+            {
+                crate::popout::look()
+            }
             Ok(event) if event.paths.iter().take(32).any(|p| is_source(p)) => Event::Sources,
             Ok(event)
                 if event.paths.iter().take(32).any(|path| {
@@ -976,7 +1084,8 @@ pub(crate) fn start(
         Some(id) => id,
         None => store.thread(target.project, provider, target.parent)?,
     };
-    if !prompt.local() {
+    // The other computer checks the destination of a thread that is there.
+    if !prompt.local() && store.origin(thread)?.is_none() {
         prompt.first_target = Some(Box::new(store.delivery_target(thread, provider)?));
     }
     Ok(Done::Start(thread, prompt))

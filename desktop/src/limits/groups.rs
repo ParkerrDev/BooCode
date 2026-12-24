@@ -8,7 +8,7 @@ use crate::{
 };
 use num_traits::ToPrimitive;
 pub use omarchycode::quota::{Group, title};
-use omarchycode::{UsageAccount, UsageWindow, fallback::NEARLY_OUT, quota};
+use omarchycode::{UsageAccount, UsageWindow, quota};
 use rune::{El, el, row, text};
 
 /// One line per account, for the row's tip.
@@ -50,18 +50,19 @@ pub fn ticket(c: Colors, credits: u64) -> El {
 
 fn segment(c: Colors, account: &UsageAccount, window: &UsageWindow) -> El {
     let share = left(window);
-    let low = share < NEARLY_OUT;
-    let mut bar = el().grow(1.).w(0.).min_w(3.).h(8.).radius(3.).fill(if low {
-        c.error.alpha(0.3)
-    } else {
-        c.text.alpha(0.12)
-    });
+    let mut bar = el()
+        .grow(1.)
+        .w(0.)
+        .min_w(3.)
+        .h(8.)
+        .radius(3.)
+        .fill(c.text.alpha(0.12));
     if share > 0. {
         let gone = ((100. - share) / 100.).to_f32().unwrap_or(1.);
         bar = bar.child(
             el().pin_frac(Some(0.), Some(0.), Some(gone), Some(0.))
                 .radius(3.)
-                .fill(if low { c.error } else { c.text.alpha(0.6) }),
+                .fill(c.text.alpha(0.6)),
         );
     }
     if account.credits.unwrap_or_default() > 0 {
@@ -98,6 +99,14 @@ impl Studio {
         groups
     }
 
+    /// The pool's own mark: an account can be named anything.
+    pub fn group_mark(&self, group: &Group, size: f32) -> El {
+        let known = title(&group.title.to_ascii_lowercase()).is_some();
+        let first = group.accounts.first().map_or("", |a| a.name.as_str());
+        let mark = if known { group.title.as_str() } else { first };
+        self.provider_mark(mark, size)
+    }
+
     /// The sidebar's usage: a row per provider that opens the usage popup.
     pub fn usage_rows(&self, rail: El) -> El {
         let mut rail = rail.children(self.reset_line());
@@ -117,10 +126,6 @@ impl Studio {
             } else {
                 ""
             };
-            // The pool's own mark: an account can be named anything.
-            let known = title(&group.title.to_ascii_lowercase()).is_some();
-            let first = group.accounts.first().map_or("", |a| a.name.as_str());
-            let mark = if known { group.title.as_str() } else { first };
             let mut line = button(
                 format!("quota-{}", group.title),
                 format!("{} usage: {share:.0}% left{ready}", group.title),
@@ -129,7 +134,7 @@ impl Studio {
             )
             .h(25.)
             .help(summary(group, now))
-            .child(self.provider_mark(mark, 14.))
+            .child(self.group_mark(group, 14.))
             .child(
                 text(group.title.clone())
                     .font(CAPTION)

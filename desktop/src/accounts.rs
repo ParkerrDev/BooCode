@@ -1,6 +1,6 @@
 use crate::{
     Action, Panel, Studio,
-    controls::{BODY, CAPTION, Icon, LABEL, TITLE, brand, button, named, primary, scroll, small},
+    controls::{BODY, CAPTION, Icon, LABEL, TITLE, button, named, primary, small},
     limits::groups::{add_label, title},
     settings::Page,
     threads::Tone,
@@ -307,69 +307,9 @@ impl Studio {
         }
     }
 
-    pub fn welcome_header(&self, frame: crate::frame::Frame) -> El {
-        let c = self.data.colors;
-        frame
-            .band(row())
-            .key("welcome-header")
-            .h(crate::frame::HEIGHT)
-            .pl(14. + frame.leading)
-            .pr(14. + frame.trailing)
-            .center_y()
-            .justify_end()
-            .child(
-                button("skip-setup", "Continue locally", c, Action::Dismiss)
-                    .child(text("Continue locally").font(LABEL).color(c.muted)),
-            )
-    }
-
-    pub fn onboarding(&self) -> El {
-        let c = self.data.colors;
-        let heading = col()
-            .center_y()
-            .gap(13.)
-            .child(brand(48., None))
-            .child(
-                text("Welcome to BooCode")
-                    .font(TextStyle::new(26., 620.))
-                    .color(c.text),
-            )
-            .child(
-                text("Bring your projects over or connect an agent.")
-                    .font(BODY)
-                    .color(c.muted)
-                    .wrap(),
-            );
-        let card = col()
-            .max_w(520.)
-            .w_full()
-            .gap(24.)
-            .padding(24.)
-            .child(heading)
-            .child(
-                named(
-                    "bring-history",
-                    "Import projects and history",
-                    Icon::Folder,
-                    c,
-                    Action::Show(Panel::Import),
-                )
-                .fill(c.tint)
-                .h(44.),
-            )
-            .child(named(
-                "pair-device",
-                "Connect a phone",
-                Icon::Scan,
-                c,
-                Action::Library(crate::library::Input::Devices),
-            ))
-            .child(self.accounts_view(col().gap(10.)));
-        scroll("welcome")
-            .center_y()
-            .child(el().grow(1.))
-            .child(card)
-            .child(el().grow(1.))
+    /// An account's own page is open, or the form for a new one.
+    pub fn account_open(&self) -> bool {
+        self.accounts.creating.is_some() || self.accounts.selected.is_some()
     }
 
     pub fn accounts_view(&self, mut list: El) -> El {

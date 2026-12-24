@@ -325,11 +325,12 @@ impl Reader {
 }
 
 impl Store {
-    fn own_prompts(&self) -> Result<Vec<Said>> {
+    pub(super) fn own_prompts(&self) -> Result<Vec<Said>> {
         let db = self.db()?;
         let mut rows = db.prepare(
             "SELECT m.body,t.at FROM messages m LEFT JOIN message_times t ON t.message=m.id
-             WHERE m.role='user' AND m.body!='Go on with the goal.' AND coalesce(m.source,'') NOT GLOB 'fork:*' ORDER BY m.id LIMIT 200000",
+             WHERE m.role='user' AND m.body!='Go on with the goal.' AND coalesce(m.source,'') NOT GLOB 'fork:*'
+             AND coalesce(m.source,'') NOT GLOB 'away:*' ORDER BY m.id LIMIT 200000",
         )?;
         let said = rows
             .query_map([], |row| {

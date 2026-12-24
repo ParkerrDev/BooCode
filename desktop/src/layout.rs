@@ -75,6 +75,18 @@ impl Studio {
             self.others.get_mut(&number)
         }
     }
+    /// Where a thread's draft and queue live, on screen or left behind.
+    pub fn home(&self, thread: i64) -> Option<&Pane> {
+        self.panes()
+            .chain(&self.drafts)
+            .find(|p| p.target.thread == Some(thread))
+    }
+    pub fn home_mut(&mut self, thread: i64) -> Option<&mut Pane> {
+        std::iter::once(&mut self.active)
+            .chain(self.others.values_mut())
+            .chain(&mut self.drafts)
+            .find(|p| p.target.thread == Some(thread))
+    }
     pub fn space(&self) -> bool {
         self.vacancy().is_some()
     }
@@ -99,7 +111,6 @@ impl Studio {
             PaneAction::Stop(worker) => {
                 if let Some(job) = self.active.target.thread.and_then(|id| self.jobs.get(&id))
                     && job.handle.thread().id() == worker
-                    && job.hold.is_none()
                 {
                     job.stop();
                     self.focus_editor(tx);
@@ -187,15 +198,16 @@ impl Studio {
         };
         let target = Target {
             parent,
-            ..Target::blank(self.active.target.project)
+            ..self.blank_here(self.active.target.project)
         };
+        self.close_menus();
         let pane = self.resume(number, target, provider);
         self.mount_split(pane, tx);
     }
 
     pub fn fresh_side_chat(&mut self, tx: &mut Tx) {
         let Some(number) = self.vacancy() else { return };
-        let target = Target::blank(self.active.target.project);
+        let target = self.blank_here(self.active.target.project);
         self.mount_split(Pane::new(number, target, self.active.provider.clone()), tx);
     }
 
@@ -216,7 +228,6 @@ impl Studio {
         let Some(number) = self.vacancy().or_else(spare) else {
             return false;
         };
-        self.restore_held(number);
         let pane = self.resume(number, target, provider);
         self.add_pane(pane);
         true
@@ -254,7 +265,7 @@ impl Studio {
             || self.active.target.parent.is_some()
             || self.active.has_draft()
         {
-            let target = Target::blank(self.active.target.project);
+            let target = self.blank_here(self.active.target.project);
             if let Some(number) = self.vacancy() {
                 self.add_pane(Pane::new(number, target, self.data.default_provider()));
                 self.expanded = false;
@@ -279,9 +290,8 @@ impl Studio {
         if self.others.is_empty() || self.panel.is_some() {
             return;
         }
-        self.restore_held(number);
-        if self.pane(number).is_some_and(Pane::has_draft) {
-            self.note = Some("This pane has an unsent draft. Clear it or send it first.".into());
+        if self.pane(number).is_some_and(Pane::has_draft) && self.drafts.len() >= DRAFT_LIMIT {
+            self.note = Some("Finish a draft before closing another pane.".into());
             return;
         }
         let closed = if number == self.active.number {
@@ -291,8 +301,14 @@ impl Studio {
         } else {
             self.others.remove(&number)
         };
-        if let Some(pane) = closed {
-            self.discard_left(&pane);
+        match closed {
+            // What was typed waits in the sidebar.
+            Some(mut pane) if pane.has_draft() => {
+                pane.draft.focused = false;
+                self.drafts.push(pane);
+            }
+            Some(pane) => self.discard_left(&pane),
+            None => (),
         }
         self.expanded = false;
         self.persist();
@@ -309,11 +325,29 @@ impl Studio {
         pane
     }
 
+    /// Brings a draft left behind back to the pane being used.
+    pub fn open_draft(&mut self, at: usize, tx: &mut Tx) {
+        if at >= self.drafts.len() || self.form_open() {
+            return;
+        }
+        self.panel = None;
+        let mut pane = self.drafts.remove(at);
+        pane.number = self.active.number;
+        self.replace_pane(pane);
+        self.refresh();
+        self.focus_editor(tx);
+    }
+
+    pub fn drop_draft(&mut self, at: usize) {
+        if at < self.drafts.len() {
+            self.drafts.remove(at);
+            self.persist();
+        }
+    }
+
     fn replace_pane(&mut self, next: Pane) {
-        self.restore_held(self.active.number);
         let mut old = std::mem::replace(&mut self.active, next);
         if old.has_draft() {
-            old.queue.pause();
             old.draft.focused = false;
             self.drafts.push(old);
         } else {
@@ -340,7 +374,6 @@ impl Studio {
         }
         if self.active.target != target {
             let slot = self.active.number;
-            self.restore_held(slot);
             if self.active.has_draft()
                 && self.drafts.len() >= DRAFT_LIMIT
                 && !self.drafts.iter().any(|p| p.matches(slot, target))
@@ -360,21 +393,6 @@ impl Studio {
     }
 
     pub fn choose(&mut self, provider: String, tx: &mut Tx) {
-        if self.panel == Some(Panel::Delegate) {
-            if let Some(parent) = self.active.target.thread
-                && self.space()
-            {
-                let branch = self.field.text.trim();
-                let options = omarchycode::Delegation {
-                    task_only: self.task_only,
-                    worktree: (!branch.is_empty()).then(|| branch.to_owned()),
-                };
-                self.write(crate::Change::Delegate(parent, provider, options));
-            } else {
-                self.note = Some("Open a thread and leave one pane free.".into());
-            }
-            return;
-        }
         self.panel = None;
         if self.active.target.thread.is_none() {
             self.active.provider = provider;
