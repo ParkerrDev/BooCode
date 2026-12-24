@@ -217,7 +217,7 @@ machine's agent workspace and Elevate rules for GUI and privileged operations.
   Split, switch, resize, zoom, restore and close panes while other agents stream.
   Preserve drafts, scroll position, focus, layout and thread identity. Verify
   keyboard use, small windows, long histories and independent cancellation.
-- **B2.** Default to pure black with a pink Send button. Keep the System
+- **B2.** Default to pure black with a blue Send button. Keep the System
   option for Omarchy palette, icon and accent changes. Preserve existing
   preferences. Check contrast, focus, motion, scaling, touch and legibility
   across clients. Capture both themes on real workflows.
@@ -310,7 +310,7 @@ the following sources into P3 Code.
 | [dot-code](https://github.com/ParkerrDev/dot-code) | Agent commands, orchestration and existing entry points |
 | [mcp-lazy](https://github.com/ParkerrDev/mcp-lazy) | Discovery, lazy launch, caching and account boundaries |
 | [agent-sync](https://github.com/ParkerrDev/agent-sync) | Rules, skills, MCP, ownership, conflicts and recovery |
-| [elevate-mcp](https://github.com/ParkerrDev/elevate-mcp) | Broker installation, scoped operations and approval handling |
+| `integrations/sudo`, once [elevate-mcp](https://github.com/ParkerrDev/elevate-mcp) | Broker installation, scoped operations and approval handling |
 | [chatgpt-agent](https://github.com/ParkerrDev/chatgpt-agent) | Session selection, task execution and turn delivery |
 | [agent-browser](https://github.com/ParkerrDev/agent-browser) | Extension, host and agent control |
 | [agent-workspace](https://github.com/ParkerrDev/agent-workspace) | Isolated desks, window lifecycle and cleanup |

@@ -109,11 +109,29 @@ login homes are still unsupported: a second home timed out when querying
 the shared service, and the standalone API returned no metadata. Restore
 the checks from commit 20ef2c9 to repeat them.
 
+## Artificial Analysis
+
+Section 3.3 of the site's
+[terms of use](https://artificialanalysis.ai/terms-of-use), read on
+2026-12-23, forbids automated requests to the site and mining data from it,
+so BooCode has no reader for it and uses none of its keys. Do not add one
+without the site's permission.
+
+The page shows the site itself in a browser the person drives. The popup's
+chart and every score the app works with come from the snapshot Slopalytics
+publishes, which carries Artificial Analysis's numbers under the same names.
+Two controls of the site's chart need data that is not in there and are left
+out: the split by input kind and adding a model from one provider.
+
+`Store::model_intelligence` returns the index of a model ID or name from the
+saved copy.
+
 ## Model sources
 
-Open **Model scores** in the sidebar. The page reads Artificial Analysis,
-Slopalytics or Hugging Face: pick one with the switch at the top. Type in
-the filter to narrow the list as you type, choose a column to rank by and
+Open **Model scores** in the sidebar and pick a site with the switch at the
+top. Artificial Analysis and Slopalytics open as they are. What follows
+describes Hugging Face, and all three without a browser on this computer. Type
+in the filter to narrow the list as you type, choose a column to rank by and
 click a model to see all of its numbers in a popup. **Compare with…** pins
 that model; click a second one and each popup box shows both numbers, the
 pinned model's below. Green marks the better of two reported numbers and

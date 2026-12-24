@@ -67,25 +67,36 @@ checkout. Work that has no implementation contributes no lines.
 
 | Files | Class | Why it stays outside Rust |
 | --- | --- | --- |
+| `bin/source-id` | Packaging | Prints one hash for the source `bin/install` built. BooCode compares it with the installed one to offer a newer build. |
 | `bin/refresh-watchers` | Packaging | Installed as `~/.local/share/omarchycode/refresh-watchers`. Three lines that run `omarchycode refresh-watchers`, which holds every check. Kept so both installers and the documented recovery step keep their path. |
 | `omarchy/theme-icon` | Platform binding | Omarchy's theme-set hook directory runs executables. One line that runs `tasto icon install`, which draws and replaces the icon. |
-| `omarchy/pbraincode-alerts.service`, `omarchy/pbraincode-upstream.service` | Platform binding | systemd user units. Each starts the Rust CLI's `alerts watch` or `upstream watch`. |
+| `omarchy/pbraincode-alerts.service` | Platform binding | systemd user unit that starts the Rust CLI's `alerts watch`. |
 | `omarchy/watch.conf` | Platform binding | systemd drop-in for Omarchy's crash watcher. It puts the crash adapter first on that service's search path, the only hook Omarchy offers into its crash notifications. |
 | `omarchy/crash/omarchy-notification-send` | Platform binding | The adapter records crashes with Rust `inbox capture` and routes the click to Rust `diagnose` or an explicitly configured Slop workspace. All other notifications pass through unchanged. |
 | `omarchy/key.lua` | Platform binding | Hyprland's configuration language. Binds Super+Ctrl+Shift+A to `tasto open` while the binary exists. |
 | `omarchy/parkerrdev.omarchycode/Usage.js` | Extension glue | Script for the bar widget, in QML's JavaScript. It revalidates the JSON from `tasto panel` and arranges rows for drawing. Moving that arrangement into `panel` would make it smaller. |
 | `omarchy/parkerrdev.omarchycode/*` | Extension glue | Omarchy shell plugins are QML with a JSON manifest. The widget runs `tasto panel` and `tasto reset-credit` and draws the result. |
 | `skills/*/SKILL.md` | Extension glue | Agent skills are Markdown that providers read. Installed under `share/omarchycode/skills`. Organize threads is also compiled into the CLI. |
+| `extensions/*` | Extension glue | The extensions that come with BooCode: a JSON manifest and short shell scripts, the same format anyone writes. They are compiled into the CLI and copied out when the person adds one. |
+| `src/market/catalog.json` | Extension glue | The marketplace's first entries: public repositories, MCP servers and actions. Compiled into the CLI. |
 | `openair/adapter/activity` | Extension glue | OpenAir runs an adapter executable by path. It runs `tasto openair-plugin`, which is Rust. |
 | `openair/adapter/*` | Extension glue | OpenAir's plugin manifest and the skill it shows agents. |
-| `integrations/run` | Extension glue | `p3code tool` hands its arguments here, except `workspace`, which the CLI runs itself. A command table that runs the bundled Rust binaries or another installed product (Elevate, OpenAir, chatgpt-agent, Brainshell) and allows only their supported modes. It keeps no P3 state. The bundle's own tests run it without an installed CLI. |
+| `integrations/run` | Extension glue | `p3code tool` hands its arguments here, except `workspace` and `sudo`, which the CLI runs itself. A command table that runs the bundled programs or another installed product (OpenAir, Brainshell) and allows only their supported modes. It keeps no P3 state. The bundle's own tests run it without an installed CLI. |
 | `integrations/browser/extension/*` | Extension glue | Chromium extensions run JavaScript and HTML. The native host they talk to is Rust. |
-| `integrations/sync/agent-sync`, `integrations/sync/lib/*` | Belongs in Rust | Bundled copy of agent-sync in Python, run by `p3code tool sync`. It commits, fetches and merges the trusted Git hub, links skills and writes each provider's MCP and rule files. Open: port it to Rust or call an installed agent-sync. |
+| `integrations/agent-browser/extension/*` | Extension glue | The signed-in browser's extension: TypeScript, and the JavaScript it compiles to in `dist`, which is what gets installed. The native host and MCP server are Rust. |
+| `integrations/agent-browser/shared.py`, `integrations/agent-browser/workspace.py` | Belongs in Rust | Start the agents' own Brave profile and place its windows. The Rust MCP server runs them. |
+| `integrations/keep/plugin/opencode/keep.js` | Extension glue | OpenCode loads plugins as JavaScript. It hands every tool result to `keep hook`, which is Rust. |
+| `integrations/chatgpt/bin/chatgpt-agent` | Belongs in Rust | Holds a ChatGPT conversation in the signed-in browser for the ChatGPT provider. |
+| `integrations/*/skill/*` | Extension glue | Agent skills are Markdown that providers read. |
+| `integrations/sync/agent-sync`, `integrations/sync/lib/*` | Belongs in Rust | The sync, in Python, run by `boocode sync` and the user's timer. It commits, fetches and merges the trusted Git hub, links skills, writes each provider's MCP and rule files and shares encrypted MCP sign-ins. Open: port it to Rust. |
+| `integrations/sync/bridge/*` | Extension glue | Carries an MCP server that signs in with OAuth over standard input, with the protocol's own Node packages. |
 | `integrations/workspace/hypr/desk.lua` | Platform binding | The Hyprland configuration for an agent desk. `p3code tool workspace new` starts each desk's Hyprland with it. |
 | `integrations/shared/hypr/*`, `integrations/shared/examples/config.lua` | Platform binding | Shared workspace layout and keys in Hyprland's Lua. |
 | `integrations/shared/install.sh`, `integrations/shared/uninstall.sh`, `integrations/shared/lib.py` | Packaging | Explicit, reversible activation of the shared layout. Links the Lua files and adds or removes marked blocks in `hyprland.lua`. Runs only when someone asks for it. |
-| `bin/port-ci` | Dev tool | Compiled into the CLI. When the upstream feature implements a port, it runs BooCode's own `bin/test` on that port inside Bubblewrap without network access. It is local CI for this repository, not application logic. |
+| `bin/port-ci` | Dev tool | Compiled into the CLI. When the maintenance command `upstream` implements a port, it runs BooCode's own `bin/test` on that port inside Bubblewrap without network access. It is local CI for this repository, not application logic. |
+| `src/mcp/tools.json` | Platform binding | The names, words and argument schemas of BooCode's MCP tools, as the protocol sends them. Data compiled into the binary; `src/mcp/tests.rs` holds it to the code. |
 | `src/schema.sql`, `src/catalog.sql` | Platform binding | SQLite's language, compiled into the binary. |
+| `src/manifest/t3-models.json`, `src/manifest/T3-LICENSE.txt` | Platform binding | The published model list from T3 Code and its MIT license. Data compiled into the binary, used until a newer list is read. |
 | `src/github/watch/query.graphql` | Platform binding | GitHub's GraphQL API, compiled into the binary. |
 | `assets/omarchycode.desktop` | Platform binding | freedesktop launcher entry. |
 | `assets/Info.plist` | Platform binding | macOS application bundle description. |
@@ -98,13 +109,16 @@ checkout. Work that has no implementation contributes no lines.
 | `bin/mac-build`, `bin/mac-icon`, `bin/apple-stage`, `bin/apple-install`, `bin/apple-job` | Packaging | Build, sign and install on the Mac and iPhone with Apple's own tools. |
 | `remote/phone/ios-release.pbxproj`, `remote/phone/unsigned-ipa` | Packaging | Xcode project and unsigned iPhone archive builder. |
 | `integrations/build` | Packaging | Builds the integration binaries and replaces the marked bundle in one step. |
+| `integrations/enable` | Packaging | Puts the installed bundle's programs on PATH and installs the browser extension. Keeps what was there in `share/omarchycode/backups`. |
+| `integrations/agent-browser/rustfmt.toml`, `integrations/*/clippy.toml` | Packaging | Formatting width and lint thresholds. |
 | `openair/package` | Packaging | Installs the OpenAir adapter. |
 | `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `.cargo/config.toml`, `*/Cargo.toml`, `integrations/Cargo.lock`, `integrations/clippy.toml` | Packaging | Rust build manifests, the compiler limiter setting and lint thresholds. |
 | `.gitignore`, `integrations/.gitignore` | Packaging | Repository ignore lists. |
 | `desktop/assets/*`, `desktop/providers/*.svg` | Packaging | The Inter font and provider marks compiled into the desktop. |
+| `design/build.py`, `design/checklist.py`, `design/groups.py`, `design/page.html`, `design/audit/*.json` | Dev tool | The decisions page: how BooCode differs from T3 Code, with a choice for each difference, and the checklist of what was asked for. Not part of the app. |
 | `assets/brain/build.py` | Dev tool | Render the legacy brain references. |
 | `assets/*` | Packaging | Icons, marks and the script that renders the BooCode assets. The symbolic icon and Boo bitmap are compiled in. |
-| `desktop/providers/LICENSE`, `integrations/*/LICENSE` | Packaging | License notices for the provider marks and adapted sources. The Auto Hillclimb notice is compiled into the CLI. |
+| `desktop/providers/LICENSE`, `desktop/providers/makers/LICENSE`, `integrations/*/LICENSE` | Packaging | License notices for the provider marks and adapted sources. The Auto Hillclimb notice is compiled into the CLI. |
 
 ## Never ships
 
@@ -116,9 +130,13 @@ checkout. Work that has no implementation contributes no lines.
 | `tests/rewind_proof.py`, `tests/receipt_proof.py` | Proof | Replay recorded rewind and receipt evidence. |
 | `tests/*` | Dev tool | End-to-end checks that drive the CLI, desktop and fixtures. The Mac update package copies some of them to verify an installation. |
 | `omarchy/check*.mjs`, `omarchy/tests/*` | Dev tool | Checks for the bar widget and installed meters. |
-| `integrations/check`, `integrations/*/tests/*` | Dev tool | The integration bundle's test suite. |
+| `integrations/*/README.md` | Documentation | What each bundled program does. |
+| `integrations/keep/src/import/fixtures/*` | Proof | Exports made by other password managers, with made-up entries, that the import tests read. |
+| `integrations/check`, `integrations/tests/*`, `integrations/*/tests/*` | Dev tool | The integration bundle's test suite. |
+| `remote/phone/src/view/samples/*.json` | Proof | Made-up answers of a computer. The phone tests draw every page with them. |
 | `openair/cases.json` | Dev tool | Cases for `bin/check-openair`. |
 | `bin/test`, `bin/guard`, `bin/build-quiet`, `bin/rustc-slot`, `bin/offload`, `bin/goal` | Dev tool | Local CI, resource limits for builds, remote test runs and the goal tracker. |
+| `bin/upstream-service`, `omarchy/maintenance/pbraincode-upstream.service` | Dev tool | A maintainer runs the script to install the unit that starts `upstream watch`. No installer uses either. |
 | `bin/bench-*`, `bin/check-*`, `bin/*-results`, `bin/audit-t3`, `bin/prepare-e3`, `bin/paired-*`, `bin/verify-grok`, `bin/rune-mounts`, `bin/*.py` | Dev tool | Benchmarks, release checks and measurement helpers. |
 | `inference-bench/*` | Dev tool | A separate inference benchmark page. |
 | `website/*` | Documentation | The public site, published separately. |

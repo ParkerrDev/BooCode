@@ -13,8 +13,8 @@ update before the phone can send.
 
 ## Pick up where you left off
 
-After a restart, scan a fresh **Control from phone** QR code for the
-same workspace. Open the same conversation. Your unsent text and files
+After a restart the app finds the computer by itself. Open the same
+conversation. Your unsent text and files
 return to the composer. Nothing goes to a provider when you reconnect.
 To share text with the computer, choose **Prompts > Save for later**.
 Open **Project drafts** on either device to use that copy.
@@ -51,7 +51,7 @@ you return later with a new QR code.
 
 ## Send a photo or file
 
-With **Control from phone**, open the latest messages and tap **+**
+With control access, open the latest messages and tap **+**
 beside the editor. Choose **Files** or **Photos**. If Photos can't
 convert an image, tap **Choose originals** and select it again.
 HEIC originals travel as files. The agent needs a tool that can read them.
@@ -109,7 +109,7 @@ button cannot answer it. If the connection drops, check the latest
 messages before making a new decision. Your computer may already have
 received the first one.
 
-Direct pairing requires **Control from phone**. For an existing gateway,
+The phone needs control access. For a separate gateway,
 see [Review a tool request](../remote/README.md#review-a-tool-request).
 
 ## Queue a follow-up

@@ -2,9 +2,45 @@
 
 # GitHub in P3 Code
 
-Open **GitHub** beside Changes or press Ctrl+J (Cmd+J on Mac). Select a
-working folder first if a project contains several repositories. The
-app reads the selected GitHub.com origin and uses the account authenticated
+## Pull requests and Issues
+
+Press Ctrl+J (Cmd+J on Mac), the GitHub button in the toolbar or **Pull
+requests** at the foot of the sidebar. **Issues** is beside it. Each page
+lists the items of every project whose `origin` is on GitHub.com. Up to 60
+repositories fit in one search and the page says when some are left out.
+
+Search, sort and filter by state, involvement, author, label, draft, review,
+checks or project. The people and labels offered come from the rows on
+screen. Type a name to use another one. Save the current choices under
+**Saved views**. Paste a GitHub address in the search field to open it.
+
+An open pull request has a summary, a timeline and its code. Comment, reply
+to or resolve a conversation, add line comments and send them as one review.
+Merge, turn on auto-merge, mark ready, convert to draft, close, reopen,
+revert or delete the branch where GitHub allows it. Approve, merge,
+auto-merge, close, revert and branch deletion ask once more on the same
+button. Merge and review carry the commit on screen, so GitHub refuses a
+merge if the branch moved. Nothing is sent again by itself.
+
+**Start thread** writes a request in a new thread of the matching project.
+You read it and send it. **Check out** switches the project's folder with
+`gh pr checkout`, or makes a worktree in a new project.
+
+Pictures come from `avatars.githubusercontent.com` without an account or
+token. Everything else goes through `gh`.
+
+### Sign in
+
+Open **Settings > Source control**. **Sign in** runs `gh auth login` and
+shows its one-time code to copy and enter on GitHub. You can cancel, switch
+between accounts and sign out. Signing out asks first. This is the sign-in
+of `gh` itself, so it changes for every program on this computer. The token
+stays with `gh`. P3 Code never reads it.
+
+## One repository
+
+Open **GitHub** beside Changes in the inspector. Select a working folder
+first if a project contains several repositories. The app reads the selected GitHub.com origin and uses the account authenticated
 in `gh`. It accepts HTTPS and the standard GitHub SSH URL forms.
 
 Choose **Pull requests** or **Issues** and filter by open, closed or all.
@@ -104,7 +140,7 @@ p3code github unlink 12 https://github.com/OWNER/REPO/issues/42
 
 ### Share linked items
 
-In Settings, open Devices and GitHub links with the intended thread selected.
+In Settings, open Environments and GitHub links with the intended thread selected.
 Offer its list to one sync device. On that device select a local thread, choose
 the paired profile, find offers and confirm the matching code. Sync links
 exchanges only the selected list. Regular profile sync includes joined lists.
@@ -249,15 +285,15 @@ Each row is part of A1. Passing one part leaves the rest open.
 
 | ID | Exercised | Remaining acceptance test |
 | --- | --- | --- |
-| GH1 | GitHub.com origin discovery and CLI auth | In-app sign-in, cancellation, account and token selection, Enterprise hosts, access discovery, stars, lookup, clone and publish |
+| GH1 | GitHub.com origin discovery, CLI auth, in-app sign-in, cancellation, account switch and sign-out against a mocked `gh` | A live sign-in, token selection, Enterprise hosts, access discovery, stars, lookup, clone and publish |
 | GH2 | Local diffs, branches in new worktrees, PR creation request | Stage, commit, push, PR from a thread, writing conventions, branch history, stacked actions and conflicts |
-| GH3 | PR and issue lists, state filters, paging, refresh, details, scoped search, sort, saved views and match counts | Candidate suggestions, cross-project filters, readiness and size sorts, broader stats, live invalidation and stacked change breakdown |
-| GH4 | Patches, commits, checks, reviews, comments, inline reads | Full file contents and side-by-side diff, viewed status sync and invalidation, activity timeline, comment edits, replies, reactions and resolution |
-| GH5 | Manual publication, head checks and inline JSON review fixture | Live write assertions, local line drafts, stale draft recovery, labels, reviewer candidates and requests, title and body updates |
-| GH6 | Three merge choices, mocked squash, refusal on stale head | Live merge methods, merge credits preference, auto-merge, fork workflow approval, revert PRs, bulk close and undo before submit |
+| GH3 | PR and issue lists across projects, state filters, readiness and size sorts, paging, refresh, details, scoped search, sort, saved views and match counts | Suggestions beyond the loaded rows, broader stats, live invalidation and stacked change breakdown |
+| GH4 | Patches, commits, checks, reviews, comments, inline reads, mocked replies and resolution | Full file contents and side-by-side diff, viewed status sync and invalidation, activity timeline, comment edits and reactions |
+| GH5 | Manual publication, head checks and inline JSON review fixture | Live write assertions, line drafts that survive a restart, stale draft recovery, labels, reviewer candidates and requests |
+| GH6 | Three merge choices, mocked squash, refusal on stale head | Live merges, auto-merge and reverts, merge credits preference, fork workflow approval, bulk close and undo before submit |
 | GH7 | Many-to-many PR and issue links, verified PR creation in Codex, Claude Code and OpenCode, status refresh on open, CI ownership, failure delivery, local review watches and paired link sync | Active OpenCode delivery, other provider events, complex shell scripts, watch sync, full pagination, background updates outside watched PRs, automatic agent wakes and settle lifecycle |
 | GH8 | PR checkout in an isolated desktop project | Resume that PR's worktree thread and verify branch updates, including mobile |
-| GH9 | Issue overview and conversation, create and comment fixtures | Project bindings, templates, assignees, updates, edit comments, close, reopen, reactions and related PRs |
+| GH9 | Issue overview and conversation, create and comment fixtures | Project bindings, templates, assignee changes, comment edits, live close and reopen, reactions |
 | GH10 | Open | Generate and rewrite ordered review guides in isolated read-only checkouts, customize instructions and ask about selected lines |
 | GH11 | Open | Trusted remote read and write scopes, routing identity, offline phone lists, details, guides and diffs, reconnect conflicts |
 

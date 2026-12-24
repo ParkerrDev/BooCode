@@ -20,7 +20,7 @@ distinct inputs. If both inputs were single words, try two words next.
 A change in capitalization or punctuation alone adds no evidence.
 
 For the first row above, type `Branch name: Improve Search` in the
-composer. **Review Action** fills in the phrase. **Run locally** returns
+composer. **Review Action** fills in the phrase. **Run** returns
 `fix/improve-search` and leaves the repository alone. No file, branch
 or variable is created. This is text formatting, so check language
 keywords and project conventions before using a name.
@@ -92,7 +92,7 @@ rule per kind of name.
 
 Teach the two titles above in the same project. Open **Actions** and choose
 **Release title**. Try `P3-007 retry API`. The preview shows
-`Retry API (P3-007)`. Choose **Run locally** or use the terminal.
+`Retry API (P3-007)`. Choose **Run** or use the terminal.
 
 ```text
 /brain suggest Write a release title for P3-007 retry API --consent
@@ -171,7 +171,7 @@ shows the count, filename and answer. Opening it sends no example.
 to the local engine. **Learn until ready** does that and checks up to
 eight more matching replies. Try **How many lines does b.txt have?**
 A second verified file can activate the count. Run it from a new draft
-with **Review Action** and **Run locally**.
+with **Review Action** and **Run**.
 
 Type `/brain teach status --consent` in either composer. From a shell,
 replace 7 with the thread and 18 with the returned `example.message`.
@@ -255,7 +255,7 @@ Matching is case sensitive. Several matches on one line count once.
 
 Type **How many words are in release.md?** in an idle desktop pane. Choose
 **Review Action** above your question. Check the folder, inputs and revision.
-**Run locally** reads the current file. The result shows the answer, Action
+**Run** reads the current file. The result shows the answer, Action
 revision and model tokens used. Closing the panel leaves the draft in place.
 Pressing Enter in the composer still sends an ordinary prompt to the agent.
 Queued messages, quotes, attachments and organizer requests hide the shortcut.
@@ -315,7 +315,7 @@ must be declined. A model never sees the follow-up questions.
 ## Repeat locally
 
 In **Actions**, choose a verified Action and fill in its file names or
-filter. **Run locally** uses an empty composer. **Insert into prompt**
+filter. **Run** uses an empty composer. **Insert into prompt**
 adds an editable request to the current draft and leaves it unsent.
 
 A direct request also works in either composer.
@@ -372,7 +372,7 @@ prompt catalog.
 
 If a file moved, open **Actions** again. The original draft stays in the
 composer. Change the file name, choose **Update draft** and check the
-request. Undo restores your original wording. **Run locally** runs the
+request. Undo restores your original wording. **Run** runs the
 new request. If the file came back at the old location, choose **Retry
 locally** to use the same inputs.
 

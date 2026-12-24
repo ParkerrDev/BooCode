@@ -1,26 +1,38 @@
 # Connect a phone or second computer
 
-Both the iPhone and the desktop use the computer’s workspace. Opening P3
-Code never starts a listener on its own.
+The iPhone and the desktop use the same workspace on the computer. BooCode
+lets phones in only after you turn it on.
 
-## Pair an iPhone on the same network
+## Connect a phone
 
-1. In **Settings > Devices > iPhone on this network**, choose **View only**
-   or **Control from phone**. Control allows edits, saved drafts, agent
-   runs and one-time tool decisions on those runs. An agent can spend
-   credits or change files.
-2. Scan the code with iPhone Camera. Check the local address and permissions
-   on the phone, then tap **Pair with computer**.
-3. Keep that desktop window open. **Stop sharing** ends direct access and
-   cancels runs started through this session. You can close Settings.
+1. In **Settings > Sharing & access**, press **Show code** beside **Connect a phone**.
+2. Scan the code with the iPhone camera, open the link and tap **Connect**.
 
-This option starts a temporary HTTPS listener on one private IPv4 address.
-The code carries its public certificate and a single-use invitation. The
-phone trusts that certificate for this session only. This flow never
-installs a certificate on the phone or changes firewall rules. Keep the
-code private. It expires after five minutes. The phone grant lasts up to
-24 hours, and restarting either app requires a new invitation. For blocked
-ports, separate networks or a different route, use a configured gateway.
+Once is enough. The phone finds the computer again after either one restarts,
+at home and through Tailscale. The code works once, for five minutes. A phone
+that stays away for 90 days has to be connected again.
+
+**Phone access** keeps every phone out while it is off. **Authorized clients**
+lists each phone and can lower it to viewing or remove it. A connected phone
+can start agents, change threads and answer tool requests, so an agent it
+starts can spend credits and change files.
+
+If the computer runs `ufw`, phones on the same Wi-Fi need one port.
+**Open port** adds the rule for private networks after the system asks you.
+Tailscale works without it.
+
+`boocode remote phone control` prints the same code as a link. Use `view`
+for a phone that may only look.
+
+### How it stays private
+
+The computer makes one certificate and keeps it in its own data folder. The
+code carries that certificate, the computer's private addresses and a
+one-use invitation. The phone trusts this certificate and no other, so it can
+try every address of the computer safely. It installs nothing on the phone.
+BooCode has no server in between. iOS lets no app stay connected in the
+background, so the phone shows news when you open it and sends no
+notifications.
 
 ## Configure a gateway for other networks or desktop sync
 
@@ -90,7 +102,7 @@ P3 shows the tool request when the provider asks through the shared
 permission flow. This includes the structured `bs` and Grok paths.
 Providers with their own interactive prompts still require their own UI.
 
-**Control from phone** during direct LAN pairing includes tool review.
+A phone connected from **Settings > Sharing & access** can review tools.
 On a configured gateway the host must enable it separately with
 `--control --review-tools`. This grants every control client on that
 gateway permission to answer requests for its runs. View access excludes
@@ -116,16 +128,16 @@ stopped or already answered request returns HTTP 409.
 ## Pair through a configured gateway
 
 On a configured host, choose **Pair a device with QR** during setup or
-**Settings > Devices > Configured gateway**. Select the least access needed.
+**Settings > Sharing & access**. Create a code with the least access needed.
 The desktop checks the local gateway identity, workspace and scope before
 displaying a short-lived code. Scan it with iPhone Camera. Open the link,
 check the computer and permissions, then choose **Pair with computer**.
 
 The gateway still needs a private HTTPS route and a certificate trusted by
 the phone. The desktop reads the host key from ~/.config/omarchycode/remote.key
-and derives the LAN name from the computer hostname and .local. A host
-administrator can set P3CODE_LAN and P3CODE_FALLBACK to configure a different
-LAN origin and an optional second route. The key stays on the host.
+and derives the LAN name from the computer hostname and .local. Set another
+LAN origin and an optional second route under **Address in pairing codes**, or
+with P3CODE_LAN and P3CODE_FALLBACK, which apply while those fields are empty. The key stays on the host.
 
 ### Generate an invitation from the CLI
 
@@ -149,8 +161,7 @@ addresses and the permission, then tap **Pair with computer**. For editing
 and agent runs, use `control` instead of `view` and start the gateway with
 `--control`. If the first workspace read fails, tap **Retry** to keep the
 same session. Disconnect releases the phone's grant when the host is
-reachable. A phone grant expires 24 hours after pairing. The app keeps
-it in memory, so a fresh launch requires a new code.
+reachable. A phone that stays away for 90 days has to pair again.
 
 An invitation expires in five minutes. Issuing another with the same key
 invalidates the previous unused one. Delete the SVG after pairing. Choose
@@ -306,7 +317,7 @@ when you leave the app or step back before the countdown ends.
 
 ## Attach a file from iPhone
 
-With **Control from phone**, tap **+** beside the message. Review the
+With control access, tap **+** beside the message. Review the
 [files and photos](../docs/phone-composer.md#send-a-photo-or-file)
 before sending. Only names and sizes appear in phone history. Project
 drafts share text only. The phone keeps selected files with the unsent
@@ -351,18 +362,26 @@ magick sync.svg png:- | zbarimg --quiet --raw - | p3code remote pair "$profile"
 p3code remote sync "$profile"
 ```
 
-For later exchanges, repeat the last command or open **Settings > Devices**
-in BooCode. Choose the paired profile and check the local address, any
-fallback address and the workspace ID. Selecting a file makes no network
-request. **Sync now** starts one exchange. If the file changes after
-selection, choose it again to review the new destination.
+The desktop can pair without a file. On the host, open **Settings > Sharing &
+access** and create a code under **Sync a computer**. On the other computer,
+open **Settings > Environments > Add environment**, paste the code and choose
+**Pair**. BooCode saves the grant in an owner-only file under `devices` in its
+workspace folder and syncs once. **Choose profile file** adds a profile made
+with the command above instead and leaves that file in place.
 
-On the host, **Access to this computer** lists the grant number, scope and
-creation time. Refresh to see new grants. Select **Revoke** and then
-**Revoke access** to block future requests from one device. This leaves
-other devices and copies of data already exchanged alone. **Close profile**
-on a client only clears the selection. Pairing and starting the gateway
-still use the CLI.
+Each paired computer shows whether it answered, when it last synced and what
+to do about a failure. **Sync now** starts one exchange. Its details hold the
+name, addresses, removal and **Sync automatically**, which is off at first and
+syncs every five minutes while BooCode is open. The devices button in the
+toolbar shows the same state. **Remove environment** ends the grant on the
+host too. If the host cannot be reached, revoke the grant there by hand.
+
+On the host, **Authorized clients** lists each device with its access, when it
+last connected and when it paired. Rename a device, or lower a phone from
+control to view and back. A phone that paired for view must pair again to gain
+control. Select **Revoke** and then **Revoke access** to block future requests
+from one device. This leaves other devices and copies of data already
+exchanged alone. Starting the gateway still uses the CLI.
 
 For manual setup on the second computer, use a private copy of the same
 key and the server's private HTTPS origin.
@@ -412,7 +431,7 @@ private material. Only sync with devices you trust. Older clients omit
 the optional display and model settings. The new client saves that
 baseline in a separate private `.interface` file.
 
-When both computers changed the same setting differently, **Devices**
+When both computers changed the same setting differently, **Environments**
 shows both values. Choose a computer for each conflict. You can keep the
 model order from this computer and the theme from the other one. Cancel
 before the last choice to discard the review. If either set of preferences

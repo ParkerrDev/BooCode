@@ -1,16 +1,17 @@
 # Upstream reviews
 
-Open **Upstream reviews** in the sidebar, press **Ctrl I** or run
-`p3code upstream open` on the review host. Select a commit to see
-the source link, model, recommendation, reasoning, risks, implementation
-plan and tests. **Copy link** gives you the complete commit on GitHub.
-**Latest** reloads the local list. Use **Older reviews** to page back.
+This is maintenance tooling for the people who develop BooCode. The app
+has no screen for it and an install does not set it up.
 
-**Approve port and push** is one decision for the displayed upstream
+Run `boocode upstream list` on the review host. Each entry has the
+repository, full SHA, model, recommendation, reasoning, risks,
+implementation plan and tests.
+
+`boocode upstream approve ID SHA` is one decision for that upstream
 commit. It authorizes a coding agent to write a port, run checks and
 publish the checked commit directly to `ParkerrDev/pBrainCode` on
-`master`. No second confirmation follows. Choose **Decline** to close
-the review without starting a job. Closing the view leaves it undecided.
+`master`. No second confirmation follows. `boocode upstream decline ID SHA`
+closes the review without starting a job. Reading the list decides nothing.
 A recommendation alone cannot authorize changes.
 
 ## What runs
@@ -30,7 +31,7 @@ and a bounded sample of up to 12 patches to the first model advertised at
 The reviewer has no execution tools. Long and binary diffs can be incomplete.
 Treat the assessment as advice. Up to six commits are reviewed per pass.
 Malformed replies and failed reads remain queued with backoff. An Omarchy
-notification opens the review list. Reviews and approvals are local to
+notification says when reviews are ready. Reviews and approvals are local to
 this host and separate from the Actions failure inbox.
 
 ## Installation and operation
@@ -43,7 +44,7 @@ and proof kernel used by this repository's local CI.
 
 ```sh
 bin/install
-systemctl --user daemon-reload
+bin/upstream-service
 systemctl --user enable --now pbraincode-upstream.service
 p3code upstream list
 journalctl --user -u pbraincode-upstream.service -n 20
@@ -163,7 +164,7 @@ must match. The worker never force pushes.
 A no-op, protected file, failed check or moved master stops publication.
 Inspect `ports/ID/job.log` and the isolated checkout. A stopped or interrupted
 job is never automatically replayed. Check GitHub before resolving an
-uncertain push. The UI shows the result and commit link when available.
+uncertain push. The list shows the result and commit link when available.
 The runner handles source, tests and documentation in the supported
 directories. Dependency, packaging and automation changes need manual
 review. A successful push does not replace the running app or modify

@@ -294,11 +294,10 @@ visible, but the importers do not merge them yet.
   decision on the requested action during the turn. Returning success
   from a headless process cannot establish whether a tool actually ran.
 - Make saved drafts explicit. Project names must be unique on both ends
-  before computers exchange drafts. Keep unsaved text local. Direct phone
-  pairing uses a short-lived invitation and an ephemeral HTTPS listener
-  started from Devices.
+  before computers exchange drafts. Keep unsaved text local. A phone is
+  paired once from Settings > Sharing & access and finds the computer again.
 - Keep P3 Code and its existing installation identifiers. Boo appears in
-  the website illustration. Pure black with selected pink accents is the
+  the website illustration. Pure black with a blue accent is the
   default for new workspaces. System remains available in Appearance.
 
 ## December 12, 2026. Follow-ups during a live turn
@@ -336,3 +335,126 @@ visible, but the importers do not merge them yet.
 - Keep the iPhone simulator and physical installation checks separate.
   A Python simulator test and a successful Xcode signature can both
   pass when the physical device is unavailable.
+
+## December 23, 2026. T3 Code parity in the Rust app
+
+- Remove the pink accent. The default themes use T3 Code's own colors, and
+  Omarchy and Vetro follow the desktop's palette and window rounding.
+- Upstream reviews are maintenance work, not a feature. They run from the
+  command line and `bin/upstream-service`. The app opens **Pull requests**
+  and **Issues** in their place.
+- One paperclip attaches files. `@` in the prompt inserts a path.
+- Show saved Artificial Analysis scores in the leaderboard. Its terms do not
+  allow automated collection, so the page never fetches the site itself.
+- Fall back to another account or model by measured intelligence and the
+  usage left. The thread says what changed and why.
+- Expert mode shows only what a provider reported. A missing number reads
+  as not reported.
+- Identify a project folder by its inode and creation time. The device
+  number changes on every restart with btrfs, so every project looked
+  replaced after a reboot: Actions showed an error and sends were refused.
+  Older records convert on first use and keep their learned name formats.
+- Draw the window at 90% by default, the zoom T3 Code was used at beside it,
+  and take text sizes, row heights and line heights from its source. Zoom in
+  Appearance changes the whole window. The interface size changes only the
+  interface, so prompt and code sizes stay as set.
+- Set text in Inter where it is installed and otherwise in the system's own
+  sans, as T3 Code does. The built-in Inter remains the last choice.
+
+## December 23, 2026. Shared actions and model lists
+
+- Take Claude's models from the list T3 Code publishes, bundled with its MIT
+  license and refreshed in the background. A model it calls superseded folds
+  under **Older models** instead of leaving, so a thread that uses one works.
+- Always name a model with its version. A short name such as `opus` reads as
+  the model it stands for today. A listed name that leaves the version away
+  takes it from the model ID. A model whose ID has no version shows none.
+- A list read in the background fails quietly. Only a refresh the user asked
+  for ends in a message.
+- A popup keeps the place it opened at. Its button may move while a slider
+  is dragged, and following it made the pointer leave the control.
+- Everything that appears moves or fades in. Messages float under the
+  toolbar so they never push the page.
+- Apply a theme at once and read the desktop's colors in the background. The
+  read runs several commands and used to hold the window.
+- ActionShell keeps the shared actions. BooCode reads and writes them through
+  its command, and its own two live in one file, `boocode.act`. Nothing is
+  copied, so the two cannot drift. BooCode works the same without it.
+- Offer to run a typed action only when ActionShell is certain of it. The
+  check uses no model and sends nothing.
+- Every provider with sign-in has the same **Add account** button.
+- Offer an update from the source checkout that built the installed copy.
+  There may be no release yet, and that is not an error.
+
+## December 23, 2026. Pools, suggestions and passwords
+
+- Give agents full access by default, as T3 Code does. In the ask-first mode
+  a run has nobody to answer, so skills and MCP servers were refused without
+  a word. **Project only** remains a setting.
+- Show one button per provider and treat its accounts as a pool. List each
+  model once for the pool. Move to another provider only when the pool is out.
+- Draw the window at 95% by default. Every slider takes its reset value from
+  the same defaults the app starts with.
+- Keep skills out of Actions. They belong to the agents, beside MCP servers.
+- Fold projects without conversations and let each one be edited or removed.
+- Count prompt statistics on demand and store none. Leave out messages that
+  apps and agents write, and long prompts that return word for word three
+  times, which are schedules.
+- Leave passwords to keep. BooCode holds no copy and asks its program. A
+  message that cannot be checked is not sent. Where an agent has a hook for
+  tool results they are cleaned first. Elsewhere BooCode says that it can only
+  detect.
+
+## December 23, 2026. Agents run the app
+
+- Serve BooCode's controls over MCP from the same binary, through the same
+  checked operations as the window. A person asks and the agent does it.
+- Attach the server to each run instead of writing to a provider's settings.
+  Uninstalling BooCode leaves nothing behind.
+- An agent works in the thread it is asked in, so a move waits until its turn
+  is over. Its folder must not change under it.
+- An agent kept to its project cannot add a provider, start another agent or
+  change its own access through BooCode. The check for saved passwords is
+  never an agent's to change.
+- Tell windows about a change with a file in the workspace folder. A database
+  that an agent holds open does not always show one.
+- Build no MCP gateway to save context. Claude, Codex, OpenCode, Grok and
+  Antigravity all look tools up when they need them now.
+- keep and twofa read and write their own files. BooCode sends the path and
+  the choices, and gets names and reasons back.
+- twofa answers only the BooCode window itself, so no agent can ask it as if
+  it were the person.
+
+## December 23, 2026. One product
+
+- Absorb elevate, mcp-lazy and agent-sync. Root commands, lazy MCP servers and
+  the sync are features with their own place in the app. The old command names
+  stay as links so that hooks and other agents keep working.
+- Three access levels per thread, with full access the default. Below sudo
+  access every command as root waits for a yes. The password is asked for once
+  and kept in the login keyring.
+- A goal ends when it is reached or when the person ends it. Pausing and
+  giving up are switches on the running goal, both off at first, not a second
+  command.
+- Show Artificial Analysis and Slopalytics as real pages in a browser the
+  person drives. Never collect from Artificial Analysis. Use no key for either.
+- Order presets by measured intelligence, the cost of a task on the person's
+  plan and what is left of every limit. A model nobody measured comes last.
+- Search as you type everywhere. A field that filters at once has no button.
+
+## December 24, 2026. T3 Code is the baseline
+
+- Match T3 Code unless there is a written reason. `design/` lists every known
+  difference and gap, and the person chooses for each. Build the page with
+  `python3 -B design/build.py OUT_DIR`. Add a card there with every new
+  divergence.
+- One place per thing. A popup is compact and has an arrow to its full page.
+- Accounts are grouped by provider with one add button each. Providers that
+  share a sign-in read as one.
+- A task list belongs to the person as much as to the agent. A change by the
+  person reaches a running agent with its next step, without a message.
+- Only agents that take BooCode's tools hear of the list.
+- Auto is a switch, never the default. A model picked by hand turns it off.
+- Experiments are off by default and never change what is stored.
+- Say who asks. BooCode reads Claude's limits under its own name, so it
+  cannot see every usage reset. It never claims one unasked.

@@ -84,8 +84,15 @@ The following findings describe the original pull command and gateway.
   ambiguity. A change in eligible projects starts a fresh draft exchange.
 - Keep view and control distinct. The phone uses the host's saved drafts
   through the control API. It never needs a desktop sync grant.
-- Allow a desktop to serve one temporary phone session directly on its
-  private LAN address, only on a user's request. Existing QR setup depended
+- Replaced on December 23, 2026 by the entry at the end: allow a desktop
+  to serve one temporary phone session directly on its private LAN address,
+  only on a user's request. Existing QR setup depended
   on a separately provisioned proxy and key, which excluded a new install.
   Use one in-memory TLS identity per invitation, trusted for that session
   through its QR code. Retain ordinary platform trust for configured routes.
+- Pair a phone once. The computer keeps one certificate, one port and one key
+  per phone, so a restart on either side needs no new code. The earlier
+  session lived in memory for a day at most, and a phone that asks for a code
+  each morning is not used. The phone still trusts only the certificate from
+  the code. Whichever BooCode process gets the port serves it, so the desktop,
+  the sync service and the terminal can take over from each other.

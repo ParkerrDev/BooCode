@@ -47,7 +47,7 @@ The learning diagram shows how two checked observations become an Action. Switch
 
 The **Selector** tab shows a separate [BooCode comparison](action-language.md#what-the-digit-costs). It counts input and output together, reports the median model request time and scores both correct choices and correct skips. The test uses an explicit menu and a local model in a disposable workspace. The desktop still asks the user to choose.
 
-Five rows trace improvements to Actions, skills, instructions, the app and crash handling. Check [crash handling](crashes.md), [upstream reviews](upstream.md), [experiments](progress.md) and pBrainShell’s skill revisions before changing those descriptions.
+Four rows trace improvements to Actions, skills, instructions and crash handling. Check [crash handling](crashes.md), [experiments](progress.md) and pBrainShell’s skill revisions before changing those descriptions.
 
 The workspace lists the starting profiles in [accounts.rs](../src/accounts.rs) separately from providers that need a compatible command-line tool. A custom profile needs an installed client that accepts a prompt and returns a reply in a noninteractive session. The provider marks come from the dark variants in `desktop/providers`. OpenCode’s icon license and the typeface licenses ship alongside the assets.
 

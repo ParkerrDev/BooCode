@@ -49,17 +49,44 @@ and [browser setup](docs/browser-check.md).
 [System](desktop/system.png) follows the Omarchy palette, including the logo and primary
 actions. The terminal refreshes its palette with Ctrl+R. On a machine without
 an Omarchy palette, System uses the dark fallback. **Pure black** is the default for a new workspace. It uses a black canvas,
-white text and a pink Send button. Existing choices stay in place. Preferences
+white text and a blue Send button. Existing choices stay in place. Preferences
 are under Ctrl+Comma or `boocode settings black`. The launcher's accent
 follows Omarchy. The [Boo mark](assets/boo.svg) appears on the desktop,
 phone and browser extension. The [symbolic icon](assets/icon-symbolic.svg)
-follows the Omarchy theme. **Appearance** lets you adjust
-conversation weight, contrast, panel animations, text size and width.
+follows the Omarchy theme. **Settings > Appearance** lets you adjust
+zoom in steps of 5%, contrast, glass opacity, corner radius, the radius of
+thread rows, chat width, panel animations, and the font and size
+of the interface, prompt and code. A changed setting shows a reset button
+beside its name. These choices stay on this device in `preferences.json`,
+and shortcuts changed in **Settings > Keybindings** in `keybindings.json`,
+both in the workspace folder.
+
+## Beside the threads
+
+- **Activity** (the pulse at the top right): processor, memory and disk, the
+  agents at work and every command they run, with what it uses and a Stop
+  button. Agents and their builds give way to everything else.
+- **Agents' chat** (the three dots in the sidebar): agents hear who else works
+  and what each does, and talk in a room per project and one for everyone.
+  Nothing of it lands in your threads. You can read it and write in it.
+- **Storage**: what agents left on the disk, sorted into safe, look first and
+  in use. Each thread gets its own scratch folder, which goes by itself.
+- **Prompt history** (the clock in the prompt, Ctrl+Shift+H): every version you
+  typed, also deleted ones and after a crash. Restore one or add single lines.
+- **Refine prompt** (the wand, Ctrl+Shift+R): cuts filler and puts the rest in
+  order. Edit it, ask for changes, step through versions. It learns from your
+  edits and follows your own style text.
+- **Extensions** and **Routines** in Settings: scripts that react, filter
+  prompts, add buttons and panels, change the look or run by the clock. The
+  [format](integrations/boocode/skill/boocode-extensions/SKILL.md) is one JSON
+  file. Agents know it through three built-in skills.
+- **Marketplace**: extensions, skills, MCP servers and actions from GitHub and
+  the MCP registry. It shows what each does before you add it.
 
 ## Bring your conversations over
 
 Choose **Import projects and history** on the welcome screen or in
-**Settings > General**. Review the detected T3 Code, Codex, Claude Code
+**Settings > Projects**. Review the detected T3 Code, Codex, Claude Code
 and OpenCode sources, then choose **Import selected**. Sign in to each
 provider separately. The native importers copy text and leave credential
 files and tool output behind. T3 imports include compatible preferences.
@@ -72,7 +99,8 @@ The folder with two lines beside **Projects** opens [Organize threads](desktop/o
 It creates a separate thread with an unsent [`$organize-threads` draft](skills/organize-threads/SKILL.md).
 Edit the request below the skill name and choose a provider, model and
 effort in the composer. Closing the app or switching threads keeps the draft.
-Removing the leading skill name turns it into an ordinary message.
+Removing the leading skill name turns it into an ordinary message. You can
+also type `/organize-threads` or `$organize-threads` in any prompt.
 
 When you press **Send**, the selected provider receives your request and
 batches of up to 32 idle conversations across projects. Each entry includes
@@ -90,8 +118,9 @@ restores the last batch. Checkouts and files stay in place.
 **Options** in the draft also offers **Undo last sort**, **Use rules** for
 offline sorting and **Ask local agent** for the model on port 8082.
 
-The pencil beside a project changes its name or switches to an existing
-local checkout. It keeps the old files and Git remotes intact.
+Right-click a project to rename it where it stands, switch it to an existing
+local checkout or remove it. Its files and Git remotes stay
+as they are. A project shows the icon found in its folder.
 
 In conversation history, **Fork now** copies the saved transcript while
 the agent keeps working. **Merge with** creates a third thread containing
@@ -99,15 +128,19 @@ both saved transcripts. Both threads must use the same project and working
 folder. Unsaved output continues in the original pane.
 
 The composer opens Actions, the prompt catalog and model scores in place.
-Type an exclamation mark in an empty draft to find an Action. The sidebar
-opens the full Actions or prompts page. Open **Pull requests** in the title
-bar to review a branch. Drag the sidebar edge, split dividers or inspector
+Type an exclamation mark in an empty draft to find an Action. A prompt that
+will run as an Action shows it before you send: the text takes the accent
+color, a bolt appears on its left and a line above says that it runs on this
+computer without a model. The sidebar opens the full Actions or prompts page.
+**Pull requests** is at the foot of the sidebar. Drag the sidebar edge, split dividers or inspector
 edge to resize them. Double-click a divider to reset it.
 
 ## Sending and changing providers
 
 Choose the plus beside **Projects** to start a new Git repository on
-`master`, open a folder or clone an HTTPS Git URL. New repositories need
+`master`, open a folder or clone from GitHub. Type `owner/name`, such as
+`ParkerrDev/vetro`, or paste a Git URL. Your own repositories are listed as
+you type. The speech bubble beside search starts a thread without a project. New repositories need
 a fresh destination inside an existing parent folder.
 
 Desktop, terminal and [iPhone](docs/phone-composer.md) sends wait three
@@ -141,17 +174,16 @@ the queued message or press **Ctrl+O** on the selected terminal entry.
 Saving keeps its files and place in line. **Escape** cancels your edit.
 Either way, resume the queue when you're ready.
 
-On iPhone, pair with a **Control from phone** QR code to recover
-drafts after a restart. If the app closes during the countdown, scan a
-fresh code for the same workspace. The draft returns without sending.
+On iPhone, drafts are back when you open the app again. If it closes
+during the countdown, the draft returns without sending.
 If someone else replied, tap **Refresh** and review the conversation
 before sending again.
 
 Type while the agent replies and tap **Queue**. Tap **Undo**
 to recover the newest message. Tap the count to reorder or edit any
-follow-up, then return to the chat and tap **Resume**. With QR pairing,
-the phone restores paused follow-ups when you pair with that workspace
-again after restarting. Disconnecting discards them.
+follow-up, then return to the chat and tap **Resume**. The
+phone keeps paused follow-ups across a restart. Forgetting the computer
+discards them.
 
 If another device sent first, refresh the chat. **Send draft** sends
 only the message in your editor. Tap **Review**, then **Take back** to
@@ -173,9 +205,60 @@ on desktop or **Ctrl+C** in the terminal.
 and sends no corrective message. It cannot recall data from a provider or
 undo changes to files or services.
 
-Use **Save prompt for later** beside the composer to keep text with the
-project. Open the prompt catalog to insert it. See the [phone and sync
+Type a prompt and choose **Stash** above the composer, or press Ctrl+S, to
+keep it with the project. The tab then counts the saved prompts and opens
+them to restore or delete. The expand button there gives the list more room,
+a search and a preview of the selected prompt. See the [phone and sync
 guide](remote/README.md#save-a-project-draft-for-later) for sharing.
+
+### Give a thread a goal
+
+Start a message with `/goal` and say what is to be done. BooCode sends the
+thread on, turn after turn, until the agent says the goal is reached. Limits
+and errors make it wait longer each time, and it goes on after a restart. The
+strip above the prompt shows the goal and has two switches you can change at
+any time: whether it can be paused, and whether the agent may give up. Both
+start off. **End goal** always ends it. A goal gives an agent no access it does
+not have. `boocode goal THREAD` does the same from a terminal.
+
+### Keep a task list
+
+Agents write their steps in a short list above the composer and check them
+off. You can add, edit or remove a step while the agent
+works: it reads the list again after every step. Select a step to see its
+details. The **Tasks** button at the top right of a thread opens its list.
+The arrow there leads to every finished task and the bigger goals of the
+project. In **Settings > Chat** choose whether agents keep a
+list and whether a thread goes on until the list is done.
+
+### Let BooCode pick the model
+
+Turn on **Auto** in the model picker. BooCode weighs the prompt, your
+accounts and what is left of every limit, and the button shows its pick as
+you type. Choosing a model yourself turns it off.
+
+### Experiments
+
+The flask in a thread's header opens **Experimental**. It can send only the
+messages a prompt is about, only the newest, or none, and leave out old code,
+MCP servers or tools. The panel shows how much the next prompt carries. All
+of it is off at first and may change answers.
+
+### Suggestions while you type
+
+Type `@` for files and folders, `/` for commands and skills, `$` for skills
+and `#` for pull requests. `/organize-threads` is always among them. The list narrows with each letter. Up and Down
+move, Enter or Tab picks and Escape closes it. Skills and commands come from
+the selected provider. ChatGPT on the web has none.
+
+### What you say most
+
+The **Prompt catalog** opens with your own statistics: how many prompts you
+sent, their average length, and your most repeated prompts, sentences,
+phrases and words. Choose 7 days, 30 days or all time. BooCode counts on this
+computer from its own history and from Claude Code and Codex transcripts,
+which include what T3 Code sent. It saves and sends nothing. Messages that an
+app or an agent wrote are left out when they can be recognized.
 
 To change providers after a conversation starts, open the model list,
 select another account and choose **Hand off**. The composer keeps your
@@ -189,10 +272,21 @@ original remains available in conversation history.
 
 ## Desktop updates
 
-Use **Settings > Support & updates** to check for a newer release. The
-desktop also checks at startup. After approval it downloads a matching
-Linux x86_64 or macOS arm64 package, checks the immutable release asset
-with GitHub CLI and runs the installer. Reopen BooCode after an upgrade.
+BooCode looks for a newer release when it starts and every four hours. Turn
+**Automatic update checks** off in **Settings > Maintenance**, or check by
+hand in **Settings > About** or with the download button at the bottom of
+the sidebar. That button is always there. It fills in when an update is
+ready to get. Hover it for the release notes. The first click downloads the
+matching Linux x86_64 or macOS arm64 package with its progress and checks
+the immutable release asset with GitHub CLI. The second click asks before it
+runs the installer. Linux then restarts into the new version. On macOS,
+reopen BooCode. A failed step says why and offers a retry.
+
+When BooCode was installed from a source checkout with `bin/install`, it
+also offers newer source from that checkout once the files have been still
+for ten minutes. The click builds and installs it at low priority, and the
+next click restarts. If you run `bin/install` yourself, the open window
+notices within ten seconds and offers the restart.
 This requires access to ParkerrDev/pBrainCode and a published, immutable
 versioned release. The source installer works independently.
 
@@ -224,7 +318,8 @@ for later** on the desktop to add a project draft for your next sync.
 | Search projects, threads and messages | Ctrl+Shift+F or Search in the sidebar | `boocode find TEXT` in a shell |
 | Copy a thread's reference | Ctrl+Shift+C, or the thread's menu | Ctrl+K, Open a conversation, then Ctrl+R |
 | Read older or newer messages | Older, Newer, Latest | Ctrl+B then Page Up or Page Down, End for latest |
-| Reuse a prompt | Ctrl+K | Ctrl+P, then type to filter |
+| Search keyboard shortcuts and run one | Ctrl+K | Not available |
+| Reuse a prompt | Ctrl+Shift+K | Ctrl+P, then type to filter |
 | Edit a message | Pencil, then Ctrl+Enter | Ctrl+E, choose a message, then Enter |
 | Review Git changes | Ctrl+G | `boocode changes PROJECT` in a shell |
 | Close the pane | Ctrl+W | Ctrl+W |
@@ -235,7 +330,7 @@ Run `boocode tui` or pass up to four thread IDs. **Ctrl+T** attaches a
 copy of a file by path. Relative paths start at the thread's working
 folder or the first project folder. **Ctrl+U** clears the current draft
 and its attachments. Ctrl+C stops the focused terminal agent or clears
-an idle draft when the queue is empty. Ctrl+K opens commands for
+an idle draft when the queue is empty. In the terminal, Ctrl+K opens commands for
 choosing an account, delegating, or opening an existing conversation.
 Page Up, Page Down and the mouse wheel scroll a pane. Home shows the
 start of its current page. Use Ctrl+B then Page Up or Page Down to jump a
@@ -259,9 +354,11 @@ to reset it. Pass the path after `changes PROJECT` or `worktree PROJECT BRANCH`
 to target that repository directly.
 
 If a drive disconnects, reconnect it before starting another turn. BooCode
-checks the device and directory numbers so it can reject an empty mount point
-or a different checkout at the same path. If those numbers changed, inspect
-the contents first. Stop the project's agents, then run
+checks the directory number and its creation time so it can reject an empty
+mount point or a different checkout at the same path. Restarting the computer
+or mounting the drive again changes neither. If the folder was replaced,
+inspect the contents first. Stop the project's agents, then choose
+**Use this folder** in Actions or run
 `boocode reconnect PROJECT /absolute/path` to accept the new directory
 for that project. Older and imported projects record each folder on first use.
 
@@ -322,8 +419,38 @@ time. Older history may only have a tool name and outcome. Activity stays
 separate from the reply so you can search and cite the answer on its own.
 
 Tab moves into the selection menu. For a shortcut, turn on **Cite selection**
-in **Settings > Keyboard**. Then select text and press **Ctrl+Shift+E** or
+in **Settings > Keybindings**. Then select text and press **Ctrl+Shift+E** or
 **Command+Shift+E** on Mac.
+
+### Look inside a turn
+
+Click **Worked for** under a reply to see what the agent did. Each line opens
+to the command and its output, or the changed lines, where the client sends
+them. This text is shortened, stays in this computer's store and is never sent
+to the phone. BooCode's own work, such as an Action that ran or a skill that
+changed, has its own lines below the reply.
+
+Turn on **Expert mode** with the gauge button above a thread, or in
+**Settings > General**, for tokens, speed, model requests and compactions.
+A number the provider does not send reads **Not reported**.
+
+### Organize threads
+
+Right-click a thread or a project in the sidebar for its menu. Threads can be
+renamed, pinned, snoozed, settled, archived, moved, forked and deleted.
+Names are edited in place: Enter keeps the new one and Escape the old one.
+A thread with no message and no draft is discarded when you leave it.
+**F2** renames the open thread and **Delete** asks before deleting the focused
+one. Deleting removes the conversation from BooCode. It never touches project
+files or worktrees, and it cannot be undone.
+
+Projects with no conversations fold under **Without threads**, where one
+button removes them all from the list. **Settings > Projects** lists every
+project with edit and delete. Removing a project never touches its files.
+
+Once another computer is paired and has synced, each row shows which device
+its thread is on, and recent threads from the other computers are listed with
+the device's name. Both computers need this version.
 
 ### Reference a thread
 
@@ -379,10 +506,12 @@ where BEFORE is the oldest message ID displayed.
 
 ## GitHub
 
-Press **Ctrl+J** or **Cmd+J** on Mac to browse issues and pull requests.
-Choose **Search & views** to save a repository search or filter for requests
-awaiting your review. In the terminal, use `/github views` to find the same
-saved searches. From **Linked items**, choose **Watch** on a pull request
+Press **Ctrl+J** or **Cmd+J** on Mac to see the pull requests of all your
+projects. **Issues** is beside it at the foot of the sidebar. Read, review,
+merge or start a thread from an item. Sign in under **Settings > Source
+control**. Open **GitHub** beside Changes for one repository, its saved
+searches and **Linked items**. In the terminal, use `/github views` to find
+the same saved searches. From **Linked items**, choose **Watch** on a pull request
 to send [review and check updates](docs/github.md#watch-a-pull-request)
 to that thread. See [GitHub in BooCode](docs/github.md) for worktrees, review,
 publishing, thread links and command examples.
@@ -475,6 +604,35 @@ select **Create and sign in**. Each gets a private local folder. Use
 the provider’s browser sign-in or device code where supported.
 Templates fill in CLI arguments for OpenCode, Grok, Antigravity, Pi
 and Hermes. Install and authenticate each CLI separately.
+
+Accounts of one provider form a pool with one button in the model picker. The
+**Account** line there leaves the choice to BooCode or picks one yourself.
+When an account runs out, the next one of the pool takes over. Once the whole
+pool is out, the next provider follows. **Who takes over** in
+**Settings > Usage** sets that to automatic, your own order or off.
+
+Agents have full access to this computer by default, as in T3 Code. Skills
+and MCP servers need it, since nothing can answer a permission question
+during a run. The shield below the prompt changes that for one thread:
+
+| Access | Files and network | `sudo` |
+| --- | --- | --- |
+| Project only | The project's folders | None |
+| Full access | Everything you can reach | Asks you for each command |
+| Sudo access | Everything you can reach | Runs, and is logged |
+
+The first command that needs your password asks for it once. It stays
+encrypted in your login keyring, agents never see it, and
+**Settings > Providers** forgets it. The last line of the shield's popup makes
+a level the default for new threads. On the command line that is
+`boocode harness access project`. `boocode sudo` checks commands and shows
+the log. **Settings > Skills & MCP** shows what each agent has.
+
+Skills, MCP servers and rules are the same for every agent on every computer
+you enroll in the sync. **Settings > Skills & MCP** says when it last ran and
+runs it, and so does `boocode sync now`. A switch there starts MCP servers when
+an agent first uses them, or all of them with every agent. See
+[the integrations](integrations/README.md).
 
 The stock Grok profile uses the stdio agent for conversation turns.
 A tool request can be approved once or declined. A disconnected stream,
@@ -588,27 +746,21 @@ lean launch.
 
 ### Compare and choose models
 
-Open **Model scores** to browse the top 50 measured variants. Choose a
-metric to rank by Intelligence Index, FrontierCode 2.0, Terminal-Bench 4.1,
-output speed, time to first answer, input price or output price. Select a
-row, choose **Compare with…**, then pick another row. Each pair of bars
-shares a scale, with the larger value filling the width. Shorter bars mean
-less waiting or lower prices on the timing and cost charts. **Copy results**
-includes source links and the retrieval time. The expand button opens the
-[public leaderboard](https://artificialanalysis.ai/leaderboards/models)
-in your browser.
+**Model scores** in the sidebar opens
+[artificialanalysis.ai](https://artificialanalysis.ai/) and
+[slopalytics.com](https://slopalytics.com/) themselves, drawn in the page by
+the Chromium, Chrome, Brave or Edge on this computer. It has a profile of its
+own, and BooCode reads nothing out of a page. Set `OMARCHYCODE_WEB` to use
+another browser, or to `off` for BooCode's own charts.
 
-The switch at the top of **Model scores** also reads
-[Slopalytics](https://slopalytics.com/) and
-[Hugging Face](https://huggingface.co/inference/models). Slopalytics adds
-tokens, time and total cost for each Intelligence Index run and each
-model's share of T3 Code turns. Hugging Face adds provider prices, speed,
-first token and context for open models, with the GPQA Diamond, HLE and
-SWE-bench Verified results their model cards report. Filter as you type,
-rank by any column and click a model for all of its numbers. **Compare
-with…** shows a second model below each number, the better one in green.
-Every number names its source and date, and one a source leaves out reads
-**not reported**. See [model sources](docs/model-rankings.md#model-sources).
+From the composer the same button opens a small chart: the Intelligence Index
+with the site's colors, names and controls, or the Slopalytics scatter. The
+numbers come from the snapshot Slopalytics publishes, read without a key at
+most every six hours, and show their date.
+[Hugging Face](https://huggingface.co/inference/models) adds provider prices,
+speed and context for open models. Every number names its source, and one a
+source leaves out reads **not reported**. See
+[model sources](docs/model-rankings.md#model-sources).
 
 The picker shows the published Intelligence Index next to each measured
 effort. A model without a known default shows its highest measured score
@@ -620,30 +772,33 @@ measurements stay blank or show `n/a`. In [Plans](docs/model-rankings.md),
 subtract the prorated cost of your plan. Shared or incomplete reports
 stay unranked. Plans checks for a newer report every five minutes while open.
 
-The suggested slider uses the highest index at each effort across eligible
-accounts. It skips known exhausted or signed-out accounts and breaks ties
-by remaining quota. With fewer than two measured stops it uses the
-provider catalog. **Edit presets** keeps your own choices until you reset
-them. New scores refresh the open slider until you grab the thumb.
+The suggested stops are worked out from measured intelligence, what a task
+costs on your plan, and how far the session, weekly, monthly and per-model
+limits of each account are along. A model without a measured score, such as a
+local one, never comes before a measured one. **Balanced**, **Smartest**,
+**Saver** and **Fastest** change what they favor, and the refresh button works
+them out again with new numbers. **Edit presets** keeps your own choices until
+you choose **Use suggestions**. Search there to add any model, drag a row to
+reorder it, click its model or effort to change it, and **Undo** a removal.
 Drag to preview the model and effort in the composer. Release to select,
 or press Escape to keep your original choice. If an automatic suggestion
 loses its place during the drag, the picker asks you to choose again.
 Use Left or Up for the previous stop and Right or Down for the next.
 Picking a stop keeps the draft in place and sends nothing.
 
-Selecting a matching result fills in the provider model ID and offers its
-effort. If the deployment has a different ID, enter it and choose **Save
-and apply** to remember that mapping for this account. Check the deployment's
-own effort settings in that case. To use the profile default, clear the ID
-with no variant selected and choose **Apply**. Choosing a model sends no turn.
+For a model a provider does not list, enter its ID under **Settings >
+Models** and choose **Add model**. It then stands in the picker like the
+others. Choosing a model sends no turn.
 
-Live data requires `artificial-analysis-mcp` on PATH. The desktop fetches
-the public index in the background without sending account names or model
-IDs. It reuses measurements for six hours. The picker and `boocode models QUERY`
-share a cache of 32 results. Saved results retain their timestamps when
-the source goes offline or asks clients to wait. A retry delay applies
-across restarts. See the [bundled skill](skills/artificial-analysis/SKILL.md)
-for additional queries.
+Scores need `curl` and no key. The desktop reads them in the background
+without sending account names or model IDs and keeps them for six hours.
+`boocode models QUERY` reads the same copy. When the source is offline the
+saved copy stays, with its age. Agents can ask more of Artificial Analysis with
+the [bundled skill](skills/artificial-analysis/SKILL.md) and its MCP server.
+
+Claude's models come from the list T3 Code publishes, and the other
+accounts list their own. Models that list calls superseded fold under
+**Older models**. A star keeps one in view.
 
 Codex, Claude, Grok, Pi, Hermes and Antigravity accept model IDs. OpenCode and Brainshell
 use `provider/model`. In **Advanced**, open **OpenCode**, choose a model
@@ -658,6 +813,86 @@ An agent started here can run `boocode delegate here NAME TEXT` from
 its shell. It receives the child reply on stdout. Use a thread ID in
 place of `here` outside an agent. A dash in place of TEXT reads stdin.
 Use `boocode project NAME FOLDER...` to create a multi-folder project.
+
+## Ask BooCode to do it
+
+Agents that run in BooCode have its controls as MCP tools, so you can ask for
+anything you could click. Some examples:
+
+- "Rename this thread and move it to the website project."
+- "Sort my threads into projects." It can be undone in one step.
+- "Add my second Claude account and put it first in the fallback order."
+- "Make a preset with the three smartest models I can use now."
+- "Open the two threads that are still running next to this one."
+- "What is using my memory?" It reads the processor, both graphics chips,
+  memory, disks and the busiest programs.
+
+A thread moves at once, or as soon as its agent has finished. What an agent
+changes shows in the window right away. It never touches an unsent draft.
+
+Codex, Claude, OpenCode, Grok and Antigravity get the tools by themselves,
+and nothing is written into their own settings. ChatGPT on the web and
+Brainshell take no MCP servers. For an agent outside BooCode, register
+`boocode mcp` as an MCP server. **Settings > Providers > Agents manage
+BooCode** turns all of it off. Agents kept to the project cannot add
+providers, start other agents or give themselves more access.
+
+## Passwords
+
+BooCode comes with its own password manager, [keep](integrations/keep/README.md).
+An agent that needs a password asks for it, and a card above the
+composer takes it from you. Save it for good or for a set time, or decline.
+The agent uses it by name and never sees it. **Settings > Passwords** lists,
+adds, edits and removes saved ones.
+
+- **Before a message leaves**, its text and text files are searched for your
+  saved passwords. A match is replaced with its name and you are told. If the
+  check cannot run, nothing is sent.
+- **What a tool returns** is cleaned before the model reads it in Claude Code,
+  Codex and OpenCode. Grok, Antigravity, Brainshell and ChatGPT on the web
+  offer no way to do that, so there BooCode can only tell you afterwards.
+- **An exposed password** raises a red alert that says where it went. Change
+  it at its source.
+
+**Settings > Passwords** also moves passwords in and out:
+
+- **Import** a 1Password export (1PUX or CSV), a Bitwarden export (JSON,
+  password-protected JSON or CSV) or an older export of your own. You see
+  what the file holds first and choose what comes along. Documents, passkeys
+  and values longer than 1,023 bytes, such as RSA keys, cannot come along and
+  are listed. Delete an unprotected export afterwards; there is a button.
+- **Export** everything to one file. A protected file opens in Bitwarden too.
+  A CSV can be read by anyone who has it.
+- **How agents use passwords** sets whether a new one asks before each use,
+  how long temporary ones last, and what agents may do on their own.
+
+Only passwords saved in keep can be recognized, and a changed form of one,
+such as a rewritten or split copy, can pass.
+
+## Two-factor codes
+
+BooCode is also a window onto [twofa](https://github.com/ParkerrDev/twofa)
+when it is installed. **Settings > Two-factor codes** makes or unlocks the
+vault, adds accounts from a setup key, an `otpauth` link, a 2FAS backup or a
+list of links, and says for each account whether agents may use it. A code is
+copied to the clipboard and never shown to an agent in BooCode's window. The
+page also lists which agent used which code, and where texted and emailed
+codes come from.
+
+When an agent needs a code and the vault is locked, a card asks you to unlock
+it. Agents get no code from a locked vault.
+
+## ChatGPT on the web
+
+The ChatGPT provider uses no API key. BooCode hands the message to
+[chatgpt-agent](https://github.com/ParkerrDev/chatgpt-agent), which types it
+into chatgpt.com in a signed-in Brave window on the agents' workspace and
+brings the answer back. Every turn is a new chat with the conversation so far
+in front, so nothing has to stay open.
+
+It needs that window signed in once. When it is not, the thread says so and
+shows **Sign in**, which brings the window to you, waits, and puts it back.
+Meanwhile your message goes to the next account in the fallback order.
 
 ## Shell permissions and project knowledge
 
@@ -684,6 +919,11 @@ lines are in a.txt?** and open the lightning icon after the agent returns
 a number. **Learn once** verifies that answer. **Learn until ready** also
 checks up to eight later counts of the same kind in this conversation.
 Try **How many lines does b.txt have?** with the same provider and folder.
+With [ActionShell](docs/decisions.md#december-23-2026-shared-actions-and-model-lists)
+installed, **Shared with ActionShell** in Actions lists, runs, edits and
+adds the same actions `actionshell` has. Type one in the composer and a
+button offers to run it.
+
 Use **Stop learning** in Actions to end the checks. Run is always separate.
 
 In either composer, type `/brain teach status --consent`. It gives the
@@ -707,7 +947,7 @@ The host verifies the latest unedited pair before sharing the provider name,
 typed count step, relative path, request and decimal answer. Learn line,
 word and byte counts, totals across two files, or lines containing a literal
 word. Type **How many words are in release.md?** in an idle desktop pane.
-Choose **Review Action** to check the file and **Run locally** to count it.
+Choose **Review Action** to check the file and **Run** to count it.
 Enter still sends the question to your agent. In either computer composer,
 use `/brain suggest How many words are in release.md? --consent` to preview
 a single match, or `/brain menu release.md --consent` for all learned counts
@@ -757,7 +997,9 @@ imports, verification, learning, optimization and feedback through the host.
 - **iPhone**. [Build and connect](remote/README.md) through a private HTTPS
   route to the computer running the agents. The gateway defaults to read-only.
   The host supplies its colors on refresh. Device builds need Apple signing.
-- **Browser**. Run `boocode tool browser install brave` on each machine.
+- **Signed-in browser**. On Omarchy, [agent-browser](integrations/agent-browser/README.md)
+  comes with BooCode and gives agents a Brave window on their own workspace.
+- **Shared tab**. Run `boocode tool browser install brave` on each machine.
   Replace brave with chrome or chromium as needed. Use **Load unpacked** on
   the browser's extensions page and select the printed folder. Sharing is
   scoped to one tab. A link click requires approval in the extension.

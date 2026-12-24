@@ -17,7 +17,7 @@ existing provider picker with shared files. Use the CLI for more options.
 
 ## On iPhone
 
-Open a thread and tap **Agents** beside the provider name. The pink
+Open a thread and tap **Agents** beside the provider name. The blue
 outline and **Here** mark the current chat in the default theme.
 The small lines connect each child to the thread that started it.
 Tap an arrow to collapse a group. Its row shows how many agents are
