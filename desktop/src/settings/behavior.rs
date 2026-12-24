@@ -72,7 +72,8 @@ impl Studio {
 
     /// Whether plain Enter adds a line in pane `n`.
     pub fn enter_breaks(&self, n: u8) -> bool {
-        self.display.chat.command_send
+        self.pane(n).is_some_and(|p| self.is_tall(p))
+            || self.display.chat.command_send
             || self.options.now.send_multiline
                 && self.pane(n).is_some_and(|p| p.draft.text.contains('\n'))
     }

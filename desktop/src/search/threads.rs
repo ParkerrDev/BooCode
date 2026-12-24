@@ -2,7 +2,7 @@
 //! results take the list's place while there is something typed.
 use crate::{
     Action, Panel, Studio,
-    controls::{Icon, LABEL, scroll, small},
+    controls::{BADGE, Icon, LABEL, scroll, small},
 };
 use omarchycode::Target;
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, text, text_input};
@@ -73,7 +73,9 @@ impl Studio {
             )
             .child(Icon::Search.draw(15., c.muted))
             .child(input);
-        if !edit.text.is_empty() {
+        if edit.text.is_empty() {
+            field = field.children(self.search_keys(edit.focused));
+        } else {
             let clear = Action::Thread(crate::threads::Input::SearchClear);
             field = field.child(
                 small("find-clear", "Clear search", Icon::X, c, clear)
@@ -82,6 +84,23 @@ impl Studio {
             );
         }
         field
+    }
+
+    /// The shortcut at the end of the empty box, as T3 Code shows it.
+    fn search_keys(&self, focused: bool) -> Option<El> {
+        let c = self.data.colors;
+        let keys = self.keys.label("search");
+        let shown = !focused && !keys.is_empty() && self.splits.rail() >= 230.;
+        shown.then(|| {
+            row()
+                .key("find-keys")
+                .center()
+                .h(20.)
+                .px(5.)
+                .radius(c.soft(4.))
+                .fill(c.text.alpha(if self.cues.shown { 0.16 } else { 0.07 }))
+                .child(text(keys.replace(' ', "+")).font(BADGE).color(c.muted))
+        })
     }
 
     fn thread_search_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {

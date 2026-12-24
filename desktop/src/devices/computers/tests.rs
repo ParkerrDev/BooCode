@@ -259,12 +259,24 @@ fn automatic_sync_waits_five_minutes_between_tries() {
 }
 
 #[test]
-fn times_and_addresses_read_plainly() {
+fn times_read_plainly() {
     assert_eq!(ago(100, 90), "just now");
     assert_eq!(ago(0, 60), "1 minute ago");
     assert_eq!(ago(0, 7300), "2 hours ago");
     assert_eq!(ago(0, 200_000), "2 days ago");
-    assert_eq!(name_of("https://desk.local"), "desk");
-    assert_eq!(name_of("http://127.0.0.1:4000"), "127.0.0.1");
     assert_eq!(explain("Something new"), "Something new");
+}
+
+#[test]
+fn a_computer_a_phone_added_shows_up_in_an_open_window() -> Result<()> {
+    let here = tempfile::tempdir()?;
+    let mut rt = desk(&here)?;
+    assert_eq!(rt.state.devices.computers.list, []);
+    let next = Computer {
+        id: "a".repeat(32),
+        name: "Desk".into(),
+        ..Computer::default()
+    };
+    omarchycode_remote::add_computer(here.path(), next)?;
+    pump_until(&mut rt, |s| s.devices.computers.list.len() == 1)
 }

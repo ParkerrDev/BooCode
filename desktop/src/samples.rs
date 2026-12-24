@@ -162,6 +162,9 @@ pub fn render(gpu: &Gpu, dir: &Path) -> Result<()> {
         let mut panes = conversation(&root, (1420., 900.))?;
         parallel(&mut panes)?;
         capture(&mut panes, &format!("panes-{theme}"), 1420, 900)?;
+        if theme == "black" {
+            beside::cues(&mut panes, &mut capture)?;
+        }
         drop(panes);
         if theme != "black" {
             continue;
@@ -181,10 +184,11 @@ fn page_samples(
     inspector(&mut rt)?;
     capture(&mut rt, "inspector", 1420, 900)?;
     click(&mut rt, "inspector")?;
-    beside::popup(&mut rt, capture)?;
+    beside::list(&mut rt, capture)?;
     pages(&mut rt, capture)?;
     beside::samples(&mut rt, store, capture)?;
     drop(rt);
+    beside::typing(&mut conversation(root, (1420., 900.))?, capture)?;
     statistics_samples(root, store, capture)?;
     let mut small = conversation(root, (680., 640.))?;
     capture(&mut small, "compact", 680, 640)?;

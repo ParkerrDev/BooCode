@@ -91,6 +91,7 @@ fn update_samples(
     capture(rt, "settings-about", 1420, 900)?;
     click(rt, "close-panel")?;
     click(rt, "devices-status")?;
+    rt.update(|s, _| s.devices.sample());
     settle(rt);
     capture(rt, "devices-menu", 1420, 900)?;
     rt.update(|s, _| s.devices.computers.menu = false);

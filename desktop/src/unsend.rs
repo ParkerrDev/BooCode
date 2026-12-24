@@ -278,7 +278,8 @@ impl Studio {
             self.note = Some("Send undone. Nothing reached the provider.".into());
             return true;
         }
-        self.escape_send(tx)
+        // A long prompt gets small first. Another Escape stops the agent.
+        self.shrink_first(tx) || self.escape_send(tx)
     }
 
     pub fn escape_send(&mut self, tx: &mut Tx) -> bool {

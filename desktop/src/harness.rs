@@ -1,17 +1,14 @@
-//! First-request context under each reply, and the choice between a harness's own
-//! launch and P3 Code's lean launch.
+//! How a harness is launched: with everything it loads by itself, or light.
 use crate::{
     Action, Studio,
     controls::{LABEL, TITLE, button},
-    layout::Pane,
 };
-use omarchycode::{FirstRequest, Message, Reach};
-use rune::{El, TextStyle, col, row, text};
+use omarchycode::Reach;
+use rune::{El, col, row, text};
 
 const NAMES: [(&str, &str); 2] = [("codex", "Codex"), ("claude", "Claude Code")];
-const SMALL: TextStyle = TextStyle::new(12., 450.);
-const DEFAULT: &str = "Harness default";
-const LEAN: &str = "BooCode lean";
+const DEFAULT: &str = "Full";
+const LEAN: &str = "Light";
 
 /// "812", "18.4k" or "1.2M" tokens.
 pub fn tokens(n: u64) -> String {
@@ -40,61 +37,6 @@ pub fn mode(lean: bool) -> &'static str {
 }
 
 impl Studio {
-    /// The harness command a thread runs, when P3 Code can slim its launch.
-    fn harness_of(&self, thread: i64) -> Option<&'static str> {
-        let name = &self
-            .data
-            .overview
-            .threads
-            .iter()
-            .find(|t| t.id == thread)?
-            .provider;
-        let command = &self.data.profiles.iter().find(|p| &p.name == name)?.command;
-        NAMES.iter().map(|(c, _)| *c).find(|c| c == command)
-    }
-
-    fn first_request(&self, pane: &Pane, message: &Message) -> Option<(i64, FirstRequest)> {
-        let thread = pane.target.thread?;
-        let first = *self.data.histories.get(&thread)?.firsts.get(&message.id)?;
-        Some((thread, first))
-    }
-
-    /// "18.4k tokens · Harness default", then a switch to the other launch.
-    pub fn context_caption(&self, head: El, pane: &Pane, message: &Message) -> El {
-        let c = self.data.colors;
-        let Some((thread, first)) = self.first_request(pane, message) else {
-            return head;
-        };
-        let summary = format!("{} tokens · {}", tokens(first.tokens), mode(first.lean));
-        let mut head = head.child(
-            row()
-                .key(format!("first-request-{}", message.id))
-                .px(6.)
-                .h(24.)
-                .center_y()
-                .help("Context the first model request carried, as the provider reported it")
-                .label(format!("First request: {summary}"))
-                .child(text(summary).font(SMALL).color(c.muted)),
-        );
-        if let Some(command) = self.harness_of(thread) {
-            let now = self.data.harness.get(command).copied().unwrap_or(false);
-            let next = if now { DEFAULT } else { LEAN };
-            head = head.child(
-                button(
-                    format!("harness-switch-{}", message.id),
-                    format!("Use {next} for the next reply"),
-                    c,
-                    Action::Harness(command.into(), !now),
-                )
-                .h(24.)
-                .px(8.)
-                .radius(c.soft(8.))
-                .child(text(format!("Use {next}")).font(SMALL).color(c.text)),
-            );
-        }
-        head
-    }
-
     /// The two launches side by side, the one in use filled.
     fn harness_choice(&self, command: &str, title: &str, lean: bool) -> El {
         let choice = |option: bool, name: &str, label| {

@@ -474,7 +474,7 @@ impl Studio {
             .hover_group()
             .center_y()
             .radius(c.round(8.))
-            .fill(c.text.alpha(if current { 0.07 } else { 0. }))
+            .fill(c.picked(current))
             .child(entry)
             .children(ready.then(|| {
                 let key = format!("run-{}", item.revision);
@@ -914,7 +914,9 @@ pub(super) mod tests {
             tx.settle();
         });
         rt.frame(0.);
-        click(&mut rt, "name")?;
+        assert!(rt.find("name").is_none(), "nothing is chosen yet");
+        rt.key(rune::KeyEvent::from(rune::Key::Enter));
+        rt.frame(0.);
         rt.paste("log.txt");
         rt.frame(0.);
         click(&mut rt, "filter-word")?;

@@ -71,7 +71,6 @@ impl Studio {
             activity: crate::expert::Shown(false),
             ..self.display
         });
-        let ink = if self.data.lab.on { c.signal } else { c.text };
         let label = if self.data.lab.on {
             "Experimental, on"
         } else {
@@ -85,7 +84,7 @@ impl Studio {
             .center()
             .help(label)
             .fill(if open { c.tint } else { Color::TRANSPARENT })
-            .child(Icon::Flask.draw(16., ink))
+            .child(Icon::Flask.draw(16., c.muted))
     }
 
     /// Works out what the draft would carry, a moment after typing.

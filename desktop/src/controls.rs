@@ -2,6 +2,8 @@ use crate::{Action, Studio, theme::Colors};
 use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, icon, row, text};
 
 pub const CAPTION: TextStyle = TextStyle::new(12., 400.).lh(16.);
+/// A key on a button, as T3 Code sets it.
+pub const BADGE: TextStyle = TextStyle::new(12., 500.).lh(16.);
 pub const LABEL: TextStyle = TextStyle::new(14., 400.).lh(20.);
 pub const TITLE: TextStyle = TextStyle::new(14., 500.).lh(20.);
 pub const BODY: TextStyle = TextStyle::new(14., 400.).lh(22.);

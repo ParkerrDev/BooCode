@@ -48,6 +48,57 @@ fn a_deleted_prompt_comes_back_with_one_press() -> Result<()> {
 }
 
 #[test]
+fn the_history_shows_itself_only_after_an_undo() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut rt, _store) = at_work(&dir)?;
+    assert!(rt.find("pane-1/history").is_none(), "nothing to bring back");
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("One idea");
+    rt.frame(0.);
+    assert!(rt.find("pane-1/history").is_none(), "only typed");
+    let ctrl = rune::Mods {
+        cmd: true,
+        ..rune::Mods::NONE
+    };
+    rt.paste(" and more");
+    rt.frame(0.);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Command('z'),
+        mods: ctrl,
+    });
+    rt.frame(0.);
+    assert!(rt.find("pane-1/history").is_some());
+    Ok(())
+}
+
+#[test]
+fn a_long_prompt_gets_the_whole_pane() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut rt, _store) = at_work(&dir)?;
+    let height = |rt: &Runtime<Studio>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("pane-1/input"))
+            .map_or(0., |e| e.target[3])
+    };
+    let small = height(&rt);
+    click(&mut rt, "pane-1/expand")?;
+    rt.frame(1.);
+    assert!(height(&rt) > small * 4., "{} of {small}", height(&rt));
+    rt.paste("1. First");
+    rt.key(rune::KeyEvent::from(rune::Key::Enter));
+    rt.paste("2. Second");
+    rt.frame(0.);
+    assert_eq!(rt.state.active.draft.text, "1. First\n2. Second");
+    assert!(rt.state.jobs.is_empty(), "Enter sent it");
+    rt.key(rune::KeyEvent::from(rune::Key::Escape));
+    rt.frame(1.);
+    assert!(!rt.state.is_tall(&rt.state.active));
+    assert_eq!(rt.state.active.draft.text, "1. First\n2. Second");
+    Ok(())
+}
+
+#[test]
 fn versions_of_a_prompt_can_be_taken_back_and_joined() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (mut rt, store) = at_work(&dir)?;

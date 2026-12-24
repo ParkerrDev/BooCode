@@ -24,6 +24,12 @@ fn plan(store: &Store, thread: i64, names: &[&str]) -> Result<Vec<i64>> {
     Ok(store.add_tasks(Place::Thread(thread), &new, By::Agent)?)
 }
 
+fn rect(rt: &rune::Runtime<crate::Studio>, key: &str) -> Option<[f32; 4]> {
+    let all = rt.elements();
+    let found = all.into_iter().find(|e| e.key.as_deref() == Some(key))?;
+    Some(found.rect)
+}
+
 #[test]
 fn a_person_writes_changes_and_finishes_tasks_over_the_prompt() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -117,17 +123,17 @@ fn a_thread_goes_on_with_its_list_and_the_page_keeps_it() -> Result<()> {
 }
 
 #[test]
-fn each_thread_opens_its_own_tasks_at_its_top_right() -> Result<()> {
+fn the_list_stands_beside_the_conversation() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (mut rt, id) = desk(&dir)?;
     let button = "pane-1/tasks-open";
     let (left, _) = rt.find(button).context("The button is missing")?;
     assert!(left > 700., "it sits at the right");
-    assert!(rt.find("tasks").is_none(), "the sidebar has none");
+    assert!(
+        rt.find("pane-1/tasks").is_none(),
+        "an empty list stays away"
+    );
     click(&mut rt, button)?;
-    wait_until(&mut rt, |s| s.tasks.popup == Some(1))?;
-    rt.frame(0.);
-    assert!(rt.find("tasks-popup").is_some());
     click(&mut rt, super::ADD)?;
     rt.paste("Fix the phone");
     rt.frame(0.);
@@ -136,11 +142,35 @@ fn each_thread_opens_its_own_tasks_at_its_top_right() -> Result<()> {
     rt.frame(0.);
     let task = rt.state.data.tasks.get(&id).and_then(|t| t.first());
     let task = task.context("No task")?.id;
+    rt.frame(1.);
+    rt.frame(1.);
+    let [x, y, ..] = rect(&rt, "pane-1/tasks").context("no list")?;
+    let [px, _, pw, _] = rect(&rt, "pane-1/card").context("no prompt")?;
+    assert!(x >= px + pw, "it covers the prompt");
+    assert!(y < 200., "it starts at the top");
     click(&mut rt, &format!("task-mark-{task}"))?;
     wait_until(&mut rt, |s| {
         s.task(task).is_some_and(|t| t.state == Stage::Done)
     })?;
-    click(&mut rt, "tasks-popup-page")?;
+    click(&mut rt, button)?;
+    assert!(rt.find("pane-1/tasks").is_none(), "the button hides it");
+    click(&mut rt, button)?;
+    click(&mut rt, &format!("tasks-page-{id}"))?;
     wait_until(&mut rt, |s| s.panel == Some(crate::Panel::Tasks))?;
+    Ok(())
+}
+
+#[test]
+fn a_split_window_keeps_the_list_over_the_prompt() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut rt, id) = desk(&dir)?;
+    plan(&Store::at(dir.path())?, id, &["Read the code"])?;
+    rt.update(|s, _| s.reload());
+    wait_until(&mut rt, |s| s.data.tasks.contains_key(&id))?;
+    click(&mut rt, "split")?;
+    assert!(rt.find(&format!("tasks-fold-{id}")).is_some());
+    assert!(rt.find(super::ADD).is_none(), "it starts folded");
+    click(&mut rt, "pane-1/tasks-open")?;
+    assert!(rt.find(super::ADD).is_some());
     Ok(())
 }

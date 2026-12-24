@@ -6,6 +6,7 @@ use crate::{
     controls::{
         BODY, CAPTION, CODE, Icon, LABEL, button, over_row, primary, scroll, small, turning,
     },
+    search::cursor::Row,
     settings::rows::outline,
 };
 use omarchycode::actionshell::{ActionShell, ShellAction};
@@ -272,6 +273,44 @@ impl Studio {
             self.note = Some("Fill in every field first.".into());
         } else {
             self.pick_shell(name, tx);
+        }
+    }
+
+    /// The shared actions the arrow keys go through.
+    pub(super) fn shared_rows(&self) -> impl Iterator<Item = Row> {
+        let found = if self.shell.form.is_some() {
+            Vec::new()
+        } else {
+            self.matching_shell()
+        };
+        found.into_iter().map(|a| Row::Shared(a.name.clone()))
+    }
+
+    /// Enter on a shared action: its words go in the prompt, or its first
+    /// field opens. With Ctrl it runs.
+    pub(crate) fn take_shell(&mut self, name: &str, run: bool, tx: &mut Tx) {
+        if run {
+            self.begin_shell(name, tx);
+        } else if self.shell.picked.as_deref() == Some(name) {
+            tx.focus("shell-slot-0", false);
+        } else {
+            self.add_shell(name, tx);
+        }
+    }
+
+    /// A choice is taken by the start of its name.
+    fn complete_slot(&mut self, name: &str, at: usize) {
+        let typed = self.shell.value(at).text.trim().to_lowercase();
+        let lists = self.shell.choices.get(name).and_then(|l| l.get(at));
+        let choices = lists.map_or(&[][..], Vec::as_slice);
+        if typed.is_empty() || choices.iter().any(|(v, _)| v.to_lowercase() == typed) {
+            return;
+        }
+        let first = choices
+            .iter()
+            .find(|(_, n)| n.to_lowercase().contains(&typed));
+        if let Some(value) = first.map(|(value, _)| value.clone()) {
+            *self.shell.value(at) = TextEdit::new(value);
         }
     }
 
@@ -593,9 +632,11 @@ impl Studio {
                     .px(6.),
             );
         }
+        let at = self.popup_row();
         for action in found {
             let open = self.shell.picked.as_ref() == Some(&action.name);
-            list = list.child(self.shell_line(action, open));
+            let here = at == Some(Row::Shared(action.name.clone()));
+            list = list.child(self.shell_line(action, open, here));
             if open {
                 list = list.child(
                     self.shell_fields(action)
@@ -609,7 +650,7 @@ impl Studio {
         list
     }
 
-    fn shell_line(&self, action: &ShellAction, open: bool) -> El {
+    fn shell_line(&self, action: &ShellAction, open: bool, here: bool) -> El {
         let c = self.data.colors;
         let title = action.title();
         let busy = self.shell.running.as_ref() == Some(&action.name);
@@ -667,9 +708,9 @@ impl Studio {
             .hover_group()
             .center_y()
             .radius(c.round(8.))
-            .fill(c.text.alpha(if open { 0.07 } else { 0. }))
+            .fill(c.picked(open || here))
             .child(line)
-            .child(over_row(row().children(edit).child(run), open, c))
+            .child(over_row(row().children(edit).child(run), open || here, c))
     }
 
     fn shell_fields(&self, action: &ShellAction) -> El {
@@ -689,6 +730,7 @@ impl Studio {
                 .w_full()
                 .on_edit(move |s: &mut Self| s.shell.value(i))
                 .on_submit(move |s: &mut Self, tx| {
+                    s.complete_slot(&name, i);
                     if last {
                         s.act(op(Input::Run(name.clone())), tx);
                     } else {
@@ -853,7 +895,7 @@ impl Studio {
         list = list.child(self.action_group("Shared with ActionShell"));
         for action in self.matching_shell() {
             let on = picked.is_some_and(|p| p.name == action.name);
-            list = list.child(self.shell_line(action, on));
+            list = list.child(self.shell_line(action, on, false));
         }
         let nav = col()
             .min_h(0.)
@@ -927,6 +969,28 @@ fn sentence(words: &str) -> String {
     })
 }
 
+mod samples {
+    use super::{ShellAction, State};
+
+    impl State {
+        /// Made-up actions for pictures.
+        pub fn sample(&mut self) {
+            self.list = [
+                ("lamp-off", "Turn off the lamp"),
+                ("tv-off", "Turn off my TV"),
+                ("tv-pause", "Pause my TV"),
+                ("timer", "Start a timer"),
+            ]
+            .map(|(name, say)| ShellAction {
+                name: name.into(),
+                says: vec![say.into()],
+                ..ShellAction::default()
+            })
+            .into();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -940,6 +1004,36 @@ mod tests {
             own: name == "mine",
             ..ShellAction::default()
         }
+    }
+
+    #[test]
+    fn an_action_is_found_and_taken_without_the_mouse() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut rt = workspace(&dir, 1)?;
+        let press = |rt: &mut rune::Runtime<Studio>, key: rune::Key| {
+            rt.key(rune::KeyEvent::from(key));
+            rt.frame(0.);
+        };
+        click(&mut rt, "pane-1/prompt")?;
+        rt.update(|s, tx| {
+            s.shell.list = vec![
+                action("lamp-off", "turn off the lamp"),
+                action("tv-off", "turn off my tv"),
+                action("mine", "start my timer"),
+            ];
+            s.act(Action::Show(Panel::Actions), tx);
+            s.library.loading = false;
+            tx.settle();
+        });
+        rt.frame(0.);
+        rt.paste("turn off");
+        rt.frame(0.);
+        assert_eq!(rt.state.field.text, "turn off");
+        press(&mut rt, rune::Key::Down);
+        press(&mut rt, rune::Key::Enter);
+        assert!(rt.state.panel.is_none());
+        assert_eq!(rt.state.active.draft.text, "Turn off my tv");
+        Ok(())
     }
 
     #[test]

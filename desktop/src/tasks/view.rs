@@ -1,15 +1,11 @@
-//! The list over the prompt, and one task's row as every list draws it.
+//! One task's row as every list draws it, and the line that adds one.
 use super::{ADD, Input, ROW, Stage, TITLE, Task};
 use crate::{
     Action, Studio,
-    controls::{CAPTION, Icon, LABEL, button, over_row, scroll, small, turning},
-    layout::Pane,
+    controls::{Icon, LABEL, button, over_row, scroll, small, spinning},
 };
 use num_traits::ToPrimitive;
 use rune::{El, TextEdit, Transition, col, el, row, text, text_input};
-
-/// Rows before the list scrolls.
-const SHOWN: f32 = 6.;
 
 pub(super) fn act(input: Input) -> Action {
     Action::Task(input)
@@ -21,95 +17,6 @@ pub(super) fn share(done: usize, all: usize) -> f32 {
 }
 
 impl Studio {
-    /// The thread's list, on the prompt's shoulder until it is put away.
-    pub fn task_card(&self, pane: &Pane, multiple: bool) -> Option<El> {
-        let thread = pane.target.thread?;
-        let tasks = self.data.tasks.get(&thread).filter(|t| !t.is_empty())?;
-        let c = self.data.colors;
-        let n = pane.number;
-        let done = tasks.iter().filter(|t| t.state == Stage::Done).count();
-        let folded = multiple
-            || n != self.active.number
-            || self.tasks.folded.contains(&thread)
-            || self.tasks.popup.is_some();
-        let mut card = c
-            .frost(col())
-            .key(format!("pane-{n}/tasks"))
-            .w_full()
-            .max_w(self.column_width())
-            .px(4.)
-            .py(3.)
-            .radius(c.round(12.))
-            .border(1., c.text.alpha(if c.dark() { 0.06 } else { 0.09 }))
-            .child(self.task_head(thread, tasks, done, folded));
-        if !folded {
-            let height = tasks.iter().fold(0., |sum, t| sum + self.task_height(t));
-            let list = tasks
-                .iter()
-                .fold(scroll(format!("tasks-{thread}")), |list, t| {
-                    list.child(self.task_row(t))
-                });
-            card = card
-                .child(col().h(height.min(ROW * SHOWN + 96.)).child(list))
-                .child(self.add_line(ADD, "Add a task", &self.tasks.new, act(Input::Add(thread))));
-        }
-        Some(card)
-    }
-
-    fn task_head(&self, thread: i64, tasks: &[Task], done: usize, folded: bool) -> El {
-        let c = self.data.colors;
-        let all = tasks.len();
-        let current = tasks
-            .iter()
-            .find(|t| t.state == Stage::Doing)
-            .or_else(|| tasks.iter().find(|t| t.state != Stage::Done));
-        let words = match current {
-            Some(task) if folded => task.title.clone(),
-            Some(_) => "Tasks".into(),
-            None => "All done".into(),
-        };
-        let main = button(
-            format!("tasks-fold-{thread}"),
-            format!("Tasks, {done} of {all} done"),
-            c,
-            act(Input::Fold(thread)),
-        )
-        .h(ROW)
-        .px(6.)
-        .grow(1.)
-        .shrink()
-        .min_w(0.)
-        .child(turning(!folded, 13., c.muted))
-        .child(
-            text(words)
-                .font(LABEL)
-                .color(c.text)
-                .min_w(0.)
-                .shrink()
-                .truncate(),
-        )
-        .child(el().grow(1.))
-        .child(self.task_meter(share(done, all)))
-        .child(text(format!("{done}/{all}")).font(CAPTION).color(c.muted));
-        let mut head = row().center_y().gap(1.).child(main).child(small(
-            format!("tasks-page-{thread}"),
-            "Open the full page",
-            Icon::Out,
-            c,
-            act(Input::Page),
-        ));
-        if done == all {
-            head = head.child(small(
-                format!("tasks-away-{thread}"),
-                "Put away",
-                Icon::X,
-                c,
-                act(Input::Away(thread)),
-            ));
-        }
-        head
-    }
-
     /// How much of something is done.
     pub(super) fn task_meter(&self, share: f32) -> El {
         let c = self.data.colors;
@@ -127,14 +34,6 @@ impl Studio {
 
     fn written_task(&self, id: i64) -> Option<&super::Writing> {
         self.tasks.writing.as_ref().filter(|w| w.id == id)
-    }
-
-    pub(super) fn task_height(&self, task: &Task) -> f32 {
-        if self.written_task(task.id).is_some() {
-            ROW + 66.
-        } else {
-            ROW
-        }
     }
 
     /// A task on one line. Its details open under it.
@@ -230,6 +129,12 @@ impl Studio {
     }
 
     /// Where a task stands. A press finishes it or takes that back.
+    /// Its agent is running now.
+    fn at_work(&self, task: &Task) -> bool {
+        let thread = task.thread.and_then(|id| self.thread(id));
+        thread.is_some_and(|t| t.status == "running")
+    }
+
     fn task_mark(&self, task: &Task) -> El {
         let c = self.data.colors;
         let (label, next) = match task.state {
@@ -240,6 +145,7 @@ impl Studio {
         };
         let mark = match task.state {
             Stage::Done => Icon::Settle.draw(15., c.signal),
+            Stage::Doing if self.at_work(task) => spinning(15., c.signal),
             Stage::Doing => Icon::Working.draw(15., c.signal),
             Stage::Waiting => Icon::Ask.draw(15., c.error),
             Stage::Todo => el()

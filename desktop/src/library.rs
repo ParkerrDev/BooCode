@@ -162,6 +162,7 @@ impl Studio {
             Input::Devices => {
                 self.section = crate::settings::Page::Access;
                 self.show(Panel::Settings, tx);
+                self.connect_phone();
             }
         }
     }

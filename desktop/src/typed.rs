@@ -18,7 +18,7 @@ use std::{
 /// A text at rest this long is written down.
 const PAUSE: Duration = Duration::from_millis(2_500);
 const TICK: Duration = Duration::from_millis(250);
-/// How long the way back is offered after a prompt was emptied.
+/// How long the way back is offered after a prompt was emptied or undone.
 const OFFER: Duration = Duration::from_secs(15);
 /// A line longer than this is shown sentence by sentence.
 const LINE: usize = 160;
@@ -54,6 +54,8 @@ struct Track {
 pub struct State {
     tracks: BTreeMap<u8, Track>,
     emptied: Option<(u8, String, Instant)>,
+    /// The pane where Ctrl+Z was pressed, which is when the history is of use.
+    undone: Option<(u8, Instant)>,
     versions: Vec<Version>,
     at: usize,
     everywhere: bool,
@@ -123,7 +125,7 @@ fn ended(end: End) -> &'static str {
 impl Studio {
     /// Follows every composer. Says what has to be written down, and offers
     /// the way back when one was emptied.
-    fn follow_typing(&mut self) {
+    pub(crate) fn follow_typing(&mut self) {
         let changed: Vec<(u8, Place)> = self
             .panes()
             .filter_map(|pane| {
@@ -193,6 +195,7 @@ impl Studio {
 
     /// The prompt of a pane leaves it: sent, or put on the stash.
     pub fn typed_left(&mut self, number: u8, end: End) {
+        self.shrink_composer();
         self.follow_typing();
         let Some(track) = self.typed.tracks.get_mut(&number) else {
             return;
@@ -219,6 +222,7 @@ impl Studio {
         if let Some((_, _, until)) = &self.typed.emptied {
             tx.wake_after(until.saturating_duration_since(now));
         }
+        let expired = self.end_undo_offer(now, tx) || expired;
         let mut saves = Vec::new();
         for (number, track) in &mut self.typed.tracks {
             let Some(due) = track.due else { continue };
@@ -236,6 +240,27 @@ impl Studio {
             self.write_typed(number, place, save);
         }
         expired
+    }
+
+    /// Undo and redo reach the prompt as always. They also show the history.
+    pub fn typed_undo(&mut self, number: u8, event: &KeyEvent, tx: &mut Tx) {
+        if matches!(event.key, Key::Command('z' | 'Z' | 'y' | 'Y')) {
+            self.typed.undone = Some((number, soon(OFFER)));
+            tx.wake_after(OFFER);
+        }
+    }
+
+    fn end_undo_offer(&mut self, now: Instant, tx: &mut Tx) -> bool {
+        let Some((_, until)) = self.typed.undone else {
+            return false;
+        };
+        if until > now {
+            tx.wake_after(until.saturating_duration_since(now));
+            return false;
+        }
+        self.typed.undone = None;
+        tx.animated();
+        true
     }
 
     /// Writes down what is still open, before the window closes.
@@ -370,27 +395,33 @@ impl Studio {
         true
     }
 
-    /// In the composer: the history, or the way back right after a prompt was
-    /// emptied.
-    pub fn typed_button(&self, number: u8) -> El {
+    /// In the composer, for a moment: the history after Ctrl+Z, or the way back
+    /// right after a prompt was emptied.
+    pub fn typed_button(&self, number: u8) -> Option<El> {
         let c = self.data.colors;
-        let key = format!("pane-{number}/history");
-        if self.typed.emptied.as_ref().is_some_and(|e| e.0 == number) {
-            return button(key, "Bring back", c, Action::Typed(Input::Back))
-                .h(28.)
-                .gap(6.)
-                .fill(c.tint)
-                .help("Bring back what you deleted")
-                .child(Icon::UndoEdit.draw(15., c.text))
-                .child(text("Bring back").font(LABEL).color(c.text));
-        }
-        small(
-            key,
-            "Prompt history",
-            Icon::History,
+        let (label, help, icon, input) = if self.typed.emptied.as_ref().map(|e| e.0) == Some(number)
+        {
+            let help = "Bring back what you deleted";
+            ("Bring back", help.to_owned(), Icon::UndoEdit, Input::Back)
+        } else if self.typed.undone.map(|u| u.0) == Some(number) {
+            let help = self.keys.hint("Every version of this prompt", "typed");
+            ("Prompt history", help, Icon::History, Input::Open)
+        } else {
+            return None;
+        };
+        let offer = button(
+            format!("pane-{number}/history"),
+            label,
             c,
-            Action::Typed(Input::Open),
+            Action::Typed(input),
         )
+        .h(28.)
+        .gap(6.)
+        .fill(c.tint)
+        .help(help)
+        .child(icon.draw(15., c.muted))
+        .child(text(label).font(LABEL).color(c.text));
+        Some(self.paced(offer, rune::Transition::opacity()))
     }
 
     pub fn typed_view(&self) -> El {

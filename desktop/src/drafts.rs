@@ -1,6 +1,7 @@
 use crate::{
     Action, Event, Studio,
     controls::{BODY, CAPTION, Icon, LABEL, button, named, primary, scroll, small},
+    search::cursor::Row,
 };
 use omarchycode::{
     Target,
@@ -327,6 +328,11 @@ impl Studio {
         })
     }
 
+    /// The saved drafts that match, by their place in the list.
+    pub fn draft_ids(&self) -> impl Iterator<Item = (usize, String)> {
+        self.matching_drafts().map(|(at, d)| (at, d.id.clone()))
+    }
+
     #[cfg(test)]
     pub fn shelf_ready(&self) -> bool {
         !self.shelf.pending
@@ -431,8 +437,11 @@ impl Studio {
 
     fn draft_row(&self, draft: &Draft, i: usize, value: String, height: f32) -> El {
         let c = self.data.colors;
+        let picked = self.popup_row() == Some(Row::Draft(i, draft.id.clone()));
         row()
             .key(format!("draft-row-{}", draft.id))
+            .radius(c.round(8.))
+            .fill(c.picked(picked))
             .hover_group()
             .center_y()
             .child(

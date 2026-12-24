@@ -13,6 +13,7 @@ mod citations;
 mod clock;
 mod control;
 mod controls;
+mod cues;
 mod devices;
 mod dictation;
 mod drafts;
@@ -50,6 +51,7 @@ mod notices;
 mod outbox;
 mod panels;
 mod picker;
+mod places;
 mod popup;
 mod presets;
 mod profiles;
@@ -71,6 +73,7 @@ mod story;
 mod suggest;
 mod sync;
 mod talk;
+mod tall;
 mod unsend;
 mod update;
 use layout::{Pane, PaneAction};
@@ -167,6 +170,7 @@ enum Action {
     Citation(citations::Input),
     Reference(references::Input),
     Thread(threads::Input),
+    Place(places::Input),
     Find(find::Input),
     Update(update::Input),
     Option(settings::OptionInput),
@@ -285,6 +289,7 @@ struct Studio {
     data: Data,
     active: Pane,
     others: BTreeMap<u8, Pane>,
+    places: places::State,
     expanded: bool,
     session: Option<session::Session>,
     splits: grid::Splits,
@@ -342,6 +347,8 @@ struct Studio {
     activity: Box<activity::State>,
     talk: Box<talk::State>,
     typed: Box<typed::State>,
+    tall: tall::State,
+    cues: cues::State,
     refine: Box<refine::State>,
     extend: Box<extend::State>,
     market: Box<market::State>,
@@ -420,6 +427,8 @@ fn main() -> anyhow::Result<()> {
         s.quit(tx);
         rune::QuitResponse::Defer
     })
+    .on_modifiers(Studio::modifiers)
+    .on_key_capture(Studio::cue_key)
     .on_close(Studio::shutdown)
     .on_quit(Studio::shutdown)
     .run();
@@ -431,6 +440,8 @@ impl Studio {
         let initial = std::env::var("OMARCHYCODE_DRAFT").unwrap_or_default();
         let store = Store::open();
         if let Ok(s) = &store {
+            // Before the list is read. It can wait for the next start.
+            let _tidied = s.gather_loose();
             omarchycode::manifest::load(s.directory());
             s.monitor_actions();
         }
@@ -571,7 +582,11 @@ impl Studio {
     }
 
     fn poll_beside(&mut self, tx: &mut Tx) -> bool {
-        self.poll_typed(tx) | self.poll_upkeep(tx) | self.poll_activity(tx) | self.poll_extend(tx)
+        self.poll_typed(tx)
+            | self.poll_cues(tx)
+            | self.poll_upkeep(tx)
+            | self.poll_activity(tx)
+            | self.poll_extend(tx)
     }
 
     fn poll_turns(&mut self, tx: &mut Tx) -> bool {
@@ -720,6 +735,7 @@ impl Studio {
             Key::Escape if self.panel.is_none() && self.speech.dictation.recording() => {
                 Action::Dictate(dictation::Input::Discard)
             }
+            Key::Escape if self.shrink_first(tx) => return true,
             Key::Escape if self.panel.is_none() && self.escape_send(tx) => return true,
             Key::Escape => Action::Dismiss,
             _ => match self.shortcut_action(event) {
@@ -841,6 +857,7 @@ impl Studio {
             Action::Citation(input) => self.citation_input(input, tx),
             Action::Reference(input) => self.reference_input(input, tx),
             Action::Thread(input) => self.thread_input(input, tx),
+            Action::Place(input) => self.place_input(input, tx),
             Action::Show(panel) => self.show(panel, tx),
             Action::Dismiss => self.dismiss(tx),
             Action::Fill(value) => self.fill(&value, tx),

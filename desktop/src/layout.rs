@@ -7,6 +7,8 @@ pub enum PaneAction {
     Reply(i64, i64),
     Fork(i64, i64),
     Zoom,
+    /// Room for a long prompt, or back.
+    Tall,
     InsertPath,
     File(crate::files::Input),
     Send,
@@ -73,9 +75,6 @@ impl Studio {
             self.others.get_mut(&number)
         }
     }
-    pub fn panes(&self) -> impl Iterator<Item = &Pane> {
-        SLOTS.into_iter().filter_map(|number| self.pane(number))
-    }
     pub fn space(&self) -> bool {
         self.vacancy().is_some()
     }
@@ -93,6 +92,7 @@ impl Studio {
             PaneAction::Reply(id, v) => self.respond(id, v, tx),
             PaneAction::Fork(id, v) => self.write(crate::Change::Branch(id, v, None, false)),
             PaneAction::Zoom => self.zoom(tx),
+            PaneAction::Tall => self.toggle_tall(self.active.number, tx),
             PaneAction::File(input) => self.file_action(input, tx),
             PaneAction::InsertPath => self.choose_path(tx),
             PaneAction::Send => self.submit(),
@@ -142,7 +142,7 @@ impl Studio {
                 if number == 1 {
                     self.active = pane;
                 } else {
-                    self.others.insert(number, pane);
+                    self.add_pane(pane);
                 }
             }
         }
@@ -218,13 +218,13 @@ impl Studio {
         };
         self.restore_held(number);
         let pane = self.resume(number, target, provider);
-        self.others.insert(number, pane);
+        self.add_pane(pane);
         true
     }
 
     fn mount_split(&mut self, pane: Pane, tx: &mut Tx) {
         let number = pane.number;
-        self.others.insert(number, pane);
+        self.add_pane(pane);
         self.expanded = false;
         self.focus_pane(number, tx);
     }
@@ -256,10 +256,7 @@ impl Studio {
         {
             let target = Target::blank(self.active.target.project);
             if let Some(number) = self.vacancy() {
-                self.others.insert(
-                    number,
-                    Pane::new(number, target, self.data.default_provider()),
-                );
+                self.add_pane(Pane::new(number, target, self.data.default_provider()));
                 self.expanded = false;
                 self.activate(number);
             } else if self.active.target.thread.is_some() && self.drafts.len() < DRAFT_LIMIT {
@@ -395,8 +392,7 @@ impl Studio {
             self.select(target, tx);
             return;
         };
-        self.others
-            .insert(number, Pane::new(number, target, thread.provider));
+        self.add_pane(Pane::new(number, target, thread.provider));
         self.expanded = false;
         self.focus_pane(number, tx);
         self.track_threads();

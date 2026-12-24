@@ -107,6 +107,8 @@ impl Studio {
             .filter(|p| !(self.expanded || tabs) || p.number == self.active.number)
             .collect();
         let rows = Axis::Rows.ratio(self.splits, vertical);
+        self.tasks
+            .measure(visible.len() == 1, [width - 20., height - 18.]);
         for (index, pair) in visible.chunks(2).enumerate() {
             if index > 0 {
                 area = area.child(self.divider("rows", Axis::Rows, vertical));
@@ -197,17 +199,29 @@ impl Studio {
         let c = self.data.colors;
         let mut strip = row().key("pane-tabs").gap(6.);
         for pane in self.panes() {
+            let project = pane.target.project;
+            let thread = pane.target.thread.and_then(|id| self.thread(id));
+            let title = thread.map_or("New thread", |t| self.display_title(t));
             let mut tab = button(
                 format!("tab-{}", pane.number),
-                pane.provider.clone(),
+                format!("{title}, {}", self.project_name(project)),
                 c,
                 Action::Focus(pane.number),
             )
+            .gap(6.)
+            .max_w(180.)
             .child(
-                text(format!("{}  {}", pane.number, pane.provider))
+                text(self.place(pane.number).to_string())
+                    .font(CAPTION.mono())
+                    .color(c.muted),
+            )
+            .child(self.project_mark(project, 14.))
+            .child(
+                text(title.to_owned())
                     .font(CAPTION)
                     .color(c.text)
                     .truncate()
+                    .min_w(0.)
                     .shrink(),
             )
             .min_w(0.)

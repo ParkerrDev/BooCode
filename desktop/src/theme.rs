@@ -111,6 +111,11 @@ impl Colors {
         self.corner.unwrap_or(stock) * self.curve
     }
 
+    /// The fill of a list row, picked or not.
+    pub fn picked(self, on: bool) -> Color {
+        self.text.alpha(if on { 0.07 } else { 0. })
+    }
+
     /// A corner every theme draws alike, as round as Appearance has it.
     pub fn soft(self, stock: f32) -> f32 {
         stock * self.curve

@@ -1,44 +1,26 @@
 //! The other computers this one syncs with, kept in `computers.json` beside
 //! the workspace. The grants themselves stay in owner-only profile files.
 use super::{Response, Studio};
-use crate::{Action, Event, Panel, settings::replace};
-use anyhow::{Result, ensure};
+use crate::{Action, Event, Panel};
+use anyhow::Result;
 use omarchycode::Store;
+pub use omarchycode_remote::Computer;
 use omarchycode_remote::{Conflict, Report, Resolve, SyncProfile};
 use rune::{TextEdit, Tx};
-use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    io::Read,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const FILE: &str = "computers.json";
-const LIMIT: u64 = 256 * 1024;
 const MOST: usize = 32;
 /// How an unreachable computer's explanation starts.
 pub const OFFLINE: &str = "It could not be reached.";
 pub const SYNCING: &str = "Syncing…";
 /// How often a computer set to sync by itself is synced.
 pub const EVERY: Duration = Duration::from_mins(5);
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
-pub struct Computer {
-    /// Its workspace, which also names it across addresses.
-    pub id: String,
-    pub path: PathBuf,
-    pub name: String,
-    pub local: String,
-    pub fallback: Option<String>,
-    pub auto: bool,
-    /// When it last synced, in Unix seconds.
-    pub synced: Option<i64>,
-    /// Why the last attempt failed, until one works.
-    pub error: Option<String>,
-}
 
 /// What the last contact with a computer found.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,7 +33,9 @@ pub enum Reach {
 #[derive(Default)]
 pub struct Computers {
     pub list: Vec<Computer>,
-    path: Option<PathBuf>,
+    folder: Option<PathBuf>,
+    /// When the list on disk was last written, as this window knows it.
+    written: Option<SystemTime>,
     pub reach: BTreeMap<String, Reach>,
     pub busy: BTreeMap<String, &'static str>,
     pub conflict: Option<(String, Box<Conflict>)>,
@@ -110,7 +94,7 @@ pub fn explain(error: &str) -> String {
     {
         "Its address now belongs to another workspace. Remove it here and pair again."
     } else if error.contains("error sending request") || error.contains("did not answer") {
-        "It could not be reached. Check that it is on, that its gateway is running, and that both are on the same network."
+        "It could not be reached. Check that it is on and on the same network."
     } else if error.contains("The profile changed")
         || error.contains("Expected a private profile")
         || error.contains("Invalid sync profile")
@@ -121,17 +105,6 @@ pub fn explain(error: &str) -> String {
         return error.to_owned();
     };
     fix.to_owned()
-}
-
-/// "desk" for `https://desk.local`, or the address itself.
-fn name_of(local: &str) -> String {
-    let host = local
-        .split_once("://")
-        .map_or(local, |(_, rest)| rest)
-        .split(['/', ':'])
-        .next()
-        .unwrap_or(local);
-    host.strip_suffix(".local").unwrap_or(host).to_owned()
 }
 
 pub fn now() -> i64 {
@@ -153,64 +126,34 @@ pub fn ago(then: i64, now: i64) -> String {
     }
 }
 
-fn read(path: &Path) -> Result<Vec<Computer>> {
-    let file = match std::fs::File::open(path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e.into()),
-    };
-    let mut raw = String::new();
-    file.take(LIMIT).read_to_string(&mut raw)?;
-    let mut list: Vec<Computer> = serde_json::from_str(&raw)?;
-    list.truncate(MOST);
-    Ok(list)
-}
-
 /// The profile this app wrote, and so may delete.
 fn owned(store: &Path, profile: &Path) -> bool {
     profile.parent() == Some(store.join("devices").as_path())
 }
 
-fn describe(path: PathBuf, profile: &SyncProfile) -> Computer {
-    let (local, fallback) = profile.routes();
-    Computer {
-        id: profile.workspace().to_owned(),
-        path,
-        name: name_of(local),
-        local: local.to_owned(),
-        fallback: fallback.map(str::to_owned),
-        ..Computer::default()
-    }
-}
-
-fn join(store: &Store, code: &str) -> Result<Computer> {
-    let dir = store.directory().join("devices");
-    std::fs::create_dir_all(&dir)?;
-    std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
-    // Nanoseconds, so a second try right after the first gets its own file.
-    let moment = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let path = dir.join(format!("{moment}-{}.json", std::process::id()));
-    let profile = omarchycode_remote::join(store, code, &path)?;
-    Ok(describe(path, &profile))
-}
-
 impl Computers {
     pub fn load(&mut self, folder: &Path) -> Result<()> {
-        let path = folder.join(FILE);
-        self.path = Some(path.clone());
-        self.list = read(&path)?;
+        self.folder = Some(folder.to_owned());
+        self.written = self.stamp();
+        self.list = omarchycode_remote::computers(folder)?;
         Ok(())
+    }
+
+    fn stamp(&self) -> Option<SystemTime> {
+        let path = self.folder.as_ref()?.join(FILE);
+        path.metadata().ok()?.modified().ok()
+    }
+
+    /// A phone may add a computer while the window is open.
+    fn outdated(&self) -> bool {
+        self.stamp() != self.written
     }
 
     /// Change the list as it is on disk now, so another window's edit survives.
     fn change(&mut self, edit: impl FnOnce(&mut Vec<Computer>)) -> Result<()> {
-        if let Some(path) = self.path.clone() {
-            self.list = read(&path)?;
-            edit(&mut self.list);
-            replace(&path, &serde_json::to_vec_pretty(&self.list)?)?;
+        if let Some(folder) = &self.folder {
+            self.list = omarchycode_remote::change_computers(folder, edit)?;
+            self.written = self.stamp();
         } else {
             edit(&mut self.list);
         }
@@ -237,23 +180,13 @@ impl Computers {
     }
 
     /// Pairing again with a known computer keeps its name and settings.
-    fn add(&mut self, mut next: Computer) -> Result<Option<PathBuf>> {
-        let mut old = None;
-        ensure!(
-            self.list.len() < MOST || self.get(&next.id).is_some(),
-            "Remove a computer before adding another."
-        );
-        self.change(|list| {
-            if let Some(known) = list.iter_mut().find(|c| c.id == next.id) {
-                old = Some(known.path.clone()).filter(|p| *p != next.path);
-                next.name.clone_from(&known.name);
-                next.auto = known.auto;
-                next.synced = known.synced;
-                *known = next;
-            } else {
-                list.push(next);
-            }
-        })?;
+    fn add(&mut self, next: Computer) -> Result<Option<PathBuf>> {
+        let Some(folder) = self.folder.clone() else {
+            self.list.push(next);
+            return Ok(None);
+        };
+        let old = omarchycode_remote::add_computer(&folder, next)?;
+        self.load(&folder)?;
         Ok(old)
     }
 
@@ -287,6 +220,14 @@ impl Studio {
         if let Err(error) = self.devices.computers.load(&folder) {
             self.note = Some(format!("Could not read computers.json. {error}"));
         }
+    }
+
+    fn reread_computers(&mut self) -> bool {
+        let old = self.devices.computers.outdated();
+        if old {
+            self.load_computers();
+        }
+        old
     }
 
     pub fn computer_act(&mut self, act: Act, tx: &mut Tx) {
@@ -334,6 +275,8 @@ impl Studio {
             Act::Menu(open) => {
                 state.menu = open;
                 if open {
+                    self.reread_computers();
+                    self.fresh_code();
                     self.check_computers();
                 }
             }
@@ -380,7 +323,9 @@ impl Studio {
         state.problem = None;
         state.joining = true;
         self.contact("", "Pairing…", move |store| {
-            Contact::Joined(join(store, &code).map_err(|e| join_error(&e)))
+            Contact::Joined(
+                omarchycode_remote::join_computer(store, &code).map_err(|e| join_error(&e)),
+            )
         });
     }
 
@@ -395,7 +340,7 @@ impl Studio {
                 match result {
                     Ok(Some(path)) => {
                         let found = SyncProfile::inspect(&path)
-                            .map(|profile| describe(path, &profile))
+                            .map(|profile| Computer::of(path, &profile))
                             .map_err(|_| {
                                 "Choose a private sync profile created by boocode remote pair."
                                     .to_owned()
@@ -610,6 +555,9 @@ impl Studio {
 
     /// Sync the computers set to sync by themselves.
     pub fn poll_computers(&mut self, tx: &mut Tx) -> bool {
+        if self.reread_computers() {
+            return true;
+        }
         if !self.library_ui.interactive || !self.devices.computers.busy.is_empty() {
             return false;
         }

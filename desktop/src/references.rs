@@ -25,10 +25,18 @@ pub struct State {
 
 /// The draft as it is sent and saved: each thread or pull request chip becomes a Markdown link.
 pub fn markdown(edit: &TextEdit) -> String {
+    markdown_in(edit, 0..edit.text.len())
+}
+
+/// The same for a part of it.
+pub fn markdown_in(edit: &TextEdit, part: std::ops::Range<usize>) -> String {
     let text = &edit.text;
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    let links = edit.pills().filter(|(_, id)| !crate::inline::styled(id));
+    let mut out = String::with_capacity(part.len());
+    let mut at = part.start;
+    let links = edit
+        .pills()
+        .filter(|(_, id)| !crate::inline::styled(id))
+        .filter(|(range, _)| range.start >= part.start && range.end <= part.end);
     for (range, id) in links.take(MAX_CHIPS) {
         let (Some(before), Some(label)) = (text.get(at..range.start), text.get(range.clone()))
         else {
@@ -43,8 +51,26 @@ pub fn markdown(edit: &TextEdit) -> String {
         out.push_str(&link);
         at = range.end;
     }
-    out.push_str(text.get(at..).unwrap_or_default());
+    out.push_str(text.get(at..part.end).unwrap_or_default());
     out
+}
+
+/// Writes text over the selection, with its links to threads as chips.
+pub fn insert(edit: &mut TextEdit, text: &str, workspace: Option<u128>) {
+    let new = restore(text, workspace);
+    let mut at = 0;
+    for (range, id) in new.pills().take(MAX_CHIPS) {
+        if let (Some(before), Some(label)) =
+            (new.text.get(at..range.start), new.text.get(range.clone()))
+        {
+            if !before.is_empty() {
+                edit.insert(before);
+            }
+            edit.insert_pill(id, label);
+            at = range.end;
+        }
+    }
+    edit.insert(new.text.get(at..).unwrap_or_default());
 }
 
 /// A saved draft back in the editor: Markdown links to threads in this workspace become chips.

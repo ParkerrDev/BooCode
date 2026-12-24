@@ -35,7 +35,7 @@ pub(super) fn dot(color: Color) -> El {
 
 pub(super) fn sharing_line(on: bool) -> &'static str {
     if on {
-        "A phone on this network can connect."
+        "Phones can connect."
     } else {
         "Phone access is off."
     }
@@ -65,20 +65,16 @@ pub(super) fn state_line(state: &Computers, item: &Computer) -> String {
 }
 
 impl Studio {
-    /// Shown once there is a device to report on.
-    pub fn computers_status(&self) -> Option<El> {
+    pub fn computers_status(&self) -> El {
         let state = &self.devices.computers;
         let sharing = self.devices.sharing();
-        if state.list.is_empty() && !sharing {
-            return None;
-        }
         let c = self.data.colors;
         let label = if state.busy.values().any(|v| *v == super::computers::SYNCING) {
             "Syncing devices"
         } else if state.healthy() == Some(false) {
             "A device needs attention"
         } else {
-            "Devices and sync"
+            "Devices"
         };
         let color = match state.healthy() {
             Some(false) => Some(c.error),
@@ -96,7 +92,7 @@ impl Studio {
         if let Some(color) = color {
             item = item.child(el().absolute(19., 3.).w(6.).h(6.).radius(3.).fill(color));
         }
-        Some(item)
+        item
     }
 
     pub fn computers_menu(&self) -> Option<El> {
@@ -106,8 +102,10 @@ impl Studio {
         }
         let c = self.data.colors;
         let mut menu = c
-            .popover(col().key("devices-menu").w(320.).padding(12.).gap(12.))
+            .popover(col().key("devices-menu").w(360.).padding(16.).gap(14.))
             .modal_tx(true, |s: &mut Self, _| s.devices.computers.menu = false)
+            .child(self.phone_card())
+            .child(el().w_full().h(1.).fill(c.line))
             .child(device_line(
                 here(),
                 &format!("This device · {}", sharing_line(self.devices.sharing())),

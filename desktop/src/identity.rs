@@ -29,3 +29,8 @@ impl Studio {
 pub fn monogram(name: &str, size: f32, c: Colors) -> El {
     marks::monogram(name, size, c.dark())
 }
+
+/// The color a project's name has everywhere.
+pub fn tone(name: &str, c: Colors) -> rune::Color {
+    marks::readable(marks::hue(name), c.dark())
+}

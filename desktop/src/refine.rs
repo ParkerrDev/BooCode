@@ -1,6 +1,8 @@
 //! Refine prompt: the filler goes at once, a model puts the rest in order,
 //! and the person edits it, asks for changes and goes back and forth until
 //! it says exactly what they mean. Only then it replaces the prompt.
+pub mod inline;
+
 use crate::{
     Action, Panel, Studio,
     controls::{BODY, CAPTION, Icon, LABEL, TITLE, button, primary, scroll, small, spinning},
@@ -32,7 +34,10 @@ const ASKS: [(&str, &str); 4] = [
 
 #[derive(Clone)]
 pub enum Input {
+    /// Refines what is selected in the prompt, or opens all of it.
     Open,
+    StopPart,
+    UndoPart,
     /// Asks the model, with what to change.
     Ask(Option<&'static str>),
     Stop,
@@ -64,6 +69,7 @@ pub struct State {
     style: TextEdit,
     model: Option<Preset>,
     lessons: u32,
+    pub inline: inline::State,
 }
 
 impl State {
@@ -131,7 +137,13 @@ fn act(input: Input) -> Action {
 impl Studio {
     pub fn refine_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
-            Input::Open => self.open_refine(tx),
+            Input::Open => {
+                if !self.refine_part(tx) {
+                    self.open_refine(tx);
+                }
+            }
+            Input::StopPart => self.refine.inline.stop(),
+            Input::UndoPart => self.undo_part(tx),
             Input::Ask(change) => self.ask_refine(change),
             Input::Stop => self.refine.stop(),
             Input::Version(at) => self.refine.show(at),
@@ -199,6 +211,7 @@ impl Studio {
             return;
         }
         self.refine.stop();
+        self.refine.inline.stop();
         *self.refine = State {
             pane: self.active.number,
             ..State::default()
@@ -257,6 +270,7 @@ impl Studio {
         let ask = Ask {
             prompt: self.refine.original.clone(),
             change: change.map(|c| (version, c)),
+            whole: None,
             thread: self.active.target.thread.filter(|_| aware),
             with: self.refiner(),
         };
@@ -312,13 +326,21 @@ impl Studio {
     }
 
     pub fn refine_button(&self, number: u8) -> El {
+        let label = if self.part_chosen() {
+            "Refine selection"
+        } else {
+            "Refine prompt"
+        };
         small(
             format!("pane-{number}/refine"),
-            "Refine prompt",
+            label,
             Icon::Wand,
             self.data.colors,
             act(Input::Open),
         )
+        .help(self.keys.hint(label, "refine"))
+        .w(24.)
+        .h(24.)
     }
 
     pub fn refine_view(&self) -> El {

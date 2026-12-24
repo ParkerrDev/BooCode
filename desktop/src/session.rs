@@ -196,6 +196,7 @@ impl Workspace {
             return;
         }
         app.expanded = self.zoom && self.open.len() > 1;
+        app.places.set(self.open.iter().map(|p| p.number).collect());
         for saved in self.open.into_iter().take(SLOTS.len()) {
             let pane = saved.restore(app);
             if pane.number == self.focus {

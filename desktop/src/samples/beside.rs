@@ -130,6 +130,19 @@ pub fn bundled(name: &str, about: &str) -> Offer {
     }
 }
 
+const LONG: &str = "Rework the settings page.
+
+1. Put the accounts in one list, sorted by provider.
+2. One add button per provider, only an icon.
+3. Show how much is left on each account, and when it resets.
+
+Keep the text short. Nobody reads the descriptions.
+
+Before you finish:
+- Test it with four panes open.
+- Test it on the phone, light and dark.
+- Show me pictures.";
+
 fn routines() -> Vec<Routine> {
     [
         ("Morning brief", "daily 09:00", Job::Prompt("Sum up".into())),
@@ -152,17 +165,18 @@ fn routines() -> Vec<Routine> {
     .collect()
 }
 
-/// A thread's list with one step under way.
-fn tasks(thread: i64) -> Vec<Task> {
+/// A thread's list with this many steps behind it.
+fn tasks(thread: i64, done: usize) -> Vec<Task> {
     [
-        ("Read how drafts are saved", Stage::Done),
-        ("Keep the cursor position", Stage::Done),
-        ("Test it with split panes", Stage::Doing),
-        ("Write the release note", Stage::Todo),
+        "Read how drafts are saved",
+        "Keep the cursor position",
+        "Test it with split panes",
+        "Write the release note",
     ]
     .into_iter()
+    .enumerate()
     .zip(1..)
-    .map(|((title, state), id)| Task {
+    .map(|((at, title), id)| Task {
         id,
         project: 1,
         thread: Some(thread),
@@ -170,31 +184,147 @@ fn tasks(thread: i64) -> Vec<Task> {
         broad: false,
         title: title.into(),
         detail: String::new(),
-        state,
+        state: match at.cmp(&done) {
+            std::cmp::Ordering::Less => Stage::Done,
+            std::cmp::Ordering::Equal => Stage::Doing,
+            std::cmp::Ordering::Greater => Stage::Todo,
+        },
         finished: None,
         fresh: false,
     })
     .collect()
 }
 
-pub fn popup(rt: &mut Runtime<Studio>, capture: Capture<'_>) -> Result<()> {
+pub fn list(rt: &mut Runtime<Studio>, capture: Capture<'_>) -> Result<()> {
     let pane = rt.state.active.number;
     let thread = rt.state.active.target.thread.context("A thread is open")?;
+    for (name, done) in [("tasks-new", 0), ("tasks-going", 2), ("tasks-done", 4)] {
+        rt.update(|s, tx| {
+            s.data.tasks = [(thread, tasks(thread, done))].into();
+            tx.settle();
+        });
+        rt.frame(1.);
+        capture(rt, name, 1420, 900)?;
+    }
     rt.update(|s, tx| {
-        s.data.tasks = [(thread, tasks(thread))].into();
-        tx.settle();
-    });
-    rt.frame(0.);
-    click(rt, &format!("pane-{pane}/tasks-open"))?;
-    rt.frame(1.);
-    capture(rt, "tasks", 1420, 900)?;
-    rt.update(|s, tx| {
-        s.close_tasks();
         s.data.tasks.clear();
         tx.settle();
     });
     rt.frame(1.);
+    for name in ["tasks-first", "tasks-hidden"] {
+        click(rt, &format!("pane-{pane}/tasks-open"))?;
+        rt.frame(1.);
+        capture(rt, name, 1420, 900)?;
+    }
     Ok(())
+}
+
+/// Four panes at work, and what holding Ctrl shows over them.
+pub fn cues(rt: &mut Runtime<Studio>, capture: Capture<'_>) -> Result<()> {
+    rt.update(|s, tx| {
+        let ids: Vec<i64> = s.panes().filter_map(|p| p.target.thread).collect();
+        s.data.tasks = ids
+            .into_iter()
+            .zip([2, 0, 3, 1])
+            .map(|(id, done)| (id, tasks(id, done)))
+            .collect();
+        projects(s);
+        tx.settle();
+    });
+    rt.frame(1.);
+    capture(rt, "panes-projects", 1420, 900)?;
+    rt.update(|s, tx| {
+        s.cues = crate::cues::State::sample();
+        tx.settle();
+    });
+    rt.frame(1.);
+    capture(rt, "cues", 1420, 900)?;
+    rt.update(|s, tx| {
+        s.cues = crate::cues::State::default();
+        s.data.tasks.clear();
+        tx.settle();
+    });
+    rt.frame(1.);
+    click(rt, "pane-4/close")?;
+    click(rt, "split")?;
+    click(rt, "pane-4/project-pick")?;
+    rt.frame(1.);
+    capture(rt, "panes-new", 1420, 900)
+}
+
+/// The second and third pane show work from other projects.
+fn projects(s: &mut Studio) {
+    let Some(first) = s.data.overview.projects.first().cloned() else {
+        return;
+    };
+    for (number, id, name) in [(2, 9_001, "Rocket"), (3, 9_002, "Phone app")] {
+        s.data.overview.projects.push(omarchycode::Project {
+            id,
+            name: name.into(),
+            ..first.clone()
+        });
+        if let Some(pane) = s.pane_mut(number) {
+            pane.target.project = id;
+        }
+    }
+}
+
+/// A long prompt in the tall composer, and the menu that `!` opens.
+pub fn typing(rt: &mut Runtime<Studio>, capture: Capture<'_>) -> Result<()> {
+    let pane = rt.state.active.number;
+    rt.update(|s, tx| {
+        s.active.draft = rune::TextEdit::new(LONG);
+        s.toggle_tall(pane, tx);
+        tx.settle();
+    });
+    rt.frame(1.);
+    capture(rt, "prompt-tall", 1420, 900)?;
+    rt.update(|s, tx| {
+        s.shrink_composer();
+        s.active.draft = rune::TextEdit::new("Keep the cursor where it was.");
+        tx.settle();
+    });
+    rt.frame(1.);
+    click(rt, &format!("pane-{pane}/prompt"))?;
+    rt.paste(" And test it.");
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Command('z'),
+        mods: rune::Mods {
+            cmd: true,
+            ..rune::Mods::NONE
+        },
+    });
+    rt.frame(1.);
+    capture(rt, "prompt-undone", 1420, 900)?;
+    let part = "Then um make the the refine button go to the corner I guess.";
+    let start = "Fix the login page. ".len();
+    let range = start..start.saturating_add(part.len());
+    rt.update(|s, tx| {
+        s.active.draft = rune::TextEdit::new(format!("Fix the login page. {part}"));
+        s.active.draft.set_selection(range.start, range.end);
+        s.focus_editor(tx);
+        tx.settle();
+    });
+    rt.frame(1.);
+    capture(rt, "refine-part", 1420, 900)?;
+    rt.update(|s, tx| {
+        s.refine.inline = refine::inline::State::sample(pane, range, part);
+        tx.settle();
+    });
+    rt.frame(1.);
+    capture(rt, "refine-part-done", 1420, 900)?;
+    rt.update(|s, _| s.refine.inline = refine::inline::State::default());
+    rt.update(|s, tx| {
+        s.active.draft = rune::TextEdit::default();
+        s.act(crate::Action::Show(Panel::Actions), tx);
+        s.shell.sample();
+        tx.settle();
+    });
+    rt.frame(1.);
+    rt.paste("tv");
+    rt.key(rune::KeyEvent::from(rune::Key::Down));
+    rt.frame(1.);
+    capture(rt, "actions-menu", 1420, 900)
 }
 
 pub fn samples(rt: &mut Runtime<Studio>, store: &Store, capture: Capture<'_>) -> Result<()> {

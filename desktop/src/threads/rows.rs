@@ -4,6 +4,7 @@ use super::{Field, Input, Shelf, clock};
 use crate::{
     Action, Studio, Target, Thread,
     controls::{CAPTION, Icon, LABEL, TITLE, button, small, turning},
+    places::Carried,
     references,
     theme::Colors,
 };
@@ -352,7 +353,12 @@ impl Studio {
             Action::Select(target),
         )
         .h(shape.height())
-        .help(self.row_help(t));
+        .help(self.row_help(t))
+        .on_press_with(rune::Mods::CMD, move |s: &mut Self, tx: &mut rune::Tx| {
+            s.act(Action::Thread(Input::Beside(id)), tx);
+        })
+        .draggable(move |_: &Self| Some(rune::DragPayload::new(Carried(id))))
+        .drag_preview_label(self.display_title(t));
         self.row_body(t, shape, frame)
     }
 
@@ -570,11 +576,12 @@ impl Studio {
         if !self.others.is_empty()
             && let Some(pane) = self.panes().find(|p| p.target.thread == Some(t.id))
         {
+            let place = self.place(pane.number);
             line = line.child(
-                text(pane.number.to_string())
+                text(place.to_string())
                     .font(CAPTION.mono())
                     .color(c.muted)
-                    .help(format!("Open in pane {}", pane.number)),
+                    .help(format!("Open in pane {place}")),
             );
         }
         line.children(self.own_device())

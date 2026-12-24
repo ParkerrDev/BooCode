@@ -28,11 +28,7 @@ fn title(client: &Client) -> String {
 }
 
 fn issued(code: &omarchycode_remote::Code, c: Colors) -> El {
-    let detail = if code.scope == "sync" {
-        "Copy this into Add environment on the other computer. Works once, for five minutes."
-    } else {
-        "Scan with the iPhone camera. Works once, for five minutes."
-    };
+    let detail = "Copy this into Add environment on the other computer. Works once.";
     let tool = |key: &str, label: &str, input| outline(key, label, c, device(input));
     col()
         .key("pairing-code")
@@ -74,22 +70,34 @@ impl Studio {
         self.devices.feedback(list, c)
     }
 
-    fn shown_code(&self, sync: bool) -> Option<El> {
-        let (_, code) = self.devices.code.as_ref()?;
-        ((code.scope == "sync") == sync).then(|| issued(code, self.data.colors))
+    fn phone_row(&self) -> El {
+        let c = self.data.colors;
+        let scan = &self.devices.scan;
+        let copy = scan.code.as_ref().filter(|(_, code)| code.scope != "sync");
+        let words = self
+            .phone_words()
+            .grow(1.)
+            .shrink()
+            .min_w(180.)
+            .children(copy.map(|_| {
+                let tool = outline("copy-code", "Copy code", c, device(Input::CopyCode));
+                row().pt(6.).child(tool)
+            }));
+        row()
+            .w_full()
+            .flex_wrap()
+            .gap(16.)
+            .px(16.)
+            .py(14.)
+            .child(words)
+            .child(self.phone_code())
     }
 
     fn phone_rows(&self) -> Vec<El> {
         let c = self.data.colors;
         let busy = self.devices.pending.is_some();
         let door = self.devices.door;
-        let mut rows = vec![self.shown_code(false).unwrap_or_else(|| {
-            let detail = "Scan once. The phone finds this computer again by itself.";
-            Line::new("phone", "Connect a phone", detail).show(
-                c,
-                outline("pair-phone", "Show code", c, device(Input::Phone)).disabled(busy),
-            )
-        })];
+        let mut rows = vec![self.phone_row()];
         if door.port > 0 {
             let title = "Phone access";
             let on = toggle("phone-on", title, door.on, c, device(Input::Door(!door.on)));
@@ -114,23 +122,26 @@ impl Studio {
 
     fn computer_row(&self) -> El {
         let c = self.data.colors;
-        self.shown_code(true).unwrap_or_else(|| {
-            Line::new(
-                "sync",
-                "Sync a computer",
-                "Shares settings, prompts and thread names. Not the threads.",
-            )
-            .show(
+        let shown = self.devices.scan.code.as_ref();
+        let shown = shown.filter(|(_, code)| code.scope == "sync");
+        if let Some((_, code)) = shown {
+            return issued(code, c);
+        }
+        Line::new(
+            "sync",
+            "Sync a computer",
+            "A phone that scans both computers does this by itself.",
+        )
+        .show(
+            c,
+            outline(
+                "pair-sync",
+                "Create code",
                 c,
-                outline(
-                    "pair-sync",
-                    "Create code",
-                    c,
-                    device(Input::Pair(Some("sync"))),
-                )
-                .disabled(self.devices.pending.is_some()),
+                device(Input::Pair(Some("sync"))),
             )
-        })
+            .disabled(self.devices.pending.is_some()),
+        )
     }
 
     fn address_row(&self, narrow: bool) -> El {
@@ -370,6 +381,7 @@ impl Studio {
         self.devices.address = TextEdit::new(now.address.clone().unwrap_or_default());
         self.devices.fallback = TextEdit::new(now.fallback.clone().unwrap_or_default());
         self.devices.renaming = None;
+        self.fresh_code();
         self.read_devices();
     }
 }

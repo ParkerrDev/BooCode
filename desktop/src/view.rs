@@ -14,9 +14,9 @@ use rune::{
 use crate::find::{Marks, Row};
 use crate::frame::{Frame, HEIGHT as TOOLBAR_HEIGHT};
 use omarchycode::extensions::Place;
+/// T3 Code's own words, with the fourth sign only BooCode has.
+const PROMPT_HINT: &str = "Ask anything. @ files, $ skills, / commands, ! actions";
 /// The start screen's heading, as T3 Code sets it.
-/// T3 Code's own words, which say what the three signs are for.
-const PROMPT_HINT: &str = "Ask anything. @ files, $ skills, / commands";
 const HEADING: TextStyle = TextStyle::new(30., 400.).tracking(-0.75);
 
 impl Studio {
@@ -33,7 +33,7 @@ impl Studio {
         let frame = Frame::read(cx);
         let layout = self.workspace(width, height - frame.top, frame);
         frame
-            .finish(self.with_selection(layout, cx), c)
+            .finish(self.with_part(self.with_selection(layout, cx), cx), c)
             .on_window_focus(Self::window_focused)
     }
 
@@ -90,7 +90,7 @@ impl Studio {
             .children(self.computers_menu())
             .children(self.suggest_menu())
             .children(self.usage_popup().filter(|_| rail))
-            .children(self.tasks_popup())
+            .children(self.projects_menu())
             .children(self.scores_over())
             .children(self.notice_popup().filter(|_| rail))
             .children(self.tools_menu().filter(|_| rail));
@@ -101,6 +101,7 @@ impl Studio {
                     .or_else(|| self.twofa_card(frame.top + TOOLBAR_HEIGHT + 8.)),
             )
             .children(self.holds.finish())
+            .children(self.cue_badges())
             .children(self.toast(width - available, frame.top + TOOLBAR_HEIGHT + 8.))
     }
 
@@ -249,7 +250,7 @@ impl Studio {
                 Action::Refresh,
             ))
             .child(self.split_control());
-        header = header.children(self.computers_status());
+        header = header.child(self.computers_status());
         header = header.children((!rail).then(|| self.update_pill()));
         self.details_toggle(header, width - if rail { self.splits.rail() } else { 0. })
     }
@@ -344,7 +345,9 @@ impl Studio {
         // A thread's own title follows, and it is the one to read first.
         let titled = self.others.is_empty() && self.active.target.thread.is_some();
         let name = self.project().map_or("Project", |p| p.name.as_str());
-        let name = self.folder().map_or_else(
+        let loose = self.project().is_some_and(|p| self.scratch(p));
+        // Without a project the folder is nobody's business but the agent's.
+        let name = self.folder().filter(|_| !loose).map_or_else(
             || name.to_owned(),
             |p| {
                 let folder = std::path::Path::new(p)
@@ -411,32 +414,40 @@ impl Studio {
             );
         }
         if multiple || !self.others.is_empty() {
-            body = body.child(self.pane_header(pane));
+            body = body.child(self.pane_header(pane, multiple));
         }
+        self.landing(pane, self.pane_inside(pane, multiple, body))
+    }
+
+    /// Everything in a pane below its title.
+    fn pane_inside(&self, pane: &Pane, multiple: bool, mut body: El) -> El {
+        let number = pane.number;
         let blank = self.blank_draft(pane);
         let timeline = if let Some(id) = pane.target.thread.filter(|_| !blank) {
             self.history(pane, id)
         } else {
             self.welcome(pane, multiple).key("welcome")
         };
-        if !multiple && blank {
-            return body.child(self.draft_page(pane, timeline));
+        if self.is_tall(pane) {
+            return body.child(self.composer(pane, multiple));
         }
-        if active && self.find.open_in(pane.target.thread) {
+        if !multiple && blank {
+            return body.child(self.beside_tasks(pane, self.draft_page(pane, timeline)));
+        }
+        if number == self.active.number && self.find.open_in(pane.target.thread) {
             body = body.child(self.thread_find_bar());
         }
         if blank || pane.target.thread.is_none() {
             return body.child(timeline).child(self.composer(pane, multiple));
         }
-        body.child(
-            col()
-                .key(format!("pane-{number}/stage"))
-                .grow(1.)
-                .min_h(0.)
-                .w_full()
-                .child(timeline)
-                .child(self.dock(pane, multiple)),
-        )
+        let stage = col()
+            .key(format!("pane-{number}/stage"))
+            .grow(1.)
+            .min_h(0.)
+            .w_full()
+            .child(timeline)
+            .child(self.dock(pane, multiple));
+        body.child(self.beside_tasks(pane, stage))
     }
 
     /// A new thread: the welcome, the composer and ways to begin.
@@ -501,10 +512,14 @@ impl Studio {
         self.docks.get(&number).copied().unwrap_or(112.)
     }
 
-    fn pane_header(&self, pane: &Pane) -> El {
+    fn pane_header(&self, pane: &Pane, multiple: bool) -> El {
         let c = self.data.colors;
         let n = pane.number;
-        let mut header = self.title_bar(pane);
+        let tone = self.project_tone(pane.target.project);
+        let mut header = self
+            .title_bar(pane)
+            .radius(c.soft(if multiple { 11. } else { 8. }))
+            .fill(tone.alpha(if c.dark() { 0.1 } else { 0.13 }));
         if pane.target.thread.is_some() {
             header = header.child(small(
                 format!("tree-{n}"),
@@ -537,12 +552,11 @@ impl Studio {
                     Action::Close(n),
                 ));
         }
-        header
+        col().w_full().padding(4.).child(header)
     }
 
     fn title_bar(&self, pane: &Pane) -> El {
         let n = pane.number;
-        let c = self.data.colors;
         let thread = pane.target.thread.and_then(|id| self.thread(id));
         let fallback = if pane.target.parent.is_some() {
             "New subagent"
@@ -552,26 +566,11 @@ impl Studio {
         let title = thread.map_or(fallback, |t| self.display_title(t));
         row()
             .key(format!("pane-{n}/head"))
-            .px(8.)
-            .h(44.)
+            .px(6.)
+            .h(46.)
             .center_y()
             .gap(3.)
-            .child(
-                button(format!("pane-{n}/title"), title, c, Action::Focus(n))
-                    .grow(1.)
-                    .shrink()
-                    .min_w(0.)
-                    .gap(6.)
-                    .child(self.provider_mark(&pane.provider, 16.))
-                    .child(
-                        text(title)
-                            .font(TITLE)
-                            .color(c.text)
-                            .shrink()
-                            .min_w(0.)
-                            .truncate(),
-                    ),
-            )
+            .child(self.pane_title(pane, title))
             .child(self.status(pane))
             .child(el().w(4.))
     }
@@ -605,7 +604,9 @@ impl Studio {
                 .grow(1.)
                 .min_h(0.)
                 .center()
-                .child(self.provider_mark(&pane.provider, 30.));
+                .gap(8.)
+                .child(self.project_mark(pane.target.project, 30.))
+                .child(self.project_pick(pane));
         }
         if pane.organizing() {
             return col()
@@ -742,7 +743,7 @@ impl Studio {
             .grow(1.)
             .min_h(0.)
             .shrink()
-            .gap(18.)
+            .gap(16.)
             .px(18.)
             .py(12.)
             .center_y();
@@ -756,7 +757,7 @@ impl Studio {
             stream = self.live_messages(pane, job, messages.last(), stream);
         } else if busy
             && batch.before.is_none()
-            && let Some(work) = self.outside_work(id, pane)
+            && let Some(work) = self.outside_work(id)
         {
             stream = stream.child(work);
         }
@@ -851,7 +852,7 @@ impl Studio {
             .max_w(self.column_width())
             .gap(8.)
             .key(format!("running-{id}"))
-            .child(self.working(id, job, pane));
+            .child(self.working(id, job));
         if !job.live.reply.is_empty() {
             let marks = self.live_marks(id, job);
             let body = self.prose(&job.live.reply, false, marks);
@@ -912,27 +913,11 @@ impl Studio {
     }
 
     fn bubble(&self, pane: &Pane, message: &omarchycode::Message, busy: bool) -> El {
-        let c = self.data.colors;
         let id = message.id;
         let user = message.role == "user";
         let error = message.role == "error";
+        // T3 Code names nobody at the top of a reply, and neither does this.
         let mut head = row().center_y().gap(4.).h(26.).w_full();
-        if !user {
-            let provider = pane
-                .target
-                .thread
-                .and_then(|id| self.data.histories.get(&id))
-                .and_then(|h| h.transfers.range(message.id..).next())
-                .map_or(&pane.provider, |(_, t)| &t.sender);
-            head = head.gap(6.).child(self.provider_mark(provider, 16.)).child(
-                text(provider.clone())
-                    .font(TITLE)
-                    .truncate()
-                    .shrink()
-                    .min_w(0.)
-                    .color(if error { c.error } else { c.text }),
-            );
-        }
         let mut actions = Some(self.turn_actions(pane, message, busy));
         if user && let Some(tools) = actions.take() {
             head = head.child(el().grow(1.)).child(tools);
@@ -950,7 +935,7 @@ impl Studio {
             .hover_group()
             .max_w(self.column_width())
             .w_full()
-            .gap(6.);
+            .gap(if user { 4. } else { 6. });
         let line = if message.attachments.is_empty() {
             line
         } else {
@@ -965,7 +950,7 @@ impl Studio {
                 self.response_marks(pane.target.thread, message),
             );
             let line = self
-                .saved_work(line.child(head), pane.target.thread, message)
+                .saved_work(line, pane.target.thread, message)
                 .child(Self::selectable_reply(body, pane, message))
                 .children(self.sign_in_again(&pane.provider, message))
                 .child(actions.unwrap_or_else(el))
@@ -1015,7 +1000,6 @@ impl Studio {
             head = head.child(self.copy_button(message.id));
             head = self.fork_button(head, pane.number, message);
             head = self.response_tools(head, pane.number, message);
-            head = self.context_caption(head, pane, message);
             self.edit_button(head, pane, message, busy)
                 .children(self.written_at(pane, message.id))
         }
@@ -1140,8 +1124,7 @@ impl Studio {
                     .shrink()
                     .min_w(0.)
                     .max_w((self.column_width() * 0.8).min(900.))
-                    .px(12.)
-                    .py(10.)
+                    .padding(12.)
                     .radius(c.round(16.))
                     .fill(c.bubble)
                     .child(
@@ -1162,6 +1145,7 @@ impl Studio {
         if self.active.number == n && self.suggest_key(ev, tx) {
             return true;
         }
+        self.typed_undo(n, ev, tx);
         if matches!(&ev.key, Key::Text(ch) if ch=="!")
             && self.active.number == n
             && self.active.draft.text.is_empty()
@@ -1209,19 +1193,25 @@ impl Studio {
                 .mt(2.);
             self.paced(bolt, Transition::opacity())
         });
-        col()
-            .min_h(if multiple { 30. } else { 50. })
-            .max_h(if multiple { 84. } else { 208. })
+        let field = col()
             .key(format!("pane-{n}/input"))
             .scroll(ScrollSpec::default())
-            .px(6.)
-            .child(
-                row()
-                    .w_full()
-                    .gap(6.)
-                    .children(mark)
-                    .child(prompt.min_w(0.).shrink()),
-            )
+            .px(6.);
+        let field = if self.is_tall(pane) {
+            field.h(0.).min_h(0.).grow(1.).shrink().pt(26.)
+        } else {
+            field
+                .min_h(if multiple { 30. } else { 50. })
+                .max_h(if multiple { 84. } else { 208. })
+                .pr(if self.can_refine(pane) { 52. } else { 26. })
+        };
+        field.child(
+            row()
+                .w_full()
+                .gap(6.)
+                .children(mark)
+                .child(prompt.min_w(0.).shrink()),
+        )
     }
 
     pub fn effective_selection<'a>(&'a self, pane: &'a Pane) -> (Option<&'a str>, Option<&'a str>) {
@@ -1457,16 +1447,21 @@ impl Studio {
         let card = self
             .send_strip(pane, card)
             .on_key_preview(Self::composer_escape)
-            .child(self.prompt_editor(pane, multiple))
+            .child(
+                self.stretched(pane, col().w_full())
+                    .child(self.prompt_editor(pane, multiple))
+                    .child(self.tall_button(pane)),
+            )
             .child(self.prompt_tools(pane));
-        col()
+        let card = self.stretched(pane, card);
+        self.stretched(pane, col())
             .center_y()
             .w_full()
             .px(if multiple { 10. } else { 18. })
             .pt(if multiple { 4. } else { 8. })
             .pb(if multiple { 10. } else { 16. })
             .gap(5.)
-            .children(self.task_card(pane, multiple))
+            .children(self.task_strip(pane))
             .children(
                 self.stash_tab(pane, multiple)
                     .filter(|_| !self.extend.hides("stash")),
@@ -1623,7 +1618,6 @@ impl Studio {
                 Action::InPane(n, PaneAction::Show(Panel::Actions)),
             )
         });
-        let written = !pane.draft.text.trim().is_empty();
         let own = n == self.active.number;
         row()
             .center_y()
@@ -1638,8 +1632,11 @@ impl Studio {
             .children(prompts)
             .children(actions)
             .child(self.access_trigger(pane))
-            .children((own && shown("history")).then(|| self.typed_button(n)))
-            .children((own && written && shown("refine")).then(|| self.refine_button(n)))
+            .children(
+                (own && shown("history"))
+                    .then(|| self.typed_button(n))
+                    .flatten(),
+            )
             .children(
                 self.extension_buttons(Place::Prompt)
                     .into_iter()

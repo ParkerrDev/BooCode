@@ -126,7 +126,7 @@ impl Studio {
         std::mem::take(&mut self.notices.open)
             | std::mem::take(&mut self.accounts.limits.open)
             | std::mem::take(&mut self.notices.more)
-            | self.close_tasks()
+            | self.close_places()
     }
 
     pub fn window_focused(&mut self, focused: bool, _: &mut Tx) {

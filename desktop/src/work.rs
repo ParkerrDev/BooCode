@@ -33,7 +33,11 @@ impl Update {
             Output::Progress(text) => Self::Progress(label(text)),
             Output::Tool(tool) => Self::Tool(tool.clone()),
             Output::Permission(p) => return Some(Event::Permission(id, p.cloned())),
-            Output::Confirmed(_) | Output::Context(_) | Output::Usage(_) | Output::Meter(_) => {
+            Output::Confirmed(_)
+            | Output::Context(_)
+            | Output::Usage(_)
+            | Output::Plan(_)
+            | Output::Meter(_) => {
                 return None;
             }
         };

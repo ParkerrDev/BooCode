@@ -1,8 +1,8 @@
-//! The task list a thread's agent and the person share: a card over the
-//! prompt until all of it is done, and the project's page with its goals and
+//! The task list a thread's agent and the person share: a card at the top
+//! right of the conversation until all of it is done, and the project's page with its goals and
 //! everything it finished.
-mod button;
 mod page;
+mod side;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -10,7 +10,7 @@ mod view;
 use crate::{Action, Event, Panel, Studio, worker::Change};
 use omarchycode::tasks::{By, Edit, GO_ON, New, Overview, Place, Rules, State as Stage, Task};
 use rune::{TextEdit, Tx};
-use std::{collections::BTreeSet, time::Duration};
+use std::{cell::Cell, collections::BTreeMap, time::Duration};
 
 pub const ADD: &str = "task-add";
 pub const ADD_GOAL: &str = "task-goal-add";
@@ -20,10 +20,8 @@ const ROW: f32 = 28.;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Input {
-    /// Fold or unfold a thread's list.
-    Fold(i64),
-    /// Open or close the list at a thread's top right.
-    Popup(u8),
+    /// Shows or hides the list of the thread in a pane.
+    Toggle(u8),
     /// Show a task's details and open them for writing, or close them.
     Open(i64),
     Set(i64, Stage),
@@ -70,9 +68,11 @@ struct Writing {
 
 #[derive(Default)]
 pub struct State {
-    folded: BTreeSet<i64>,
-    /// The pane whose button has its list open.
-    popup: Option<u8>,
+    /// Threads whose list a person showed or hid. Another shows once it has
+    /// a task.
+    open: BTreeMap<i64, bool>,
+    /// One pane is on screen, and how large it is.
+    room: Cell<(bool, [f32; 2])>,
     writing: Option<Writing>,
     new: TextEdit,
     new_goal: TextEdit,
@@ -104,22 +104,7 @@ impl Studio {
 
     pub fn task_input(&mut self, input: Input, tx: &mut Tx) {
         match input {
-            Input::Fold(thread) => {
-                self.keep_writing();
-                if !self.tasks.folded.remove(&thread) {
-                    self.tasks.folded.insert(thread);
-                }
-            }
-            Input::Popup(pane) => {
-                let open = self.tasks.popup == Some(pane);
-                self.close_menus();
-                if !open {
-                    self.activate(pane);
-                    self.keep_writing();
-                    self.tasks.popup = Some(pane);
-                    tx.focus(ADD, true);
-                }
-            }
+            Input::Toggle(pane) => self.toggle_tasks(pane, tx),
             Input::Open(id) => self.open_task(id, tx),
             Input::Set(id, state) => self.write_task(Op::Edit(Edit {
                 id,
@@ -150,10 +135,12 @@ impl Studio {
                     self.write_task(Op::Add(Place::Goals(project), title));
                 }
             }
-            Input::Away(thread) => self.write_task(Op::Away(thread)),
+            Input::Away(thread) => {
+                self.tasks.open.remove(&thread);
+                self.write_task(Op::Away(thread));
+            }
             Input::Page => {
                 self.keep_writing();
-                self.tasks.popup = None;
                 self.tasks.find.clear();
                 self.act(Action::Page(Panel::Tasks), tx);
             }

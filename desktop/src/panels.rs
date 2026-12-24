@@ -109,7 +109,7 @@ impl Studio {
             self.open_presets();
         }
         self.devices.confirm = None;
-        self.devices.code = None;
+        self.devices.scan.code = None;
         if panel == Panel::Help {
             self.open_palette(tx);
         }
@@ -176,7 +176,7 @@ impl Studio {
     }
 
     pub fn dismiss(&mut self, tx: &mut Tx) {
-        if self.close_menus() {
+        if self.close_menus() || self.shrink_first(tx) {
             return;
         }
         if matches!(self.panel, Some(Panel::Queued(_))) {
@@ -203,7 +203,7 @@ impl Studio {
         if self.panel == Some(Panel::Recovery) {
             return self.back_files(tx);
         }
-        self.devices.code = None;
+        self.devices.scan.code = None;
         self.accounts.reset();
         if self.github_composing() {
             self.cancel_github();

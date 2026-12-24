@@ -158,7 +158,12 @@ impl Studio {
                         .padding(4.),
                 )
                 .child(body),
-                format!("pane-{}/card", self.active.number),
+                // A tall composer has no room above it, only above its tools.
+                if self.is_tall(&self.active) {
+                    format!("pane-{}/tools", self.active.number)
+                } else {
+                    format!("pane-{}/card", self.active.number)
+                },
                 (Side::Top, Align::Center, 6.),
             ),
         )

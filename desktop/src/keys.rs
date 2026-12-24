@@ -33,7 +33,7 @@ const fn command(
     }
 }
 
-pub const COMMANDS: [Command; 44] = [
+pub const COMMANDS: [Command; 46] = [
     command("General", "settings", "Settings", &["mod+,"]),
     command(
         "General",
@@ -84,6 +84,7 @@ pub const COMMANDS: [Command; 44] = [
     command("Composer", "path", "Insert file path", &["mod+p"]),
     command("Composer", "dictate", "Dictate", &["mod+shift+d"]),
     command("Composer", "refine", "Refine prompt", &["mod+shift+r"]),
+    command("Composer", "expand", "Expand prompt", &["mod+shift+e"]),
     command("Composer", "typed", "Prompt history", &["mod+shift+h"]),
     command("Panes", "split", "Split pane", &["mod+t"]),
     command("Panes", "zoom", "Zoom pane", &["mod+m"]),
@@ -101,6 +102,7 @@ pub const COMMANDS: [Command; 44] = [
     command("Project", "activity", "Activity", &[]),
     command("Project", "agent-chat", "Agents' chat", &[]),
     command("Project", "storage", "Storage", &[]),
+    command("Project", "phone", "Connect a phone", &[]),
     command("Project", "market", "Marketplace", &[]),
     command("Project", "extensions", "Extensions", &[]),
 ];
@@ -315,6 +317,14 @@ impl Bindings {
             .collect()
     }
 
+    /// A command's shortcuts, as `mod+shift+k`.
+    pub fn chords(&self, id: &str) -> Vec<&str> {
+        COMMANDS
+            .iter()
+            .find(|c| c.id == id)
+            .map_or_default(|c| self.of(c))
+    }
+
     /// A command's first shortcut in words, or nothing when it has none.
     pub fn label(&self, id: &str) -> String {
         COMMANDS
@@ -450,10 +460,11 @@ impl Studio {
             }
             "split" => Action::Split,
             "zoom" => Action::InPane(slot, PaneAction::Zoom),
-            "pane-1" => Action::Focus(1),
-            "pane-2" => Action::Focus(2),
-            "pane-3" => Action::Focus(3),
-            "pane-4" => Action::Focus(4),
+            "expand" if open => Action::InPane(slot, PaneAction::Tall),
+            "pane-1" => Action::Focus(self.pane_at(1)?),
+            "pane-2" => Action::Focus(self.pane_at(2)?),
+            "pane-3" => Action::Focus(self.pane_at(3)?),
+            "pane-4" => Action::Focus(self.pane_at(4)?),
             "project" => Action::Show(Panel::Project),
             "changes" => Action::Show(Panel::Changes),
             "github" => Action::Show(Panel::Pulls),
@@ -468,6 +479,7 @@ impl Studio {
             "activity" if open => self.activity_action(!self.activity_open()),
             "agent-chat" => Action::Page(Panel::Talk),
             "storage" => Action::Page(Panel::Storage),
+            "phone" => Action::Library(crate::library::Input::Devices),
             "market" => Action::Page(Panel::Market),
             "extensions" => Action::Section(crate::settings::Page::Extensions),
             _ => return None,

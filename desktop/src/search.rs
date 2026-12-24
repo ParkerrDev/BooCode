@@ -1,4 +1,5 @@
 //! Finding prompts as you type. Threads are found in the sidebar.
+pub mod cursor;
 pub mod threads;
 use crate::{
     Action, Panel, Studio,
@@ -19,6 +20,8 @@ const MOST: usize = 7;
 #[derive(Default)]
 pub struct State {
     query: String,
+    /// The row the arrows are on in a popup over the composer.
+    pub at: usize,
 }
 
 /// A field with a magnifier in it. What it finds follows the typing.
@@ -50,6 +53,8 @@ impl Studio {
             .color(c.text)
             .w_full()
             .on_edit(|s: &mut Self| &mut s.field)
+            .on_input_change(|s: &mut Self, _| s.searching.at = 0)
+            .on_input_key(Self::finder_key)
             .on_submit(|s: &mut Self, tx| s.take_first(tx));
         search_field(&self.field, input, c)
     }
@@ -59,6 +64,7 @@ impl Studio {
         match self.panel {
             Some(Panel::Actions) if typed => self.add_first_action(tx),
             Some(Panel::Catalog) if typed && !self.pending.search => {
+                // The whole page. The popup's arrows answer Enter themselves.
                 if let Some(id) = self.first_draft() {
                     self.act(Action::Drafts(crate::drafts::Input::Insert(id)), tx);
                 } else if !self.shown_prompts().is_empty() {
@@ -172,6 +178,7 @@ impl Studio {
     fn catalog_rows(&self, height: f32) -> El {
         let c = self.data.colors;
         let items = self.shown_prompts();
+        let picked = self.popup_row();
         let list = scroll("catalog").gap(1.).children(self.habits_view());
         let mut list = self.project_draft_rows(list, height);
         if items.is_empty() && self.first_draft().is_none() {
@@ -191,6 +198,7 @@ impl Studio {
             )
             .h(height)
             .px(8.)
+            .fill(c.picked(picked == Some(cursor::Row::Prompt(index))))
             .help("Add to the prompt")
             .child(text(value).font(LABEL).color(c.text).shrink().truncate());
             list = list.child(item);

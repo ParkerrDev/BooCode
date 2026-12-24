@@ -79,15 +79,11 @@ impl Studio {
             .map_or(self.data.reach, |h| h.reach)
     }
 
-    /// The button in the composer. Sudo access stands out, since it asks nothing.
+    /// The button in the composer. Its icon says the level, in the same gray as
+    /// its neighbours.
     pub fn access_trigger(&self, pane: &Pane) -> El {
         let c = self.data.colors;
         let reach = self.pane_reach(pane);
-        let ink = if reach == Reach::Sudo {
-            c.signal
-        } else {
-            c.muted
-        };
         let n = pane.number;
         let show = crate::layout::PaneAction::Show(crate::Panel::Access);
         button(
@@ -101,7 +97,7 @@ impl Studio {
         .h(28.)
         .center()
         .help(format!("{}: {}", name(reach), about(reach)))
-        .child(mark(reach).draw(16., ink))
+        .child(mark(reach).draw(16., c.muted))
     }
 
     pub fn access_panel(&self, width: f32) -> El {

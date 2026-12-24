@@ -149,7 +149,7 @@ impl Studio {
         self.options.open = None;
         self.keys.recording = None;
         self.devices.confirm = None;
-        self.devices.code = None;
+        self.devices.scan.code = None;
         self.read_page_data();
         self.settings_filter.clear();
     }

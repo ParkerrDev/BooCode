@@ -359,8 +359,8 @@ impl Studio {
             )
             .child(named(
                 "pair-device",
-                "Pair a device with QR",
-                Icon::Devices,
+                "Connect a phone",
+                Icon::Scan,
                 c,
                 Action::Library(crate::library::Input::Devices),
             ))

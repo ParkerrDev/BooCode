@@ -2,6 +2,7 @@ use super::{ActionRevision, Use, description};
 use crate::{
     Action, Panel, Studio,
     controls::{CAPTION, Icon, LABEL, button, scroll, small},
+    search::cursor::Row,
 };
 use rune::{El, col, el, row, text};
 
@@ -70,41 +71,46 @@ impl Studio {
         if empty { 232. } else { 340. }
     }
 
+    /// The rows the arrow keys go through: this project's, then the shared.
+    pub(crate) fn action_menu_rows(&self) -> Vec<Row> {
+        if self.library.loading || self.library.error.is_some() && !self.shell_shown() {
+            return Vec::new();
+        }
+        let query = self.field.text.trim().to_lowercase();
+        let own: &[_] = if self.library.error.is_some() {
+            &[]
+        } else {
+            &self.matching_actions(&query)
+        };
+        own.iter()
+            .map(|a| Row::Own(a.action.clone(), a.revision))
+            .chain(self.shared_rows())
+            .collect()
+    }
+
     fn action_rows(&self, page: El) -> El {
         let query = self.field.text.trim().to_lowercase();
         let records = self.matching_actions(&query);
-        let picked = records
-            .iter()
-            .copied()
-            .find(|a| self.library.selected.as_ref() == Some(&a.action))
-            .or_else(|| records.first().copied());
-        let picked = picked.filter(|_| !self.shell_picked());
-        if self.shell_shown() {
-            let mut list = scroll("action-list").gap(1.);
-            if !records.is_empty() {
-                list = list.child(self.action_group("This project"));
-            }
-            for item in records {
-                let current = picked.is_some_and(|p| p.revision == item.revision);
-                list = list.child(self.action_line(item, current));
-                if current {
-                    list = list.child(self.action_inputs(item));
-                }
-            }
-            return page.child(self.shell_rows(list));
-        }
-        let Some(picked) = picked else {
-            return page.child(self.no_actions(&query)).child(el().grow(1.));
-        };
+        let at = self.popup_row();
         let mut list = scroll("action-list").gap(1.);
+        if self.shell_shown() && !records.is_empty() {
+            list = list.child(self.action_group("This project"));
+        } else if !self.shell_shown() && records.is_empty() {
+            return page.child(self.no_actions(&query)).child(el().grow(1.));
+        }
         for item in records {
-            let current = item.revision == picked.revision;
-            list = list.child(self.action_line(item, current));
-            if current {
+            let open = !self.shell_picked() && self.library.selected.as_ref() == Some(&item.action);
+            let here = at == Some(Row::Own(item.action.clone(), item.revision));
+            list = list.child(self.action_line(item, open || here));
+            if open {
                 list = list.child(self.action_inputs(item));
             }
         }
-        page.child(list)
+        page.child(if self.shell_shown() {
+            self.shell_rows(list)
+        } else {
+            list
+        })
     }
 
     /// Nothing is learned without a review, so say how the first one is made.

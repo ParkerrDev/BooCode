@@ -2,9 +2,10 @@ mod access;
 pub mod computers;
 mod environments;
 mod links;
+mod scan;
 mod status;
 use crate::{
-    Action, Event, Panel, Studio,
+    Action, Event, Studio,
     controls::{Icon, LABEL, TITLE, button, named, primary},
     theme::Colors,
 };
@@ -23,7 +24,7 @@ pub struct PanelState {
     grants: Option<Vec<Client>>,
     links: Option<links::Menu>,
     pub confirm: Option<i64>,
-    pub code: Option<(std::time::Instant, omarchycode_remote::Code)>,
+    pub scan: scan::Scan,
     pending: Option<&'static str>,
     pub computers: computers::Computers,
     /// The paired device being renamed, and its new name.
@@ -55,6 +56,8 @@ pub enum Input {
 
 pub enum Response {
     Code(omarchycode_remote::Code),
+    /// What became of the code with this text.
+    Standing(String, omarchycode_remote::Standing),
     Links(links::Menu),
     Offers(Vec<omarchycode_remote::Channel>),
     List(Vec<Client>, omarchycode_remote::Door),
@@ -127,26 +130,24 @@ impl Studio {
             return;
         }
         match input {
-            Input::Phone => self.pair_phone(),
+            Input::Phone => {
+                self.connect_phone();
+                self.pair_phone();
+            }
             Input::Door(on) => self.phone_door(on),
             Input::Wall => self.device_task("Opening the port…", |store| {
                 omarchycode_remote::open_wall(store)?;
                 listed(store)
             }),
             Input::Pair(kind) => {
-                self.devices.code = None;
+                self.devices.scan.code = None;
                 if let Some(kind) = kind {
-                    let address = self.options.now.address.clone();
-                    let fallback = self.options.now.fallback.clone();
-                    self.device_task("Checking the LAN gateway…", move |store| {
-                        let code = omarchycode_remote::invitation(store, kind, address, fallback)?;
-                        Ok(Response::Code(code))
-                    });
+                    self.pair_computer(kind);
                 }
             }
             Input::Links(control) => self.link_input(control),
             Input::CopyCode => {
-                if let Some((_, code)) = &self.devices.code {
+                if let Some((_, code)) = &self.devices.scan.code {
                     tx.copy(code.text.clone());
                     self.devices.status = Some(Ok("Pairing code copied.".into()));
                 }
@@ -188,26 +189,38 @@ impl Studio {
         }
     }
 
+    fn nudge(&self) -> Option<Arc<omarchycode_remote::Nudge>> {
+        let phones = self.devices.phones.as_ref();
+        phones.map(omarchycode_remote::Phones::handle)
+    }
+
     fn pair_phone(&mut self) {
-        self.devices.code = None;
-        let nudge = self
-            .devices
-            .phones
-            .as_ref()
-            .map(omarchycode_remote::Phones::handle);
+        let nudge = self.nudge();
         self.device_task("Making a code…", move |store| {
             let code = omarchycode_remote::invite_phone(store, "control", nudge.as_deref())?;
             Ok(Response::Code(code))
         });
     }
 
+    /// The other computer comes in where phones do, unless this one was given
+    /// an address of its own.
+    fn pair_computer(&mut self, kind: &'static str) {
+        let address = self.options.now.address.clone();
+        let fallback = self.options.now.fallback.clone();
+        let nudge = self.nudge();
+        self.device_task("Making a code…", move |store| {
+            let code = if address.is_some() || fallback.is_some() {
+                omarchycode_remote::invitation(store, kind, address, fallback)?
+            } else {
+                omarchycode_remote::invite_phone(store, kind, nudge.as_deref())?
+            };
+            Ok(Response::Code(code))
+        });
+    }
+
     fn phone_door(&mut self, on: bool) {
-        self.devices.code = None;
-        let nudge = self
-            .devices
-            .phones
-            .as_ref()
-            .map(omarchycode_remote::Phones::handle);
+        self.devices.scan.code = None;
+        let nudge = self.nudge();
         self.device_task("Changing phone access…", move |store| {
             omarchycode_remote::set_door(store, on)?;
             if let Some(nudge) = nudge {
@@ -220,15 +233,16 @@ impl Studio {
     pub fn device_result(&mut self, result: Response) {
         let result = match result {
             Response::Computer(id, contact) => return self.contacted(id, contact),
+            Response::Standing(code, now) => return self.code_stands(&code, now),
             other => other,
         };
         self.devices.pending = None;
         match result {
             Response::Code(code) => {
-                if self.panel == Some(Panel::Settings)
-                    && self.section == crate::settings::Page::Access
-                {
-                    self.devices.code = Some((std::time::Instant::now(), code));
+                if self.code_has_place(code.scope == "sync") {
+                    // It also turned phone access on.
+                    self.devices.door.on = true;
+                    self.devices.scan.take(code);
                 }
             }
             Response::Links(menu) => self.devices.links = Some(menu),
@@ -241,8 +255,11 @@ impl Studio {
                 self.devices.grants = Some(grants);
                 self.devices.door = door;
             }
-            Response::Computer(..) => (),
-            Response::Error(message) => self.devices.status = Some(Err(message)),
+            Response::Computer(..) | Response::Standing(..) => (),
+            Response::Error(message) => {
+                self.devices.scan.failed();
+                self.devices.status = Some(Err(message));
+            }
         }
     }
 }
@@ -276,6 +293,15 @@ impl PanelState {
             created,
             seen,
         };
+        let made_up = format!(
+            "boocode://pair#3~control~{}~{}~47128~{}~computer~computer.local",
+            "0".repeat(32),
+            "0123456789abcdef".repeat(4),
+            "sample".repeat(80)
+        );
+        if let Ok(code) = omarchycode_remote::Code::draw(&made_up) {
+            self.scan.take(code);
+        }
         self.grants = Some(vec![
             client(
                 5,
@@ -350,24 +376,16 @@ impl PanelState {
     }
 }
 
-impl Studio {
-    pub fn expire_code(&mut self, tx: &mut Tx) -> bool {
-        let Some((start, _)) = &self.devices.code else {
-            return false;
-        };
-        let wait = std::time::Duration::from_secs(300).saturating_sub(start.elapsed());
-        if wait.is_zero() {
-            self.devices.code = None;
-            return true;
-        }
-        tx.wake_after(wait);
-        false
-    }
-}
+/// The white edge is wider than this, so no square touches the corner.
+const ROUND: f32 = 8.;
 
 fn qr_image(code: &omarchycode_remote::Code) -> El {
-    let step = if code.side > 80 { 2. } else { 3. };
-    let mut qr = col().padding(step * 4.).fill(rune::Color::WHITE);
+    let step = if code.side > 110 { 2. } else { 3. };
+    let mut qr = col()
+        .key("qr-code")
+        .padding(step * 4.)
+        .radius(ROUND)
+        .fill(rune::Color::WHITE);
     for line in code.pixels.chunks(code.side.max(1)).take(178) {
         let mut strip = row().h(step);
         for run in line.chunk_by(|a, b| a == b) {
