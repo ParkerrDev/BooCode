@@ -71,10 +71,11 @@ both in the workspace folder.
   Nothing of it lands in your threads. You can read it and write in it.
 - **Storage**: what agents left on the disk, sorted into safe, look first and
   in use. Each thread gets its own scratch folder, which goes by itself.
-- **Prompt history** (the clock in the prompt, Ctrl+Shift+H): every version you
+- **Prompt history** (shows after an undo, or Ctrl+Shift+H): every version you
   typed, also deleted ones and after a crash. Restore one or add single lines.
-- **Refine prompt** (the wand, Ctrl+Shift+R): cuts filler and puts the rest in
-  order. Edit it, ask for changes, step through versions. It learns from your
+- **Refine prompt** (the wand at the prompt's top right, Ctrl+Shift+R): cuts
+  filler and puts the rest in order. Select a part of the prompt first and only
+  that part changes, in place. Edit it, ask for changes, step through versions. It learns from your
   edits and follows your own style text.
 - **Extensions** and **Routines** in Settings: scripts that react, filter
   prompts, add buttons and panels, change the look or run by the clock. The
@@ -211,6 +212,12 @@ them to restore or delete. The expand button there gives the list more room,
 a search and a preview of the selected prompt. See the [phone and sync
 guide](remote/README.md#save-a-project-draft-for-later) for sharing.
 
+### Write a long prompt
+
+The corners button in the prompt, or Ctrl+Shift+E, gives the text the whole
+pane. Enter then starts a new line, Ctrl+Enter sends and Escape goes back. On
+the phone the same button opens a full-screen page.
+
 ### Give a thread a goal
 
 Start a message with `/goal` and say what is to be done. BooCode sends the
@@ -223,10 +230,13 @@ not have. `boocode goal THREAD` does the same from a terminal.
 
 ### Keep a task list
 
-Agents write their steps in a short list above the composer and check them
-off. You can add, edit or remove a step while the agent
-works: it reads the list again after every step. Select a step to see its
-details. The **Tasks** button at the top right of a thread opens its list.
+When an agent makes a to-do list for your prompt, it appears as a card beside
+the conversation and gets checked off as the work goes on. A narrow pane has it
+above the composer. This reads the
+lists that Claude, Codex, OpenCode and Grok keep anyway. You can add, edit or
+remove a step while the agent works: it hears of the change with its next
+step. Select a step to see its
+details. The **Tasks** button at the top right of a thread shows or hides the list.
 The arrow there leads to every finished task and the bigger goals of the
 project. In **Settings > Chat** choose whether agents keep a
 list and whether a thread goes on until the list is done.
@@ -293,6 +303,11 @@ versioned release. The source installer works independently.
 ## Work in panes
 
 Use Cmd on macOS in place of Ctrl for desktop shortcuts. Press F1 for help.
+Hold Ctrl for a moment to see the shortcut of every button and the number of
+every pane.
+Panes are numbered from the top left and get new numbers when they move. Each
+can hold a thread of another project. The header then shows the project's name
+in its own color.
 Click a pane or choose its number to focus it. On normal exit, each desktop
 window and terminal saves its layout, focus, scroll positions and unsent
 drafts in a private local file. The first window of each kind shares thread
@@ -994,9 +1009,10 @@ imports, verification, learning, optimization and feedback through the host.
   `Tasto.app/Contents/MacOS`. The package is not notarized.
   See [Apple installation](docs/apple.md) for signing, upgrade checks and
   deployment from strixy.
-- **iPhone**. [Build and connect](remote/README.md) through a private HTTPS
-  route to the computer running the agents. The gateway defaults to read-only.
-  The host supplies its colors on refresh. Device builds need Apple signing.
+- **iPhone**. [Connect it](remote/README.md) by scanning the code behind the
+  devices button at the top right. Scan every computer you use: the phone lists
+  all threads together and lets the computers sync with each other. Device
+  builds need Apple signing.
 - **Signed-in browser**. On Omarchy, [agent-browser](integrations/agent-browser/README.md)
   comes with BooCode and gives agents a Brave window on their own workspace.
 - **Shared tab**. Run `boocode tool browser install brave` on each machine.

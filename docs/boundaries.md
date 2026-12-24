@@ -69,6 +69,7 @@ checkout. Work that has no implementation contributes no lines.
 | --- | --- | --- |
 | `bin/source-id` | Packaging | Prints one hash for the source `bin/install` built. BooCode compares it with the installed one to offer a newer build. |
 | `bin/refresh-watchers` | Packaging | Installed as `~/.local/share/omarchycode/refresh-watchers`. Three lines that run `omarchycode refresh-watchers`, which holds every check. Kept so both installers and the documented recovery step keep their path. |
+| `remote/phone/src/scanner.m` | Platform binding | The iPhone camera page. Rune draws no camera, so AVFoundation reads one QR code here and hands its text to the app as a link. |
 | `omarchy/theme-icon` | Platform binding | Omarchy's theme-set hook directory runs executables. One line that runs `tasto icon install`, which draws and replaces the icon. |
 | `omarchy/pbraincode-alerts.service` | Platform binding | systemd user unit that starts the Rust CLI's `alerts watch`. |
 | `omarchy/watch.conf` | Platform binding | systemd drop-in for Omarchy's crash watcher. It puts the crash adapter first on that service's search path, the only hook Omarchy offers into its crash notifications. |
@@ -133,6 +134,7 @@ checkout. Work that has no implementation contributes no lines.
 | `integrations/*/README.md` | Documentation | What each bundled program does. |
 | `integrations/keep/src/import/fixtures/*` | Proof | Exports made by other password managers, with made-up entries, that the import tests read. |
 | `integrations/check`, `integrations/tests/*`, `integrations/*/tests/*` | Dev tool | The integration bundle's test suite. |
+| `remote/phone/src/fleet/tests/certificate.txt` | Proof | A made-up certificate, without its key, for codes in tests. |
 | `remote/phone/src/view/samples/*.json` | Proof | Made-up answers of a computer. The phone tests draw every page with them. |
 | `openair/cases.json` | Dev tool | Cases for `bin/check-openair`. |
 | `bin/test`, `bin/guard`, `bin/build-quiet`, `bin/rustc-slot`, `bin/offload`, `bin/goal` | Dev tool | Local CI, resource limits for builds, remote test runs and the goal tracker. |

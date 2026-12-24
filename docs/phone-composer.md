@@ -11,6 +11,15 @@ your draft. Tap **Refresh**, read the new messages and decide whether
 to send it. A server that cannot identify the destination needs an
 update before the phone can send.
 
+## Write a long prompt
+
+Tap the corners button in the prompt for a full-screen page. Return starts a
+new line. The same place at the top left goes back to the chat with your text
+kept, and the arrow at the top right sends it.
+
+While an agent works through a to-do list, the current step and the count sit
+above the prompt. Tap it to open the list.
+
 ## Pick up where you left off
 
 After a restart the app finds the computer by itself. Open the same

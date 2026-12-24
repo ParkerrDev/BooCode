@@ -106,8 +106,8 @@ GROUPS = {
      "chat-reasoning chat-interleave chat-subagent-rows chat-background-work chat-working-row chat-work-fold chat-command-label settings-calls-labels"),
     ("usermsg", "Your messages", "Shown as raw Markdown. Long ones never fold.", "t3",
      "chat-user-markdown chat-user-fold"),
-    ("done-look", "Text look", "Headings, width, code header and copy now match.", "t3",
-     "chat-user-width chat-headings chat-code-copy chat-code-header chat-link-click chat-quote-tooltip chat-compaction-tokens"),
+    ("done-look", "Text look", "Headings, width, code and no logo on replies: now match.", "t3",
+     "chat-user-width chat-headings chat-code-copy chat-code-header chat-link-click chat-quote-tooltip chat-compaction-tokens chat-provider-header"),
     ("done-tasks", "Live task list", "Built. It stays above the composer.", "t3", "chat-task-list"),
     ("rich", "Rich replies", "No images, diagrams, math or alerts.", "t3",
      "chat-images-md chat-html-details chat-alerts chat-mermaid chat-math chat-spacing"),
@@ -116,7 +116,7 @@ GROUPS = {
     ("header", "Chat header", "Title opens no menu. Extra buttons.", "t3",
      "chat-title-menu chat-header-project chat-header-parent chat-header-extra"),
     ("msgactions", "Buttons on messages", "We add edit, fork and rewind.", "you",
-     "chat-edit-from-here chat-edit-reply chat-fork-user chat-rewind-reply chat-prompt-link chat-context-caption chat-provider-header chat-timestamps settings-chat-extra"),
+     "chat-edit-from-here chat-edit-reply chat-fork-user chat-rewind-reply chat-prompt-link chat-context-caption chat-timestamps settings-chat-extra"),
     ("states", "Stopped, failed, compacting", "Errors look like replies.", "t3",
      "chat-turn-status chat-error-state chat-compacting"),
     ("scroll", "Scrolling", "Older history needs a button here.", "t3",
@@ -199,7 +199,7 @@ composer-picker-legacy-words composer-picker-empty composer-access-shortcut comp
 sidebar-search-inline sidebar-search-placeholder sidebar-search-arrows sidebar-search-states
 sidebar-key-thread-cycle sidebar-key-new-thread sidebar-key-model-picker settings-usage-key
 chat-user-width chat-headings chat-quote-tooltip chat-compaction-tokens chat-hero-title chat-code-copy
-chat-code-header chat-link-click chat-task-list panels-diff-whitespace-default
+chat-code-header chat-link-click chat-provider-header chat-task-list panels-diff-whitespace-default
 settings-whitespace-default""".split())
 
 # The audit found these twice.
@@ -235,7 +235,7 @@ OURS = [
         ("/goal", "Uses the provider's own command.", "Works with every provider. Switches for pause and give up.", "You asked for it."),
     ]),
     ("composer", "tasks", "Task list", "For you and the agent.", "ours", [
-        ("Strip above the composer", "Read only.", "You can add, edit and remove while it runs.", "You asked for it."),
+        ("Card beside the chat", "A card about the thread sits there.", "Your tasks. Add, edit and remove while it runs.", "You asked for it."),
         ("Project history", "None.", "Every finished task and goal, by day.", "You asked for it."),
     ]),
     ("chat", "lab", "Experimental panel", "Trims what is sent to the model.", "ours", [
@@ -245,10 +245,25 @@ OURS = [
         ("Side panel and captions", "None.", "Numbers for each request.", "You asked for it."),
     ]),
     ("composer", "typed", "Prompt history", "Every version you typed.", "ours", [
-        ("The clock in the prompt", "Undo only.", "Bring back any version, or single lines of it.", "You asked for it."),
+        ("Shows after an undo", "Undo only.", "Bring back any version, or single lines of it.", "You asked for it."),
+    ]),
+    ("composer", "tall", "Room for long prompts", "The prompt over the whole pane.", "ours", [
+        ("The corners button in the prompt", "None.", "Whole pane here, full screen on the phone.", "You asked for it."),
+    ]),
+    ("sidebar", "cues", "Hold Ctrl", "Shows every shortcut in place.", "ours", [
+        ("Cues on buttons and panes", "Only the thread numbers.", "Every button and pane.", "You asked for it."),
     ]),
     ("composer", "refine", "Refine prompt", "Cuts filler, keeps your meaning.", "ours", [
-        ("The wand in the prompt", "None.", "A popup to edit and improve it before you use it.", "You asked for it."),
+        ("The wand at the prompt's top right", "None.", "A popup to edit and improve it before you use it.", "You asked for it."),
+        ("On selected text", "None.", "Only the selection changes, in place.", "You asked for it."),
+    ]),
+    ("machines", "scan", "Connect by QR code", "Scan each computer once.", "ours", [
+        ("Code behind the devices button", "Pairing links in settings.", "The code is in view and renews itself.", "You asked for it."),
+        ("Several computers in the phone app", "All together too, once each is added.", "One list of all threads. The computers sync too.", "You asked for it."),
+    ]),
+    ("sidebar", "panes", "Panes of different projects", "Told apart by color.", "ours", [
+        ("Project name on each pane", "None.", "In the project's color, once two projects are open.", "You asked for it."),
+        ("Numbers follow position", "Thread numbers only.", "Top left is 1, also after a move.", "You asked for it."),
     ]),
     ("panels", "activity", "Activity", "Load, agents and their commands.", "ours", [
         ("The pulse at the top right", "A list of processes in settings.", "A side panel with Stop on each command.", "You asked for it."),

@@ -458,3 +458,25 @@ visible, but the importers do not merge them yet.
 - Experiments are off by default and never change what is stored.
 - Say who asks. BooCode reads Claude's limits under its own name, so it
   cannot see every usage reset. It never claims one unasked.
+- Take the agents' own to-do lists as they come. Do not ask an agent to keep a
+  second one. What the person changed or removed wins over the agent's list.
+- A thread that ends in a question does not go on by itself, even with open
+  tasks.
+- Replies carry no provider logo or name, as in T3 Code.
+- Threads without a project share one "No project". Their scratch folders stay
+  apart on the disk and out of the names.
+- A button for a rare need appears with the need. Prompt history shows after
+  an undo.
+- Holding Ctrl shows the shortcuts in place, so nothing has to be looked up.
+- Panes are numbered by where they are, top left first. They get new numbers
+  when they move.
+- Panes of different projects may stand side by side. Each says its project,
+  with the project's own color.
+- The task list is a card beside the conversation, where T3 Code has its thread
+  card. It is not a popup.
+- Refine sits at the prompt's top right corner, away from the buttons for
+  every message. Selected text is refined in place.
+- A phone is connected with a camera, not with a link. The code is in view
+  where the devices are, and is renewed by itself.
+- One phone, several computers, one list. The phone introduces them, so nobody
+  carries a code from one computer to another.
