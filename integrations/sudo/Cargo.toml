@@ -1,0 +1,46 @@
+[package]
+name = "boocode-sudo"
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.85"
+description = "BooCode's sudo access: agents run what needs the password without ever seeing it."
+license = "MIT"
+publish = false
+
+# The library is everything that knows about the credential, the pty, the
+# policy and the protocols, and it never prints. Its command line is
+# `boocode sudo`, in BooCode's own program.
+[lib]
+name = "boocode_sudo"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+nix = { version = "0.31", features = ["term", "process", "fs", "signal", "poll", "user", "ioctl", "hostname", "resource", "feature"] }
+zeroize = { version = "1", features = ["alloc", "derive"] }
+argon2 = { version = "0.5", features = ["alloc", "password-hash"] }
+chacha20poly1305 = { version = "0.10", features = ["alloc"] }
+getrandom = "0.3"
+base64 = "0.22"
+regex = "1"
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+shell-words = "1"
+# The credential's page: an anonymous mapping that can be locked and kept out
+# of core dumps, through a safe interface.
+memmap2 = "0.9"
+# Starts the command as the leader of a new session with the pty as its
+# controlling terminal, which the standard library cannot do without unsafe.
+pty-process = "0.5"
+thiserror = "2"
+
+# The login Keychain is reached through the Security framework rather than
+# /usr/bin/security, whose -w flag would put the credential in argv. See
+# src/store/keychain.rs.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,4 @@
+fn send_deadline(now,delay) =
+  if now >= 0 && 0 <= delay <= 1000 && delay <= 9223372036854775807-now {
+    if delay == 0 { 0 } else { now+delay }
+  } else { -1 }

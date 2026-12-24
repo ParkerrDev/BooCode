@@ -13,7 +13,7 @@ impl Destination {
     pub const fn repo(self) -> &'static str {
         match self {
             Self::Omarchy => "omacom/omarchy",
-            Self::Code => "ParkerrDev/BooCode",
+            Self::Code => "ParkerrDev/pBrainCode",
         }
     }
 }

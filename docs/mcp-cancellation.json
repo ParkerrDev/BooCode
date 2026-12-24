@@ -1,0 +1,74 @@
+{
+  "date": "2026-12-13",
+  "command": "python3 -B integrations/lazy/tests/starting.py ~/.local/bin/p3code tool",
+  "profiles": "python3 -B integrations/lazy/tests/profiles.py ~/.local/bin/p3code tool",
+  "scope": "Installed hosts, local test server, temporary profiles. The denied reply is simulated. No provider authentication or privileged operation.",
+  "description": "Hold the server handshake. Withdraw request 7 and keep string ID \"7\" and request 8 in order. The ping after queue saturation confirms the proxy read the cancellation before startup resumed. After startup forward cancellation for live request 9.",
+  "before": {
+    "linux": {
+      "proxy": "dcd2b5ac0d3c9dc094b0b70acd16878df43485c98a8ac1fbc0af8142f8e08348",
+      "received_ids": [
+        7,
+        "7",
+        8
+      ]
+    },
+    "mac": {
+      "proxy": "9a41d8cc78b4984be64efd302bd902dac2e5e3033e929adf8b6fa21bb7930493",
+      "received_ids": [
+        7,
+        "7",
+        8
+      ]
+    }
+  },
+  "release": {
+    "linux": {
+      "proxy": "15ba904b2f54a0316dcaadcc3432ca15e97f3a87111b68036fdaa922172a7b7b",
+      "received_ids": [
+        "7",
+        8,
+        9
+      ],
+      "cancelled_after_dispatch": [
+        9
+      ],
+      "checks": [
+        "PASS queued cancellation prevented delivery, other replies stayed ordered, live cancellation reached the server, full at cancellation False",
+        "PASS queued cancellation prevented delivery, other replies stayed ordered, live cancellation reached the server, full at cancellation True",
+        "PASS CODEX_HOME two tool catalogs, two starts, two cache hits, owner-only files",
+        "PASS CLAUDE_CONFIG_DIR two tool catalogs, two starts, two cache hits, owner-only files",
+        "PASS GROK_HOME two tool catalogs, two starts, two cache hits, owner-only files"
+      ]
+    },
+    "mac": {
+      "proxy": "44208abc9b751d1d5478c68e75c4e9d2fa805d8f5d39d430dd447c8212efc13e",
+      "received_ids": [
+        "7",
+        8,
+        9
+      ],
+      "cancelled_after_dispatch": [
+        9
+      ],
+      "checks": [
+        "PASS queued cancellation prevented delivery, other replies stayed ordered, live cancellation reached the server, full at cancellation False",
+        "PASS queued cancellation prevented delivery, other replies stayed ordered, live cancellation reached the server, full at cancellation True",
+        "PASS CODEX_HOME two tool catalogs, two starts, two cache hits, owner-only files",
+        "PASS CLAUDE_CONFIG_DIR two tool catalogs, two starts, two cache hits, owner-only files",
+        "PASS GROK_HOME two tool catalogs, two starts, two cache hits, owner-only files"
+      ]
+    }
+  },
+  "sources": {
+    "integrations/lazy/src/shim.rs": "285cf37adda4b39f57dfce238e42b1bed2bbe00dbfabdfe4fb5075607db172e5",
+    "integrations/lazy/src/config.rs": "8c2316a9bf5c78c476ab0a1b2a7b5b3500b596a2684c66fc6d88b63a1a9759aa",
+    "integrations/run": "152d12087549a52a6fdbd60c26ab6148b974a20f05353a5cb094ffa294914870",
+    "integrations/check": "5099c6d697b6909f5639443733f449f646314c219235fff097bb0d704d2a4adc",
+    "integrations/lazy/tests/starting.py": "0316230a1548865c1aba74ffb9168278ecbf1e50e696e6b189f37d642e1cddb5",
+    "integrations/lazy/tests/profiles.py": "e6aaddb16ebbba7c15a671b33bb51729a750031003986667aa625c259bf1010f",
+    "bin/check-update": "f8fce281d8c7a7e2f4ab27dd55f0f9e2a98b94b13636de0839b0aa5c08e949a6",
+    "bin/update-linux": "b4132e26c794dbd4012f09921516ce125dcf3b3ade3c9b939567cca2e7407acd",
+    "bin/package-update": "1384ffae22182f6b25dc0f11df76ba06c505b5977980475312ee70c349c1e5d9"
+  }
+}

@@ -1,0 +1,24 @@
+    # The turn and launch fields come from the same locked transaction.
+    if watch_packet==2 { send_mark(send_rows+1); }
+    if watch_packet!=0 {
+      launch_record[0].version=1;
+      # A picked retry can intentionally omit every saved file.
+      if arch_mode==4 && pick_skip>0 && arch_count==0 { launch_record[0].version=2; }
+      launch_record[0].flags=lean;
+      launch_record[0].thread=thread;
+      launch_record[0].roots=turn_path_count;
+      launch_record[0].files=arch_count;
+      launch_record[0].promptBytes=key-request;
+      write(1,arena,key,32);
+      write(1,launch_record,0,Launch.size);
+      write(1,arena,request,key-request);
+      var root_index=0;
+      while root_index<turn_path_count {
+        let path_cell=turn_paths[root_index];
+        store32(head,0,cl[path_cell]);
+        write(1,head,0,4);
+        write(1,arena,cv[path_cell],cl[path_cell]);
+        root_index=root_index+1;
+      }
+      return arch_launch();
+    }

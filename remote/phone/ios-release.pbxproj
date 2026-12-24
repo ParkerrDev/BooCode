@@ -38,8 +38,8 @@
       buildPhases = (010000000000000000000009);
       buildRules = ();
       dependencies = ();
-      name = BooCode;
-      productName = BooCode;
+      name = Tasto;
+      productName = Tasto;
       productReference = 010000000000000000000007;
       productType = "com.apple.product-type.application";
     };
@@ -57,7 +57,7 @@
       isa = PBXFileReference;
       explicitFileType = wrapper.application;
       includeInIndex = 0;
-      path = BooCode.app;
+      path = Tasto.app;
       sourceTree = BUILT_PRODUCTS_DIR;
     };
     010000000000000000000008 = {
@@ -71,11 +71,11 @@
       buildActionMask = 2147483647;
       files = ();
       inputPaths = (
-        "$(SRCROOT)/Payload/BooCode.app/omarchycode-phone",
-        "$(SRCROOT)/Payload/BooCode.app/AppIcon60x60@2x.png",
-        "$(SRCROOT)/Payload/BooCode.app/AppIcon60x60@3x.png",
-        "$(SRCROOT)/Payload/BooCode.app/AppIcon76x76@2x.png",
-        "$(SRCROOT)/Payload/BooCode.app/AppIcon83.5x83.5@2x.png"
+        "$(SRCROOT)/Payload/Tasto.app/omarchycode-phone",
+        "$(SRCROOT)/Payload/Tasto.app/AppIcon60x60@2x.png",
+        "$(SRCROOT)/Payload/Tasto.app/AppIcon60x60@3x.png",
+        "$(SRCROOT)/Payload/Tasto.app/AppIcon76x76@2x.png",
+        "$(SRCROOT)/Payload/Tasto.app/AppIcon83.5x83.5@2x.png"
       );
       outputPaths = (
         "$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
@@ -95,9 +95,9 @@
         CODE_SIGN_STYLE = Automatic;
         ENABLE_USER_SCRIPT_SANDBOXING = YES;
         EXECUTABLE_NAME = "omarchycode-phone";
-        INFOPLIST_FILE = "Payload/BooCode.app/Info.plist";
+        INFOPLIST_FILE = "Payload/Tasto.app/Info.plist";
         PRODUCT_BUNDLE_IDENTIFIER = dev.parkerr.OmarchyCode.Rune;
-        PRODUCT_NAME = BooCode;
+        PRODUCT_NAME = Tasto;
         TARGETED_DEVICE_FAMILY = "1,2";
       };
       name = Release;

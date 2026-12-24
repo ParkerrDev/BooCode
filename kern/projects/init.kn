@@ -1,0 +1,51 @@
+  # Before acknowledgement, keyed reads come from these empty images.
+  var init_count;
+  words init_name[87];
+  words init_length[87];
+  words init_start[87];
+  words init_size[87];
+  var init_leaf;
+  var init_parent;
+
+  # Reuse a single empty descriptor for the native KTB1 encoder. The
+  # ordinary reader has 64 slots, so parse images only as requested.
+  proc init_schema(n,columns) {
+    let i=init_count;
+    init_name[i]=arena_used;
+    init_length[i]=n;
+    copybytes(arena,arena_used,want,0,n);
+    arena_used=arena_used+n;
+    let start=arena_used;
+    copybytes(arena,start,query,0,columns);
+    arena_used=start+columns;
+    var p=0;
+    var width=0;
+    while p<columns {
+      let end=findbyte(query,p,columns-p,32);
+      if end==p || end-p>64 || width>=64 { fail("Invalid workspace schema."); }
+      col_name[width]=start+p;
+      col_name_n[width]=end-p;
+      width=width+1;
+      p=end+1;
+    }
+    tabs_used=1;
+    tab_width[0]=width;
+    init_start[i]=encode_table(0);
+    init_size[i]=arena_used-init_start[i];
+    tabs_used=0;
+    init_count=i+1;
+    return 0;
+  }
+
+  proc init_table(n,k) {
+    var i=0;
+    while i<init_count {
+      if init_length[i]==n && cmpbytes(want,0,arena,init_name[i],n)==0 {
+        let t=parse(init_start[i],init_size[i]);
+        replay(t,n,k);
+        return t;
+      }
+      i=i+1;
+    }
+    fail("Missing workspace schema.");
+  }

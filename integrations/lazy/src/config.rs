@@ -16,7 +16,7 @@ const MAX_NAME_IN_FILE: usize = 64;
 
 /// The usage text, for `--help` and usage errors.
 pub const USAGE: &str =
-    "usage: mcp-lazy --name <name> [--cache-dir <dir>] [--verbose] -- <command> [args...]";
+    "usage: boocode lazy --name <name> [--cache-dir <dir>] [--verbose] -- <command> [args...]";
 
 /// What the shim was asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]

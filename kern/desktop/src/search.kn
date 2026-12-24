@@ -1,0 +1,187 @@
+  # Keep the submitted query immutable. Editing immediately hides the old
+  # rows, including their click targets. Undo can recover the exact query.
+  proc search_cell(r, n) {
+    return cell_at(search_rows, r, column(search_rows, n));
+  }
+
+  proc search_id(r) {
+    return int_cell(search_rows, r, column(search_rows, put(name, 0, "id")));
+  }
+
+  proc search_limit() {
+    return int_cell(search_table, 0, column(search_table, put(name, 0, "limit")));
+  }
+
+  proc search_label_ok(at, maximum) {
+    if ck[at] != 1 || cb[at] > maximum || findbyte(ar, ca[at], cb[at], 0) != ca[at] + cb[at] {
+      fail("invalid search label");
+    }
+    return 0;
+  }
+
+  proc search_init() {
+    search_table = find_table(put(name, 0, "search"));
+    search_rows = find_table(put(name, 0, "results"));
+    if search_table < 0 && search_rows < 0 { return 0; }
+    if search_table < 0 || search_rows < 0 || tb_rows[search_table] != 1 ||
+       tb_rows[st_panes] != 1 || tb_rows[st_messages] != 0 ||
+       find_table(put(name, 0, "activation")) >= 0 { fail("invalid search page"); }
+    let limit = search_limit();
+    search_query = cell_at(search_table, 0, column(search_table, put(name, 0, "query")));
+    search_label_ok(search_query, 512);
+    if (limit != 30 && limit != 500) || tb_rows[search_rows] > limit ||
+       (limit == 30 && cb[search_query] != 0) { fail("invalid search bounds"); }
+    var r = 0;
+    var last = 0;
+    while r < tb_rows[search_rows] {
+      let id = search_id(r);
+      let pane = int_cell(search_rows, r, column(search_rows, put(name, 0, "pane")));
+      if id <= 0 || (r > 0 && id >= last) || pane < 0 || pane > 4 ||
+         int_cell(search_rows, r, column(search_rows, put(name, 0, "project"))) <= 0 {
+        fail("invalid search target");
+      }
+      search_label_ok(search_cell(r, put(name, 0, "name")), 96);
+      search_label_ok(search_cell(r, put(name, 0, "title")), 256);
+      search_label_ok(search_cell(r, put(name, 0, "provider")), 64);
+      search_label_ok(search_cell(r, put(name, 0, "status")), 24);
+      last = id;
+      r = r + 1;
+    }
+    let field = cell_at(st_panes, 0, column(st_panes, put(name, 0, "draft")));
+    ca[field] = ca[search_query];
+    cb[field] = cb[search_query];
+    return 0;
+  }
+
+  proc search_current() {
+    let field = cell_at(st_panes, 0, column(st_panes, put(name, 0, "draft")));
+    if cb[field] != cb[search_query] || cmpbytes(ar, ca[field], ar, ca[search_query], cb[field]) != 0 {
+      return 0;
+    }
+    return 1;
+  }
+
+  proc search_item(r) {
+    let title = search_cell(r, put(name, 0, "title"));
+    let project = search_cell(r, put(name, 0, "name"));
+    let provider = search_cell(r, put(name, 0, "provider"));
+    let status = search_cell(r, put(name, 0, "status"));
+    let pane = int_cell(search_rows, r, column(search_rows, put(name, 0, "pane")));
+    button(putnum(ar, put(ar, ap, "thread-"), search_id(r)));
+    full_w(cur);
+    height(cur, 54);
+    if r == search_choice { paint_kind[cur] = 2; }
+    col();
+    gap(cur, 4);
+    grow(cur);
+    shrink(cur);
+    min_w0(cur);
+    text_at(1, ca[title], cb[title]);
+    truncate(made);
+    min_w0(made);
+    shrink(made);
+    row();
+    full_w(cur);
+    center_y(cur);
+    gap(cur, 6);
+    provider_mark(ca[provider], cb[provider], 13);
+    let at = copy_at(ap, ca[project], cb[project]);
+    let pos = put(ar, at, " · ");
+    text(0, copy_at(pos, ca[provider], cb[provider]));
+    truncate(made);
+    min_w0(made);
+    shrink(made);
+    up();
+    up();
+    if same(ca[status], cb[status], put(name, 0, "running")) == 1 {
+      usage_text(0, put(ar, ap, "Working"));
+    } else {
+      if same(ca[status], cb[status], put(name, 0, "failed")) == 1 {
+        usage_text(0, put(ar, ap, "Failed"));
+      } else {
+        if same(ca[status], cb[status], put(name, 0, "stopped")) == 1 {
+          usage_text(0, put(ar, ap, "Stopped"));
+        } else { if pane > 0 { usage_text(7, putnum(ar, ap, pane)); } }
+      }
+    }
+    return up();
+  }
+
+  proc search_move(direction) {
+    let count = tb_rows[search_rows];
+    if count == 0 || search_current() == 0 || direction < 1 || direction > 4 { return 0; }
+    var delta = 1;
+    if direction > 2 { delta = search_size; }
+    if direction == 1 || direction == 3 { delta = 0 - delta; }
+    search_choice = search_choice + delta;
+    if search_choice < 0 { search_choice = 0; }
+    if search_choice >= count { search_choice = count - 1; }
+    search_moved = 1;
+    return 1;
+  }
+
+  proc search_view() {
+    let w = win(put(name, 0, "width")) / 1000;
+    let h = win(put(name, 0, "height")) / 1000;
+    var margin = 12;
+    if w > 784 { margin = (w - 760) / 2; }
+    col();
+    full_w(cur);
+    full_h(cur);
+    keyed(cur, put(ar, ap, "workspace-search"));
+    gap(cur, 4);
+    pad(cur, margin, 10, margin, 10);
+    usage_line(34);
+    usage_text(5, put(ar, ap, "Find threads"));
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "search-back"));
+    usage_label(put(ar, ap, "Back"));
+    up();
+    usage_line(40);
+    gap(cur, 10);
+    page_editor();
+    button(put(ar, ap, "search"));
+    usage_label(put(ar, ap, "Search"));
+    up();
+    if search_current() == 0 {
+      usage_text(1, put(ar, ap, "Press Enter to search."));
+      return up();
+    }
+    let count = tb_rows[search_rows];
+    if count == 0 {
+      usage_text(1, put(ar, ap, "No matches. Try a shorter phrase."));
+      return up();
+    }
+    if search_limit() == 30 { usage_text(0, put(ar, ap, "Project, provider, title or message")); }
+    else { usage_text(0, put(ar, ap, "Enter to open the selected thread")); }
+    search_size = (h - 166) / 58;
+    if search_size < 1 { search_size = 1; }
+    if search_size > 14 { search_size = 14; }
+    search_start = search_choice / search_size * search_size;
+    var r = search_start;
+    while r < count && r < search_start + search_size {
+      search_item(r);
+      r = r + 1;
+    }
+    if search_start > 0 || r < count {
+      usage_line(34);
+      if search_start > 0 {
+        button(put(ar, ap, "search-prev"));
+        usage_label(put(ar, ap, "Previous"));
+      }
+      leaf(0);
+      grow(made);
+      let first = putnum(ar, ap, search_start + 1);
+      let last = putnum(ar, put(ar, first, " to "), r);
+      usage_text(0, putnum(ar, put(ar, last, " of "), count));
+      leaf(0);
+      grow(made);
+      if r < count {
+        button(put(ar, ap, "search-next"));
+        usage_label(put(ar, ap, "Next"));
+      }
+      up();
+    }
+    return up();
+  }

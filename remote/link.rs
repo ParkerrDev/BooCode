@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
+use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
 use reqwest::Url;
 use rustls_platform_verifier::ConfigVerifierExt;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,19 @@ pub const UNPAIR: &str = "/v2/unpair";
 
 pub fn tls() -> Result<rustls::ClientConfig> {
     Ok(rustls::ClientConfig::with_platform_verifier()?)
+}
+
+/// Trust one certificate and nothing else.
+pub fn pinned(certificate: &str) -> Result<rustls::ClientConfig> {
+    ensure!(certificate.len() <= 850, "Invalid pairing certificate");
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(BASE64_URL_SAFE_NO_PAD.decode(certificate)?.into())?;
+    Ok(
+        rustls::ClientConfig::builder_with_provider(tls()?.crypto_provider().clone())
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    )
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +62,8 @@ pub struct Link {
     pub secret: String,
     pub local: String,
     pub fallback: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -102,9 +118,12 @@ fn origin(value: &str, local: bool, tunnel: bool) -> Result<Url> {
 
 impl Link {
     pub fn parse(raw: &str, tunnel: bool) -> Result<Self> {
+        let raw = raw.trim();
+        let direct = raw.strip_prefix("p3code://pair#2~");
         let input = raw
-            .trim()
-            .strip_prefix("boocode://pair#1~")
+            .strip_prefix("tasto://pair#1~")
+            .or_else(|| raw.strip_prefix("pbraincode://pair#1~"))
+            .or(direct)
             .context("Expected a BooCode invitation")?;
         ensure!(input.len() <= 1024, "Oversized invitation");
         let fields = input.split('~').take(6).collect::<Vec<_>>();
@@ -116,7 +135,8 @@ impl Link {
             workspace: (*workspace).into(),
             secret: (*secret).into(),
             local: (*local).into(),
-            fallback: (!wan.is_empty()).then(|| (*wan).into()),
+            fallback: (direct.is_none() && !wan.is_empty()).then(|| (*wan).into()),
+            certificate: direct.map(|_| (*wan).into()),
         };
         result.validate(tunnel)?;
         Ok(result)
@@ -131,6 +151,19 @@ impl Link {
             "Invalid pairing data"
         );
         let first = origin(&self.local, true, tunnel)?;
+        if self.certificate.is_some() {
+            ensure!(
+                self.scope != Scope::Sync
+                    && self.fallback.is_none()
+                    && first.scheme() == "https"
+                    && first
+                        .host_str()
+                        .and_then(|v| v.parse::<std::net::Ipv4Addr>().ok())
+                        .is_some_and(|ip| ip.is_private() || (tunnel && ip.is_loopback())),
+                "Invalid direct phone address"
+            );
+            self.phone_tls()?;
+        }
         if let Some(second) = &self.fallback {
             ensure!(
                 first != origin(second, false, tunnel)?,
@@ -138,6 +171,10 @@ impl Link {
             );
         }
         Ok(())
+    }
+
+    pub fn phone_tls(&self) -> Result<rustls::ClientConfig> {
+        self.certificate.as_deref().map_or_else(tls, pinned)
     }
 
     pub fn claim(&self) -> Claim {

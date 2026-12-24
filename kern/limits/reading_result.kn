@@ -1,0 +1,143 @@
+  include "report_fields.kn"
+  include "report_output.kn"
+
+  proc raw_plan(s,n) {
+    if n < 1 || n > 48 { return -1; }
+    var i = s;
+    while i < s+n {
+      let b = arena[i];
+      if (b < 48 || b > 57) && (b < 65 || b > 90) && (b < 97 || b > 122) && b != 95 {
+        return -1;
+      }
+      i = i+1;
+    }
+    return plan(s,n);
+  }
+
+  proc duration(s,n): u64 {
+    if n < 1 || n > 20 || arena[s] == 45 { return 0u; }
+    var i = s;
+    var m = 0u;
+    while i < s+n {
+      if arena[i] < 48 || arena[i] > 57 { return 0u; }
+      let d = u64(arena[i]-48);
+      if m > (18446744073709551615u-d)/10u { return 0u; }
+      m = m*10u+d;
+      i = i+1;
+    }
+    return m;
+  }
+
+  proc read_band(which,pk,ps,pn,dk,s,n,t,has_reset: u64) {
+    if pk != 2 { return 0; }
+    let v = percent_units(ps,pn,1);
+    if v < 0 { return 0; }
+    var minutes_ = 0u;
+    if dk == 2 { minutes_ = duration(s,n); }
+    windows[count].minutes = -1;
+    if minutes_ > 0u && minutes_ <= 525600u { windows[count].minutes = i64(minutes_); }
+    var width = put(lit,0,"Weekly");
+    if minutes_ == 300u { width = put(lit,0,"5h"); }
+    if minutes_ == 0u && which == 0 { width = put(lit,0,"Session"); }
+    if minutes_ > 0u && minutes_ != 300u && minutes_ != 10080u {
+      copybytes(lit,0,arena,s,n);
+      width = put(lit,n," min");
+    }
+    windows[count].label = literal(width);
+    windows[count].owner = 1;
+    windows[count].used = v;
+    windows[count].reset = -1;
+    if bit(has_reset,4u) != 0u && t >= 0 && t <= 4294967295 { windows[count].reset = t; }
+    count = count+1;
+    return 0;
+  }
+
+  # The full array has passed JSON validation. Locate a single element,
+  # skipping embedded commas and escaped quotes, including in unknown fields.
+  proc credit_end(at,end) {
+    var i = at;
+    var depth = 0;
+    var quoted = 0;
+    while i < end {
+      let b = arena[i];
+      if quoted == 1 && b == 92 { i = i+1; }
+      else {
+        if b == 34 { quoted = 1-quoted; }
+        if quoted == 0 {
+          if b == 44 && depth == 0 { return i; }
+          if b == 91 || b == 123 { depth = depth+1; }
+          if b == 93 || b == 125 { depth = depth-1; }
+        }
+      }
+      i = i+1;
+    }
+    return end;
+  }
+
+  proc available(at,n) {
+    cursor[0] = 0;
+    try let k = json(ticket,input,cursor,arena,at,n) else { return 0; }
+    if k != 1 || ticket[0].status.kind != 1 || bit(ticket[0].present,2u) == 0u { return 0; }
+    let size = put(lit,0,"available");
+    if ticket[0].status.length != size { return 0; }
+    if cmpbytes(input,ticket[0].status.start,lit,0,size) == 0 { return 1; }
+    return 0;
+  }
+
+  proc expiry(s,n) {
+    let end = s+n-1;
+    var pos = s+1;
+    var seen = 0;
+    var earliest = 4294967296;
+    while pos < end && seen < 128 {
+      while pos < end && arena[pos] <= 32 { pos = pos+1; }
+      let stop = credit_end(pos,end);
+      if pos < stop && arena[pos] == 123 && available(pos,stop-pos) == 1 &&
+         ticket[0].expiresAt < earliest { earliest = ticket[0].expiresAt; }
+      seen = seen+1;
+      pos = stop+1;
+    }
+    if earliest < 0 || earliest > 4294967295 { return -1; }
+    return earliest;
+  }
+
+  proc reading_result(n) {
+    if n <= 0 || n >= len(input) { return 2; }
+    try let size = arg(1,arena) else { return 2; }
+    if utf8(arena,0,size) != size || clean(0,size,48) == 0 { return 2; }
+    people[0].title = saved(0,size);
+    try let f = arg(2,lit) else { return 2; }
+    if f != 1 || (lit[0] != 48 && lit[0] != 49) { return 2; }
+    people[0].enabled = lit[0]-48;
+    people[0].signed = 1;
+    people[0].credits = -1;
+    people[0].expires = -1;
+    people[0].plan = -1;
+    var i = 0;
+    while i < n && input[i] <= 32 { i = i+1; }
+    if i == n || input[i] != 123 { return 2; }
+    try let records = json(doc,arena,cursor,input,0,n) else { return 2; }
+    if records != 1 || bit(doc[0].present,1u) == 0u { return 2; }
+    if doc[0].rateLimits.planType.kind == 1 {
+      people[0].plan = raw_plan(doc[0].rateLimits.planType.start,doc[0].rateLimits.planType.length);
+    }
+    read_band(0,doc[0].rateLimits.primary.usedPercent.kind,
+       doc[0].rateLimits.primary.usedPercent.start,doc[0].rateLimits.primary.usedPercent.length,
+       doc[0].rateLimits.primary.windowDurationMins.kind,doc[0].rateLimits.primary.windowDurationMins.start,
+       doc[0].rateLimits.primary.windowDurationMins.length,doc[0].rateLimits.primary.resetsAt,doc[0].rateLimits.primary.present);
+    read_band(1,doc[0].rateLimits.secondary.usedPercent.kind,
+       doc[0].rateLimits.secondary.usedPercent.start,doc[0].rateLimits.secondary.usedPercent.length,
+       doc[0].rateLimits.secondary.windowDurationMins.kind,doc[0].rateLimits.secondary.windowDurationMins.start,
+       doc[0].rateLimits.secondary.windowDurationMins.length,doc[0].rateLimits.secondary.resetsAt,doc[0].rateLimits.secondary.present);
+    if bit(doc[0].rateLimitResetCredits.present,1u) != 0u {
+      let c = doc[0].rateLimitResetCredits.availableCount;
+      if c > 9223372036854775807u { return 2; }
+      people[0].credits = i64(c);
+    }
+    if count == 0 && people[0].credits < 0 { return 2; }
+    if doc[0].rateLimitResetCredits.credits.kind == 6 {
+      people[0].expires = expiry(doc[0].rateLimitResetCredits.credits.start,
+                                 doc[0].rateLimitResetCredits.credits.length);
+    }
+    return render(1);
+  }

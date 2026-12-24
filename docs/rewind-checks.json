@@ -1,0 +1,112 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "worktree": "Local master with checked rewind for the terminal and paired phone",
+  "bin/test": {
+    "rust_passed": 336,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "rust_workspace": 312,
+  "rust_integrations": 24,
+  "additional_runs": {
+    "cargo test --locked -p omarchycode --lib -- --ignored --test-threads=1": 2,
+    "bin/check-agents target/release/omarchycode --desktop --history": 1,
+    "bin/check-brainshell target/release/omarchycode --desktop": 1
+  },
+  "proofs": {
+    "laws": 21,
+    "rewind_laws": 4,
+    "faults_rejected": 5,
+    "command": "python3 tests/rewind_proof.py"
+  },
+  "desktop_renders": {
+    "Linux Vulkan": 45,
+    "Mac Metal": 45
+  },
+  "install": {
+    "Omarchy": "Installed binaries matched optimized build and passed the terminal check. Backup retained.",
+    "macOS": "Three isolated installs, migration and rollback, local install, signature, OpenAir and installed terminal check passed.",
+    "paired": [
+      "bin/check-lan mac",
+      "bin/check-device-sync mac"
+    ]
+  },
+  "terminal": {
+    "command": "python3 tests/terminal.py ~/.local/bin/p3code --rewind-only",
+    "systems": [
+      "Linux x86_64",
+      "macOS arm64"
+    ],
+    "checks": [
+      "new pane",
+      "original queue and draft preserved",
+      "prior context retained",
+      "interrupted request omitted",
+      "no corrective message",
+      "stale menu rejected"
+    ]
+  },
+  "phone": {
+    "profile": "iPhone 18 Pro Max simulator, iOS 27.2",
+    "connection": "Decoded QR, loopback HTTP, isolated workspace",
+    "commands": [
+      "bin/check-phone",
+      "bin/check-phone --rewind-only"
+    ],
+    "checks": [
+      "completed turn, two prior messages kept and four original messages intact",
+      "live cancellation, empty branch, original draft restored and queue paused",
+      "withdraw while original continues",
+      "pause over restart, resume once in order"
+    ],
+    "device": "Xcode verified the unsigned ARM64 bundle and executable. Physical iPhone paired, connection unavailable. Updated device installation and Wi-Fi pairing unverified."
+  },
+  "limits": [
+    "Prior provider receipt cannot be recalled. External changes remain.",
+    "Terminal test uses a local provider fixture. Device test uses a simulator.",
+    "Input timings belong to the earlier binaries recorded in desktop-input-build.json."
+  ],
+  "sha256": {
+    "installed_linux": {
+      "omarchycode": "330e7ada1a454a24dc0aba7f0b5bf22e4b3669959166ea698d753a4ea74c423f",
+      "omarchycode-desktop": "8e5ec9e8284b3e41baae03373b4a7f81e56cb1bd60fac31a4ebdb0562bc78bfb",
+      "omarchycode-remote": "cdc4956ff9c8bc949816458005943083d7c1b8a4f1cef8fd9ca43e7e272e34ce"
+    },
+    "installed_mac": {
+      "omarchycode": "5ea9fe0a19acc93eaa47fd5149b10731b95db7c291f93c2b4b4ed1ed54d3e22b",
+      "omarchycode-desktop": "6e0c7b070d306e5812156158f9d7642c553e006b35353063e3856ea84ec0a16d",
+      "omarchycode-remote": "0029b1e5096c1eca66835961fd66f0f099c3b6cd88c86fae5b2524bc7912884c"
+    },
+    "arm64_mac_package_before_signing": "ff9880d5ceda860bd67f8fe374c5fd5b052d7a4b366051e4f862d5fdcabc2e91",
+    "arm64_iphone_package_before_signing": "9caae3a540a665fd22652954a37e81c63959f14f3f38fe99be39c01ac3f9863a",
+    "rewind_sources": {
+      "src/branches.rs": "4bb572471013f6ed9a371d95097c90b2bcf993ebfb30a75b725366b5af494d9c",
+      "src/lib.rs": "73ad3ad41b9ac93303bbbb2001828d4c28897eed7d69b832d7ce427c66e9ba82",
+      "src/store.rs": "fdc3a673b79cd16f6e7cfebae06af81d61313ce23f8887575e121758288dfd30",
+      "src/tui.rs": "3245e54d251e8bf33c44e6f3b4cab98d14928413b66d20a4c647cc5bd14e6275",
+      "src/tui/picker.rs": "18a6784d8ee3cb9175af587359c86b152fbb672ea3e6e255ca3d1bf9dd85befc",
+      "src/tui/transcript.rs": "e5262f9aed5e264b240dbb6070d749241506f859a8680454e6f1e6c5114c6987",
+      "remote/src/api.rs": "354c5cdb0eadda54b3a09059b496568159ad7253a1394083d130d8e8272e2c62",
+      "remote/src/lib.rs": "5ce2c8e87ae690c1aaa04bc740b188ee9521bc5e820dc883ecdc63f251a7c3ab",
+      "remote/src/grants.rs": "56d1dc9f3f7f001a2867fa0081467c8c2f73bfae1d0e81cc61786af77f3f64aa",
+      "remote/src/tests.rs": "e90c174678cd3853804635d60734134ae9f2ef04b31e5828f6dbfaf5c7c22cea",
+      "remote/phone/src/main.rs": "32111ae27738b030464c6b8890e458950862bc741b9bab23db9669d18868d765",
+      "remote/phone/src/net.rs": "e4af55c7025d91ac0f36e20597b3cbc2aac10656c503a810f6c4ad58494a534d",
+      "remote/phone/src/view.rs": "aed9a87a6ba0bc4fef332d364649f5b6d35b8b1eb0f5a0340ca6078cb292ee15",
+      "remote/phone/src/tests.rs": "767631498cb67206e146ac6e63d22e4c1997c796a5992d1c083c0eb0fd065b77",
+      "tests/workspace.rs": "821c673ea3e1ee27f4567603fd64401ed2cea1b0fb9cc71336f1551ca8736b18",
+      "tests/attachments.rs": "061b2c684700de1ba624a0344c1016d4e9b651dd4fcfd33d16f7dad3550b3102",
+      "tests/terminal.py": "2aec4ccc10978ac8efb27cd27c2bbe94eefaeb4b2d2204e25a86370d87e40df7",
+      "tests/rewind_proof.py": "3a42e9e83e25b900d4b1866ff4ec24775807aa100491f314e93a7b73dd76f635",
+      "proofs/workspace.bend": "4851e111f62ef90e13d7002ae9f619108e8eb9fad6b456150907481b55614175",
+      "bin/check-phone": "6811db658fd3ca8f3a5e6448023de46266dfa4a1fb23146b6f6b45bdc0293562",
+      "bin/test": "aea0d0079943373d72b2d1dae18cadfb4cada1589911b6d36016d9aa4a25f19c"
+    },
+    "timings": {
+      "bin/bench-rewind": "d554d2f435c22cd5130975576a86d4d74e8a898b968a0d4227f75d755aa5a90b",
+      "website/rewind.json": "a95ec05ff74550a07c8185f85c519260ffb8ce1d392c86d087389855d0facabf"
+    }
+  }
+}

@@ -1,0 +1,348 @@
+{
+  "date": "2026-12-13",
+  "scope": "Release title rules and schema upgrade. Clients installed locally on Omarchy and macOS. iPhone simulator with paired clients, physical device still unavailable.",
+  "inputs": {
+    "bin/check-mac": "bc46af18171aff08397da6bb535a2a7173f6b2947f97f93376a99991d7d49e45",
+    "bin/check-website": "c2bd346587853fbea1f2fa47e8ca9d40a998b9cd6cefa095243da8ddb5a4d305",
+    "bin/goal": "31990c5c74c21ffca86b6a1b2b6e92cbcd53667cc98fbd230e763da053c63f66",
+    "bin/request-results": "390b791b5ea82d25bb48db102531b76e6f8839cd145017cacd543a979d1c165c",
+    "bin/skill-results": "2eda787a212f346341a0bfcc7414b3fac1ba401cfe4099b3e97dd77cfbecad2c",
+    "bin/test": "4a2c8a9a97cc9abdb6d5d7e3df2fae1cf226e8a229a81df1b6bbc4baa0045dd1",
+    "bin/title-results": "ef2c847e2b050f0ab384f60c60d5069afd404a5431b910b177613d7c2d028838",
+    "docs/installed-checks.json": "0980d546c75737a0002ec34d104d2fe01ccb47759900fcb4741abbf7603b78c4",
+    "docs/installed-history.json": "d2ed32e3607dffbf794b2bb3ce7f0774cc596da7687552d064c186c70684799d",
+    "docs/installed-sync.json": "c094591f8b52a4968f241ce628af66194c93bcf120da6a8a3adf08a70a4a9a2b",
+    "docs/phone-agent-checks.json": "b0b6bccd4e0494ba2d3f8f55484c985ed39b3d877e6b0c94c0838c24067c6dd6",
+    "docs/phone-recovery-checks.json": "0e42bb6512fd18dd069b21a86d0142a87513fa7cd24a881bea92b0501c2bb8cb",
+    "docs/release-titles.md": "b82ec0f0b94bc4d55d7c1681b7ce570d78fa5f71d7d170463b86f99f3487925a",
+    "docs/title-effort.json": "91fd684350f9d088a9bd2740cea4d41875fd4ca0ad3b092c07174ec067a27820",
+    "docs/title-retries-linux.json": "1d28b20d50f0477b121980f57ed946606bcd4ac4b7a33210ecbf50135955c500",
+    "docs/title-retries-mac.json": "3675e28f7b1fe75a482caf6235d03f3f7fdad89e8355fec9f784141bc8b4805f",
+    "docs/title-rewind.json": "78d52cb9ab01bc7b86aa1155bf331f3f40ab0eea01de6d10e60541b69c41cdc0",
+    "docs/title-workflows.json": "e7e80c27f851296e9c48aa0ee9dcf76b2cfa90347a24fae822ffc2dfaf65dd7a",
+    "src/brain/naming/program/release.rs": "a232845a787b891e21cba4be785e4279e352eadb79cc946d60496baafb6cd3d0",
+    "tests/action_learning_desktop.py": "432c3b874987ef49c7f02cc79307409f45ceb2dc3042189c8531452d8207bece",
+    "tests/goal.py": "f7865441678a813533c20c57bf8b7083e668855e60f5c42ed0e79530c3830207",
+    "tests/title_actions.py": "ab547e23f94443a2b1532c140f894b936939c49b4525879e7886460b093848fd",
+    "tests/title_choices.py": "71fdfa7232c4be1a0e0f80c08ddef85021df90e739fc5fdf4ba5b912b2fe8220",
+    "tests/title_upgrade.py": "518d5b0790f3c4f40ff71fa803af936f38d737620a0b3137fc1be18eb0906326",
+    "tests/website.cjs": "13467eb2ad5f5e3653e23801dfd91454eb5b22e4874bc445b8aa8ccc3080a858",
+    "website/docs.html": "9c17922791365335cf40eb10ba36abbfbca2d2a9cf18ff6593b7c4299f24c00c",
+    "website/index.html": "be9cf81d93e0f78612a07d9feea6bc69a0cac9740a367dffb57dbf140d54cda0",
+    "website/measurements.json": "8137456639e596bfe6ddcb4987aa786f52fc9fb7f1b694b3f48be608c439e899",
+    "website/site.js": "6d2177c0fc98fa0799f3c81d344f794ec0aedf0f7f362d55edd3d6c470513c6b",
+    "website/style.css": "180a59e037d011a2cda1ada6de258df7f823cfad9b06d51479ab9f3957f46bfd",
+    "website/title-choices.json": "d5cc1147b64681a66616896030472f4b0ccdfeaecc9b904b889333b2eaed8d62",
+    "website/titles.json": "a9caf616d0da50fc87177ffcae4c9eb7abdad7efcaaac2cd04c35f7a0c75d38e"
+  },
+  "previous": {
+    "linux": {
+      "omarchycode": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+      "omarchycode-desktop": "febc18e2af43a743d311a98d95aa2677bdf30f3ced6656095163ebf6c3c26911",
+      "omarchycode-remote": "496a93c643a5428d7d031042491d66fdc5779df89a1ba4f1acf41e64b3026f2e",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "mac": {
+      "omarchycode": "77d3c001f2960bef9acb50564b145decd28bb59740a432546825e2ee89b2ca07",
+      "omarchycode-desktop": "26e0d3c68e5fb343f577a9b36a8c87eead0860a1e57e63ba96c9668ad1268142",
+      "omarchycode-remote": "7793c256224ee59897eb49c80dc48415e6c8db28e77be35faaaa9c0125b505a9",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    }
+  },
+  "release_files": {
+    "linux": {
+      "omarchycode": "99d060a8c2015344a2eb7855eccc0a0cfcea60e0ad3443323e64f2040192b437",
+      "omarchycode-remote": "4237d3f5e1c015ffdb09d327103521e27afdb13b73acafcf2f173f700dccdd25",
+      "omarchycode-desktop": "b5922f4a0c53156a6ee093eab934d2ddfb4f9b240a2928888f220ac52212d756",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "mac": {
+      "omarchycode": "b3ff3d51e7d9e16fd4d7eb9a0a51d3128707b43cf0448baf292ef0ad6babe2dc",
+      "omarchycode-remote": "29b581ede4ca787c05fed322bab7f7dc5ae3266a5011e1c35d518bc7985c318d",
+      "omarchycode-desktop": "ee98c24f72bdb53a8d7b46e4a0902098b591c81553513473e8a92b956d648f1a",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    }
+  },
+  "new_cases": {
+    "Running unittests src/lib.rs (target/debug/deps/omarchycode)": [
+      "brain::naming::tests::composer_preserves_the_boundary_between_two_commands",
+      "brain::naming::tests::release_titles_bind_both_fields_and_preserve_acronyms",
+      "brain::naming::tests::release_titles_reject_mixed_requests_and_misleading_replies",
+      "brain::naming::tests::titles_need_a_distinguishing_example_for_capitalization"
+    ],
+    "Running tests/migration.rs (target/debug/deps/migration)": [
+      "interrupted_name_upgrade_keeps_old_formats_and_can_retry",
+      "newer_workspace_is_rejected_before_schema_changes"
+    ]
+  },
+  "rust": {
+    "rust_passed": 440,
+    "ignored": 6,
+    "bend": 2,
+    "ignored_passed_separately": 6
+  },
+  "suites": {
+    "workspace": [
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/omarchycode)",
+        "passed": 79,
+        "ignored": 2
+      },
+      {
+        "target": "Running unittests src/bin/mac-launch.rs (target/debug/deps/mac_launch)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode)",
+        "passed": 10,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/attachments.rs (target/debug/deps/attachments)",
+        "passed": 4,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/drafts.rs (target/debug/deps/drafts)",
+        "passed": 8,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/interface.rs (target/debug/deps/interface)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/link_sync.rs (target/debug/deps/link_sync)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/migration.rs (target/debug/deps/migration)",
+        "passed": 20,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/provider_sessions.rs (target/debug/deps/provider_sessions)",
+        "passed": 5,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/recovery.rs (target/debug/deps/recovery)",
+        "passed": 4,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/workspace.rs (target/debug/deps/workspace)",
+        "passed": 38,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_desktop)",
+        "passed": 145,
+        "ignored": 4
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_phone)",
+        "passed": 53,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/omarchycode_remote)",
+        "passed": 35,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_remote)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/sync.rs (target/debug/deps/sync)",
+        "passed": 9,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests omarchycode",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests omarchycode_remote",
+        "passed": 0,
+        "ignored": 0
+      }
+    ],
+    "integrations": [
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/mcp_lazy)",
+        "passed": 12,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/mcp_lazy)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/shim.rs (target/debug/deps/shim)",
+        "passed": 9,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_browser)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_chat)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests mcp_lazy",
+        "passed": 0,
+        "ignored": 0
+      }
+    ]
+  },
+  "configured": {
+    "python3 -B tests/opencode_catalog.py": [
+      "models::tests::discover_and_run_native_variant"
+    ],
+    "cargo test --locked -p omarchycode --lib organize::tests -- --ignored --test-threads=1": [
+      "organize::tests::local_organizer_previews_without_writing",
+      "organize::tests::local_skill_batches_preserve_every_thread_through_review_and_undo"
+    ],
+    "bin/check-agents ~/.local/bin/p3code --desktop --history": [
+      "tests::four_installed_agents_in_rune"
+    ],
+    "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis": [
+      "tests::live_brainshell_in_rune"
+    ],
+    "bin/check-picker-login": [
+      "tests::official_codex_login_from_picker"
+    ]
+  },
+  "frame_hashes": {
+    "linux": {
+      "accounts.png": "01a2889f7f68d14f6dee4aa03da013dd5da74920111ec02e14ee12f95ad064f9",
+      "actions.png": "a6754c615af8d5a51910f4344fe2b382ea4af92ceebeb0f5b23bf1a0534348e3",
+      "attachments.png": "8ae49b797073d42c2225e4faeaac146e052277c4c9c412bd88747813d459b2e7",
+      "black.png": "fe16b214636d1e1db94debf28762fcc83a1f2342464ebed906d164f3019a911f",
+      "chat-black.png": "dd555bf1daba5ef76d90b7ea950227145b3c0e53ce85e2deb66ecafd35bd150b",
+      "chat-system.png": "18486fd195e7cf580088324d76ab927411303bc8edb947bf349c15834865e484",
+      "chooser.png": "a67f5c506bd2bc48d7f49a3f91634207d6e06799258d64584e48f0aa280cd646",
+      "cite.png": "489ea9b2fa498b9a0298647966b6c7825bf0cf3a274a0400d9c7521d4f9bd201",
+      "compact-devices.png": "e274c3c90cb5d8acc0ff19e17c108223982f4e535ac739e21e3638cfe052a1c8",
+      "compact-providers.png": "cd5e945046ebbd3da48379e19c90f623cf6dac688619caaaeaf63027d0c37c42",
+      "compact.png": "fba9f52d2bffaad8ea65907571e0f1678c4c97d81cb82bde5f2bd8c4cf72c01d",
+      "devices.png": "6b4b2600155164cb4e6233c8ab9c8e453d4249b853a1e3bfc847fc9220ba3840",
+      "edit-provider.png": "65a7a5d3fca21bd0fad09ba6617e7bf5d3f11279f9737656b3d9ad54589f229f",
+      "experiments.png": "1e08745895a009ff0b252cd44b4b98562749d671809f14eec2bc010bafa27a73",
+      "file-black.png": "7816530ae2b8e38658d6ba7c1e3eb6f083b381f5b5d18d076a325d3c680724c1",
+      "file-system.png": "194308ee10ae76f14542f057559833fd5df982f0375676dff5d2bba73cfe2ede",
+      "files-black.png": "bd4a078cbfe383e9a6dae6bd1d836cc07eb87c198730afb3f4798a29c3914f38",
+      "files-system.png": "4d6fe33263fa3bacbd53f234e64281146235442827eb510295b647afd473e97e",
+      "find.png": "78ca9dddcf036a8dcef39e33d2be369ed891614b174c68ed94accb68bd93604f",
+      "github-views-black.png": "355c5714ee06196ad22a8b387a2ff56b1d5d92ae78f79c089f3113c4f7919a08",
+      "github-views-system.png": "d88154789883da9a403f86488d5fad3c35ae8994dc48fed4a944dca8840ec977",
+      "hermes-replay.png": "2958eae2bd5e8d9fa831331c46e3ba432c1c900c3f6026ad8f1c7badb1e66f81",
+      "inspector.png": "087f0f037b248593d9e009259e43809a60fd4951b7417a440229646a76427743",
+      "live-selection.png": "0bb260585fe1fe9c826078faa77e9379bfbd0d3dd134566f4a543e6bb068f3d9",
+      "mac-titlebar.png": "4a5d094efea66d5657edee7bff4d49e955bf0e0a24267496a8ece0e23427ec64",
+      "models.png": "7f307b9df3641f6694c7f55fda36b107b1121c585f1f7b2c868196c6c11e6bf1",
+      "new.png": "afe3d3e8e78df961bfefa37fcdaab7a7d6da6b42b9291b7d9ba93f8d0623cddb",
+      "organize-review.png": "be88af7f323a2f52cfe5d3fc9bb05bf2fcb6053a6983d6380ca85347308e6e4b",
+      "organize.png": "2d8e5de777042be2035deba3a4f9755837eaf4a3a7fe25510ea03de626973fec",
+      "panes-black.png": "8e1e4dc2aa1d1715410e7466aed69a4cf423bfee2da3cc76e1a7c0aff13d1b4c",
+      "panes-system.png": "ea3d42501da2fd7aa7e053b6306a319998b09467355e2d6f9d4fd057cdf18103",
+      "preset-editor.png": "3d2f2da3e9ab176bb121fa1537ab5633d4a47eee984f327ee2505e4f48b54a9a",
+      "presets.png": "8b8ce101b6f2868cf9f1cbbf5dd3690e18c855bebe79e5717c89371775db69b6",
+      "providers.png": "2117f949e0f1dbc637017231e29de566909a49532d5b399f508ee61c9c92912c",
+      "quote.png": "cad1f52fc82f86491263335502bebb66ca0561429c1ef6a6d8ef1cd55fd7b9de",
+      "read-aloud.png": "a48dd382a70dc0f169568b20a4b2f5e0addd553cdac1a4e34da347574a6c6360",
+      "read-here.png": "238b7fe499bb5a1a98358946a4d3ce5380557d0998d8913cdaa544146a1ca639",
+      "settings.png": "576a28221a7ef1bc6f4f23d96b8f951b288e7efdbe070df06d5f04c4c42d0a1e",
+      "sign-in.png": "125a1bd9eeabfeac09da86d65455085034496f678a32284ee54d3aa6716bfedd",
+      "system.png": "30b428b611d70553d6c22703c20b2c9bbb55cbb54b83cf38f94ecc94b6980956",
+      "tool-calls.png": "fc6359b911bff0eae9ca795886157580cbeb2ed8486415add3d555091bca70a0",
+      "turns.png": "7d8d150241c4cbd667312dc5b419a80ff21abb04f587831b5e3a12c4b9ea9857",
+      "usage.png": "68d41faf3cb406a0b4056df00995617cdca225cc3ebb3d7bb65603b390994f49",
+      "voice.png": "111d0cc2de92216cb3ba8673183e487363fa657e27fdd147ff4cf75195ea84d1",
+      "welcome.png": "2afdc0b6d7783f3cbc23a5d10ec865cc793539fc89778ce91f5a247760c1a0f6"
+    },
+    "mac": {
+      "accounts.png": "a33b5609771c684863baaa7d1f392c51cb948a54f18f17e4e01d994a9ecc7459",
+      "actions.png": "4262fcf872e38beb3ccc28520461499e5c5710239814398c81a3d8a7deeb94fa",
+      "attachments.png": "948f06ee5a0ae17329bda2e7df3592aca17a994f7e906689c262c01401c0c165",
+      "black.png": "983c52b79c231595c668d51fc846cabfa9ba7c0e7bd16dfa4d8b7400e772a876",
+      "chat-black.png": "a822c5d039bf49cd398be8a13990677e615cf3c2187582d723a962deeab46d7b",
+      "chat-system.png": "4c60534f0ec9f2544c8a8f57494a5044d54cc06d8f800ecceb08ecb4eb572aa1",
+      "chooser.png": "21a125f458ccb7dad8440116f78af95c4e21de34d3784384107823c618425f09",
+      "cite.png": "c89f9e9d31defeb3266e08f130330e74e7cc773d80d648ae0b07c8cf85c2823a",
+      "compact-devices.png": "1ab026cfcc362fc1bfe4d5d9749e31bd5dcc11b936843b030edab31c323fca09",
+      "compact-providers.png": "f210f5b56e7e37c8d96ce9abbc187d6ad53240713e16eb1015399094a1d7c0b9",
+      "compact.png": "5fc2bc3326a54679b2ce12cf69908352c45c5805803ba7cf3a06b8781c2228b2",
+      "devices.png": "141e1f75d9be81a3164f8ec92182743d7f7ba52b0312e081b6598aa319dba45f",
+      "edit-provider.png": "2f71670220b781d4e6b852dfd354da9f348a1aa675861bd44b6a83d930a014fe",
+      "experiments.png": "25cb51fb46ca6a83454db25ca7aa7bf9f2ca6efd80f36ff6aa8adfaddb2a382e",
+      "file-black.png": "f93346980c62f9bc86bbd31f365a9239826d51d41664584f9197ddb8308715fd",
+      "file-system.png": "51d2c7098b61abdc86915070506e897163e1773a6004d20ed0063a45afe67207",
+      "files-black.png": "983459b0cc717e7e0740c359dc2283cc127e33db4b6c3dc3a871939c9212bc73",
+      "files-system.png": "55a3ef9c0336e5ee06589d462d9d36ab6821a1d8b00d3cc0a2ee4728b3d37b2f",
+      "find.png": "31ce53c6e084bed2b7f02cbd8dcdf1f8d6f23174ff087c0a4c7c04434d59d3ee",
+      "github-views-black.png": "0f9ac7b17a23feff9d0064f1b2b0042dc2df782f2fda1d8e7703979203ff3bdd",
+      "github-views-system.png": "f72029fc774b8043e4562a10bf596354fac1a99c481db7edac5a73bde1858443",
+      "hermes-replay.png": "2de265e92ca74b00904d009ff8ae35e606e728467db4f4eecb4c21f6f860c528",
+      "inspector.png": "67810725659115ee7020c35eea5f9cecd71b0d96a3e97fa892e2b49eb41e06da",
+      "live-selection.png": "02b22ffda310da91ca587ec53c72a729cad78860f6a9e6a04ea367c757bbd46b",
+      "mac-titlebar.png": "d0fc531f4f4398b7c245e3d19005acfec0f434fa31d6506da43673ba13a4b717",
+      "models.png": "770937807b78f78236f9e0113c4eb792a712b4e2f973b69e9cab17ff5dc454dd",
+      "new.png": "6d3ed509056c11d11708de1fd46d077f069eefbd16c257228499407baa396446",
+      "organize-review.png": "8c53ee676be23977d05f46fded8d5d9118bb5deac1cbaf163aa955541d8a30fc",
+      "organize.png": "0f72506b6e8e2730901413dcc2b171bda7aa4d9ddf2d592100fbe71b6f23f4b3",
+      "panes-black.png": "6483683c6e434e917c9533cce780ab82e0d88188b8221d478a9c0d7666bbbb06",
+      "panes-system.png": "cf38e90171ea7064954d7e8c155c0716f4d9d9c554dd5cda5c5d1a734b45017b",
+      "preset-editor.png": "740242cdab1c449def8ebf6873102a19c9f48b71e7021beb14e847dc33657c6f",
+      "presets.png": "e5629ca28168b959f689da26166b517a7026def90cf4aa64958a01fb296b5869",
+      "providers.png": "d1df9bb58f5b91a8c2bb944f23e777d20486e233138e21f90c60066c11811053",
+      "quote.png": "31a11ca31ea74dca34ce568fbe1a510c67118fe08078bf538f9b44c54762bb00",
+      "read-aloud.png": "e9d4fef0abd03c476f01c1878e6a11d77a0f83947801bc0e0c3120ecf8a90423",
+      "read-here.png": "a7e21a40cea4d7fbb0ee31551d9268fa239e3bd5a895499c9a36244e0f4d9e06",
+      "settings.png": "58fefb7f579ec99cebf69e673d3208166d338e766d6193557b1f2f52fa5f451a",
+      "sign-in.png": "40ed4db3f640c60e84a96d67185c37d5fe28ecd35de9306b82b0f69b02cbab0b",
+      "system.png": "9c58c18a8ce07087426b56bdf20610688ce9568c4c208a5cdd90632d3f7ba385",
+      "tool-calls.png": "5879c5c9098262039f5d36856a963337f834a0c805992ebc38618d9ea92731dd",
+      "turns.png": "f623d9ca2f68dc170059f71a6aacf0e8e7c50d21e7b99fde15ced62eb4f08d4f",
+      "usage.png": "0557e43e9e6671aa56f31838537757daa02c632d64b60edf6feb031c98c60aaf",
+      "voice.png": "6f4566f517e1cf7e27f53ce27a6d0789bbcd62bf5f39a337ea9d609cca2b7633",
+      "welcome.png": "282be3ce3c23399e14642522cefd634deed8a01670cf097b1433169349fc4f76"
+    }
+  },
+  "upgrades": {
+    "linux": {
+      "previous": "e0996683564783ca97f71e4f00c00b4f114d63d7e603582e557414d25913152b",
+      "current": "99d060a8c2015344a2eb7855eccc0a0cfcea60e0ad3443323e64f2040192b437",
+      "parallel_opens": 8,
+      "preserved": 2,
+      "after_rollback": 4,
+      "restored": "Show CI (DEV-1)"
+    },
+    "mac": {
+      "previous": "77d3c001f2960bef9acb50564b145decd28bb59740a432546825e2ee89b2ca07",
+      "current": "b3ff3d51e7d9e16fd4d7eb9a0a51d3128707b43cf0448baf292ef0ad6babe2dc",
+      "parallel_opens": 8,
+      "preserved": 2,
+      "after_rollback": 4,
+      "restored": "Show CI (DEV-1)"
+    }
+  },
+  "phone": "phone-recovery-checks.json",
+  "observations": [
+    "The older executable still formats filenames after the database upgrade and refuses undo on the title rule. Eight clients opened the same schema 3 project.",
+    "The first model trial returned one correct example in four. Two full runs with an example in the instruction followed. All replies and timings are in website/titles.json.",
+    "The Mac had two valid signing identities. The existing local installation used an ad hoc signature, and this update kept that method."
+  ]
+}

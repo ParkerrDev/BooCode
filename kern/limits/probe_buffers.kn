@@ -1,0 +1,20 @@
+  # The host provides one approved home and holds stdin open for the
+  # lifetime of the read. No raw RPC data crosses the output pipe.
+  buf qp_line[1048576];
+  buf qp_data[1048576];
+  buf qp_value[1048576];
+  buf qp_spec[16384];
+  buf qp_lit[512];
+  buf qp_home[4096];
+  words qp_cursor[1];
+  words qp_ids[4];
+  words qp_watch[3];
+  buf qp_reply: QuotaReply[1];
+  buf qp_status: QuotaStatus[1];
+  buf qp_user: QuotaUser[1];
+  var qp_end;
+  var qp_bytes;
+  var qp_partial;
+  var qp_total;
+  var qp_calls;
+  var qp_last;

@@ -1,0 +1,163 @@
+  # Use the native KTB1 encoder for both the one-row checkpoint and the
+  # ordered local evidence. Values are arena spans or signed integers.
+  proc pair_table(columns,integers,blobs,rows) {
+    let t=tabs_used;
+    if t>=len(tab_rows) || cols_used+11>len(col_name) || cells_used+11*rows>len(cv) {
+      fail("Draft checkpoint exceeds table capacity.");
+    }
+    tabs_used=t+1;
+    tab_first[t]=cols_used;
+    tab_rows[t]=rows;
+    let start=arena_used;
+    copybytes(arena,start,query,0,columns);
+    arena_used=start+columns;
+    var at=0;
+    var c=0;
+    while at<columns {
+      let end=findbyte(query,at,columns-at,32);
+      col_name[cols_used]=start+at;
+      col_name_n[cols_used]=end-at;
+      col_tag[cols_used]=column_kind(c,integers,blobs);
+      col_cells[cols_used]=cells_used;
+      cells_used=cells_used+rows;
+      cols_used=cols_used+1;
+      at=end+1;
+      c=c+1;
+    }
+    tab_width[t]=c;
+    return t;
+  }
+
+  proc pair_value(t,c,r,v,n) {
+    let a=cell(t,c,r);
+    cv[a]=v;
+    cl[a]=n;
+    return 0;
+  }
+
+  proc pair_map_scope(side_) {
+    peer_scope=0;
+    peer_count_keys=0;
+    peer_at=0;
+    peer_catalog();
+    peer_match(0);
+    if peer_at!=pair_scope || peer_scope==0 { fail("Approve a nonempty draft project list."); }
+    let start=arena_used;
+    var i=0;
+    while i<peer_scope {
+      store64(arena,arena_used,u64(peer_ids[peer_selected[i]]));
+      arena_used=arena_used+8;
+      i=i+1;
+    }
+    if pair_header>=0 { pair_same(cell(pair_header,7+side_,0),start,8*peer_scope); }
+    pair_map[side_]=start;
+    return 0;
+  }
+
+  # An approved ID can only stay identical, acquire a previously absent
+  # family, or become a tombstone. A replacement always has a fresh seq.
+  proc pair_verify(side_,current) {
+    let prior=pair_prior[side_];
+    let rows=tab_rows[prior];
+    var high=0;
+    if rows>0 { high=integer_at(prior,0,rows-1); }
+    if pair_cursor[side_]>high { fail("Unproven draft cursor. Rescan required."); }
+    var i=0;
+    var unchanged=0;
+    while i<rows {
+      pair_same(cell(prior,5,i),pair_epoch,32);
+      if integer_at(prior,6,i)!=pair_generation || integer_at(prior,7,i)!=pair_cursor[0] ||
+         integer_at(prior,8,i)!=pair_cursor[1] { fail("Inconsistent draft generation."); }
+      let id=cell(prior,2,i);
+      draft_key(cv[id],cl[id]);
+      let r=draft_find(cv[id]);
+      if r<0 || integer_at(draft_rows,1,r)!=integer_at(prior,1,i) { fail("Missing draft history. Rescan required."); }
+      let seq=integer_at(draft_rows,0,r);
+      let old=integer_at(prior,0,i);
+      let now=find_key(current,tab_first[current],seq);
+      if now<0 || old<=0 || (seq!=old && seq<=high) { fail("Rolled back draft sequence. Rescan required."); }
+      let body=cell(current,3,now);
+      let before=cell(prior,3,i);
+      let link=cell(current,4,now);
+      let prev=cell(prior,4,i);
+      if seq==old {
+        unchanged=unchanged+1;
+        if cl[body]!=cl[before] || (cl[body]>=0 && same_text(body,before)==0) ||
+           cl[link]!=cl[prev] || (cl[link]>=0 && same_text(link,prev)==0) {
+          fail("Changed draft evidence. Rescan required.");
+        }
+      } else {
+        if cl[before]<0 || (cl[body]>=0 && (same_text(body,before)==0 || cl[prev]>=0 || cl[link]<0)) {
+          fail("Rolled back draft version. Rescan required.");
+        }
+      }
+      i=i+1;
+    }
+    if unchanged<tab_rows[current] && integer_at(current,0,unchanged)<=high {
+      fail("Unrecognized earlier draft. Rescan required.");
+    }
+    return 0;
+  }
+
+  proc pair_measure() {
+    var r=0;
+    var count=0;
+    var total=0;
+    while r<tab_rows[draft_rows] {
+      if peer_key(integer_at(draft_rows,1,r))>=0 {
+        let a=cell(draft_rows,3,r);
+        if cl[a]>=0 { total=total+cl[a]; }
+        count=count+1;
+      }
+      r=r+1;
+    }
+    if count>4096 || total>16777216 { fail("Too many saved drafts for checkpoint."); }
+    return count;
+  }
+
+  proc pair_snapshot(side_,verify) {
+    let count=pair_measure();
+    let t=pair_table(pair_fields(),451,0,count);
+    var r=0;
+    var i=0;
+    while r<tab_rows[draft_rows] {
+      let project=integer_at(draft_rows,1,r);
+      if peer_key(project)>=0 {
+        let seq=integer_at(draft_rows,0,r);
+        if seq<=0 { fail("Invalid draft sequence."); }
+        pair_value(t,0,i,seq,0);
+        pair_value(t,1,i,project,0);
+        pair_value(t,2,i,cv[cell(draft_rows,2,r)],32);
+        let a=cell(draft_rows,3,r);
+        if cl[a]<0 { pair_value(t,3,i,0,-1); }
+        else {
+          validate_prompt(cv[a],cl[a]);
+          pair_value(t,3,i,send_digest(cv[a],cl[a]),64);
+        }
+        if flags[r]<0 { pair_value(t,4,i,0,-1); }
+        else { pair_value(t,4,i,cv[cell(draft_links,2,flags[r])],32); }
+        i=i+1;
+      }
+      r=r+1;
+    }
+    if verify==1 && pair_header>=0 { pair_verify(side_,t); }
+    pair_current[side_]=t;
+    return 0;
+  }
+
+  proc pair_load(side_) {
+    pair_path(side_);
+    ops_used=0;
+    ocells_used=0;
+    log_start=0;
+    log_valid=0;
+    log_size=0;
+    log_load();
+    check_log_tail();
+    if log_size<4 || log_valid!=log_size { fail("Incomplete workspace log. Recover before syncing."); }
+    pair_map_scope(side_);
+    draft_rows=layout(side(put(want,0,"project_drafts")),put(query,0,"seq project draft body"),3);
+    draft_links=layout(side(put(want,0,"draft_families")),put(query,0,"rowid draft family"),1);
+    draft_index();
+    return pair_snapshot(side_,1);
+  }

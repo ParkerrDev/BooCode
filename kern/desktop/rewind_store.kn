@@ -1,0 +1,384 @@
+layout QuoteText { start: i64, length: i64 }
+layout QuoteValue { start: i64, length: i64, kind: u8 }
+layout SavedQuote {
+  thread: i64, message: i64, version: i64, turn: QuoteText,
+  text: QuoteText, comment: QuoteText, span: QuoteValue, prefix_hash: QuoteValue, present: u64
+}
+layout QuoteSpan { start: i64, end: i64, present: u64 }
+# @section@
+  buf quotes_in: SavedQuote[16];
+  buf quote_span: QuoteSpan[1];
+  buf quote_text[1048576];
+  buf quote_prefix[131072];
+  buf quote_scratch[1024];
+  words quote_cursor[1];
+  # Files and quotes retained in the branch, then those in the final turn.
+  words rewind_parts[4];
+# @section@
+  # The original review travels back privately on stdin. Compare the
+  # canonical table bytes under the write lock, including the full text.
+  proc rewind_proof() {
+    var n=0;
+    while n<4 {
+      let got=read(0,head,n,4-n);
+      if got==0 { fail("Missing review size."); }
+      n=n+got;
+    }
+    let size=load32(head,0);
+    if size<1 || size>len(reviewed) { fail("Invalid review size."); }
+    n=0;
+    while n<size {
+      let got=read(0,reviewed,n,size-n);
+      if got==0 { fail("Incomplete review."); }
+      n=n+got;
+    }
+    return n;
+  }
+
+  # A recovery can leave a stopped thread with no reply. A role or a
+  # status alone never proves that the selected turn actually finished.
+  proc rewind_final(reply) {
+    let status=br_cell(br_threads,5,br_origin);
+    let role=br_cell(br_messages,2,reply);
+    let body=br_cell(br_messages,3,reply);
+    if cl[body]<1 || trimmed_start(cv[body],cv[body]+cl[body])==cv[body]+cl[body] { return 0; }
+    if br_is(status,put(br_literal,0,"idle"))==1 {
+      return br_is(role,put(br_literal,0,"assistant"));
+    }
+    if br_is(status,put(br_literal,0,"stopped"))==1 || br_is(status,put(br_literal,0,"failed"))==1 {
+      return br_is(role,put(br_literal,0,"error"));
+    }
+    return 0;
+  }
+
+  # Rust also keys turns by turn id, prompt and reply. Reject ambiguous
+  # imported work records even if the rowid key itself is valid.
+  proc rewind_unique(r,prompt_id,reply_id) {
+    let turn=br_cell(br_turns,1,r);
+    if cl[turn]<1 || cl[turn]>256 || br_int(br_turns,5,r)<0 || br_int(br_turns,6,r)<0 {
+      fail("Invalid saved turn.");
+    }
+    var i=0;
+    while i<tab_rows[br_turns] {
+      let reply=br_cell(br_turns,4,i);
+      if i!=r && (br_int(br_turns,3,i)==prompt_id || (cl[reply]>=0 && cv[reply]==reply_id) ||
+         br_equal(br_cell(br_turns,1,i),cv[turn],cl[turn])==1) { fail("Ambiguous saved turn."); }
+      i=i+1;
+    }
+    i=0;
+    while i<tab_rows[br_live] {
+      if br_equal(br_cell(br_live,1,i),cv[turn],cl[turn])==1 { fail("Wait for this turn to finish."); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc rewind_turn(thread) {
+    br_select(thread);
+    if br_find(br_live,thread)>=0 || br_running()==1 { fail("Wait for this turn to finish."); }
+    let r=br_current(thread);
+    if r<0 || cl[br_cell(br_turns,4,r)]<0 { fail("No completed local turn to rewind."); }
+    let prompt_id=br_id(br_messages,br_anchor);
+    let reply_id=br_int(br_turns,4,r);
+    let reply=br_find(br_messages,reply_id);
+    if reply<=br_anchor || br_prior(thread,reply,0)!=br_anchor || rewind_final(reply)!=1 {
+      fail("Expected a saved final text reply.");
+    }
+    rewind_unique(r,prompt_id,reply_id);
+    if prompt_id!=number_arg(4) || br_version(br_versions,prompt_id)!=number_arg(5) ||
+       reply_id!=number_arg(6) || br_version(br_versions,reply_id)!=number_arg(7) {
+      fail("The conversation changed. Reload before rewinding.");
+    }
+    return r;
+  }
+
+  proc rewind_text(a,limit) {
+    if cl[a]<1 || cl[a]>limit || findbyte(arena,cv[a],cl[a],0)!=cv[a]+cl[a] ||
+       utf8(arena,cv[a],cl[a])!=cv[a]+cl[a] { fail("Invalid or oversized rewind text."); }
+    emit(32);
+    return emit_text(cv[a],cl[a]);
+  }
+
+  proc rewind_setting(t,thread) {
+    let i=br_find(t,thread);
+    if i<0 { return tx_byte(0); }
+    tx_byte(1);
+    return br_suffix(t,1,i);
+  }
+
+  proc quote_hex(start,n,width) {
+    if n!=width { fail("Invalid citation identity."); }
+    var i=start;
+    while i<start+n {
+      let b=quote_text[i];
+      if (b<48 || b>57) && (b<65 || b>70) && (b<97 || b>102) { fail("Invalid citation identity."); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  # Reproduce Citation::prefix, including its UTF-16 budget and trimming
+  # of comments only. Use the free arena tail for the store's Unicode helpers.
+  proc quote_piece(start,n,comment,at) {
+    if n<0 || n>24000 || n>len(arena)-arena_used { fail("Invalid citation text."); }
+    copybytes(arena,arena_used,quote_text,start,n);
+    let end=arena_used+n;
+    var i=arena_used;
+    var units=0;
+    var last=arena_used;
+    while i<end {
+      if arena[i]==0 { fail("Invalid citation text."); }
+      let size=char_size(i);
+      units=units+1;
+      if size==4 { units=units+1; }
+      if whitespace(i)==0 { last=i+size; }
+      i=i+size;
+    }
+    if units>8000 { fail("Citation text too long."); }
+    var prefix_n=at;
+    if comment==1 {
+      let first=trimmed_start(arena_used,end);
+      if first>=last { return prefix_n; }
+      if prefix_n+last-first+1>len(quote_prefix) { fail("Citation prefix too long."); }
+      copybytes(quote_prefix,prefix_n,arena,first,last-first);
+      prefix_n=prefix_n+last-first;
+    } else {
+      if last==arena_used { fail("Empty citation text."); }
+      if prefix_n+2>len(quote_prefix) { fail("Citation prefix too long."); }
+      prefix_n=put(quote_prefix,prefix_n,"> ");
+      i=arena_used;
+      while i<end {
+        if prefix_n>=len(quote_prefix) { fail("Citation prefix too long."); }
+        quote_prefix[prefix_n]=arena[i];
+        prefix_n=prefix_n+1;
+        if arena[i]==10 {
+          if prefix_n+2>len(quote_prefix) { fail("Citation prefix too long."); }
+          prefix_n=put(quote_prefix,prefix_n,"> ");
+        }
+        i=i+1;
+      }
+    }
+    if prefix_n>=len(quote_prefix) { fail("Citation prefix too long."); }
+    quote_prefix[prefix_n]=10;
+    return prefix_n+1;
+  }
+
+  # Only read the stored citation. The source message may have changed
+  # since it was quoted. Do not substitute a newer excerpt or resolve it.
+  proc rewind_quotes(row,body) {
+    let a=br_cell(br_quotes,1,row);
+    if cl[a]<2 || cl[a]>len(quote_text) { fail("Invalid saved citation list."); }
+    let first=trimmed_start(cv[a],cv[a]+cl[a]);
+    if first>=cv[a]+cl[a] || arena[first]!=91 {
+      fail("Invalid saved citation list.");
+    }
+    quote_cursor[0]=0;
+    try let count=json(quotes_in,quote_text,quote_cursor,arena,cv[a],cl[a])
+      else { fail("Invalid saved citations."); }
+    if count>len(quotes_in) { fail("Too many saved citations."); }
+    var i=0;
+    var prefix_n=0;
+    while i<count {
+      let fields=i64(quotes_in[i].present);
+      if quotes_in[i].thread<1 || quotes_in[i].text.length<=0 || quotes_in[i].comment.length<0 ||
+         quotes_in[i].span.kind!=5 { fail("Invalid saved citation."); }
+      if bit(fields,6)==6 {
+        if quotes_in[i].message<=0 || quotes_in[i].version<0 { fail("Invalid cited message."); }
+      } else {
+        quote_hex(quotes_in[i].turn.start,quotes_in[i].turn.length,32);
+      }
+      if quotes_in[i].prefix_hash.kind!=0 {
+        if quotes_in[i].prefix_hash.kind!=1 { fail("Invalid citation digest."); }
+        quote_hex(quotes_in[i].prefix_hash.start,quotes_in[i].prefix_hash.length,64);
+      }
+      quote_cursor[0]=0;
+      try let spans=json(quote_span,quote_scratch,quote_cursor,quote_text,
+                         quotes_in[i].span.start,quotes_in[i].span.length)
+        else { fail("Invalid citation range."); }
+      if spans!=1 || i64(quote_span[0].present)!=3 || quote_span[0].start<0 ||
+         quote_span[0].start>=quote_span[0].end || quote_span[0].end>33554432 {
+        fail("Invalid citation range.");
+      }
+      prefix_n=quote_piece(quotes_in[i].text.start,quotes_in[i].text.length,0,prefix_n);
+      prefix_n=quote_piece(quotes_in[i].comment.start,quotes_in[i].comment.length,1,prefix_n);
+      if prefix_n>=len(quote_prefix) { fail("Citation prefix too long."); }
+      quote_prefix[prefix_n]=10;
+      prefix_n=prefix_n+1;
+      i=i+1;
+    }
+    # Editing the Markdown can hide the saved quotes without deleting them.
+    if prefix_n>cl[body] || cmpbytes(quote_prefix,0,arena,cv[body],prefix_n)!=0 { return 0; }
+    return count;
+  }
+
+  # Bind the original ID, all metadata and the actual content. Keep a
+  # missing imported blob distinct from an explicitly saved empty file.
+  proc rewind_file(row) {
+    let bytes_=br_int(br_attachments,5,row);
+    let a=br_cell(br_attachments,6,row);
+    if br_id(br_attachments,row)<1 || bytes_<0 || (cl[a]>=0 && bytes_!=cl[a]) {
+      fail("Invalid attachment size or identity.");
+    }
+    var c=0;
+    while c<6 {
+      if cl[br_cell(br_attachments,c,row)]<0 { fail("Missing attachment metadata."); }
+      br_copy(br_attachments,c,row);
+      c=c+1;
+    }
+    tx_integer(cl[a]);
+    let original=cv[a];
+    let start=arena_used;
+    attachment_fetch(a);
+    let hashes=arena_used;
+    var at=0;
+    while at<cl[a] {
+      var n=cl[a]-at;
+      if n>131072 { n=131072; }
+      let expected=arena_used;
+      if send_digest(cv[a]+at,n)!=expected { fail("Invalid file digest."); }
+      at=at+n;
+    }
+    if hashes>start {
+      copybytes(arena,start,arena,hashes,arena_used-hashes);
+      arena_used=start+(arena_used-hashes);
+    }
+    cv[a]=original;
+    return 0;
+  }
+
+  proc rewind_material(thread) {
+    let start=arena_used;
+    let count=br_collect(thread,tab_rows[br_messages]-1);
+    tx_integer(count);
+    var f=0;
+    var i=0;
+    while i<tab_rows[br_messages] {
+      if br_int(br_messages,1,i)==thread {
+        let id=br_id(br_messages,i);
+        var group=0;
+        if i>=br_anchor { group=2; }
+        tx_integer(id);
+        rewind_setting(br_transfers,id);
+        rewind_setting(br_details,id);
+        rewind_setting(br_sent,id);
+        let row=br_find(br_quotes,id);
+        if row>=0 { rewind_parts[group+1]=rewind_parts[group+1]+rewind_quotes(row,br_cell(br_messages,3,i)); }
+        rewind_setting(br_quotes,id);
+        while f<count && br_int(br_attachments,1,br_sorted[f])==id {
+          if f>0 && br_file_cmp(br_sorted[f-1],br_sorted[f])==0 {
+            fail("Duplicate attachment source.");
+          }
+          tx_byte(1);
+          rewind_file(br_sorted[f]);
+          rewind_parts[group]=rewind_parts[group]+1;
+          f=f+1;
+        }
+        tx_byte(0);
+        if arena_used-start>16777216 { fail("Rewind metadata exceeds the review limit."); }
+      }
+      i=i+1;
+    }
+    if f!=count { fail("Invalid attachment order."); }
+    return 0;
+  }
+
+  # Error edits need not bump context_versions. Bind the selected
+  # thread, final work row and the entire ordered transcript, including
+  # raw bodies and message versions. Other panes can finish independently.
+  # Use the native typed cell encoding in temporary arena space only.
+  proc rewind_snapshot(thread,r) {
+    let start=arena_used;
+    br_suffix(br_threads,0,br_origin);
+    br_suffix(br_turns,0,r);
+    rewind_setting(br_branches,thread);
+    rewind_setting(br_models,thread);
+    rewind_setting(br_effort,thread);
+    rewind_setting(br_speed,thread);
+    rewind_setting(br_folders,thread);
+    var i=0;
+    while i<tab_rows[br_messages] {
+      if br_int(br_messages,1,i)==thread {
+        br_suffix(br_messages,0,i);
+        tx_integer(br_version(br_versions,br_id(br_messages,i)));
+        if arena_used-start>2097152 { fail("Rewind history exceeds the desktop limit."); }
+      }
+      i=i+1;
+    }
+    rewind_material(thread);
+    # Each ordered 128 KiB block uses the sender's existing BLAKE3 bound.
+    let end=arena_used;
+    var at=start;
+    while at<end {
+      var n=end-at;
+      if n>131072 { n=131072; }
+      let hash=send_digest(at,n);
+      if hash<end { fail("Invalid rewind digest."); }
+      at=at+n;
+    }
+    let root=send_digest(end,arena_used-end);
+    room(300);
+    out_n=put(out,out_n,"table rewind_snapshot {"); emit(10);
+    out_n=put(out,out_n,"status stamp kept_files kept_quotes left_files left_quotes"); emit(10);
+    scene_text(br_threads,5,br_origin); emit(32);
+    emit_text(root,64);
+    i=0;
+    while i<4 { emit(32); emit_int(rewind_parts[i]); i=i+1; }
+    emit(10); emit(125); emit(10);
+    arena_used=start;
+    return 0;
+  }
+
+  proc rewind_table(slot_,count,thread,r) {
+    scene_mode=1;
+    out_n=put(out,0,"table rewind {"); emit(10);
+    out_n=put(out,out_n,"thread branch revision prompt version reply edited slot turn body"); emit(10);
+    emit_int(thread); emit(32);
+    emit_int(br_next(br_max(br_threads))); emit(32);
+    emit_int(br_version(br_context,thread));
+    var i=4;
+    while i<8 { emit(32); emit_int(number_arg(i)); i=i+1; }
+    emit(32); emit_int(slot_);
+    rewind_text(br_cell(br_turns,1,r),256);
+    rewind_text(br_cell(br_messages,3,br_anchor),131072);
+    emit(10); emit(125); emit(10);
+    out_n=put(out,out_n,"table rewind_order {"); emit(10);
+    out_n=put(out,out_n,"thread"); emit(10);
+    i=0;
+    while i<count { emit_int(picks[i]); emit(10); i=i+1; }
+    emit(125); emit(10);
+    return 0;
+  }
+
+  proc rewind_read(confirm) {
+    if argc()<9 || argc()>12 { fail("Invalid rewind panes."); }
+    let slot_=number_arg(3);
+    if slot_<1 || slot_>argc()-8 { fail("Invalid rewind pane."); }
+    var n=0;
+    let start=arena_used;
+    if confirm==1 { n=rewind_proof(); begin_linked_write(); }
+    else { read_lock(); log_load(); }
+    br_check_tail(start);
+    br_load();
+    let panes=panes_table();
+    let count=pane_expect(panes,br_threads);
+    let thread=picks[slot_-1];
+    let r=rewind_turn(thread);
+    rewind_table(slot_,count,thread,r);
+    rewind_snapshot(thread,r);
+    if confirm==0 { return flush(); }
+    if n!=out_n || cmpbytes(reviewed,0,out,0,n)!=0 { fail("Rewind changed. Review the latest turn again."); }
+    out_n=0;
+    let turn=br_cell(br_turns,1,r);
+    br_plan(4,thread,br_version(br_context,thread),number_arg(4),0,cv[turn],cl[turn]);
+    picks[slot_-1]=br_thread;
+    plan_layout(panes,count);
+    let off=tx_finish();
+    let size=arena_used-off;
+    tx_frame(off,size,1);
+    scene_render(1,br_thread);
+    store32(head,0,out_n);
+    write(1,head,0,4);
+    flush();
+    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Rewind cancelled."); }
+    return publish_frame(off,size);
+  }

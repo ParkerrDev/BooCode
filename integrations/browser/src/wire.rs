@@ -2,6 +2,7 @@
 //! when no local client is waiting. Each local call owns a single connection.
 
 use crate::frame::{self, MAX_FROM_BROWSER};
+use crate::review::{self, Review};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions};
@@ -13,11 +14,11 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
-pub const ACTIONS: [&str; 6] = ["snapshot", "up", "down", "top", "bottom", "click"];
+pub const ACTIONS: [&str; 7] = ["snapshot", "up", "down", "top", "bottom", "click", "follow"];
 
 fn validate(action: &str, target: Option<&str>) -> Result<()> {
     ensure!(ACTIONS.contains(&action), "unsupported action");
-    if action == "click" {
+    if matches!(action, "click" | "follow") {
         let link = target.context("pass a link id from the latest snapshot")?;
         ensure!(
             link.len() == 32 && link.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
@@ -30,12 +31,24 @@ fn validate(action: &str, target: Option<&str>) -> Result<()> {
 }
 
 pub fn call(socket: &Path, action: &str, target: Option<&str>) -> Result<Value> {
+    response(request(socket, action, target)?)
+}
+
+pub fn request(socket: &Path, action: &str, target: Option<&str>) -> Result<UnixStream> {
     validate(action, target)?;
     let mut local =
         UnixStream::connect(socket).context("share a tab from the BooCode extension first")?;
-    local.set_read_timeout(Some(Duration::from_secs(7)))?;
+    local.set_read_timeout(Some(if action == "follow" {
+        review::WAIT.saturating_add(TIMEOUT)
+    } else {
+        Duration::from_secs(7)
+    }))?;
     local.set_write_timeout(Some(TIMEOUT))?;
     frame::write_frame(&mut local, &serde_json::to_vec(&(action, target))?)?;
+    Ok(local)
+}
+
+pub fn response(mut local: UnixStream) -> Result<Value> {
     let bytes = frame::read_frame(&mut local, MAX_FROM_BROWSER)?.context("browser disconnected")?;
     let reply: Value = serde_json::from_slice(&bytes)?;
     if let Some(error) = reply.get("error").and_then(Value::as_str) {
@@ -76,13 +89,22 @@ fn bind(path: &Path) -> Result<(File, UnixListener)> {
     Ok((guard, listener))
 }
 
-fn relay(local: &mut UnixStream, id: usize, responses: &Receiver<Vec<u8>>) -> Result<()> {
+fn relay(
+    local: &mut UnixStream,
+    id: usize,
+    responses: &Receiver<Vec<u8>>,
+    review: &Review,
+) -> Result<()> {
     local.set_read_timeout(Some(TIMEOUT))?;
     local.set_write_timeout(Some(TIMEOUT))?;
     let bytes = frame::read_frame(local, 128)?.context("client disconnected")?;
     let (action, target): (&str, Option<&str>) = serde_json::from_slice(&bytes)?;
     validate(action, target)?;
+    review.available()?;
     let command = json!({"id":id,"action":action,"target":target});
+    if action == "follow" {
+        return review.begin(local, id, &serde_json::to_vec(&command)?);
+    }
     frame::write_frame(&mut io::stdout().lock(), &serde_json::to_vec(&command)?)?;
     // A delayed reply to a timed-out request must never satisfy a later one.
     let deadline = std::time::Instant::now();
@@ -115,12 +137,14 @@ fn serve(socket: &Path, listener: UnixListener) -> Result<()> {
     let ready = json!({"type":"ready","actions":ACTIONS});
     frame::write_frame(&mut io::stdout().lock(), &serde_json::to_vec(&ready)?)?;
     let (tx, rx) = mpsc::sync_channel(4);
+    let review = Review::default();
+    let requests = review.clone();
     std::thread::Builder::new()
         .name("tab-sharing".into())
         .spawn(move || {
             for (id, stream) in listener.incoming().enumerate().take(1_000_000) {
                 let Ok(mut client) = stream else { break };
-                if let Err(err) = relay(&mut client, id, &rx) {
+                if let Err(err) = relay(&mut client, id, &rx, &requests) {
                     let reply = json!({"error":err.to_string()});
                     let _ = frame::write_frame(&mut client, reply.to_string().as_bytes());
                 }
@@ -129,8 +153,13 @@ fn serve(socket: &Path, listener: UnixListener) -> Result<()> {
         })?;
     let mut native = io::stdin().lock();
     // The browser owns this process lifetime via stdin.
-    while let Some(msg) = frame::read_frame(&mut native, MAX_FROM_BROWSER)? {
-        tx.try_send(msg)?;
+    for _ in 0..1_000_000 {
+        let Some(msg) = frame::read_frame(&mut native, MAX_FROM_BROWSER)? else {
+            break;
+        };
+        if !review.deliver(&msg)? {
+            tx.try_send(msg)?;
+        }
     }
     Ok(())
 }

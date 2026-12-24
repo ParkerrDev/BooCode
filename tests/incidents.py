@@ -10,7 +10,7 @@ app = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory() as tmp:
     home = Path(tmp)
     store = home / 'state'
-    env = dict(HOME=tmp, PATH=f'{tmp}:/usr/bin:/bin', BOOCODE_HOME=str(store))
+    env = dict(HOME=tmp, PATH=f'{tmp}:/usr/bin:/bin', PBRAINCODE_HOME=str(store))
     trap = home / 'gh'
     trap.write_text('#!/bin/sh\ntouch "$HOME/network"\nexit 42\n')
     trap.chmod(0o700)
@@ -36,9 +36,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(inbox('list')) == []
     assert json.loads(inbox('list', '--all'))[0]['status'] == 'closed'
     assert issue != inbox('capture', 59, 'editor', 'SIGABRT')
-    for exe, source in [('/usr/bin/omarchy-menu', 'Omarchy'), ('omarchycode-desktop', 'BooCode')]:
+    for exe, source in [('/usr/bin/omarchy-menu', 'Omarchy'), ('omarchycode-desktop', 'BooCode'), ('tasto', 'BooCode'), ('boocode', 'BooCode'), ('p3code', 'BooCode'), ('pbraincode', 'BooCode')]:
         other = inbox('capture', 61, exe, 11)
         assert json.loads(inbox('show', other))['source'] == source
+    assert inbox('suggest', 'boocode', 'panel') == inbox('suggest', 'p3code', 'panel') == inbox('suggest', 'tasto', 'panel') == inbox('suggest', 'pbraincode', 'panel')
     suspect = inbox('suggest', 'omarchy', 'screensaver')
     assert json.loads(inbox('show', suspect))['status'] == 'open'
     inbox('suggest', 'random/repo', 'injected', ok=False)

@@ -64,7 +64,7 @@ def shell():
 def exercise(app, root, old):
     project=root/'project'
     project.mkdir()
-    env=dict(HOME=str(root),PATH=str(root)+os.pathsep+os.environ['PATH'],OMARCHYCODE_HOME=str(root/'data'))
+    env=dict(OMARCHYCODE_KEEP='off', HOME=str(root),PATH=str(root)+os.pathsep+os.environ['PATH'],OMARCHYCODE_HOME=str(root/'data'))
     stub=root/'bs'
     stub.write_text(f'#!{sys.executable}\n'+Path(__file__).read_text())
     stub.chmod(0o700)
@@ -120,6 +120,7 @@ def exercise(app, root, old):
                 cli(case,tid,last)
             _,err=proc.communicate(timeout=5)
             assert bool(proc.returncode)==(case=='stop'),err
+            assert f'Review with boocode permission {tid}\n'.encode() in err, err
             assert json.loads(cli('permission',tid)) is None
             cli('approve',tid,last,fail=True)
             assert (project/'example.txt').exists()==(case=='approve')

@@ -1,0 +1,19 @@
+include "reading_schema.kn"
+task {
+  include "reading_buffers.kn"
+  include "reading_result.kn"
+
+  proc main() {
+    if argc() != 3 { fail("invalid limits result"); }
+    var n = 0;
+    while n < len(input) {
+      let got = read(0,input,n,len(input)-n);
+      if got == 0 {
+        if reading_result(n) != 0 { fail("invalid limits result"); }
+        return 0;
+      }
+      n = n+got;
+    }
+    fail("invalid limits result");
+  }
+}

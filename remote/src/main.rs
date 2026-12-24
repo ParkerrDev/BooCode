@@ -1,110 +1,19 @@
-mod access;
-mod api;
-mod cli;
-mod grants;
-mod jobs;
-#[path = "../link.rs"]
-mod link;
-mod pairing;
-mod sync;
-
-use std::{io::Write, net::Ipv4Addr, sync::Arc};
-
 use anyhow::Result;
-use axum::{
-    Router,
-    extract::{DefaultBodyLimit, Request},
-    http::StatusCode,
-    middleware::{self, Next},
-    routing::{get, post},
-};
 use omarchycode::Store;
+use omarchycode_remote::{Access, Command, Jobs, Phones, USAGE, command, router, sync_file};
+use std::{io::Write, net::Ipv4Addr, sync::Arc};
 use tokio::net::TcpListener;
-
-use access::Access;
-use jobs::Jobs;
-
-struct Gateway {
-    store: Store,
-    access: Access,
-    jobs: Arc<Jobs>,
-}
-
-type Shared = Arc<Gateway>;
-
-fn permitted(routes: Router<Shared>, enabled: bool) -> Router<Shared> {
-    if enabled {
-        return routes;
-    }
-    routes.route_layer(middleware::from_fn(|_: Request, _: Next| async {
-        StatusCode::FORBIDDEN
-    }))
-}
-
-fn router(store: Store, access: Access, jobs: Arc<Jobs>) -> Router {
-    let shared = Arc::new(Gateway {
-        store,
-        access,
-        jobs,
-    });
-    let controls = Router::new()
-        .route("/v1/thread", post(api::thread))
-        .route("/v1/revision", post(api::revision))
-        .route("/v1/prompts", post(api::prompts))
-        .route("/v1/undo", post(api::undo))
-        .route("/v1/redo", post(api::redo))
-        .route("/v1/branches", post(api::branches))
-        .route("/v1/stop", post(api::stop))
-        .layer(DefaultBodyLimit::max(256 * 1024))
-        // One UTF-8 byte can occupy six bytes in a JSON string.
-        .route(
-            "/v1/run",
-            post(api::run).layer(DefaultBodyLimit::max(
-                6 * omarchycode::MAX_PROMPT_BYTES + 1024,
-            )),
-        )
-        .route(
-            "/v1/branch",
-            post(api::branch).layer(DefaultBodyLimit::max(
-                6 * omarchycode::MAX_REPLY_BYTES + 1024,
-            )),
-        )
-        .route(
-            "/v1/edit",
-            post(api::edit).layer(DefaultBodyLimit::max(
-                6 * omarchycode::MAX_REPLY_BYTES + 1024,
-            )),
-        );
-    Router::new()
-        .route(
-            link::PAIR,
-            post(grants::pair).layer(DefaultBodyLimit::max(1024)),
-        )
-        .route(link::UNPAIR, post(grants::unpair))
-        .route("/v1/workspace", get(api::workspace))
-        .route(sync::PULL, get(sync::export))
-        .route("/v1/messages/{id}", get(api::messages))
-        .route("/v1/history/{id}/{before}", get(api::history))
-        .merge(permitted(controls, shared.access.control))
-        .merge(permitted(sync::routes(), shared.access.sync))
-        .layer(middleware::from_fn_with_state(
-            shared.clone(),
-            access::authorize,
-        ))
-        .with_state(shared)
-}
 
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
-    use cli::Command;
     omarchycode::incidents::watch_panics("gateway");
     let report = match Command::parse(std::env::args_os().skip(1))? {
         Command::Help => {
-            writeln!(std::io::stdout(), "{}", cli::USAGE)?;
+            writeln!(std::io::stdout(), "{USAGE}")?;
             return Ok(());
         }
-        Command::Pair(args) => return pairing::command(&args).await,
-        Command::Paired(path, policy) => pairing::sync(&path, policy).await?,
+        Command::Pair(args) => return command(&args).await,
+        Command::Paired(path, policy) => sync_file(&path, policy).await?,
         Command::Serve(access) => return serve(access).await,
         Command::Pull(peer) => {
             let report = peer.pull(&Store::open()?).await?;
@@ -123,10 +32,34 @@ async fn main() -> Result<()> {
         }
         Command::Sync(peer, resolve) => peer.sync(&Store::open()?, resolve).await?,
     };
+    print_report(&report)
+}
+
+fn print_report(report: &omarchycode_remote::Report) -> Result<()> {
     if report.incomplete {
         writeln!(
             std::io::stderr(),
             "Reached the prompt limit. Use sync again to continue a two-way transfer."
+        )?;
+    }
+    if report.link_lists > 0 {
+        writeln!(
+            std::io::stdout(),
+            "Synced {} GitHub link lists.",
+            report.link_lists
+        )?;
+    }
+    if report.missing_links > 0 {
+        writeln!(
+            std::io::stderr(),
+            "{} GitHub shares are no longer available on the paired device.",
+            report.missing_links
+        )?;
+    }
+    if report.legacy {
+        writeln!(
+            std::io::stderr(),
+            "This peer does not support model and display preferences. Those settings stayed local."
         )?;
     }
     if report.provider_skipped {
@@ -149,6 +82,8 @@ async fn serve(access: Access) -> Result<()> {
     let jobs = Arc::new(Jobs::default());
     let store = Store::open()?;
     store.monitor_actions();
+    // This one is always up, so phones find the computer with no window open.
+    let _phones = Phones::start(&store)?;
     let app = router(store, access, jobs.clone());
     let listener = TcpListener::bind(address).await?;
     writeln!(std::io::stderr(), "Listening on {}", listener.local_addr()?)?;
@@ -167,6 +102,3 @@ async fn serve(access: Access) -> Result<()> {
     result?;
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;

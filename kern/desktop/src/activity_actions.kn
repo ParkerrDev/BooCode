@@ -1,0 +1,175 @@
+  # Only one expanded list per pane. Invalidate both measured heights when
+  # opening another reply. Detached measurements will revisit just those rows.
+  proc calls_dirty(r, id) {
+    if id <= 0 { return 0; }
+    let base = 2048 * r;
+    var i = 0;
+    while i < history_count[r] {
+      if history_id[base+i] == id {
+        history_height[base+i] = 0;
+        if history_dirty[r] > i { history_dirty[r] = i; }
+        return 0;
+      }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  proc calls_action(id, direction) {
+    let i = saved_for(id);
+    if i < 0 || saved_number(i, put(name, 0, "tools")) <= 0 {
+      return workspace_reply(put(out, 0, "ignore"));
+    }
+    let row_ = row_of(st_messages, msg_col(put(name, 0, "id")), id);
+    if row_ < 0 || role_is(row_, 0) == 1 { return workspace_reply(put(out, 0, "ignore")); }
+    let thread = int_cell(st_messages, row_, msg_col(put(name, 0, "thread")));
+    let r = pane_by_id(thread);
+    if r < 0 { return workspace_reply(put(out, 0, "ignore")); }
+    if calls_open[r] == id {
+      if direction == 0 {
+        calls_open[r] = 0;
+        calls_count[r] = 0;
+      } else {
+        let next = calls_start[r] + direction * 4;
+        if next < 0 || next >= calls_count[r] { return workspace_reply(put(out, 0, "ignore")); }
+        calls_start[r] = next;
+      }
+      calls_dirty(r, id);
+      return workspace_reply(put(out, 0, "redraw"));
+    }
+    if direction != 0 { return workspace_reply(put(out, 0, "ignore")); }
+    let version = int_cell(st_messages, row_, msg_col(put(name, 0, "version")));
+    let record_ = saved_number(i, put(name, 0, "record"));
+    calls_pending = id;
+    let a = putnum(out, put(out, 0, "reply-tools "), thread);
+    let b = putnum(out, put(out, a, " "), id);
+    let c = putnum(out, put(out, b, " "), version);
+    return workspace_reply(putnum(out, put(out, c, " "), record_));
+  }
+
+  proc current_calls(thread, direction) {
+    let r = pane_by_id(thread);
+    if r < 0 || preview_state[r] != 1 || tool_total[r] == 0 {
+      return workspace_reply(put(out, 0, "ignore"));
+    }
+    let slot_ = r+4;
+    if direction == 0 {
+      if calls_open[slot_] == thread { calls_open[slot_] = 0; }
+      else {
+        calls_open[slot_] = thread;
+        calls_start[slot_] = ((calls_count[slot_]-1)/4)*4;
+      }
+    } else {
+      let next = calls_start[slot_] + direction * 4;
+      if calls_open[slot_] != thread || next < 0 || next >= calls_count[slot_] {
+        return workspace_reply(put(out, 0, "ignore"));
+      }
+      calls_start[slot_] = next;
+    }
+    return workspace_reply(put(out, 0, "redraw"));
+  }
+
+  # A transcript replacement may reopen only the actual stored turn.
+  proc resume_calls() {
+    calls_pending = 0;
+    let t = saved_work_table;
+    let slot_ = load32(packet, 4);
+    if t >= 0 && slot_ > 0 && slot_ <= tb_rows[st_panes] && load32(packet, 16) == 32 &&
+       find_table(put(name, 0, "activation")) >= 0 && calls_open[slot_-1] == 0 {
+      let turn = column(t, put(name, 0, "turn"));
+      var i = 0;
+      while i < tb_rows[t] {
+        if cmpbytes(ar, text_s(t, i, turn), preview_input, 0, 32) == 0 {
+          let id = saved_number(i, put(name, 0, "message"));
+          let row_ = row_of(st_messages, msg_col(put(name, 0, "id")), id);
+          if row_ >= 0 && int_cell(st_messages, row_, msg_col(put(name, 0, "thread"))) == pane_thread(slot_-1) {
+            return calls_action(id, 0);
+          }
+        }
+        i = i+1;
+      }
+    }
+    return workspace_reply(put(out, 0, "ignore"));
+  }
+
+  proc calls_valid(n, count) {
+    var at = 80;
+    var i = 0;
+    while i < count {
+      if at+24 > n { return 0; }
+      let state_ = load32(calls_input, at+4);
+      let ms = bitcast_i64(load64(calls_input, at+8));
+      let title = load32(calls_input, at+16);
+      let detail = load32(calls_input, at+20);
+      at = at+24;
+      if state_ < 2 || state_ > 5 || ms < -1 || ms > 4294967295 ||
+         title > 1024 || detail > 1024 || at+title+detail > n ||
+         call_label(at, title) == 0 || call_label(at+title, detail) == 0 { return 0; }
+      at = at+title+detail;
+      i = i+1;
+    }
+    if at != n { return 0; }
+    return 1;
+  }
+
+  proc calls_install(n) {
+    let id = calls_pending;
+    calls_pending = 0;
+    if n < 80 || id <= 0 || bitcast_i64(load64(calls_input, 8)) != id { return 0; }
+    let thread = bitcast_i64(load64(calls_input, 0));
+    let r = pane_by_id(thread);
+    let i = saved_for(id);
+    let row_ = row_of(st_messages, msg_col(put(name, 0, "id")), id);
+    if r < 0 || i < 0 || row_ < 0 ||
+       int_cell(st_messages, row_, msg_col(put(name, 0, "thread"))) != thread ||
+       int_cell(st_messages, row_, msg_col(put(name, 0, "version"))) != bitcast_i64(load64(calls_input, 16)) ||
+       text_s(st_messages, row_, msg_col(put(name, 0, "body"))) >= live_base { return 0; }
+    let turn = text_s(saved_work_table, i, column(saved_work_table, put(name, 0, "turn")));
+    let count = load32(calls_input, 44);
+    if saved_number(i, put(name, 0, "record")) != bitcast_i64(load64(calls_input, 24)) ||
+       saved_number(i, put(name, 0, "elapsed")) != load32(calls_input, 32) ||
+       saved_number(i, put(name, 0, "tools")) != load32(calls_input, 36) ||
+       saved_number(i, put(name, 0, "issues")) != load32(calls_input, 40) ||
+       cmpbytes(ar, turn, calls_input, 48, 32) != 0 || count > 64 || count > load32(calls_input, 36) ||
+       calls_valid(n, count) == 0 { return 0; }
+    offsets[r] = scroll_y[r];
+    calls_dirty(r, calls_open[r]);
+    calls_dirty(r, id);
+    copybytes(calls_data, r * len(calls_input), calls_input, 0, n);
+    calls_open[r] = id;
+    calls_count[r] = count;
+    calls_start[r] = 0;
+    if count > 0 { calls_start[r] = ((count-1) / 4) * 4; }
+    return 1;
+  }
+
+  # Opening an earlier reply while following the tail can scroll the
+  # heading offscreen. Reveal only the missing portion of the card.
+  # If it exceeds the viewport, keep the collapse button at the top.
+  proc calls_reveal() {
+    let r = pane_by_id(bitcast_i64(load64(calls_input, 0)));
+    if r < 0 || tl_node[r] < 0 { return 0; }
+    let id = calls_open[r];
+    let top = nfy[stream_node[r]];
+    let view = snap(nfh[stream_node[r]]);
+    var i = 0;
+    var first = -1;
+    var last = -1;
+    while i < nodes {
+      if workspace_id(i, put(name, 0, "work-")) == id { first = i; }
+      if workspace_id(i, put(name, 0, "calls-")) == id { last = i; }
+      i = i + 1;
+    }
+    if first < 0 || last < first || view <= 0 { return 0; }
+    let start = snap(nfy[first] - top);
+    let end = snap(nfy[last] + nfh[last] - top);
+    var shift = 0;
+    if end > view { shift = end - view; }
+    if start < shift { shift = start; }
+    if shift != 0 {
+      offsets[r] = scroll_y[r] + shift;
+      if offsets[r] < 0 { offsets[r] = 0; }
+      refresh();
+    }
+    return 0;
+  }

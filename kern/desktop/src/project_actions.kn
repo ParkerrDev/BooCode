@@ -1,0 +1,59 @@
+  # Serialize the two editor cells in the project writer's input format.
+  # Reading a form must not change focus, selection or either undo stack.
+  proc project_fields() {
+    if workspace_key(0,put(name,0,"new-project")) == 0 {
+      return workspace_reply(put(out,0,"Expected the local project form. 0"));
+    }
+    let title = draft_cell(0);
+    let paths = draft_cell(1);
+    let a = cb[title];
+    let b = cb[paths];
+    if a > 128 || b > 131072 {
+      return workspace_reply(put(out,0,"Use up to 128 bytes for the name and 128 KiB for folders. 0"));
+    }
+    let end = putnum(out,put(out,0,"ok "),8+a+b);
+    out[end] = 10;
+    store32(out,end+1,a);
+    store32(out,end+5,b);
+    copybytes(out,end+9,ar,ca[title],a);
+    copybytes(out,end+9+a,ar,ca[paths],b);
+    op = end+9+a+b;
+    return flush();
+  }
+
+  proc project_action() {
+    let key = load32(packet, 4);
+    if (key == 79 || key == 0) && workspace_key(0, put(name, 0, "workspace")) == 1 &&
+       find_table(put(name, 0, "activation")) >= 0 {
+      if key == 0 {
+        let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+        if hit < 0 || workspace_key(hit, put(name, 0, "project")) == 0 { return workspace_action(); }
+      }
+      if tb_rows[st_panes] == 4 { return workspace_reply(put(out, 0, "full")); }
+      op = put(out, 0, "new-project");
+      var r = 0;
+      while r < tb_rows[st_panes] {
+        op = putnum(out, put(out, op, " "), pane_thread(r));
+        r = r + 1;
+      }
+      return workspace_reply(op);
+    }
+    if workspace_key(0, put(name, 0, "new-project")) == 0 || key == 16 || key == 19 {
+      return workspace_action();
+    }
+    if key == 15 { return workspace_reply(put(out, 0, "back")); }
+    if key == 13 { return workspace_reply(put(out, 0, "open-project")); }
+    if key == 12 {
+      if cb[draft_cell(0)] != 0 || cb[draft_cell(1)] != 0 { return workspace_reply(put(out, 0, "draft")); }
+      return workspace_reply(put(out, 0, "clean"));
+    }
+    if key == 0 {
+      let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+      if hit >= 0 {
+        if workspace_key(hit, put(name, 0, "project-cancel")) == 1 { return workspace_reply(put(out, 0, "back")); }
+        if workspace_key(hit, put(name, 0, "project-open")) == 1 { return workspace_reply(put(out, 0, "open-project")); }
+        if nrole[hit] == 5 { return workspace_reply(put(out, 0, "pass")); }
+      }
+    }
+    return workspace_reply(put(out, 0, "ignore"));
+  }

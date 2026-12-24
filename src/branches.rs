@@ -16,6 +16,7 @@ pub struct Branch {
 pub struct BranchStart {
     pub thread: i64,
     pub prompt: Option<String>,
+    pub files: Vec<crate::DraftFile>,
 }
 
 #[derive(Clone, Copy)]
@@ -25,14 +26,19 @@ pub(crate) enum Edit<'a> {
     Redo,
 }
 
-struct Point {
+pub(crate) struct Point {
     thread: i64,
     role: String,
     body: String,
     version: i64,
 }
 
-fn point(db: &Connection, id: i64, expected: Option<i64>) -> Result<Point> {
+pub(crate) fn point(
+    db: &Connection,
+    id: i64,
+    expected: Option<i64>,
+    snapshot: bool,
+) -> Result<Point> {
     let (point, status) = db.query_row(
         "SELECT m.thread,m.role,m.body,coalesce(v.version,0),t.status
          FROM messages m JOIN threads t ON t.id=m.thread
@@ -51,7 +57,7 @@ fn point(db: &Connection, id: i64, expected: Option<i64>) -> Result<Point> {
         },
     )?;
     check(
-        status != "running",
+        snapshot || status != "running",
         "Stop the agent before editing this conversation",
     )?;
     check(
@@ -78,7 +84,7 @@ pub(crate) fn revise(
     expected: Option<i64>,
     edit: Edit<'_>,
 ) -> Result<()> {
-    let old = point(db, id, expected)?;
+    let old = point(db, id, expected, false)?;
     let body = match edit {
         Edit::Set(text) => {
             if old.role == "assistant" {
@@ -131,7 +137,8 @@ impl Store {
         resend: bool,
     ) -> Result<BranchStart> {
         self.write(|db| {
-            let point = point(db, id, expected)?;
+            let snapshot = replacement.is_none() && !resend;
+            let point = point(db, id, expected, snapshot)?;
             let (cutoff, prompt, action) = if resend {
                 retry(db, id, &point, replacement)?
             } else {
@@ -150,7 +157,16 @@ impl Store {
                 )?;
                 revise(db, last, Some(0), Edit::Set(text))?;
             }
-            Ok(BranchStart { thread, prompt })
+            let files = if resend {
+                crate::DraftFile::retry(db, cutoff.saturating_add(1))?
+            } else {
+                Vec::new()
+            };
+            Ok(BranchStart {
+                thread,
+                prompt,
+                files,
+            })
         })
     }
 
@@ -207,17 +223,20 @@ fn retry(
     };
     validate(&text)?;
     check(
-        !matches!(text.split_whitespace().next(), Some("/brain" | "/github")),
+        !crate::local_prompt(&text),
         "Review local commands in the composer before running them again",
     )?;
     Ok((prompt_id.saturating_sub(1), Some(text), action))
 }
 
-fn create(db: &Connection, id: i64, point: &Point, action: &str) -> Result<i64> {
+pub(crate) fn create(db: &Connection, id: i64, point: &Point, action: &str) -> Result<i64> {
     let origin = point.thread;
     let thread: i64 = db.query_row(
-        "INSERT INTO threads(project,provider,title)
-         SELECT project,provider,title FROM threads WHERE id=? RETURNING id",
+        concat!(
+            "INSERT INTO threads(id,project,provider,title) SELECT ",
+            crate::threads::next_thread!(),
+            ",project,provider,title FROM threads WHERE id=? RETURNING id"
+        ),
         [origin],
         |r| r.get(0),
     )?;
@@ -229,17 +248,37 @@ fn create(db: &Connection, id: i64, point: &Point, action: &str) -> Result<i64> 
         params![thread, origin],
     )?;
     db.execute(
+        "INSERT INTO thread_effort SELECT ?,level FROM thread_effort WHERE thread=?",
+        params![thread, origin],
+    )?;
+    db.execute(
         "INSERT INTO thread_folders SELECT ?,path FROM thread_folders WHERE thread=?",
+        params![thread, origin],
+    )?;
+    db.execute(
+        "INSERT INTO thread_speed SELECT ?,tier FROM thread_speed WHERE thread=?",
         params![thread, origin],
     )?;
     Ok(thread)
 }
 
-fn copy_prefix(db: &Connection, origin: i64, thread: i64, cutoff: i64) -> Result<()> {
+pub(crate) fn copy_prefix(db: &Connection, origin: i64, thread: i64, cutoff: i64) -> Result<()> {
     db.execute(
         "INSERT INTO messages(thread,role,body,source)
          SELECT ?1,role,body,printf('fork:%d:%d',?1,id)
          FROM messages WHERE thread=?2 AND id<=?3 ORDER BY id",
+        params![thread, origin, cutoff],
+    )?;
+    db.execute("INSERT INTO provider_transfers(message,sender,recipient)
+         SELECT n.id,p.sender,p.recipient FROM messages m JOIN provider_transfers p ON p.message=m.id
+         JOIN messages n ON n.source=printf('fork:%d:%d',?1,m.id)
+         WHERE m.thread=?2 AND m.id<=?3",params![thread,origin,cutoff])?;
+    crate::handoff::copy_details(db, origin, thread, cutoff)?;
+    db.execute(
+        "INSERT INTO message_citations(message,quotes)
+         SELECT n.id,c.quotes FROM messages m JOIN message_citations c ON c.message=m.id
+         JOIN messages n ON n.source=printf('fork:%d:%d',?1,m.id)
+         WHERE m.thread=?2 AND m.id<=?3",
         params![thread, origin, cutoff],
     )?;
     db.execute(
@@ -251,4 +290,158 @@ fn copy_prefix(db: &Connection, origin: i64, thread: i64, cutoff: i64) -> Result
         params![thread, origin, cutoff],
     )?;
     Ok(())
+}
+
+impl Store {
+    /// Snapshot committed messages without interrupting a live agent. A second
+    /// source appends its transcript to the new branch in chronological order.
+    /// # Errors
+    /// Rejects empty conversations, mismatched scopes or duplicates.
+    pub fn snapshot_branch(&self, origin: i64, other: Option<i64>) -> Result<BranchStart> {
+        self.write(|db| {
+            let last = |thread: i64| -> Result<i64> {
+                db.query_row(
+                    "SELECT max(id) FROM messages WHERE thread=?",
+                    [thread],
+                    |r| r.get::<_, Option<i64>>(0),
+                )?
+                .ok_or_else(|| crate::Error::Invalid("No saved messages to fork".into()))
+            };
+            let id = last(origin)?;
+            let point = point(db, id, None, true)?;
+            let thread = create(db, id, &point, "branch")?;
+            copy_prefix(db, origin, thread, id)?;
+            if let Some(second) = other {
+                let a = Self::stored_thread(db, origin)?;
+                let b = Self::stored_thread(db, second)?;
+                check(
+                    origin != second && a.project == b.project && a.folder == b.folder,
+                    "Choose another conversation in the same folder",
+                )?;
+                let end = last(second)?;
+                copy_prefix(db, second, thread, end)?;
+                let title = format!("{} + {}", a.title, b.title)
+                    .chars()
+                    .take(96)
+                    .collect::<String>();
+                db.execute(
+                    "UPDATE threads SET title=? WHERE id=?",
+                    params![title, thread],
+                )?;
+                db.execute(
+                    "INSERT INTO thread_merges(thread,source,through) VALUES(?,?,?)",
+                    params![thread, second, end],
+                )?;
+            }
+            Ok(BranchStart {
+                thread,
+                prompt: None,
+                files: Vec::new(),
+            })
+        })
+    }
+}
+
+/// The exact request and conversation revision shown when choosing Rewind.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RewindPoint {
+    pub thread: i64,
+    pub prompt: i64,
+    pub turn: String,
+    pub revision: i64,
+}
+
+impl Store {
+    /// Return the latest local request and a short preview for a rewind control.
+    /// # Errors
+    /// Returns database errors.
+    pub fn rewind_preview(&self, thread: i64) -> Result<Option<(RewindPoint, String)>> {
+        Self::rewind_in(&self.db()?, thread)
+    }
+
+    pub(crate) fn rewind_in(db: &Connection, thread: i64) -> Result<Option<(RewindPoint, String)>> {
+        Ok(db
+            .query_row(
+                "SELECT r.prompt,r.turn,coalesce(v.version,0),substr(m.body,1,96)
+             FROM reply_turns r JOIN messages m ON m.id=r.prompt AND m.thread=r.thread
+             LEFT JOIN context_versions v ON v.thread=r.thread
+             WHERE r.thread=?1 AND m.role='user'
+               AND r.prompt=(SELECT max(id) FROM messages WHERE thread=?1 AND role='user')
+               AND coalesce(r.reply,r.prompt)=(SELECT max(id) FROM messages WHERE thread=?1)",
+                [thread],
+                |r| {
+                    Ok((
+                        RewindPoint {
+                            thread,
+                            prompt: r.get(0)?,
+                            turn: r.get(1)?,
+                            revision: r.get(2)?,
+                        },
+                        r.get(3)?,
+                    ))
+                },
+            )
+            .optional()?)
+    }
+
+    /// Continue immediately before the latest local turn in a fresh provider session.
+    /// # Errors
+    /// Rejects a stale turn, a different thread, or a failed snapshot.
+    pub fn rewind(&self, origin: i64, turn: &str) -> Result<crate::Thread> {
+        self.write(|db| {
+            let target = current_rewind(db, origin)?;
+            check(
+                target.turn == turn,
+                "The conversation changed. Reopen the latest turn.",
+            )?;
+            rewind_from(db, &target, true)
+        })
+    }
+
+    /// Fork only the conversation shown to the user, with separate permission to stop live work.
+    /// # Errors
+    /// Rejects intervening turns or edits, unauthorized stops and failed copies.
+    pub fn rewind_checked(&self, expected: &RewindPoint, may_stop: bool) -> Result<crate::Thread> {
+        self.write(|db| {
+            let current = current_rewind(db, expected.thread)?;
+            check(
+                &current == expected,
+                "The conversation changed. Review the latest turn.",
+            )?;
+            rewind_from(db, &current, may_stop)
+        })
+    }
+}
+
+fn current_rewind(db: &Connection, origin: i64) -> Result<RewindPoint> {
+    Store::rewind_in(db, origin)?
+        .map(|(target, _)| target)
+        .ok_or_else(|| crate::Error::Invalid("No current local turn to rewind".into()))
+}
+
+fn rewind_from(db: &Connection, target: &RewindPoint, may_stop: bool) -> Result<crate::Thread> {
+    let origin = target.thread;
+    let id = target.prompt;
+    let active = Store::inspect_in(db, origin)?;
+    if active.status == "running" {
+        check(
+            may_stop && !active.stopping && active.turn.as_ref() == Some(&target.turn),
+            "Turn unavailable or cancellation not permitted",
+        )?;
+        let stopped = db.execute(
+            "UPDATE live_turns SET stopping=1,openair_stop=0 WHERE thread=? AND turn=? AND stopping=0",
+            params![origin, target.turn],
+        )?;
+        check(stopped == 1, "The active turn changed")?;
+    }
+    let old = point(db, id, None, true)?;
+    let thread = create(db, id, &old, "branch")?;
+    copy_prefix(db, origin, thread, id.saturating_sub(1))?;
+    db.execute(
+        "UPDATE threads SET title='New thread' WHERE id=?1
+         AND NOT EXISTS(SELECT 1 FROM messages WHERE thread=?1 AND role='user')",
+        [thread],
+    )?;
+    Store::stored_thread(db, thread)
 }

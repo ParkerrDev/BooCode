@@ -12,24 +12,7 @@ use tempfile::NamedTempFile;
 pub type Identity = [u8; 16];
 
 pub fn identity(store: &Store) -> Result<Identity> {
-    let path = store.directory().join("sync-id");
-    if !path.try_exists()? {
-        let mut bytes = [0; 16];
-        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-        let mut temp = NamedTempFile::new_in(store.directory())?;
-        temp.write_all(&bytes)?;
-        temp.as_file().sync_all()?;
-        if let Err(err) = temp.persist_noclobber(&path)
-            && err.error.kind() != ErrorKind::AlreadyExists
-        {
-            return Err(err.error.into());
-        }
-    }
-    let mut bytes = [0; 16];
-    let mut file = File::open(path)?;
-    ensure!(file.metadata()?.len() == 16, "Invalid store identifier");
-    file.read_exact(&mut bytes)?;
-    Ok(bytes)
+    Ok(store.workspace_id()?.to_be_bytes())
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -95,6 +78,65 @@ impl Checkpoint {
         self.persist(&self.path.with_extension("alerts"), &position)
     }
 
+    pub fn interface(&self) -> Result<omarchycode::interface::Interface> {
+        let path = self.path.with_extension("interface");
+        match File::open(path) {
+            Ok(file) => {
+                ensure!(
+                    file.metadata()?.len() <= 1_048_576,
+                    "Oversized preference checkpoint"
+                );
+                let value: omarchycode::interface::Interface =
+                    serde_json::from_reader(file.take(1_048_576))?;
+                value.validate()?;
+                Ok(value)
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                Ok(omarchycode::interface::Interface::default())
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn save_interface(&self, value: &omarchycode::interface::Interface) -> Result<()> {
+        self.persist(&self.path.with_extension("interface"), value)
+    }
+
+    pub(super) fn stage(&self, plan: &super::receipt::Plan) -> Result<()> {
+        let path = self.path.with_extension("pending");
+        ensure!(!path.try_exists()?, "Recover the pending settings first");
+        self.persist(&path, plan)?;
+        self.sync_directory()
+    }
+
+    pub(super) fn pending(&self) -> Result<Option<super::receipt::Plan>> {
+        match File::open(self.path.with_extension("pending")) {
+            Ok(file) => {
+                let meta = file.metadata()?;
+                ensure!(
+                    meta.is_file() && meta.len() <= 3_145_728,
+                    "Invalid pending settings"
+                );
+                Ok(Some(serde_json::from_reader(file.take(3_145_728))?))
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn sync_directory(&self) -> Result<()> {
+        let dir = self.path.parent().context("Missing workspace directory")?;
+        File::open(dir)?.sync_all()?;
+        Ok(())
+    }
+
+    pub(super) fn finish(&self) -> Result<()> {
+        // Make both checkpoint renames durable before retiring the journal.
+        self.sync_directory()?;
+        std::fs::remove_file(self.path.with_extension("pending"))?;
+        self.sync_directory()
+    }
+
     fn persist(&self, path: &std::path::Path, data: &impl Serialize) -> Result<()> {
         let dir = self.path.parent().context("Missing workspace directory")?;
         let mut temp = NamedTempFile::new_in(dir)?;
@@ -103,5 +145,24 @@ impl Checkpoint {
         temp.as_file().sync_all()?;
         temp.persist(path)?;
         Ok(())
+    }
+}
+
+impl Checkpoint {
+    pub(super) fn drafts(&self, group: &str) -> Result<(i64, i64)> {
+        match File::open(self.path.with_extension("drafts")) {
+            Ok(file) => {
+                let (saved, sent, got): (String, i64, i64) =
+                    serde_json::from_reader(file.take(256))?;
+                ensure!(sent >= 0 && got >= 0, "Invalid draft position");
+                Ok(if saved == group { (sent, got) } else { (0, 0) })
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok((0, 0)),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub(super) fn save_drafts(&self, group: &str, sent: i64, got: i64) -> Result<()> {
+        self.persist(&self.path.with_extension("drafts"), &(group, sent, got))
     }
 }

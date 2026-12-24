@@ -1,0 +1,170 @@
+  proc escape_tail(n) {
+    var i=len(page_text)-n;
+    while i<len(page_text) {
+      let c=scalar(i);
+      if c==9 || c==10 || c==13 || c==0 {
+        page_text[page_n]=92; page_n=page_n+1;
+        if c==10 { page_n=put(page_text,page_n,"n"); }
+        if c==13 { page_n=put(page_text,page_n,"r"); }
+        if c==9 { page_n=put(page_text,page_n,"t"); }
+        if c==0 { page_n=put(page_text,page_n,"0"); }
+      } else {
+        if c>=32 && c<=126 {
+          if c==39 || c==34 || c==92 { page_text[page_n]=92; page_n=page_n+1; }
+          page_text[page_n]=c; page_n=page_n+1;
+        } else {
+          page_text[page_n]=92; page_n=put(page_text,page_n+1,"u{");
+          var place=1048576;
+          while place>c && place>1 { place=place/16; }
+          while place>0 { page_text[page_n]=digits[c/place%16]; page_n=page_n+1; place=place/16; }
+          page_n=put(page_text,page_n,"}");
+        }
+      }
+      i=i+step_n;
+    }
+    return 0;
+  }
+
+  proc escaped(a) {
+    let n=require_text(a);
+    if n>(len(page_text)-page_n-128)/10 { fail("terminal: attachment name too long"); }
+    copybytes(page_text,len(page_text)-n,arena,cv[a],n);
+    return escape_tail(n);
+  }
+
+  proc add_message(r) {
+    piece(cell(messages,2,r));
+    page_n=put(page_text,page_n,"   ");
+    piece(cell(messages,3,r));
+    page_text[page_n]=10; page_n=page_n+1;
+    var link=file_head[r].row;
+    var count=0;
+    while link>0 && count<128 {
+      if len(page_text)-page_n<144 { fail("terminal: attachment list too long"); }
+      page_n=put(page_text,page_n,"      ");
+      escaped(cell(files,3,link-1));
+      page_n=putnum(page_text,put(page_text,page_n," ("),integer_at(files,5,link-1));
+      page_n=put(page_text,page_n," bytes)");
+      page_text[page_n]=10; page_n=page_n+1;
+      link=next_file[link-1].row; count=count+1;
+    }
+    return caption(r);
+  }
+
+  # Rust Transcript::lines appends a transient reply on the latest
+  # page. The accepted prompt is already saved, so render that row once.
+  proc display_message(p,r) {
+    if before[p]!=0 || live_size[p]==0 || live_prompt[p]==0 || live_bound(p)==0 ||
+       integer_at(messages,0,r)!=live_prompt[p] { return add_message(r); }
+    let body=cell(messages,3,r);
+    if require_text(body)+live_size[p]+provider_n+144>len(page_text)-page_n { return add_message(r); }
+    page_text[page_n]=10;
+    page_n=put(page_text,page_n+1,"You   ");
+    piece(body);
+    page_text[page_n]=10;
+    copybytes(page_text,page_n+1,provider_name,0,provider_n);
+    page_n=put(page_text,page_n+1+provider_n,"   ");
+    copybytes(page_text,page_n,live_text,p*65536,live_size[p]);
+    page_n=page_n+live_size[p];
+    return 0;
+  }
+
+  proc page(p) {
+    let r=lookup(thread_table,ids[p]);
+    var link=latest[r];
+    var cursor=before[p];
+    if cursor==0 { cursor=9223372036854775807; }
+    while link>0 && integer_at(messages,0,link-1)>=cursor { link=prior[link-1]; }
+    var body_bytes=0;
+    var count=0;
+    var more=1;
+    while link>0 && count<128 && more==1 {
+      let n=require_text(cell(messages,3,link-1));
+      if body_bytes+n>2097152 {
+        if count==0 { fail("terminal: single message exceeds the page limit"); }
+        more=0;
+      } else {
+        body_bytes=body_bytes+n;
+        batch[count]=link-1; count=count+1;
+        link=prior[link-1];
+      }
+    }
+    older[p]=0;
+    if link>0 { older[p]=integer_at(messages,0,batch[count-1]); }
+    page_n=0; captions=0;
+    while count>0 { count=count-1; display_message(p,batch[count]); }
+    return 0;
+  }
+
+  proc wrap_lines(columns_) {
+    starts[0].offset=0;
+    rows_n=1;
+    var i=0;
+    var filled=0;
+    while i<page_n {
+      let c=scalar(i);
+      let w=width(c);
+      if c==10 || filled+w>columns_ {
+        starts[rows_n].offset=i;
+        if c==10 { starts[rows_n].offset=i+1; }
+        rows_n=rows_n+1;
+        filled=0;
+      }
+      filled=filled+w;
+      i=i+step_n;
+    }
+    starts[rows_n].offset=page_n;
+    return 0;
+  }
+
+  proc reflow(p) {
+    draft_layout(p);
+    page(p);
+    wrap_lines(pw[p]);
+    bottom=rows_n-(ph[p]-1-draft_height-queue_visible(p));
+    if bottom<0 { bottom=0; }
+    first_line=bottom;
+    while first_line>0 && anchor[p]>=0 && starts[first_line].offset>anchor[p] { first_line=first_line-1; }
+    return 0;
+  }
+
+  proc latest_page(p) {
+    before[p]=0; depth[p]=0; anchor[p]=-1;
+    return 0;
+  }
+
+  proc turn_page(p,up) {
+    let base=p*256;
+    if up==1 {
+      if older[p]==0 { return 0; }
+      if before[p]!=0 {
+        if depth[p]==256 {
+          var i=1;
+          while i<256 { newer[base+i-1]=newer[base+i]; i=i+1; }
+          depth[p]=255;
+        }
+        newer[base+depth[p]]=before[p]; depth[p]=depth[p]+1;
+      }
+      before[p]=older[p]; anchor[p]=-1;
+    } else {
+      if before[p]==0 { return 0; }
+      before[p]=0;
+      if depth[p]>0 { depth[p]=depth[p]-1; before[p]=newer[base+depth[p]]; }
+      anchor[p]=0;
+    }
+    return 0;
+  }
+
+  proc scroll(p,up,whole) {
+    reflow(p);
+    if whole==1 || (up==1 && first_line==0) || (up==0 && first_line==bottom) {
+      if up==0 && before[p]==0 && whole==0 { return latest_page(p); }
+      return turn_page(p,up);
+    }
+    var next=first_line+4;
+    if up==1 { next=first_line-4; }
+    if next<0 { next=0; }
+    anchor[p]=-1;
+    if next<bottom { anchor[p]=starts[next].offset; }
+    return 0;
+  }

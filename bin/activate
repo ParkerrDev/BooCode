@@ -1,48 +1,165 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 cd "$(dirname "$0")/.."
 data="$HOME/.local/share/omarchycode"
 widget=parkerrdev.omarchycode
-bindings="$HOME/.config/hypr/bindings.lua"
-line='dofile(os.getenv("HOME") .. "/.local/share/omarchycode/key.lua")'
+include='dofile(os.getenv("HOME") .. "/.local/share/omarchycode/key.lua")'
 override="$HOME/.config/systemd/user/omarchy-crash-watch.service.d/omarchycode.conf"
-case ${1:-install} in
-  undo)
-    if [[ -f $override ]] && cmp -s "$override" omarchy/watch.conf; then unlink "$override"; fi
-    if grep -Fqx "$line" "$bindings"; then
-      sed -i '\|^dofile(os.getenv("HOME") \.\. "/\.local/share/omarchycode/key\.lua")$|d' "$bindings"
-    fi
-    if [[ -e "$data/added-widget" ]]; then
-      if omarchy plugin list --json | jq -e --arg id "$widget" 'any(.[]; .id==$id and .enabled)' >/dev/null; then
-        omarchy plugin disable "$widget"
-      fi
-      unlink "$data/added-widget"
-    fi
-    ;;
+backup="$data/bindings.before-omarchycode.lua"
+state="$data/activation-state"
+mode=${1:-install}
+
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+[[ $# -le 1 && ( $mode == install || $mode == undo ) ]] || fail 'Usage: bin/activate [undo]'
+if [[ $mode == undo && ! -e "$data" ]]; then exit 0; fi
+[[ -d "$data" && -O "$data" && ! -L "$data" ]] || fail 'Run bin/install first.'
+exec 9<"$data"
+flock -n 9 || fail 'Another activation is in progress.'
+[[ ! -L $state && ! -L $backup ]] || fail 'Refusing to replace a linked backup or record.'
+if [[ $mode == install ]]; then
+  [[ -x "$HOME/.local/bin/omarchycode-desktop" && -x "$HOME/.local/bin/tasto" &&
+     -x "$data/crash/omarchy-notification-send" && -f "$data/key.lua" ]] || fail 'Run bin/install first.'
+  if [[ -L $override ]] || { [[ -e $override ]] && ! cmp -s "$override" omarchy/watch.conf; }; then
+    fail "Existing drop-in at $override differs or is linked. Preserving it."
+  fi
+fi
+
+# Only undo components added here. The first installer recorded the widget
+# and a pre-edit copy, then inserted a newline before its include.
+key=none
+watch=0
+button=0
+if [[ -e $state ]]; then
+  [[ -f $state && -O $state ]] || fail 'Unexpected activation record.'
+  read -r key watch button < "$state"
+  [[ $key =~ ^(none|line|joined|legacy)$ && $watch =~ ^[01]$ && $button =~ ^[01]$ ]] ||
+    fail 'Invalid activation record.'
+elif [[ -f "$data/added-widget" ]]; then
+  button=1
+  if [[ -f $backup ]] && ! grep -Fqx "$include" "$backup"; then
+    key=legacy
+    watch=1
+  fi
+fi
+if [[ $mode == undo && $key$watch$button == none00 ]]; then exit 0; fi
+
+bindings=$(realpath -e "$HOME/.config/hypr/bindings.lua")
+[[ -f $bindings && -O $bindings && -w $bindings && $bindings != /usr/share/omarchy/* ]] ||
+  fail 'Cannot edit bindings.lua.'
+scratch=$(mktemp -d "$data/.activation.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cp -p "$bindings" "$scratch/before"
+original=
+if IFS= read -r -d '' original < "$scratch/before"; then fail 'Unexpected binary bindings file.'; fi
+after=$original
+entry="$include"$'\n'
+case $mode in
   install)
-    test -x "$HOME/.local/bin/omarchycode-desktop"
-    test -x "$data/crash/omarchy-notification-send"
-    test -r "$bindings"
-    if [[ -e $override ]] && ! cmp -s "$override" omarchy/watch.conf; then
-      printf 'Existing drop-in at %s differs. Preserving it.\n' "$override" >&2
-      exit 1
+    if ! grep -Fqx "$include" "$scratch/before"; then
+      if [[ ! -e $backup ]]; then cp -p "$scratch/before" "$backup"; fi
+      key=line
+      if [[ -n $original && $original != *$'\n' ]]; then key=joined; after+=$'\n'; fi
+      after+="$entry"
     fi
-    omarchy-shell shell rescanPlugins >/dev/null
-    plugins=$(omarchy plugin list --json)
-    if ! jq -e --arg id "$widget" 'any(.[]; .id==$id and .enabled)' <<< "$plugins" >/dev/null; then
-      omarchy plugin enable "$widget" --after omarchy.agents
-      touch "$data/added-widget"
-    fi
-    if ! grep -Fqx "$line" "$bindings"; then
-      if [[ ! -e "$data/bindings.before-omarchycode.lua" ]]; then
-        cp -p "$bindings" "$data/bindings.before-omarchycode.lua"
-      fi
-      printf '\n%s\n' "$line" >> "$bindings"
-    fi
-    install -Dm644 omarchy/watch.conf "$override"
     ;;
-  *) printf 'Usage: bin/activate [undo]\n' >&2; exit 1 ;;
+  undo)
+    framed=$'\n'$original
+    if [[ $key != none && $framed == *$'\n'"$entry"* ]]; then
+      suffix=${framed#*$'\n'"$entry"}
+      prefix=${original%"$entry$suffix"}
+      if [[ $key == legacy && $prefix == *$'\n\n' ]] ||
+         [[ $key == joined && -z $suffix ]]; then prefix=${prefix%$'\n'}; fi
+      after="$prefix$suffix"
+    fi
+    ;;
 esac
-systemctl --user daemon-reload
-systemctl --user try-restart omarchy-crash-watch.service
-hyprctl reload
+if [[ $mode == install ]]; then omarchy-shell shell rescanPlugins >/dev/null; fi
+plugins=$(omarchy plugin list --json)
+enabled=$(jq -er --arg id "$widget" '
+  if type != "array" then error("Expected an Omarchy plugin list")
+  elif any(.[]; .id==$id and .enabled) then "yes" else "no" end' <<< "$plugins")
+
+write_keys() {
+  local temp
+  temp=$(mktemp "${bindings%/*}/.p3-keys.XXXXXXXX") || return 1
+  if cp -p "$scratch/before" "$temp" && printf '%s' "$1" > "$temp" && mv -fT "$temp" "$bindings"; then
+    return 0
+  fi
+  rm -f "$temp"
+  return 1
+}
+
+reload() {
+  local errors
+  systemctl --user daemon-reload || return 1
+  systemctl --user try-restart omarchy-crash-watch.service || return 1
+  hyprctl reload || return 1
+  errors=$(hyprctl configerrors) || return 1
+  if [[ -n $errors ]]; then printf '%s\n' "$errors" >&2; return 1; fi
+}
+
+widget_change=none
+watch_change=none
+replace_keys=0
+restore() {
+  local status=$?
+  trap - EXIT
+  trap '' INT TERM HUP
+  set +e
+  if [[ $replace_keys == 1 ]] && cmp -s "$bindings" "$scratch/after"; then
+    write_keys "$original" || printf 'Restore bindings from %s\n' "$backup" >&2
+  fi
+  case $watch_change in
+    added) if cmp -s "$override" omarchy/watch.conf; then unlink "$override"; fi ;;
+    removed) if [[ ! -e $override && ! -L $override ]]; then cp -p "$scratch/watch" "$override"; fi ;;
+  esac
+  case $widget_change in
+    added) omarchy plugin disable "$widget" ;;
+    removed) omarchy plugin enable "$widget" --after omarchy.agents ;;
+  esac
+  reload || printf 'Check the restored desktop configuration.\n' >&2
+  rm -rf "$scratch"
+  exit "$status"
+}
+trap restore EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+if [[ $mode == install ]]; then
+  if [[ $enabled == no ]]; then
+    omarchy plugin enable "$widget" --after omarchy.agents
+    widget_change=added
+    button=1
+  fi
+  if [[ ! -e $override ]]; then
+    mkdir -p "${override%/*}"
+    (set -C; cat omarchy/watch.conf > "$override")
+    watch_change=added
+    watch=1
+    chmod 644 "$override"
+  fi
+else
+  if [[ $button == 1 && $enabled == yes ]]; then
+    omarchy plugin disable "$widget"
+    widget_change=removed
+  fi
+  if [[ $watch == 1 && -f $override && ! -L $override ]] && cmp -s "$override" omarchy/watch.conf; then
+    cp -p "$override" "$scratch/watch"
+    unlink "$override"
+    watch_change=removed
+  fi
+  key=none
+  watch=0
+  button=0
+fi
+if [[ $after != "$original" ]]; then
+  printf '%s' "$after" > "$scratch/after"
+  cmp -s "$bindings" "$scratch/before" || fail 'Bindings changed during activation. Retry.'
+  write_keys "$after"
+  replace_keys=1
+fi
+reload
+printf '%s %s %s\n' "$key" "$watch" "$button" > "$scratch/state"
+mv -fT "$scratch/state" "$state"
+trap 'rm -rf "$scratch"' EXIT

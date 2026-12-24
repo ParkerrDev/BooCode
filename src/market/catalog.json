@@ -1,0 +1,23 @@
+{
+ "skills": ["anthropics/skills", "vercel-labs/agent-skills", "openai/skills"],
+ "servers": [
+  {"name": "Playwright", "about": "Drives a real browser: clicks, types, reads pages", "by": "Microsoft", "link": "https://github.com/microsoft/playwright-mcp", "command": "npx", "args": ["-y", "@playwright/mcp@latest"]},
+  {"name": "Chrome DevTools", "about": "Inspects pages, network and performance in Chrome", "by": "Google", "link": "https://github.com/ChromeDevTools/chrome-devtools-mcp", "command": "npx", "args": ["-y", "chrome-devtools-mcp@latest"]},
+  {"name": "Context7", "about": "Current documentation of libraries", "by": "Upstash", "link": "https://context7.com", "url": "https://mcp.context7.com/mcp"},
+  {"name": "DeepWiki", "about": "Answers questions about any public GitHub repository", "by": "Cognition", "link": "https://deepwiki.com", "url": "https://mcp.deepwiki.com/mcp"},
+  {"name": "Hugging Face", "about": "Finds models, datasets, spaces and papers", "by": "Hugging Face", "link": "https://huggingface.co/mcp", "url": "https://huggingface.co/mcp"},
+  {"name": "Microsoft Learn", "about": "Microsoft and Azure documentation", "by": "Microsoft", "link": "https://learn.microsoft.com", "url": "https://learn.microsoft.com/api/mcp"},
+  {"name": "AWS documentation", "about": "Searches and reads the AWS documentation", "by": "AWS", "link": "https://github.com/awslabs/mcp", "command": "uvx", "args": ["awslabs.aws-documentation-mcp-server@latest"]},
+  {"name": "Fetch", "about": "Reads web pages as plain text", "by": "MCP", "link": "https://github.com/modelcontextprotocol/servers", "command": "uvx", "args": ["mcp-server-fetch"]},
+  {"name": "Memory", "about": "Remembers facts from one conversation to the next", "by": "MCP", "link": "https://github.com/modelcontextprotocol/servers", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"]},
+  {"name": "Sequential thinking", "about": "Works through a hard problem in steps", "by": "MCP", "link": "https://github.com/modelcontextprotocol/servers", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"]}
+ ],
+ "actions": [
+  {"say": "what takes my disk space", "run": "du -xhd1 \"$HOME\" 2>/dev/null | sort -rh | head -12"},
+  {"say": "what uses my processor", "run": "ps -Ao pcpu,comm -r 2>/dev/null | head -8 || ps -eo pcpu,comm --sort=-pcpu | head -8"},
+  {"say": "what uses my memory", "run": "ps -eo pmem,comm --sort=-pmem 2>/dev/null | head -8 || ps -Ao pmem,comm -m | head -8"},
+  {"say": "which ports are open", "run": "ss -tlnp 2>/dev/null || lsof -nP -iTCP -sTCP:LISTEN"},
+  {"say": "what is my address", "run": "ip -br -4 addr 2>/dev/null || ipconfig getifaddr en0"},
+  {"say": "is my internet up", "run": "curl -so /dev/null --max-time 5 https://www.gstatic.com/generate_204 && echo Yes || echo No"}
+ ]
+}

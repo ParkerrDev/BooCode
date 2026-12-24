@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "agent-browser",
+  "version": "0.2.1",
+  "description": "agent-browser: lets the coding agents on this machine see and drive this browser through its native host. The tab an agent works in shows an orange frame. Every call is logged in ~/.local/state/agent-browser/audit.log.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1VI3WbEDzcWpkjfaiADkeYS9eJF65BAgBQGTV3k0En0VxsOKp5mFWBZsVBE4A34j8zEoYeY6nUEUW4SXVIOqs6CIkBBtKdtBijRokW7sITH49WKJDtIG58wBc8jk3m5rZ8S3xBGHmlHAvDUHZyjLd0jLwolqVgRYlWGEKL+S9iMEy51lPQ5QOaBAC6GSj1tINbSX9J5PM69Aebl82CRM0IIfdrt+8hf/f2p2Rkft2+rUoxGdMYXrwpissZYnANU5Z1Xlo1iuyKTEp8AkzPLm5fjaQSz7le+mzvRPS1UzHjJQwu6LWOHs72PnLjguwRO8H/njiRAceCFu8iKHqx4D0QIDAQAB",
+  "minimum_chrome_version": "125",
+  "permissions": [
+    "debugger",
+    "tabs",
+    "windows",
+    "scripting",
+    "downloads",
+    "nativeMessaging",
+    "webNavigation",
+    "alarms",
+    "storage",
+    "tabGroups"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "signed-in-worker.js",
+    "type": "module"
+  },
+  "icons": {
+    "16": "icon-16.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icon-16.png",
+      "48": "icon-48.png"
+    },
+    "default_title": "agent-browser: the agents on this machine can see and drive this browser"
+  }
+}

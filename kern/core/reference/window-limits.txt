@@ -1,0 +1,4 @@
+{"v":2,"open":[{"draft":"*"}],"models":{"favorites":[["A","b"]]},"display":{"compact":true}}
+1048577 1 000010f1:A1:b
+16777216 1 000010f1:A1:b
+16777217 Session exceeds 16 MiB

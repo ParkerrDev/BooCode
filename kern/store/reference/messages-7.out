@@ -1,0 +1,15 @@
+id role body edited can_redo version organization
+6 "user" "percent % underscore _ star * #7.0" 0 0 0 0
+64 "error" "  padded with spaces   #7.1" 0 0 0 0
+120 "user" "alpha beta gamma #7.2" 0 0 0 0
+175 "assistant" "<b>markup</b> & entities &amp; #7.3" 0 0 0 0
+229 "user" "a #7.4" 0 0 0 0
+282 "assistant" "Plan the parser rewrite #7.5" 0 0 0 0
+333 "user" "Ünïcödé ÄÖÜ äöü ß #7.6" 0 0 0 1
+382 "assistant" "emoji 😀 and CJK 漢字 #7.7" 0 0 0 0
+430 "user" "quote \" and backslash \\ inside #7.8" 0 0 0 0
+477 "assistant" "tab\tnewline\ncarriage\rreturn #7.9" 0 0 0 0
+522 "error" "control \u0001 \u001f and DEL  #7.10" 0 0 0 0
+565 "assistant" "MiXeD CaSe NeEdLe #7.11" 0 0 0 0
+607 "user" "percent % underscore _ star * #7.12" 0 0 0 0
+1188 "error" "needle-only-in-error" 0 0 0 0

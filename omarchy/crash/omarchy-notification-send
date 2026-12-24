@@ -5,7 +5,21 @@ set -eu
 if (( $# >= 6 )) && [[ ${*: -6:1} == --exec && ${*: -5:1} == omarchy-agent-crash && ${*: -4:1} =~ ^[0-9]+$ ]]; then
   exe=${*: -2:1}
   [[ $exe != - ]] || exe=${*: -3:1}
-  "$HOME/.local/bin/omarchycode" inbox capture "${*: -4:1}" "$exe" "${*: -1:1}" >/dev/null 2>&1 || true
-  exec /usr/bin/omarchy-notification-send "${@:1:$#-6}" --exec "$HOME/.local/bin/omarchycode" diagnose "${*: -4:1}"
+  # Select one store before notifying. A failed capture must not redirect
+  # private metadata to the other store or prevent the unsent draft.
+  if [[ ${P3_KERN_DESKTOP:-} == /* && -f $P3_KERN_DESKTOP && -x $P3_KERN_DESKTOP &&
+        ${P3_KERN_WORKSPACE:-} == /* && -d $P3_KERN_WORKSPACE ]]; then
+    # Use the same checkout as window.py. Never search PATH for a writer.
+    store="${P3_KERN_DESKTOP%/*}/build/store"
+    if [[ -f $store && -x $store ]]; then
+      "$store" "$P3_KERN_WORKSPACE" capture-crash "${*: -4:1}" "$exe" "${*: -1:1}" >/dev/null 2>&1 || true
+    fi
+    action=("$P3_KERN_DESKTOP" --workspace "$P3_KERN_WORKSPACE" --diagnose)
+  else
+    app="$HOME/.local/bin/omarchycode"
+    "$app" inbox capture "${*: -4:1}" "$exe" "${*: -1:1}" >/dev/null 2>&1 || true
+    action=("$app" diagnose)
+  fi
+  exec /usr/bin/omarchy-notification-send "${@:1:$#-6}" --exec "${action[@]}" "${@: -4}"
 fi
 exec /usr/bin/omarchy-notification-send "$@"

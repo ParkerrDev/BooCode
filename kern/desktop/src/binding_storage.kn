@@ -1,0 +1,2 @@
+  buf binding_input[72];
+  buf binding_actions[8];

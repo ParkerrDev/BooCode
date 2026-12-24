@@ -1,4 +1,9 @@
-use crate::{Action, Pane, Studio, controls::CAPTION, controls::button};
+use crate::{
+    Action, Pane, Studio,
+    controls::CAPTION,
+    controls::button,
+    sidebar::{WIDTH, WIDTHS},
+};
 use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, Tx, col, el, row, text};
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +15,10 @@ const MIN_HEIGHT: f32 = 232.;
 pub struct Splits {
     columns: f32,
     rows: f32,
+    #[serde(default)]
+    rail: Option<f32>,
+    #[serde(default)]
+    inspector: Option<f32>,
 }
 
 impl Default for Splits {
@@ -17,6 +26,8 @@ impl Default for Splits {
         Self {
             columns: 0.5,
             rows: 0.5,
+            rail: None,
+            inspector: None,
         }
     }
 }
@@ -96,6 +107,8 @@ impl Studio {
             .filter(|p| !(self.expanded || tabs) || p.number == self.active.number)
             .collect();
         let rows = Axis::Rows.ratio(self.splits, vertical);
+        self.tasks
+            .measure(visible.len() == 1, [width - 20., height - 18.]);
         for (index, pair) in visible.chunks(2).enumerate() {
             if index > 0 {
                 area = area.child(self.divider("rows", Axis::Rows, vertical));
@@ -159,7 +172,7 @@ impl Studio {
             .help(label)
             .hit()
             .hover(c.tint)
-            .radius(5.)
+            .radius(c.soft(5.))
             .child(handle.fill(c.line).radius(1.))
             .on_drag(move |app: &mut Self, d: &mut Drag, tx| {
                 if d.phase == Phase::Down {
@@ -186,17 +199,29 @@ impl Studio {
         let c = self.data.colors;
         let mut strip = row().key("pane-tabs").gap(6.);
         for pane in self.panes() {
+            let project = pane.target.project;
+            let thread = pane.target.thread.and_then(|id| self.thread(id));
+            let title = thread.map_or("New thread", |t| self.display_title(t));
             let mut tab = button(
                 format!("tab-{}", pane.number),
-                pane.provider.clone(),
+                format!("{title}, {}", self.project_name(project)),
                 c,
                 Action::Focus(pane.number),
             )
+            .gap(6.)
+            .max_w(180.)
             .child(
-                text(format!("{}  {}", pane.number, pane.provider))
+                text(self.place(pane.number).to_string())
+                    .font(CAPTION.mono())
+                    .color(c.muted),
+            )
+            .child(self.project_mark(project, 14.))
+            .child(
+                text(title.to_owned())
                     .font(CAPTION)
                     .color(c.text)
                     .truncate()
+                    .min_w(0.)
                     .shrink(),
             )
             .min_w(0.)
@@ -207,5 +232,54 @@ impl Studio {
             strip = strip.child(tab);
         }
         strip
+    }
+}
+
+impl Splits {
+    pub fn rail(self) -> f32 {
+        self.rail.unwrap_or(WIDTH).clamp(WIDTHS.0, WIDTHS.1)
+    }
+    pub fn inspector(self) -> f32 {
+        self.inspector.unwrap_or(265.).clamp(220., 460.)
+    }
+}
+
+impl Studio {
+    pub fn edge(&self, right: bool) -> El {
+        let c = self.data.colors;
+        let (id, label) = if right {
+            ("size-inspector", "Resize workspace panel")
+        } else {
+            ("size-navigation", "Resize sidebar")
+        };
+        el().key(id)
+            .role("separator")
+            .label(label)
+            .help("Drag to resize · Double click to reset")
+            .w(5.)
+            .h_full()
+            .center()
+            .cursor(Cursor::ResizeColumn)
+            .hit()
+            .hover(c.signal)
+            .child(el().w(1.).h_full().fill(c.line))
+            .on_drag(move |app: &mut Self, d: &mut Drag, tx| {
+                let split = &mut app.splits;
+                if d.phase == Phase::Down {
+                    d.data = if right {
+                        split.inspector()
+                    } else {
+                        split.rail()
+                    };
+                }
+                if right {
+                    split.inspector =
+                        (d.clicks != 2).then(|| (d.data - d.dx).round().clamp(220., 460.));
+                } else {
+                    split.rail =
+                        (d.clicks != 2).then(|| (d.data + d.dx).round().clamp(WIDTHS.0, WIDTHS.1));
+                }
+                tx.settle();
+            })
     }
 }

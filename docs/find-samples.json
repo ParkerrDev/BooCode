@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "working_tree": "Local changes on master",
+  "T3": "3cc5aa270d81899ec1b9820df9de7791886d0f6f",
+  "rust": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "sha256": {
+    "linux-x86_64": {
+      "desktop": "7e2fc19cc800da1c1cd8da44ac7611cc0983aef52b7121fe9625a410dac0d918",
+      "cli": "1940a395f1b9587665548f0901314b214e10b6d91379b688efd51d714a073ce5",
+      "package": "1161268de1c43f603471f39e7a9b724b01a30836c27ebe51e3acde9d695d67c8",
+      "find": "867018e2e2b34dd3f24e416d165909858618a94185a4f3fad0d92737213e0f41",
+      "turns": "53b13f345b5e85914f3e5e3837f342c4ad7e91a745a950d741857b12eebb1452"
+    },
+    "macos-aarch64": {
+      "desktop": "75006921a8a39a309302614934999351a25dd5074c684ff6284b3bd616566054",
+      "cli": "cd4c60c0b1dbfdcb4f1137b23286b85f548ddd5b0748ca6cca42c945c708a8cf",
+      "package": "7d7a4c37835fb36dd461ae84fbb7d8d2ab5c9dcad250bd8f7134417701bea97d",
+      "find": "e6571c1009676480e68609abbaf49a918b5560833a339183d6e42e8569286a56",
+      "turns": "73a3aa27b38ed22ab4b39344bb3a4479d065ad376e0599a38f919c73af461b16"
+    }
+  },
+  "find": {
+    "command": "bin/check-agents ~/.local/bin/p3code --desktop --history",
+    "platform": "Linux x86_64, Intel Core i9-14900HX, Rust release test harness",
+    "providers": "4 installed Codex CLI 0.177.3 processes with a local streaming Responses fixture",
+    "measurement": "Wall time from queued paste to intersection of saved message 11 with the fourth pane. Each pane had 4096 saved messages. Includes worker, page retrieval, layout, scheduling and observer delay. Excludes physical display and provider latency.",
+    "concurrent_checks": {
+      "median_ms": 237.52,
+      "samples_ms": [
+        262.58,
+        246.87,
+        237.52,
+        253.67,
+        111.83,
+        428.23,
+        102.23,
+        107.82,
+        119.58
+      ]
+    },
+    "repeat_after_checks": {
+      "median_ms": 108.87,
+      "samples_ms": [
+        108.87,
+        104.41,
+        127.13,
+        110.28,
+        102.92,
+        104.78,
+        111.44,
+        107.85,
+        114.2
+      ]
+    }
+  },
+  "branch": {
+    "platform": "Linux-7.3.6-17-omarchy-x86_64-with-glibc2.44",
+    "load": [
+      12.4345703125,
+      11.5,
+      11.80908203125
+    ],
+    "messages": 1000,
+    "bytes_per_message": 256,
+    "median_ms": 4.6979325,
+    "p95_ms": 6.333617,
+    "samples_ms": [
+      5.868805,
+      4.608477,
+      4.875367,
+      5.688406,
+      4.153291,
+      3.952144,
+      4.135932,
+      5.765158,
+      4.272685,
+      4.065885,
+      4.762232,
+      4.080499,
+      4.132512,
+      3.848733,
+      3.91439,
+      5.854729,
+      5.588159,
+      4.282456,
+      4.265927,
+      3.705637,
+      5.293244,
+      5.92675,
+      4.982633,
+      5.162248,
+      4.278014,
+      5.445145,
+      5.641319,
+      6.352544,
+      6.333617,
+      4.633633
+    ]
+  },
+  "lan": {
+    "command": "bin/check-lan mac",
+    "unchanged_ms": [
+      48.157667,
+      50.397833,
+      53.968792,
+      55.215125,
+      55.510417,
+      56.482917,
+      69.654208,
+      71.8035,
+      77.39875
+    ],
+    "median_ms": 55.510417
+  }
+}

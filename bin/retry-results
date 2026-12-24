@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Validate the observed retries and compare two releases on identical requests."""
+import argparse
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / 'docs'
+checks = runpy.run_path(str(ROOT / 'bin/request-results'))
+require, digest, quantiles = (checks[k] for k in ('require', 'digest', 'quantiles'))
+DELAYS = ('failed_review_us', 'retry_us', 'review_us', 'pick_us')
+
+
+def read(name):
+    return json.loads((DOCS / name).read_bytes())
+
+
+def expected(index):
+    # Each block has three lines, four words, 20 UTF-8 bytes and one matching line.
+    a, b = f'notes{index}.txt', f'archive{index}.txt'
+    for kind, per_block, extra in [('lines', 3, 1), ('words', 4, 2), ('bytes', 20, 9)]:
+        count = per_block * (index + 1)
+        yield f'count {kind} in {a}', count
+        yield f'total {kind} in {a} and {b}', count + extra
+    yield f'count lines containing RED in {a}', index + 1
+
+
+def validate_retries(sample, cli):
+    require(sample['binary'] == cli and len(sample['trials']) == 5, 'Incomplete retry run')
+    delays = {key: [] for key in DELAYS}
+    for index, trial in enumerate(sample['trials']):
+        require(set(trial) == dict(expected(index)).keys(), 'Different retry requests')
+        for revision, (request, count) in enumerate(expected(index), start=8):
+            row = trial[request]
+            require(type(row['answer']) is int and row['answer'] == count, 'Wrong retry answer')
+            require(row['revision'] == revision, 'Different retry revision')
+            for key in DELAYS:
+                require(type(row[key]) is int and row[key] > 0, 'Invalid retry time')
+                delays[key].append(row[key])
+    return delays
+
+
+def matched(data, before, after, repeats):
+    builds = {'before': before['omarchycode'], 'linux': after['omarchycode'],
+              'engine': after['pbraincode-engine']}
+    require(data['build'] == builds and builds['engine'] == before['pbraincode-engine'],
+            'Wrong paired retry builds')
+    groups = data['groups']
+    cases = list(checks['expected']())
+    require(len(groups) == repeats * 2 and len(cases) == 164, 'Incomplete paired retry trials')
+    results = {}
+    for version in ('before', 'linux'):
+        selections, picks = [], []
+        for group in groups:
+            for pair, case in checks['aligned'](group, cases):
+                digit, selection, pick = pair[version]
+                require(digit == case[-1], 'Different paired retry decision')
+                require(type(selection) is int and selection > 0, 'Invalid paired selection')
+                selections.append(selection)
+                if digit:
+                    require(type(pick) is int and pick > 0, 'Invalid paired pick')
+                    picks.append(pick)
+                else:
+                    require(pick is None, 'Skipped count executed')
+        results[version] = selections, picks
+    return results
+
+
+def timings(title, *samples):
+    cells = [f'{median:7.3f} / {tail:7.3f}' for median, tail in map(quantiles, samples)]
+    print(f'{title:10}' + '  '.join(cells))
+
+
+def report():
+    record = read('action-retry-checks.json')
+    release = read('installed-checks.json')
+    skills = read('phone-agent-release/installed-checks.json')
+    old = read('pre-retry-checks.json')['release_files']['linux']
+    first = read('first-retry-checks.json')['release_files']['linux']
+    inputs = release['inputs']
+    for name in record['inputs']:
+        require(digest(ROOT/name) == inputs[name], 'Changed retry input ' + name)
+    prior = read('retry-release-checks.json')
+    builds = prior['release_files']
+    print('\n35 failed counts, explicit retries and later replays per host. CLI median / p95 in ms.')
+    print('          Failed review      Explicit retry     Next review        Next pick')
+    for host in ('linux', 'mac'):
+        run = read(f'retries-{host}.json')
+        delays = validate_retries(run, builds[host]['omarchycode'])
+        require(digest(DOCS/f'choices-{host}-retry.json') == prior['predictions'][host],
+                'Previous choice measurements changed')
+        timings(host+' old', *delays.values())
+        path = DOCS/f'skill-retries-{host}.json'
+        result = validate_retries(read(path.name), skills['release_files'][host]['omarchycode'])
+        require(digest(path) == skills['retries'][host], 'Skill retries changed')
+        timings(host+' skills', *result.values())
+        path = DOCS/f'title-retries-{host}.json'
+        current = validate_retries(read(path.name), release['release_files'][host]['omarchycode'])
+        require(digest(path) == release['retries'][host], 'Installed retries changed')
+        timings(host, *current.values())
+    print('Omarchy, both orders per pair. Change uses the difference for each matched case.')
+    for filename, previous, current, labels, repeats in [
+        ('retry-first-paired.json', old, first, ('Previous', 'Initial'), 1),
+        ('retry-tuned-paired.json', first, builds['linux'], ('Initial', 'Tuned'), 1),
+        ('../website/retry-paired.json', old, builds['linux'], ('Previous', 'Tuned'), 3),
+        ('retry-repeat.json', old, builds['linux'], ('Previous', 'Repeat'), 3),
+    ]:
+        pairs = matched(read(filename), previous, current, repeats)
+        print(f'{328*repeats} selections and {164*repeats} counts per release')
+        print('          Selection          Pick')
+        for name, label in zip(('before', 'linux'), labels):
+            timings(label, *pairs[name])
+        changes = [[after - before for before, after in checks['aligned'](start, end)]
+                   for start, end in checks['aligned'](pairs['before'], pairs['linux'])]
+        timings('Change', *changes)
+        print('Faster   ', '  '.join(f'{sum(t < 0 for t in group):10} / {len(group)}' for group in changes))
+    for name, sha in record['samples'].items():
+        require(digest(DOCS/name) == sha, 'Retry measurements changed at ' + name)
+
+
+def compare(paths):
+    before, after, engine, output = paths
+    if output.exists():
+        raise FileExistsError(output)
+    binaries = [before.resolve(strict=True), after.resolve(strict=True), engine.resolve(strict=True)]
+    old, new, shared = map(digest, binaries)
+    require(old != new, 'Choose two different builds')
+    data = dict(build=dict(before=old, linux=new, engine=shared), groups=[])
+    with tempfile.TemporaryDirectory() as tmp:
+        for trial in range(3):
+            pair = Path(tmp)/f'{trial}.json'
+            subprocess.run([ROOT/'bin/bench-requests', *binaries, pair], check=True, timeout=300)
+            recorded = json.loads(pair.read_bytes())
+            require(recorded['build'] == data['build'], 'Changed build during trials')
+            data['groups'].extend(recorded['groups'])
+    require(list(map(digest, binaries)) == [old, new, shared], 'Changed build during trials')
+    releases = [{'omarchycode': sha, 'pbraincode-engine': shared} for sha in (old, new)]
+    pairs = matched(data, *releases, 3)
+    with output.open('x') as dest:
+        print(json.dumps(data, separators=(',', ':')), file=dest)
+    print('Three paired trials. Median / p95 selection time and pick time in ms.')
+    timings('Previous', *pairs['before'])
+    timings('New', *pairs['linux'])
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--compare', nargs=4, type=Path, metavar=('PREVIOUS','NEW','ENGINE','OUTPUT'))
+    args = parser.parse_args()
+    if args.compare:
+        compare(args.compare)
+    else:
+        report()

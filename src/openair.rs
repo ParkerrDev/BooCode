@@ -4,6 +4,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 
+mod launch;
+pub use launch::ready;
+
 pub fn control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
     match (cmd, args) {
         ("inspect", [id]) => Ok(json!(store.inspect(id.parse()?)?)),
@@ -15,7 +18,7 @@ pub fn control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
             store.allow_openair_stop(id.parse()?, turn, access == "allow")?;
             Ok(json!({"openair_stop":access == "allow"}))
         }
-        _ => bail!("Check the arguments in omarchycode help"),
+        _ => bail!("Check the arguments in boocode help"),
     }
 }
 
@@ -29,6 +32,7 @@ pub fn control(store: &Store, cmd: &str, args: &[String]) -> Result<Value> {
 enum Action {
     Activity {},
     Inspect { thread: i64 },
+    Launch { thread: i64, ticket: String },
     Stop { thread: i64, turn: String },
 }
 
@@ -41,6 +45,7 @@ fn respond(payload: Value) -> Result<Value> {
             Ok(json!({ "threads": threads, "running": running }))
         }
         Action::Inspect { thread } => Ok(json!(store.inspect(thread)?)),
+        Action::Launch { thread, ticket } => launch::request(&store, thread, &ticket),
         Action::Stop { thread, turn } => {
             store.stop_turn(thread, &turn, Origin::OpenAir)?;
             Ok(json!({"requested":true}))

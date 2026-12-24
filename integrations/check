@@ -5,34 +5,40 @@ cargo fmt --all -- --check
 cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 cargo test --workspace --locked --all-features
 python3 -B -m unittest discover -s sync/tests
+python3 -B -m unittest discover -s chatgpt/tests
+# The extension is kept compiled, so installing it needs no Node packages.
+if [ -d agent-browser/extension/node_modules ]; then
+  built=$(mktemp -d)
+  cp -a agent-browser/extension/dist "$built/dist"
+  (cd agent-browser/extension && npm run -s lint && npm test && npm run -s build)
+  diff -r "$built/dist" agent-browser/extension/dist ||
+    { echo 'extension/dist was out of date and is rebuilt now: check again' >&2; exit 1; }
+  rm -r "${built:?}"
+else
+  echo 'SKIP: agent-browser extension sources (npm ci in agent-browser/extension checks them)'
+fi
 node browser/tests/popup.mjs
 node browser/tests/extension.mjs
 if [ "$(uname -s)" = Linux ]; then
-  bash shared/tests/run.sh
-  bash -n workspace/bin/agent-ws
+  # A version manager's python3 refuses to start with another home folder.
+  PATH="/usr/bin:$PATH" bash shared/tests/run.sh
 fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 ./build "$stage/integration bundle"
 bundle="$stage/integration bundle"
+export PATH="/usr/bin:$PATH"
 "$bundle/run" lazy --version
+python3 -B lazy/tests/starting.py "$bundle/run"
+python3 -B lazy/tests/profiles.py "$bundle/run"
 HOME="$stage" "$bundle/run" sync status
-"$bundle/run" workspace help >/dev/null
+# The CLI runs the workspace itself and reads the bundled desk configuration.
+test -f "$bundle/workspace/hypr/desk.lua"
+if "$bundle/run" workspace help 2>/dev/null; then exit 1; fi
 python3 -B browser/tests/host.py "$bundle"
+if [ "$(uname -s)" = Linux ]; then python3 -B tests/enable.py "$bundle"; fi
 
-cat >"$stage/elevate" <<'SH'
-#!/usr/bin/env bash
-set -eu
-printf '%s\n' "$@" >>"$HOME/dispatch"
-SH
-chmod 700 "$stage/elevate"
-(
-  export HOME="$stage" PATH="$stage:$PATH"
-  for mode in doctor help mcp; do "$bundle/run" elevate "$mode"; done
-  for mode in run setup policy; do
-    if "$bundle/run" elevate "$mode" 2>/dev/null; then exit 1; fi
-  done
-  if "$bundle/run" elevate doctor extra 2>/dev/null; then exit 1; fi
-  diff -u <(printf '%s\n' doctor help mcp) "$stage/dispatch"
-)
-echo 'PASS: broker dispatch fixture received only three supported modes'
+for name in sudo elevate; do
+  if "$bundle/run" "$name" mcp 2>/dev/null; then exit 1; fi
+done
+echo 'PASS: root commands are left to the app'

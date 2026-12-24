@@ -1,0 +1,92 @@
+# The empty-light sample, theme light, frozen from the Rust desktop by
+# desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.
+
+table boxes {
+  n path key role x y w h opacity text
+  0 "workspace" "workspace" "group" 0 0 680000 640000 1000 ~
+  1 "workspace/main" "main" "group" 0 0 680000 640000 1000 ~
+  2 "workspace/main/toolbar" "toolbar" "group" 0 0 680000 52000 1000 ~
+  3 "workspace/main/toolbar/sidebar" "sidebar" "button" 14000 10000 32000 32000 1000 ~
+  4 "workspace/main/toolbar/sidebar/#0" ~ "icon" 21500 17500 17000 17000 1000 ~
+  5 "workspace/main/toolbar/folder" "folder" "button" 50000 9000 92531 34000 1000 ~
+  6 "workspace/main/toolbar/folder/#0" ~ "group" 59000 16000 20000 20000 1000 ~
+  7 "workspace/main/toolbar/folder/#0/#0" ~ "text" 61781 19875 14438 12250 1000 "HA"
+  8 "workspace/main/toolbar/folder/#1" ~ "text" 87000 17250 46531 17500 1000 "Harbor"
+  9 "workspace/main/toolbar/#2" ~ "text" 146531 17250 5047 17500 1000 "/"
+  10 "workspace/main/toolbar/#3" ~ "text" 155578 17250 77234 17500 1000 "New thread"
+  11 "workspace/main/toolbar/tree-1" "tree-1" "button" 236813 10000 32000 32000 1000 ~
+  12 "workspace/main/toolbar/tree-1/#0" ~ "icon" 244313 17500 17000 17000 1000 ~
+  13 "workspace/main/toolbar/#5" ~ "group" 272813 26000 101266 0 1000 ~
+  14 "workspace/main/toolbar/new-bar" "new-bar" "button" 378078 10000 32000 32000 1000 ~
+  15 "workspace/main/toolbar/new-bar/#0" ~ "icon" 385578 17500 17000 17000 1000 ~
+  16 "workspace/main/toolbar/settings-bar" "settings-bar" "button" 414078 10000 32000 32000 1000 ~
+  17 "workspace/main/toolbar/settings-bar/#0" ~ "icon" 421578 17500 17000 17000 1000 ~
+  18 "workspace/main/toolbar/delegate" "delegate" "button" 450078 10000 32000 32000 1000 ~
+  19 "workspace/main/toolbar/delegate/#0" ~ "icon" 457578 17500 17000 17000 1000 ~
+  20 "workspace/main/toolbar/changes" "changes" "button" 486078 10000 32000 32000 1000 ~
+  21 "workspace/main/toolbar/changes/#0" ~ "icon" 493578 17500 17000 17000 1000 ~
+  22 "workspace/main/toolbar/github" "github" "button" 522078 10000 32000 32000 1000 ~
+  23 "workspace/main/toolbar/github/#0" ~ "icon" 529578 17500 17000 17000 1000 ~
+  24 "workspace/main/toolbar/reload" "reload" "button" 558078 10000 32000 32000 1000 ~
+  25 "workspace/main/toolbar/reload/#0" ~ "icon" 565578 17500 17000 17000 1000 ~
+  26 "workspace/main/toolbar/split" "split" "button" 594078 9000 71922 34000 1000 ~
+  27 "workspace/main/toolbar/split/#0" ~ "icon" 603078 17500 17000 17000 1000 ~
+  28 "workspace/main/toolbar/split/#1" ~ "text" 628078 17250 28922 17500 1000 "Split"
+  29 "workspace/main/tiles" "tiles" "group" 0 52000 680000 588000 1000 ~
+  30 "workspace/main/tiles/row-0" "row-0" "group" 10000 61000 660000 570000 1000 ~
+  31 "workspace/main/tiles/row-0/pane-1" "pane-1" "group" 10000 61000 660000 570000 1000 ~
+  32 "workspace/main/tiles/row-0/pane-1/draft" "draft" "group" 10000 61000 660000 570000 1000 ~
+  33 "workspace/main/tiles/row-0/pane-1/draft/welcome" "welcome" "group" 195578 201625 288844 94750 1000 ~
+  34 "workspace/main/tiles/row-0/pane-1/draft/welcome/#0" ~ "group" 312281 201625 55453 46000 1000 ~
+  35 "workspace/main/tiles/row-0/pane-1/draft/welcome/#1" ~ "text" 195578 262625 288844 33750 1000 "What are we building?"
+  36 "workspace/main/tiles/row-0/pane-1/draft/#1" ~ "group" 10000 302375 660000 148000 1000 ~
+  37 "workspace/main/tiles/row-0/pane-1/draft/#1/#0" ~ "group" 28000 318375 624000 116000 1000 ~
+  38 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Finput" "pane-1/input" "group" 40000 330375 600000 42000 1000 ~
+  39 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Finput/#!pane-1%2Fprompt" "pane-1/prompt" "textbox" 46000 330375 588000 22000 1000 ""
+  40 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools" "pane-1/tools" "group" 40000 388375 600000 34000 1000 ~
+  41 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fattach" "pane-1/attach" "button" 40000 389375 32000 32000 1000 ~
+  42 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fattach/#0" ~ "icon" 47500 396875 17000 17000 1000 ~
+  43 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fpath" "pane-1/path" "button" 75000 389375 32000 32000 1000 ~
+  44 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fpath/#0" ~ "icon" 82500 396875 17000 17000 1000 ~
+  45 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fprompts" "pane-1/prompts" "button" 110000 389375 32000 32000 1000 ~
+  46 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fprompts/#0" ~ "icon" 117500 396875 17000 17000 1000 ~
+  47 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Factions" "pane-1/actions" "button" 145000 389375 32000 32000 1000 ~
+  48 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Factions/#0" ~ "icon" 152500 396875 17000 17000 1000 ~
+  49 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsave-draft" "pane-1/save-draft" "button" 180000 389375 32000 32000 1000 ~
+  50 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsave-draft/#0" ~ "icon" 187500 396875 17000 17000 1000 ~
+  51 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#5" ~ "group" 215000 405375 220469 0 1000 ~
+  52 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fmodel" "pane-1/model" "button" 438469 389375 32000 32000 1000 ~
+  53 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fmodel/#0" ~ "icon" 445969 396875 17000 17000 1000 ~
+  54 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders" "pane-1/providers" "button" 473469 388375 131531 34000 1000 ~
+  55 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders/#0" ~ "icon" 482469 397375 16000 16000 1000 ~
+  56 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders/#1" ~ "text" 504469 396625 71531 17500 1000 "Sonnet 4.6"
+  57 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders/#2" ~ "icon" 582000 398375 14000 14000 1000 ~
+  58 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsend" "pane-1/send" "button" 608000 389375 32000 32000 1000 ~
+  59 "workspace/main/tiles/row-0/pane-1/draft/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsend/#0" ~ "icon" 614500 395875 19000 19000 1000 ~
+  60 "workspace/main/tiles/row-0/pane-1/draft/#2" ~ "group" 137094 456375 405828 34000 1000 ~
+  61 "workspace/main/tiles/row-0/pane-1/draft/#2/start-Explore project" "start-Explore project" "button" 137094 456375 140688 34000 1000 ~
+  62 "workspace/main/tiles/row-0/pane-1/draft/#2/start-Explore project/#0" ~ "icon" 146094 465875 15000 15000 1000 ~
+  63 "workspace/main/tiles/row-0/pane-1/draft/#2/start-Explore project/#1" ~ "text" 169094 464625 99688 17500 1000 "Explore project"
+  64 "workspace/main/tiles/row-0/pane-1/draft/#2/start-Review changes" "start-Review changes" "button" 284781 456375 148813 34000 1000 ~
+  65 "workspace/main/tiles/row-0/pane-1/draft/#2/start-Review changes/#0" ~ "icon" 293781 465875 15000 15000 1000 ~
+  66 "workspace/main/tiles/row-0/pane-1/draft/#2/start-Review changes/#1" ~ "text" 316781 464625 107813 17500 1000 "Review changes"
+  67 "workspace/main/tiles/row-0/pane-1/draft/#2/start-Run tests" "start-Run tests" "button" 440594 456375 102328 34000 1000 ~
+  68 "workspace/main/tiles/row-0/pane-1/draft/#2/start-Run tests/#0" ~ "icon" 449594 465875 15000 15000 1000 ~
+  69 "workspace/main/tiles/row-0/pane-1/draft/#2/start-Run tests/#1" ~ "text" 472594 464625 61328 17500 1000 "Run tests"
+  70 "workspace/window-edge" "window-edge" "group" 0 0 680000 640000 1000 ~
+}
+
+table texts {
+  n family size weight line tracking tw th truncate wrap
+  7 "Inter" 9800 700000 12250 0 14438 12250 1 0
+  8 "Inter" 14000 500000 17500 0 46531 17500 1 0
+  9 "Inter" 14000 400000 17500 0 5047 17500 0 0
+  10 "Inter" 14000 500000 17500 0 77234 17500 1 0
+  28 "Inter" 14000 400000 17500 0 28922 17500 0 0
+  35 "Inter" 27000 560000 33750 0 288844 33750 0 0
+  39 "Inter" 14000 400000 22000 0 0 22000 0 1
+  56 "Inter" 14000 400000 17500 0 71531 17500 1 0
+  63 "Inter" 14000 400000 17500 0 99688 17500 0 0
+  66 "Inter" 14000 400000 17500 0 107813 17500 0 0
+  69 "Inter" 14000 400000 17500 0 61328 17500 0 0
+}

@@ -1,0 +1,51 @@
+  # The ordered identities stay fixed even on a reverse page.
+  words pair_fd[2];
+  words pair_id[2];
+  words pair_cursor[2];
+  words pair_map[2];
+  words pair_prior[2];
+  words pair_current[2];
+  words pair_file[2];
+  words pair_length[2];
+  words pair_digest[2];
+  var pair_uid;
+  var pair_scope;
+  var pair_epoch;
+  var pair_generation;
+  var pair_header;
+  var pair_active;
+  var pair_start;
+  var pair_size;
+  var pair_last;
+  buf pair_arg[64];
+
+  # Two checked table views and at most one frame per direction per round.
+  words run_rows[2];
+  words run_links[2];
+  words run_order[4096];
+  words run_base[2];
+  words run_stride[2];
+  words run_log[2];
+  words run_ops[2];
+  words run_cells[2];
+  words run_high[2];
+  words run_pages[2];
+  words run_count[2];
+  words run_target[256];
+  words run_start[256];
+  words run_length[256];
+  var run_frames;
+  var run_packet;
+
+  # A host has one independently locked pin for one ordered pair.
+  var host_mode;
+  var host_fd;
+  var host_record;
+  var host_prior;
+  var host_prior_n;
+  var host_next;
+  var host_next_n;
+  var pair_copy;
+  var pair_copy_n;
+  words host_ancestors[6144];
+  var host_depth;

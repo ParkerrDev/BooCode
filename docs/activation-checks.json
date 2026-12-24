@@ -1,0 +1,72 @@
+{
+  "date": "2026-12-13",
+  "machine": "strixy",
+  "prior_script_sha256": "11c2da2d801832c8d019cbb1680777b720053b809a78621ab6236b6d86d20268",
+  "activation_sha256": "0aa7a114c550de115701fdb2e6b409204daea0fc8cebbb8e3db0e82cc061537d",
+  "prior_failed": [
+    "bad_binding",
+    "existing",
+    "failed_refresh",
+    "legacy",
+    "linked_bindings_and_later_edits",
+    "no_final_newline",
+    "symlink_dropin",
+    "two_cycles"
+  ],
+  "prior_test_count": 10,
+  "passed": [
+    "bad_binding",
+    "comment_survives",
+    "existing",
+    "failed_refresh",
+    "interrupt_before_validation",
+    "legacy",
+    "linked_bindings_and_later_edits",
+    "missing_key_script",
+    "missing_widget_state",
+    "no_final_newline",
+    "preserve_conflicting_dropin",
+    "repeated_install_after_customization",
+    "symlink_dropin",
+    "two_cycles"
+  ],
+  "stock_bindings_sha256": "cacd3c26faab5ac4b31ec8819675db191b0680eb28fe99f88aa40ca2dc283214",
+  "commands": [
+    "python3 -B tests/activation.py -v",
+    "python3 -B tests/crash_route.py ~/.local/bin/p3code",
+    "python3 -B tests/crash_desktop.py /tmp/p3-crash-review",
+    "bin/package-update",
+    "bin/check-update PREVIOUS_BIN PREVIOUS_ADAPTER",
+    "bin/test"
+  ],
+  "prior_action_sha256": [
+    "755e9bf8f36da9afcff808bf8ead228264145965b8d70519a4e39d598bd5cd9e",
+    "87169c0aadcd470cb970a0c350c2ed283a8a6c931904ac51053f894e4887b8db"
+  ],
+  "upgrade": "Both shipped adapters upgraded. A forced failure before manifest replacement kept the old action and custom contents were preserved.",
+  "current_session": {
+    "binding": "Super+Ctrl+Shift+A",
+    "description": "P3 Code",
+    "widget_enabled": true,
+    "watcher_active": true,
+    "watcher_adapter_first": true,
+    "config_errors": 0
+  },
+  "desktop": {
+    "installed": {
+      "omarchy-notification-send": "6cce923600bdb7a040678dd98a3d68ae87df28880ce6fbe3d25749d6aee35a3c",
+      "omarchycode": "9a90d26bd2465cb7d0f72fa314210f671657175e5435438652eb317ce5af26b0",
+      "omarchycode-desktop": "30870c4220a5120169c90ba5cb406ef74ac2f1502dea8b5c79c0d8c477335d35"
+    },
+    "reports": 2,
+    "saved_drafts": 2,
+    "messages": 0,
+    "live_turns": 0,
+    "fixture_calls": 0
+  },
+  "scope": "The live configuration was read only. The installed notification adapter was updated. Activation used temporary homes, stock bindings, and test doubles for Omarchy, systemd and Hyprland. The Rune test replaced notification display with argument capture.",
+  "open": [
+    "Clean Omarchy session through install, upgrade and undo",
+    "Physical click from the real notification service"
+  ]
+}

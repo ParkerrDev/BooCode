@@ -1,0 +1,121 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "worktree": "Local master with reply review, one-shot learning, bounded follow-up consent and the manual GitHub evidence regression fixed.",
+  "benchmarks": "website/learning.json",
+  "method": "Fresh project per trial. Each timed CLI command starts a new process. First approval includes verifying the count and saving a candidate. Second turn includes a constant-answer Python provider and automatic verification of a new input. Replay uses a third file with a known answer. No provider call or model tokens during replay. No warmup or exclusions. Other processes may be running.",
+  "commands": [
+    "python3 tests/action_learning.py ~/.local/bin/p3code --trials 20",
+    "python3 -B tests/action_learning_desktop.py ~/.local/bin/p3code target/audit/af-rune",
+    "bin/check-knowledge ~/.local/bin/p3code",
+    "bin/test",
+    "bin/check-website-ui",
+    "bin/goal --benchmarks",
+    "python3 -B tests/terminal_learning.py ~/.local/bin/p3code",
+    "python3 -B tests/action_learning_recovery.py ~/.local/bin/p3code"
+  ],
+  "eligibility": [
+    "Explicit review, correct ID, no edits or undo of an edit, numeric answer, regular visible files, independent recount",
+    "Learn until ready stops on promotion or after eight more matching turns, including repeated inputs",
+    "No automatic enrollment from a different conversation, count kind, account route, changed file, disabled policy, wrong answer or withdrawn revision",
+    "Stop during a delayed reply, failed provider, one-time teaching, totals, filters, words, bytes, legacy observe"
+  ],
+  "desktop": {
+    "Omarchy": "Verified on a private 1600 x 1000 desk. Learn until ready, next matching agent reply, review and local count of four lines. Two provider calls, four transcript messages.",
+    "Mac": "Checked installed commands, rollback, signature and offscreen rendering. Interactive learning checks used Omarchy."
+  },
+  "optimization": {
+    "linux": {
+      "measurement": {
+        "candidate_ns": 356618,
+        "edge_cases": 10,
+        "paired_trials": 9,
+        "reference_ns": 257158
+      },
+      "name": "count-lines",
+      "promoted": false,
+      "revision": 2
+    },
+    "mac": {
+      "measurement": {
+        "candidate_ns": 379875,
+        "edge_cases": 10,
+        "paired_trials": 9,
+        "reference_ns": 252791
+      },
+      "name": "count-lines",
+      "promoted": false,
+      "revision": 2
+    }
+  },
+  "limits": [
+    "Count operations only. No arbitrary script generation.",
+    "Provider returns a fixed decimal. This is not a latency comparison against hosted inference.",
+    "Database triggers and profile changes in temporary homes only. No user transcript replay."
+  ],
+  "sha256": {
+    "installed_linux": {
+      "omarchycode": "9f4c0ca4feddbde7897074460bb2da6e5b6c3a10edc56b320a81ed803d6bc78b",
+      "omarchycode-desktop": "18e2faa6ab0c1c1c079a5ba6e550984b8845fde0b2ce075fcdf2a79f9854ba35",
+      "omarchycode-remote": "5d88045eacd772bb54cc757ac2a74579c291fd1b8008f9ae6a7d0862644d7454",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "installed_mac": {
+      "omarchycode": "692bd43a6179b4b0f7aef65af9b49a4e85e461706ce635f4bf0f28a48bcca386",
+      "omarchycode-desktop": "794e1ff4b755bb96c35776ac1011fa610680f5d041464014afd61f6cebf4bbd3",
+      "omarchycode-remote": "78c167ca3aa7ad97652ac066ab04508d8eb41d2961a66bf3bb1651f59b36bf2c",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    },
+    "sources": {
+      "src/brain.rs": "056c3095553a39455882dbe13802c527886d4c1e0aade4ac660b0ad9ad5112fc",
+      "src/brain/commands.rs": "c7fba9833a820f25c417512f66742d42b450e9e750079bf2a80319edccf69edc",
+      "src/brain/learning.rs": "4e18b3d8d46d0058e27fc84a7e44bb47f0f0399f5162b444cbf27de6379fcbf5",
+      "src/brain/menu.rs": "b7b905d6f87d0d7f516cb2f089d5e50f032f6eee29718ae63beab175dbe8dbb0",
+      "src/brain/intent.rs": "7bb8a4c2afdab68a7df99010748d4174282555b48eb340bf77182855eba769db",
+      "src/brain/reduction.rs": "c7d8bf8aca6ce766e16b8babddf308e23f7d611a975d4f4784d6ba3825106895",
+      "src/brain/suggest.rs": "d899e00b3f9386c24bd061440727fb20c1609df1369fd603c7c9121800260d1e",
+      "src/run.rs": "43a6b7b23dce367bf5bff99cb8a2ed84636642f862a365ec1182f6cf2efe8dc7",
+      "src/schema.sql": "bf2923e899341cf37affd2967f34c35d5c54746bbad04f584653c49fb0daaacc",
+      "src/lib.rs": "81482f74ef4e580c591e977157b80a110ac5233033fbb1258ca82de73f24e369",
+      "src/main.rs": "3bad842f55b1b211a09b33d678a53ea595aee26153be25e02d9b0105740c6e31",
+      "src/knowledge.rs": "3a5b20b0cf6f28e8c8370942a63a7c65b0489732e0d884e5ab3f7fe370561875",
+      "desktop/src/actions.rs": "47e5c023100910ef53f4d203ff3a8a498cd887763df253e914802bf0b3a34e53",
+      "desktop/src/actions/learning.rs": "de9edb37e876245345243ed648aa2b2ff24e8cf4c90c126ccd004ce394b5b1f7",
+      "desktop/src/actions/draft.rs": "4a2ddf895cce15d8b573a46484f0da2ac95775a552be6eab14d54f2dc2ba6fda",
+      "desktop/src/view.rs": "e02d395584ebf5678fb00756401d6e83bdf0cbb46f33f64dccf0823a7c4d7c61",
+      "tests/action_learning.py": "6e4823360c714b04bf01c7735c380193101f95c359fc169f9b4ee90327a9d550",
+      "tests/action_learning_desktop.py": "36a387e0b4b4b5f6f33928c1c0438fe7fd7c9aedb18ce88bfbdd602e8cf2389d",
+      "tests/brain.py": "9a740bb9cfbffca71a8f3b728b38a695afbc5c7a067519575253d891efc5ea1c",
+      "bin/test": "8a399e70807147a820fafd2eda2c093a915bab057b35b9b3165d894e4c9d4d4d",
+      "bin/check-actions": "94c6f4af03edc8c08a04ddece2821d8d6d60a14a8cb29e38bee39cbfddf90043",
+      "bin/check-knowledge": "47dab2b047c003b8352ad52b5f564d5ad221a44437679839fd406e0cea68d8f7",
+      "bin/apple-stage": "5c4d7236160ec6b851bf84df07cf3af0572471b3090384f96113e439e94f2b35",
+      "bin/check-mac": "4473f19d58445f80404f33c0b15bfd80ba92fb11fcdfb4f13b21cd500850ee67",
+      "bin/goal": "4c17e012b73f8bf1ecbcf0c41924221e8a4e592381f242fc32974d512cdf446c",
+      "tests/goal.py": "0dc167b96009688f2abb4c5565cc385b3789d002e8a5ce02738d66099b8f574b",
+      "bin/check-website": "c0cd61ad762d17d3c11192a7454162b887f522dd131a858c9afea9b1abd2fb8c",
+      "tests/website.cjs": "82106b95a4d8db0415545d513cc5174f996827ecbd36fb0a85b5e12995989f4f",
+      "website/index.html": "25f2555f49f9e1e48f1c3be1f300c0926d3a4857384d67e2fcdc76f5591cdf6f",
+      "website/docs.html": "768d6a507af49a2dcb648aa6270a270bfbb318075b47d844e7c0d58c1ca07fa5",
+      "website/learning.json": "db0de312d2c20d80e224f274604ce561384caa7fff8e57b31527126b175b3241",
+      "website/site.js": "f41c01565a0d1b459b9541a1bb978f1d43130ffab39979946941bbafe965141a",
+      "website/style.css": "c83cb2cbe979e841b4fb7f8d28f83aa5b04c33bd7b119f7a7dc96ad39204c892",
+      "tests/terminal_learning.py": "e157e706105bc69d89f6b515c6474a0dcd0f9b55520af0a89da6035c40ce67ab",
+      "tests/action_learning_recovery.py": "2cccdefdbc15cf791dc36c591b73327f9c984f32c9714b523668f32d7db48db0"
+    }
+  },
+  "terminal": "Installed on Omarchy and macOS. Status, missing consent, until ready, stop and stale approval made no new provider calls.",
+  "lost_reply": "Both platforms dropped a real engine reply after initial save and again after promotion in a new project. Each interrupted grant ended. No duplicate observation or provider retry.",
+  "checks": {
+    "workspace": 328,
+    "integrations": 24,
+    "optional": 4,
+    "bend_laws": 26,
+    "static_chart_values": 137,
+    "guide_widths": [
+      320,
+      390,
+      1390
+    ]
+  }
+}

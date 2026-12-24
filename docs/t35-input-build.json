@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-12",
+  "p3": "45ae461966fe3d076e894c1b0f62f6944895079c8e4efe6187a1475f8bdb69fe",
+  "observations": "f007a4d3defba0cc80ecc9a8e981b1515576c24f15e35d2f1a7a1bff108ca295",
+  "timed_pairs": 0,
+  "setup": [
+    {
+      "event": "setup",
+      "phase": "fresh",
+      "connecting_difference": 0.005833333333333334,
+      "image": "7cac205001c348265685728b8ac36247a3c77cbe3d9845299eb0dafcd8361bf2",
+      "template": "6b90fa387ee6db6f56828f4192a096e034d13d7c976908dd180bc2429439d242"
+    },
+    {
+      "event": "setup",
+      "phase": "reload",
+      "connecting_difference": 0.005833333333333334,
+      "image": "28d721e3bdd70010406862d2b4fba6748207e84d2c3aee8fdefc7b95abb8e6cd",
+      "template": "6b90fa387ee6db6f56828f4192a096e034d13d7c976908dd180bc2429439d242"
+    },
+    {
+      "event": "setup",
+      "phase": "restart",
+      "connecting_difference": 0.005833333333333334,
+      "image": "77b715f0c2ae02ab1e1bd6fcb6774fa2c3d45820cb1d55d4a22f58b15b3a75ac",
+      "template": "6b90fa387ee6db6f56828f4192a096e034d13d7c976908dd180bc2429439d242"
+    }
+  ]
+}

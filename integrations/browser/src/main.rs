@@ -2,6 +2,7 @@ const ORIGIN: &str = "chrome-extension://meipakhdphgdfhonfnkcmeeaobdpaljg/";
 
 mod frame;
 mod mcp;
+mod review;
 mod wire;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -76,7 +77,9 @@ fn main() -> Result<()> {
             writeln!(io::stdout(), "{result}")?;
         }
         [] => {
-            bail!("choose install BROWSER, snapshot, click LINK_ID, up, down, top, bottom or mcp")
+            bail!(
+                "choose install BROWSER, snapshot, click LINK_ID, follow LINK_ID, up, down, top, bottom or mcp"
+            )
         }
         _ => bail!("invalid browser action"),
     }

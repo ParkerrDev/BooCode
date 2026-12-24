@@ -1,0 +1,3 @@
+# Source pixel sizes before Rune's binary32 badge and inline code scaling.
+list text_pixels { 12 14 14 20 14 13 12 14 14 27 26 17 15 13 }
+list text_weights { 400 400 500 700 600 400 400 670 400 560 620 600 600 600 }

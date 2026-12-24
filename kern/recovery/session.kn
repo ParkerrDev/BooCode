@@ -1,0 +1,1345 @@
+# One process per window. The descriptor for the slot lock lives until exit.
+task {
+  buf workspace_id[32];
+  buf client_name[8];
+  var client_n;
+  var directory_n;
+  var directory_fd;
+  var owner_id;
+  var window;
+  var stem;
+  var file_n;
+  buf temporary[4352];
+  words metadata[10];
+  buf header[384];
+  var line_n;
+  var cursor;
+  var editors;
+  var revision;
+  var state;
+  var total_text;
+  buf response[384];
+  var response_n;
+  buf names[128];
+  words source_ids[4];
+  buf retry_offer[132096];
+  var retry_length;
+
+  include "forms/native/storage.kn"
+  include "forms/native/pack.kn"
+  include "forms/native/encode.kn"
+
+  proc ensure_directory(n) {
+    try mkdir(path,n,448) else {
+      if errno()==17 { return 0; }
+      fail("recovery: cannot create directory");
+    }
+    var end=n;
+    while end>0 && path[end-1]!=47 { end=end-1; }
+    if end==0 { end=put(temporary,0,"."); }
+    else { copybytes(temporary,0,path,0,end); }
+    let parent_fd=open(temporary,end);
+    try sync(parent_fd) else { fail("recovery: parent sync failed"); }
+    close(parent_fd);
+    return 0;
+  }
+
+  proc private_directory() {
+    try let n=arg(1,path) else { fail("recovery: invalid directory"); }
+    if n<1 || n>4000 || path[n-1]==47 { fail("recovery: invalid directory"); }
+    directory_n=n;
+    ensure_directory(n);
+    try meta(path,n,0,metadata) else { fail("recovery: cannot inspect directory"); }
+    # 040700, including file type.
+    if metadata[0]!=16832 { fail("recovery: need a private directory"); }
+    owner_id=metadata[2];
+    directory_fd=open(path,n);
+    return 0;
+  }
+
+  proc safe(n) {
+    try meta(path,n,0,metadata) else {
+      if errno()==2 { return 0; }
+      fail("recovery: cannot inspect file");
+    }
+    if bit(metadata[0],61440)!=32768 { fail("Use a regular session file"); }
+    if metadata[0]!=33152 || metadata[1]!=1 || metadata[2]!=owner_id {
+      fail("recovery: unsafe session file");
+    }
+    return 1;
+  }
+
+  proc acquire(fd) {
+    try lock(fd,6) else {
+      if errno()!=11 { fail("recovery: cannot lock session"); }
+      close(fd);
+      return 0;
+    }
+    return 1;
+  }
+
+  proc reserve() {
+    try let n=arg(2,workspace_id) else { fail("recovery: invalid workspace"); }
+    if n!=32 { fail("recovery: invalid workspace"); }
+    var i=0;
+    while i<n {
+      let b=workspace_id[i];
+      if (b<48 || b>57) && (b<97 || b>102) { fail("recovery: invalid workspace"); }
+      i=i+1;
+    }
+    try let c=arg(3,client_name) else { fail("recovery: invalid client"); }
+    if !is(client_name,c,"desktop") && !is(client_name,c,"terminal") { fail("recovery: invalid client"); }
+    client_n=c;
+    let m=arg(4,header);
+    try let requested=parse64(header,0,m) else { fail("recovery: invalid slot"); }
+    if requested<0 || requested>16 { fail("recovery: invalid slot"); }
+    private_directory();
+    let base=put(path,directory_n,"/");
+    copybytes(path,base,workspace_id,0,n);
+    let middle=put(path,base+n,".");
+    copybytes(path,middle,client_name,0,c);
+    let start=put(path,middle+c,".");
+    window=1;
+    if requested>0 { window=requested; }
+    while window<=16 {
+      stem=putnum(path,start,window);
+      let end=put(path,stem,".lock");
+      var how=1;
+      if safe(end)==1 { how=0; }
+      try let fd=create(path,end,how,384) else { fail("recovery: cannot open lock"); }
+      if safe(end)!=1 { fail("recovery: missing lock"); }
+      if acquire(fd)==1 {
+        file_n=put(path,stem,".ktb");
+        return 0;
+      }
+      if requested>0 { fail("recovery: session in use"); }
+      window=window+1;
+    }
+    if is(client_name,c,"desktop") { fail("All desktop sessions are in use"); }
+    fail("All terminal sessions are in use");
+  }
+
+  proc publish(start,n) {
+    if n>16777216 { fail("Session exceeds 16 MiB"); }
+    # Only this slot's holder may remove its abandoned staging file.
+    let staging_n=put(path,stem,".pending");
+    if safe(staging_n)==1 {
+      try unlink(path,staging_n) else { fail("recovery: cannot remove abandoned save"); }
+    }
+    try let fd=create(path,staging_n,2,384) else { fail("recovery: cannot stage save"); }
+    if safe(staging_n)!=1 { fail("recovery: missing staged file"); }
+    copybytes(temporary,0,path,0,staging_n);
+    file_n=put(path,stem,".ktb");
+    try write(fd,arena,start,n) else { fail("recovery: cannot write save"); }
+    try sync(fd) else { fail("recovery: cannot sync save"); }
+    try close(fd) else { fail("recovery: cannot close save"); }
+    try rename(temporary,staging_n,path,file_n) else { fail("recovery: cannot install save"); }
+    try sync(directory_fd) else { fail("recovery: directory sync failed"); }
+    return 0;
+  }
+
+  # Candidate columns have space for the header, 68 editors and one
+  # scratch row per visible pane. Column zero is the format version.
+  proc at(c,r) { return col_cells[tab_first[state]+c]+r; }
+  proc value(c,r) { return cv[at(c,r)]; }
+
+  proc shape(previous,n) {
+    state=tabs_used;
+    tabs_used=tabs_used+1;
+    tab_first[state]=cols_used;
+    tab_width[state]=12;
+    var i=0;
+    var c=0;
+    while i<n {
+      let stop=findbyte(names,i,n-i,32);
+      let k=cols_used;
+      cols_used=cols_used+1;
+      col_cells[k]=cells_used;
+      cells_used=cells_used+73;
+      col_name[k]=arena_used;
+      col_name_n[k]=stop-i;
+      copybytes(arena,arena_used,names,i,stop-i);
+      arena_used=arena_used+stop-i;
+      col_tag[k]=1;
+      if c==1 || c==2 || c==11 { col_tag[k]=2; }
+      if previous>=0 {
+        let old=tab_first[previous]+c;
+        if col_tag[old]!=col_tag[k] || col_name_n[old]!=stop-i ||
+           cmpbytes(arena,col_name[old],names,i,stop-i)!=0 { fail("recovery: unexpected schema"); }
+        var r=0;
+        while r<=editors {
+          let src=col_cells[old]+r;
+          if cl[src]<0 { fail("recovery: missing value"); }
+          cv[at(c,r)]=cv[src];
+          cl[at(c,r)]=cl[src];
+          r=r+1;
+        }
+      }
+      i=stop+1;
+      c=c+1;
+    }
+    return 0;
+  }
+
+  proc boundary(off,n,x) {
+    if x<0 || x>n || (x<n && arena[off+x]>=128 && arena[off+x]<192) {
+      fail("recovery: invalid selection");
+    }
+    return 0;
+  }
+
+  proc check_key(r) {
+    if value(5,r)<=0 || value(6,r)<0 || value(7,r)<0 || value(8,r)<1 || value(8,r)>4 {
+      fail("recovery: invalid editor key");
+    }
+    return 0;
+  }
+
+  proc check_editor(r) {
+    check_key(r);
+    let a=at(11,r);
+    boundary(cv[a],cl[a],value(9,r));
+    boundary(cv[a],cl[a],value(10,r));
+    return 0;
+  }
+
+  proc find_editor(project,thread,parent,pane,through) {
+    var i=1;
+    while i<=through {
+      if value(5,i)==project && value(6,i)==thread && value(7,i)==parent &&
+         (thread!=0 || value(8,i)==pane) { return i; }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc lookup(r,through) {
+    return find_editor(value(5,r),value(6,r),value(7,r),value(8,r),through);
+  }
+
+  proc validate_rows() {
+    total_text=0;
+    var r=1;
+    while r<=editors {
+      check_editor(r);
+      if lookup(r,r-1)!=0 { fail("recovery: duplicate editor"); }
+      total_text=total_text+cl[at(11,r)];
+      if total_text>16777216 { fail("Session exceeds 16 MiB"); }
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc reset_session() {
+    arena_used=0;
+    tabs_used=0;
+    cols_used=0;
+    cells_used=0;
+    revision=0;
+    editors=0;
+    return 0;
+  }
+
+  proc restore() {
+    reset_session();
+    var previous=0-1;
+    file_n=put(path,stem,".ktb");
+    if safe(file_n)==1 {
+      if metadata[4]>16777216 { fail("Session exceeds 16 MiB"); }
+      previous=load(file_n);
+      if tab_width[previous]!=12 || tab_rows[previous]<1 || tab_rows[previous]>69 {
+        fail("recovery: invalid dimensions");
+      }
+      editors=tab_rows[previous]-1;
+    }
+    shape(previous,put(names,0,"version workspace client window revision project thread parent pane anchor caret draft"));
+    if previous<0 { return 0; }
+    revision=value(4,0);
+    if revision<=0 { fail("recovery: invalid revision"); }
+    var r=0;
+    while r<=editors {
+      if value(0,r)!=1 || value(3,r)!=window || value(4,r)!=revision ||
+         cl[at(1,r)]!=32 || cmpbytes(arena,value(1,r),workspace_id,0,32)!=0 ||
+         cl[at(2,r)]!=client_n || cmpbytes(arena,value(2,r),client_name,0,client_n)!=0 {
+        fail("recovery: wrong version or session");
+      }
+      r=r+1;
+    }
+    var c=5;
+    while c<=10 {
+      if value(c,0)!=0 { fail("recovery: invalid header"); }
+      c=c+1;
+    }
+    if cl[at(11,0)]!=0 { fail("recovery: invalid header"); }
+    return validate_rows();
+  }
+
+  # An intentional deletion revokes the hint for this pair, even if
+  # publication of the new editor snapshot is interrupted. The marker
+  # contains no text and does not consume a parked editor slot.
+  proc clear_path(project,origin,dest) {
+    let a=putnum(path,put(path,stem,".cleared."),project);
+    let b=putnum(path,put(path,a,"."),origin);
+    return putnum(path,put(path,b,"."),dest);
+  }
+
+  proc cleared(project,origin,dest) {
+    let n=clear_path(project,origin,dest);
+    try meta(path,n,0,metadata) else {
+      if errno()==2 { return 0; }
+      fail("recovery: cannot inspect handoff clear");
+    }
+    # An unexpected object also suppresses the offer. Never follow it.
+    return 1;
+  }
+
+  proc record_clears(count) {
+    var i=0;
+    while i<count {
+      if source_ids[i]>0 {
+        let n=clear_path(value(5,69+i),source_ids[i],value(6,69+i));
+        if safe(n)==0 {
+          try let fd=create(path,n,2,384) else { fail("recovery: cannot record handoff clear"); }
+          try sync(fd) else { fail("recovery: cannot sync handoff clear"); }
+          close(fd);
+        }
+        if safe(n)!=1 || metadata[4]!=0 { fail("recovery: invalid handoff clear"); }
+      }
+      i=i+1;
+    }
+    try sync(directory_fd) else { fail("recovery: cannot sync private directory"); }
+    return 0;
+  }
+
+  proc plan_save() {
+    validate_rows();
+    if revision==9223372036854775807 { fail("recovery: revision exhausted"); }
+    revision=revision+1;
+    let w=arena_used;
+    copybytes(arena,w,workspace_id,0,32);
+    let client=w+32;
+    copybytes(arena,client,client_name,0,client_n);
+    arena_used=client+client_n;
+    var r=0;
+    while r<=editors {
+      cv[at(0,r)]=1;
+      cv[at(1,r)]=w;
+      cl[at(1,r)]=32;
+      cv[at(2,r)]=client;
+      cl[at(2,r)]=client_n;
+      cv[at(3,r)]=window;
+      cv[at(4,r)]=revision;
+      r=r+1;
+    }
+    var c=5;
+    while c<=11 {
+      cv[at(c,0)]=0;
+      cl[at(c,0)]=0;
+      c=c+1;
+    }
+    tab_rows[state]=editors+1;
+    return encode_table(state);
+  }
+
+  proc save(clear_count) {
+    let start=plan_save();
+    if clear_count>0 {
+      if arena_used-start>16777216 { fail("Session exceeds 16 MiB"); }
+      record_clears(clear_count);
+    }
+    return publish(start,arena_used-start);
+  }
+
+  proc read_header() {
+    line_n=0;
+    cursor=0;
+    while line_n<len(header) {
+      if read(0,header,line_n,1)==0 {
+        if line_n==0 { return 0; }
+        fail("recovery: incomplete header");
+      }
+      if header[line_n]==10 { return 1; }
+      line_n=line_n+1;
+    }
+    fail("recovery: header too long");
+  }
+
+  proc decimal() {
+    if cursor>=line_n { fail("recovery: missing number"); }
+    let end=findbyte(header,cursor,line_n-cursor,32);
+    try let x=parse64(header,cursor,end-cursor) else { fail("recovery: invalid number"); }
+    cursor=end+1;
+    return x;
+  }
+
+  proc complete() {
+    if cursor!=line_n+1 { fail("recovery: unexpected arguments"); }
+    return 0;
+  }
+
+  proc read_key(r) {
+    var c=5;
+    while c<=8 {
+      cv[at(c,r)]=decimal();
+      c=c+1;
+    }
+    return check_key(r);
+  }
+
+  # A nonzero end bounds an already received desktop snapshot in the arena.
+  proc pane_header(end) {
+    if end==0 { return read_header(); }
+    let stop=findbyte(arena,arena_used,end-arena_used,10);
+    line_n=stop-arena_used;
+    if stop==end || line_n>=160 { fail("recovery: invalid live pane header"); }
+    copybytes(header,0,arena,arena_used,line_n);
+    cursor=0;
+    arena_used=stop+1;
+    return 1;
+  }
+
+  proc editor_row(r,end) {
+    read_key(r);
+    var a=decimal();
+    var b=decimal();
+    let n=decimal();
+    complete();
+    if n<0 || n>16777216-total_text { fail("Session exceeds 16 MiB"); }
+    total_text=total_text+n;
+    let off=arena_used;
+    if end!=0 {
+      if n>end-off || total_text>262144 { fail("recovery: invalid live draft size"); }
+      arena_used=off+n;
+    }
+    while arena_used<off+n {
+      let got=read(0,arena,arena_used,off+n-arena_used);
+      if got==0 { fail("recovery: incomplete text"); }
+      arena_used=arena_used+got;
+    }
+    if utf8(arena,off,n)!=off+n || findbyte(arena,off,n,0)<off+n {
+      fail("recovery: invalid text");
+    }
+    if end==0 && a== -1 && b== -1 { a=n; b=n; }
+    cv[at(9,r)]=a;
+    cv[at(10,r)]=b;
+    cv[at(11,r)]=off;
+    cl[at(11,r)]=n;
+    return check_editor(r);
+  }
+
+  proc read_editor(r) { return editor_row(r,0); }
+
+  proc copy_editor(src,dest) {
+    var c=5;
+    while c<=11 {
+      cv[at(c,dest)]=value(c,src);
+      cl[at(c,dest)]=cl[at(c,src)];
+      c=c+1;
+    }
+    return 0;
+  }
+
+  proc send_line() {
+    response[response_n]=10;
+    write(1,response,0,response_n+1);
+    return 0;
+  }
+
+  proc send_status(n,count) {
+    let middle=putnum(response,n,revision);
+    response_n=putnum(response,put(response,middle," "),count);
+    return send_line();
+  }
+
+  proc rows(first,count) {
+    send_status(put(response,0,"rows "),count);
+    var r=first;
+    while r<first+count {
+      response_n=0;
+      var c=5;
+      while c<=10 {
+        response_n=putnum(response,response_n,value(c,r));
+        response_n=put(response,response_n," ");
+        c=c+1;
+      }
+      let a=at(11,r);
+      response_n=putnum(response,response_n,cl[a]);
+      send_line();
+      write(1,arena,cv[a],cl[a]);
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc update(op) {
+    let expected=decimal();
+    if expected<0 { fail("recovery: invalid revision"); }
+    let previous=editors;
+    total_text=0;
+    if op==3 {
+      let count=decimal();
+      complete();
+      if count<0 || count>68 { fail("recovery: invalid editor count"); }
+      var i=1;
+      while i<=count {
+        if read_header()==0 { fail("recovery: missing editor"); }
+        read_editor(i);
+        i=i+1;
+      }
+      editors=count;
+    } else {
+      if op==1 { read_editor(69); }
+      else { read_key(69); complete(); }
+      var r=lookup(69,editors);
+      if expected==revision {
+        if op==1 {
+          if r==0 {
+            if editors==68 { fail("recovery: too many editors"); }
+            editors=editors+1;
+            r=editors;
+          }
+          copy_editor(69,r);
+        } else {
+          if r>0 {
+            while r<editors { copy_editor(r+1,r); r=r+1; }
+            editors=editors-1;
+          }
+        }
+      }
+    }
+    if expected!=revision { return send_status(put(response,0,"conflict "),previous); }
+    save(0);
+    return send_status(put(response,0,"ok "),editors);
+  }
+
+  # An open pane has an existing thread. Keep the other editors parked.
+  # Clear empty editors before inserting, even when all slots are used.
+  proc checkpoint(count,clear_count) {
+    var r=69;
+    while r<69+count {
+      if cl[at(11,r)]==0 {
+        var i=lookup(r,editors);
+        if i>0 {
+          while i<editors { copy_editor(i+1,i); i=i+1; }
+          editors=editors-1;
+        }
+      }
+      r=r+1;
+    }
+    r=69;
+    while r<69+count {
+      if cl[at(11,r)]>0 {
+        var i=lookup(r,editors);
+        if i==0 {
+          if editors==68 { fail("recovery: too many editors"); }
+          editors=editors+1;
+          i=editors;
+        }
+        copy_editor(r,i);
+      }
+      r=r+1;
+    }
+    save(clear_count);
+    return send_status(put(response,0,"ok "),editors);
+  }
+
+  # Desktop recovery is a single bounded block. Never send a prefix
+  # when the combined live and saved drafts exceed the renderer budget.
+  proc desktop_rows(count) {
+    var size_=0;
+    var r=69;
+    while r<69+count {
+      let n=cl[at(11,r)];
+      total_text=total_text+n;
+      if total_text>262144 { fail("Saved drafts exceed the desktop text limit."); }
+      size_=size_+40+n;
+      r=r+1;
+    }
+    send_status(put(response,0,"editors "),size_);
+    r=69;
+    while r<69+count {
+      store64(response,0,u64(value(5,r)));
+      store64(response,8,u64(value(6,r)));
+      store64(response,16,u64(value(7,r)));
+      store32(response,24,value(8,r));
+      store32(response,28,value(9,r));
+      store32(response,32,value(10,r));
+      let a=at(11,r);
+      store32(response,36,cl[a]);
+      write(1,response,0,40);
+      write(1,arena,cv[a],cl[a]);
+      r=r+1;
+    }
+    return 0;
+  }
+
+  # Match by project, thread and parent. Address the reply to the new
+  # pane position and never overwrite a live editor from a handover.
+  proc match_panes(count,binary_) {
+    var matched=0;
+    var r=69;
+    while r<69+count {
+      let i=lookup(r,editors);
+      if i!=0 && cl[at(11,r)]==0 && cl[at(11,i)]>0 {
+        let slot_=value(8,r);
+        copy_editor(i,69+matched);
+        cv[at(8,69+matched)]=slot_;
+        matched=matched+1;
+      }
+      r=r+1;
+    }
+    if binary_==1 { return desktop_rows(matched); }
+    return rows(69,matched);
+  }
+
+  # Only a confirmed copy reads text from a parked source over the pipe.
+  # A parked destination, including an explicitly empty row, takes priority.
+  proc terminal_source(project,origin,dest) {
+    if project<=0 || origin<=0 || dest<=0 || origin==dest { fail("recovery: invalid terminal handoff"); }
+    if find_editor(project,dest,0,1,editors)!=0 { return 0; }
+    let r=find_editor(project,origin,0,1,editors);
+    if r==0 || cl[at(11,r)]<1 || cl[at(11,r)]>131072 { return 0; }
+    if cleared(project,origin,dest)==1 { return 0; }
+    return r;
+  }
+
+  proc terminal_handoff(fetch) {
+    let expected=decimal();
+    let project=decimal();
+    let origin=decimal();
+    let dest=decimal();
+    complete();
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    let r=terminal_source(project,origin,dest);
+    if fetch==0 {
+      var available=0;
+      if r!=0 { available=1; }
+      return send_status(put(response,0,"offers "),available);
+    }
+    if r==0 { return rows(0,0); }
+    return rows(r,1);
+  }
+
+  proc occupied() {
+    let expected=decimal();
+    let project=decimal();
+    let dest=decimal();
+    complete();
+    if project<=0 || dest<=0 { fail("recovery: invalid terminal destination"); }
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    var present=0;
+    if find_editor(project,dest,0,1,editors)!=0 { present=1; }
+    return send_status(put(response,0,"occupied "),present);
+  }
+
+  proc source_offers(count) {
+    var mask=0;
+    var weight=1;
+    var i=0;
+    while i<count {
+      let r=69+i;
+      if source_ids[i]!=0 {
+        if value(7,r)!=0 || cl[at(11,r)]!=0 { fail("recovery: expected empty top-level pane"); }
+        if terminal_source(value(5,r),source_ids[i],value(6,r))!=0 { mask=mask+weight; }
+      }
+      weight=weight*2;
+      i=i+1;
+    }
+    return send_status(put(response,0,"offers "),mask);
+  }
+
+  proc pane_rows(count,end) {
+    total_text=0;
+    var r=69;
+    while r<69+count {
+      if pane_header(end)==0 { fail("recovery: missing pane"); }
+      editor_row(r,end);
+      if value(6,r)==0 || value(8,r)!=r-68 { fail("recovery: invalid pane identity"); }
+      var i=69;
+      while i<r {
+        if value(6,i)==value(6,r) { fail("recovery: duplicate thread"); }
+        i=i+1;
+      }
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc panes(saving,opening,binary_) {
+    var expected=revision;
+    if opening==0 { expected=decimal(); }
+    let count=decimal();
+    if expected<0 || count<0 || count>4 || (count==0 && (opening!=1 || !is(client_name,client_n,"terminal"))) {
+      fail("recovery: invalid pane batch");
+    }
+    if opening==2 || saving==2 {
+      var i=0;
+      while i<count { source_ids[i]=decimal(); i=i+1; }
+    }
+    complete();
+    pane_rows(count,0);
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    if saving==2 {
+      var i=0;
+      var found=0;
+      while i<count {
+        let key=69+i;
+        if source_ids[i]!=0 {
+          if source_ids[i]<0 || source_ids[i]==value(6,key) || value(7,key)!=0 || cl[at(11,key)]!=0 {
+            fail("recovery: invalid handoff clear");
+          }
+          let n=clear_path(value(5,key),source_ids[i],value(6,key));
+          if safe(n)==1 && metadata[4]!=0 { fail("recovery: invalid handoff clear"); }
+          found=1;
+        }
+        i=i+1;
+      }
+      if found==0 { fail("recovery: missing handoff clear"); }
+      return checkpoint(count,count);
+    }
+    if saving==1 { return checkpoint(count,0); }
+    if opening==2 { source_offers(count); }
+    return match_panes(count,binary_);
+  }
+
+  # A provider branch and its private editor have separate commits.
+  # Before the branch is acknowledged, bind its destination to this exact
+  # saved revision. No editor text goes into the second file.
+  proc handoff_shape(previous) {
+    return shape(previous,put(names,0,"version workspace client window revision project origin destination cut context choice recipient"));
+  }
+
+  proc handoff_vacant(project,dest) {
+    cv[at(5,70)]=project;
+    cv[at(6,70)]=dest;
+    cv[at(7,70)]=0;
+    cv[at(8,70)]=1;
+    if lookup(70,editors)!=0 { fail("This branch already has a private draft."); }
+    return 0;
+  }
+
+  proc live_size() {
+    if cursor>line_n { return 0; }
+    let size_=decimal();
+    if size_<2 || size_>262786 { fail("recovery: invalid live snapshot size"); }
+    return size_;
+  }
+
+  # Consume the entire frame before parsing so a bad row cannot absorb
+  # the next command.
+  proc live_panes(size_) {
+    let end=arena_used+size_;
+    var received=arena_used;
+    while received<end {
+      let got=read(0,arena,received,end-received);
+      if got==0 { fail("recovery: incomplete live panes"); }
+      received=received+got;
+    }
+    if pane_header(end)==0 { fail("recovery: missing live panes"); }
+    let count=decimal();
+    complete();
+    if count<1 || count>4 { fail("recovery: invalid live pane count"); }
+    pane_rows(count,end);
+    if arena_used!=end { fail("recovery: trailing live pane data"); }
+    return count;
+  }
+
+  proc handoff_stage() {
+    let expected=decimal();
+    let dest=decimal();
+    let cut=decimal();
+    let context=decimal();
+    let choice=decimal();
+    let k=decimal();
+    var target_project=0;
+    var from_thread=0;
+    var slot_=0;
+    if cursor<line_n {
+      target_project=decimal();
+      from_thread=decimal();
+      slot_=decimal();
+      if target_project<=0 || from_thread<=0 || slot_<1 || slot_>4 { fail("Invalid handoff target."); }
+    }
+    let size_=live_size();
+    complete();
+    if target_project!=0 && size_==0 { fail("Missing handoff snapshot."); }
+    if dest<=0 || cut<=0 || context<0 || choice<=0 || k<1 || k>48 { fail("Invalid handoff."); }
+    let profile=arena_used;
+    while arena_used<profile+k {
+      let got=read(0,arena,arena_used,profile+k-arena_used);
+      if got==0 { fail("Incomplete handoff."); }
+      arena_used=arena_used+got;
+    }
+    if utf8(arena,profile,k)!=profile+k || findbyte(arena,profile,k,0)!=profile+k {
+      fail("Invalid handoff profile.");
+    }
+    let saved_bytes=total_text;
+    if size_==0 {
+      if read_header()==0 { fail("Missing handoff editor."); }
+      total_text=0;
+      read_editor(69);
+    } else {
+      let count=live_panes(size_);
+      let r=68+slot_;
+      if slot_>count || value(5,r)!=target_project || value(6,r)!=dest {
+        fail("The destination editor changed.");
+      }
+      copy_editor(r,69);
+      cv[at(6,69)]=from_thread;
+      total_text=cl[at(11,69)];
+    }
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    let project=value(5,69);
+    let origin=value(6,69);
+    if origin<=0 || origin==dest || value(7,69)!=0 { fail("Invalid handoff editor."); }
+    handoff_vacant(project,dest);
+    let source=lookup(69,editors);
+    if total_text==0 && source==0 { return send_status(put(response,0,"ok "),editors); }
+    if source==0 || total_text==0 || total_text>262144 || cl[at(11,source)]!=total_text ||
+       value(9,source)!=value(9,69) || value(10,source)!=value(10,69) ||
+       cmpbytes(arena,value(11,source),arena,value(11,69),total_text)!=0 {
+      fail("Save the original draft before handing off.");
+    }
+    if editors==68 || saved_bytes+total_text>16777216 { fail("No space for the private draft copy."); }
+    let original=state;
+    handoff_shape(-1);
+    var c=0;
+    while c<=4 {
+      let a=col_cells[tab_first[original]+c];
+      cv[at(c,0)]=cv[a];
+      cl[at(c,0)]=cl[a];
+      c=c+1;
+    }
+    cv[at(5,0)]=project;
+    cv[at(6,0)]=origin;
+    cv[at(7,0)]=dest;
+    cv[at(8,0)]=cut;
+    cv[at(9,0)]=context;
+    cv[at(10,0)]=choice;
+    cv[at(11,0)]=profile;
+    cl[at(11,0)]=k;
+    tab_rows[state]=1;
+    let start=encode_table(state);
+    let base=stem;
+    stem=put(path,base,".handoff");
+    if safe(put(path,stem,".ktb"))==1 && metadata[4]>1024 { fail("Invalid private handoff size."); }
+    publish(start,arena_used-start);
+    stem=base;
+    return send_status(put(response,0,"ok "),editors);
+  }
+
+  proc handoff_record() {
+    let size=put(path,stem,".handoff.ktb");
+    if safe(size)==0 { return 0; }
+    if metadata[4]>1024 { fail("Invalid private handoff size."); }
+    let previous=load(size);
+    if tab_width[previous]!=12 || tab_rows[previous]!=1 { fail("Invalid private handoff shape."); }
+    editors=0;
+    handoff_shape(previous);
+    if value(0,0)!=1 || cl[at(1,0)]!=32 || cmpbytes(arena,value(1,0),workspace_id,0,32)!=0 ||
+       cl[at(2,0)]!=client_n || cmpbytes(arena,value(2,0),client_name,0,client_n)!=0 ||
+       value(3,0)!=window { fail("Wrong private handoff session."); }
+    if value(4,0)!=revision || revision==0 { return 0; }
+    return 1;
+  }
+
+  proc live_destination(count,project,dest,saved_n,requested) {
+    if total_text+saved_n>262144 { return 0; }
+    var slot_=0;
+    var i=0;
+    while i<count {
+      let r=69+i;
+      source_ids[i]=value(6,r);
+      if value(5,r)==project && value(6,r)==dest && value(7,r)==0 && cl[at(11,r)]==0 {
+        slot_=i+1;
+      }
+      i=i+1;
+    }
+    if requested!=0 && slot_!=requested { return 0; }
+    return slot_;
+  }
+
+  proc handoff_offer(advisory,copying) {
+    let expected=decimal();
+    var slot_=0;
+    if copying==1 {
+      slot_=decimal();
+      if slot_<1 || slot_>4 { fail("Invalid handoff pane."); }
+    }
+    let size_=live_size();
+    complete();
+    if expected<0 { fail("recovery: invalid revision"); }
+    # A missing or expired offer needs no editor data. A matching
+    # record still requires a fresh snapshot and a second record read.
+    if advisory==1 {
+      reset_session();
+      revision=expected;
+      if handoff_record()==0 { return send_status(put(response,0,"none "),0); }
+      restore();
+    }
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    let original=state;
+    let count=editors;
+    if handoff_record()==0 { return send_status(put(response,0,"none "),0); }
+    let project=value(5,0);
+    let origin=value(6,0);
+    let dest=value(7,0);
+    let k=cl[at(11,0)];
+    if project<=0 || origin<=0 || dest<=0 || origin==dest || value(8,0)<=0 || value(9,0)<0 ||
+       value(10,0)<=0 || k<1 || k>48 { fail("Invalid private handoff."); }
+    let receipt=state;
+    state=original;
+    editors=count;
+    handoff_vacant(project,dest);
+    cv[at(6,70)]=origin;
+    let source=lookup(70,editors);
+    if source==0 { fail("Missing original draft."); }
+    let saved_n=cl[at(11,source)];
+    if saved_n<1 || saved_n>262144 { fail("Invalid handoff draft length."); }
+    var live_count=0;
+    if size_!=0 {
+      # Negative probes never request live draft bytes.
+      send_status(put(response,0,"panes "),size_);
+      live_count=live_panes(size_);
+      slot_=live_destination(live_count,project,dest,saved_n,slot_);
+      if slot_==0 { return send_status(put(response,0,"none "),0); }
+    }
+    # Keep the saved selection and text. Only the branch and pane change.
+    if copying==1 {
+      copy_editor(source,69);
+      cv[at(6,69)]=dest;
+      cv[at(8,69)]=slot_;
+    }
+    state=receipt;
+    response_n=putnum(response,put(response,0,"handoff "),revision);
+    var c=5;
+    while c<=10 {
+      response_n=putnum(response,put(response,response_n," "),value(c,0));
+      c=c+1;
+    }
+    response_n=putnum(response,put(response,response_n," "),saved_n);
+    response_n=putnum(response,put(response,response_n," "),k);
+    if live_count!=0 {
+      response_n=putnum(response,put(response,response_n," "),slot_);
+      var i=0;
+      while i<live_count {
+        response_n=putnum(response,put(response,response_n," "),source_ids[i]);
+        i=i+1;
+      }
+    }
+    send_line();
+    write(1,arena,value(11,0),k);
+    if copying==1 {
+      state=original;
+      total_text=0;
+      return desktop_rows(1);
+    }
+    return 0;
+  }
+
+  # The private retry waits for the store's receipt. The receipt is
+  # random and independent of the editor text. Keep an exact copy of
+  # the offered row until the same caller settles or discards it.
+  proc retry_path() { return put(path,stem,".retry.ktb"); }
+
+  proc retry_shape(previous) {
+    editors=0;
+    return shape(previous,put(names,0,"format workspace receipt window revision project thread origin pane message version draft"));
+  }
+
+  proc retry_validate() {
+    let text_=at(11,0);
+    if value(0,0)!=1 || cl[at(1,0)]!=32 || cmpbytes(arena,value(1,0),workspace_id,0,32)!=0 ||
+       cl[at(2,0)]!=32 || value(3,0)!=window || value(4,0)<0 || value(4,0)==9223372036854775807 ||
+       value(5,0)<1 || value(6,0)<1 || value(7,0)<1 || value(6,0)==value(7,0) ||
+       value(8,0)<1 || value(8,0)>4 || value(9,0)<1 || value(10,0)<0 ||
+       cl[text_]<1 || cl[text_]>131072 || findbyte(arena,cv[text_],cl[text_],0)!=cv[text_]+cl[text_] {
+      fail("Invalid private retry.");
+    }
+    var i=0;
+    while i<32 {
+      let b=arena[value(2,0)+i];
+      if (b<48 || b>57) && (b<97 || b>102) { fail("Invalid retry receipt."); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc retry_remember(start) {
+    retry_length=arena_used-start;
+    if retry_length>len(retry_offer) { fail("Private retry too large."); }
+    copybytes(retry_offer,0,arena,start,retry_length);
+    return 0;
+  }
+
+  proc retry_stage() {
+    let expected=decimal();
+    let origin=decimal();
+    let message=decimal();
+    let version=decimal();
+    complete();
+    if safe(retry_path())!=0 { fail("Resolve the previous private retry first."); }
+    if read_header()==0 { fail("Missing retry draft."); }
+    read_editor(69);
+    let key=arena_used;
+    while arena_used<key+32 {
+      let got=read(0,arena,arena_used,key+32-arena_used);
+      if got==0 { fail("Incomplete retry receipt."); }
+      arena_used=arena_used+got;
+    }
+    if expected!=revision || editors>=68 || lookup(69,editors)!=0 ||
+       value(7,69)!=0 || value(9,69)!=cl[at(11,69)] || value(10,69)!=cl[at(11,69)] {
+      fail("Retry needs an empty editor and a matching session.");
+    }
+    # Encode the future checkpoint now. A full slot or oversized image
+    # must fail before acknowledgement can authorize the shared write.
+    editors=editors+1;
+    copy_editor(69,editors);
+    let planned=plan_save();
+    if arena_used-planned>16777216 { fail("Session exceeds 16 MiB"); }
+    revision=expected;
+    let original=state;
+    let count=editors-1;
+    retry_shape(-1);
+    var c=0;
+    while c<12 {
+      var src=col_cells[tab_first[original]+c]+69;
+      if c<5 { src=col_cells[tab_first[original]+c]; }
+      cv[at(c,0)]=cv[src]; cl[at(c,0)]=cl[src];
+      c=c+1;
+    }
+    cv[at(2,0)]=key; cl[at(2,0)]=32;
+    cv[at(4,0)]=expected; cv[at(7,0)]=origin;
+    cv[at(9,0)]=message; cv[at(10,0)]=version;
+    retry_validate();
+    tab_rows[state]=1;
+    let start=encode_table(state);
+    retry_remember(start);
+    let base=stem;
+    stem=put(path,base,".retry");
+    publish(start,retry_length);
+    stem=base;
+    return send_status(put(response,0,"ok "),count);
+  }
+
+  proc retry_remove() {
+    let n=retry_path();
+    try unlink(path,n) else { fail("Cannot retire private retry."); }
+    try sync(directory_fd) else { fail("Cannot sync private retry removal."); }
+    retry_length=0;
+    return send_status(put(response,0,"ok "),editors);
+  }
+
+  proc retry_record(settle) {
+    let n=retry_path();
+    if safe(n)==0 || metadata[4]>len(retry_offer) { fail("Missing or oversized private retry."); }
+    let previous=load(n);
+    if tab_width[previous]!=12 || tab_rows[previous]!=1 { fail("Invalid private retry shape."); }
+    retry_shape(previous);
+    retry_validate();
+    tab_rows[state]=1;
+    let start=encode_table(state);
+    if settle==0 && retry_length==0 { return retry_remember(start); }
+    if retry_length!=arena_used-start || cmpbytes(arena,start,retry_offer,0,retry_length)!=0 {
+      fail("Private retry changed during review.");
+    }
+    return 0;
+  }
+
+  # Export only on an explicit request. Reserve a new owner-only file,
+  # write the exact UTF-8 and sync it before retiring the pending record.
+  # An interrupted export never replaces an existing file or loses the
+  # pending record. A later request can reserve another suffix.
+  proc retry_create(end) {
+    try let fd=create(path,end,2,384) else {
+      if errno()!=17 { fail("Cannot create private retry copy."); }
+      return -1;
+    }
+    return fd;
+  }
+
+  proc retry_keep(draft_,n) {
+    let start=put(path,stem,".retry.");
+    var i=1;
+    while i<=1024 {
+      let end=put(path,putnum(path,start,i),".txt");
+      let fd=retry_create(end);
+      if fd>=0 {
+        if safe(end)!=1 { fail("Missing private retry copy."); }
+        write(fd,arena,draft_,n);
+        try sync(fd) else { fail("Cannot sync private retry copy."); }
+        try close(fd) else { fail("Cannot close private retry copy."); }
+        try sync(directory_fd) else { fail("Cannot sync private copy directory."); }
+        return i;
+      }
+      i=i+1;
+    }
+    fail("Too many private retry copies.");
+  }
+
+  proc retry_status(settle) {
+    let expected=decimal();
+    complete();
+    if revision!=expected { fail("Session changed while restoring a retry."); }
+    let original=state;
+    let count=editors;
+    retry_record(settle);
+    let parent_revision=value(4,0);
+    let draft_=value(11,0);
+    let n=cl[at(11,0)];
+    if settle==0 {
+      let record=state;
+      state=original;
+      let found_=find_editor(cv[col_cells[tab_first[record]+5]],cv[col_cells[tab_first[record]+6]],0,1,count);
+      var allowed=0;
+      if revision==parent_revision && found_==0 && count<68 { allowed=1; }
+      if revision==parent_revision+1 && found_>0 && cl[at(11,found_)]==n &&
+         cmpbytes(arena,value(11,found_),arena,draft_,n)==0 { allowed=1; }
+      state=record;
+      response_n=putnum(response,put(response,0,"retry "),allowed);
+      var c=4;
+      while c<=10 {
+        response_n=putnum(response,put(response,response_n," "),value(c,0));
+        c=c+1;
+      }
+      response_n=putnum(response,put(response,response_n," "),n);
+      send_line();
+      write(1,arena,value(2,0),32);
+      write(1,arena,draft_,n);
+      return 0;
+    }
+    let record_=state;
+    state=original;
+    editors=count;
+    if settle==2 { return retry_remove(); }
+    if settle==3 {
+      let copy=retry_keep(draft_,n);
+      response_n=putnum(response,put(response,0,"kept "),copy);
+      send_line();
+      return retry_remove();
+    }
+    var c=5;
+    while c<=8 {
+      cv[at(c,69)]=cv[col_cells[tab_first[record_]+c]];
+      c=c+1;
+    }
+    cv[at(7,69)]=0;
+    cv[at(9,69)]=n; cv[at(10,69)]=n;
+    cv[at(11,69)]=draft_; cl[at(11,69)]=n;
+    let found=lookup(69,editors);
+    if revision==parent_revision+1 && found>0 && cl[at(11,found)]==n &&
+       cmpbytes(arena,value(11,found),arena,draft_,n)==0 {
+      # The previous save survived a stop just before cleanup.
+      return retry_remove();
+    }
+    if revision!=parent_revision || found!=0 || editors>=68 { fail("Private retry has a conflict."); }
+    editors=editors+1;
+    copy_editor(69,editors);
+    save(0);
+    return retry_remove();
+  }
+
+  proc command() {
+    let n=findbyte(header,0,line_n,32);
+    cursor=n+1;
+    if is(header,n,"probe") && is(client_name,client_n,"desktop") { return handoff_offer(1,0); }
+    restore();
+    if is(header,n,"list") { complete(); return rows(1,editors); }
+    if is(header,n,"get") {
+      read_key(69);
+      complete();
+      let r=lookup(69,editors);
+      if r==0 { return rows(0,0); }
+      return rows(r,1);
+    }
+    if is(header,n,"put") { return update(1); }
+    if is(header,n,"clear") { return update(2); }
+    if is(header,n,"replace") { return update(3); }
+    if is(header,n,"checkpoint") { return panes(1,0,0); }
+    if is(header,n,"match-editors") && is(client_name,client_n,"desktop") { return panes(0,0,1); }
+    if is(header,n,"match") { return panes(0,0,0); }
+    if is(client_name,client_n,"terminal") {
+      if is(header,n,"checkpoint-clears") { return panes(2,0,0); }
+      if is(header,n,"eligible") { return terminal_handoff(0); }
+      if is(header,n,"take-source") { return terminal_handoff(1); }
+      if is(header,n,"occupied") { return occupied(); }
+      if is(header,n,"stage-retry") { return retry_stage(); }
+      if is(header,n,"retry-status") { return retry_status(0); }
+      if is(header,n,"accept-retry") { return retry_status(1); }
+      if is(header,n,"discard-retry") { return retry_status(2); }
+      if is(header,n,"keep-retry") { return retry_status(3); }
+    }
+    if is(client_name,client_n,"desktop") {
+      if is(header,n,"handoff") { return handoff_stage(); }
+      if is(header,n,"pending") { return handoff_offer(0,0); }
+      if is(header,n,"copy-offer") { return handoff_offer(0,1); }
+    }
+    fail("recovery: unknown command");
+  }
+
+  # Drive DraftSave with caller-supplied monotonic milliseconds. The
+  # first edit is preserved until a successful save or a failed attempt.
+  proc delay(now,since,interval) {
+    if now<=since { return interval; }
+    if now-since>=interval { return 0; }
+    return interval-(now-since);
+  }
+
+  proc wait_time(now,pending,first,last) {
+    if pending==2 { return delay(now,last,5000); }
+    if pending==0 { return 0-1; }
+    let quiet=delay(now,last,400);
+    let deadline=delay(now,first,2000);
+    if deadline<quiet { return deadline; }
+    return quiet;
+  }
+
+  # Pure transitions over the last acknowledged state. The timer has
+  # no draft bytes or file access. A replacement can replay one request.
+  proc autosave_step() {
+    let action=bitcast_i64(load64(header,0));
+    let now=bitcast_i64(load64(header,8));
+    var generation=bitcast_i64(load64(header,16));
+    var saved=bitcast_i64(load64(header,24));
+    var writing=bitcast_i64(load64(header,32));
+    var waiting=bitcast_i64(load64(header,40));
+    var pending=bitcast_i64(load64(header,48));
+    var first=bitcast_i64(load64(header,56));
+    var last=bitcast_i64(load64(header,64));
+    if action<0 || action>4 || now<0 || saved<0 || generation<saved ||
+       writing<0 || writing>generation || (writing>0 && writing<=saved) ||
+       waiting<0 || waiting>1 || (waiting==1 && writing==0) ||
+       pending<0 || pending>2 || first<0 || last<0 ||
+       (pending==0 && generation!=saved) || (pending!=0 && generation==saved) {
+      fail("recovery: invalid autosave state");
+    }
+    if action==1 {
+      if generation==9223372036854775807 { fail("recovery: exhausted autosave generation"); }
+      generation=generation+1;
+      if pending!=1 { first=now; }
+      pending=1;
+      last=now;
+    }
+    if action==4 { waiting=1; }
+    var command_=0;
+    if action==2 || action==3 {
+      if writing==0 { fail("recovery: no active save"); }
+      if action==2 {
+        saved=writing;
+        if saved==generation { pending=0; }
+      } else {
+        pending=2;
+        last=now;
+        waiting=0;
+        command_=2;
+      }
+      writing=0;
+    }
+    var wake=wait_time(now,pending,first,last);
+    if writing!=0 { wake=0-1; }
+    else {
+      if waiting==1 && generation==saved {
+        waiting=0;
+        command_=2;
+      }
+      if waiting==1 || (action==0 && wake==0) {
+        command_=1;
+        writing=generation;
+        wake=0-1;
+      }
+      if wake==0 { wake=1; }
+    }
+    if wake<0 { wake=0; }
+    store32(response,0,command_);
+    store32(response,4,wake);
+    store64(response,8,u64(generation));
+    store64(response,16,u64(saved));
+    store64(response,24,u64(writing));
+    store64(response,32,u64(waiting));
+    store64(response,40,u64(pending));
+    store64(response,48,u64(first));
+    store64(response,56,u64(last));
+    write(1,response,0,64);
+    return 0;
+  }
+
+  proc autosave() {
+    var n=read(0,header,0,72);
+    while n>0 {
+      while n<72 {
+        let got=read(0,header,n,72-n);
+        if got==0 { fail("recovery: incomplete autosave event"); }
+        n=n+got;
+      }
+      autosave_step();
+      n=read(0,header,0,72);
+    }
+    return 0;
+  }
+
+  proc timer() {
+    var pending=0;
+    var first=0;
+    var last=0;
+    while read_header()==1 {
+      let action=decimal();
+      let now=decimal();
+      complete();
+      if action<0 || action>3 || now<0 { fail("recovery: invalid timer event"); }
+      if action==1 {
+        if pending!=1 { first=now; }
+        pending=1;
+        last=now;
+      }
+      if action==2 { pending=0; }
+      if action==3 { pending=2; last=now; }
+      let wait_ms=wait_time(now,pending,first,last);
+      response_n=putnum(response,0,wait_ms);
+      send_line();
+    }
+    return 0;
+  }
+
+  # Only the lock exists at reserved. Open establishes the first
+  # observed revision and returns all matching editors from that read.
+  proc open_panes() {
+    var greeting=put(response,0,"reserved ");
+    if is(client_name,client_n,"terminal") && safe(retry_path())==1 {
+      greeting=put(response,0,"reserved-retry ");
+    }
+    response_n=putnum(response,greeting,window);
+    send_line();
+    if read_header()==0 { fail("recovery: missing opening panes"); }
+    let n=findbyte(header,0,line_n,32);
+    var mode=1;
+    var binary_=0;
+    if is(header,n,"open-editors") && is(client_name,client_n,"desktop") { binary_=1; }
+    else { if is(header,n,"open-sources") && is(client_name,client_n,"terminal") { mode=2; }
+    else { if !is(header,n,"open") { fail("recovery: open panes first"); } } }
+    cursor=n+1;
+    restore();
+    return panes(0,mode,binary_);
+  }
+
+  proc main() {
+    if argc()==2 {
+      let n=arg(1,header);
+      if is(header,n,"autosave") { return autosave(); }
+      if is(header,n,"timer") { return timer(); }
+    }
+    if argc()!=5 && (argc()!=6 || !is(header,arg(5,header),"panes")) { return 64; }
+    crc_init();
+    reserve();
+    if argc()==6 { open_panes(); }
+    else {
+      restore();
+      let n=putnum(response,put(response,0,"ready "),window);
+      send_status(put(response,n," "),editors);
+    }
+    while read_header()==1 {
+      command();
+    }
+    close(directory_fd);
+    return 0;
+  }
+}

@@ -1,6 +1,6 @@
 {
   "revision": "722dedb",
-  "command": "bin/bench-branches ~/.local/bin/boocode",
+  "command": "bin/bench-branches ~/.local/bin/pbraincode",
   "linux": {
     "platform": "Linux-7.3.6-17-omarchy-x86_64-with-glibc2.44",
     "load": [

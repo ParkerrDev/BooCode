@@ -1,0 +1,107 @@
+{
+  "date": "2026-12-13",
+  "task": "Clear one pane and type in another. Force an exit after a pause. Reopen both editors and continue typing.",
+  "failure": "Temporarily replace the private session file with a directory. Restore it after the error and wait for the new text without another edit.",
+  "typing": {
+    "binary": "30870c4220a5120169c90ba5cb406ef74ac2f1502dea8b5c79c0d8c477335d35",
+    "keys": 30,
+    "checkpoints": [
+      20,
+      30
+    ],
+    "idle_writes": 0,
+    "interrupt_ms": 1255,
+    "held": 1,
+    "editable": 1,
+    "provider_calls": 0,
+    "messages": 0,
+    "prompts": 0
+  },
+  "before": {
+    "linux_desktop": {
+      "binary": "e37e5b7f9bb0764135eeddc0b2b58c332ffe5451792e23248152863b8b7614f7",
+      "cleared": false,
+      "saved": false,
+      "editable": false,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    },
+    "linux_terminal": {
+      "binary": "d4c821b95d4d7d2c12133544ea7229c0b10e408b1e2ea9993d01d2c8218b5f44",
+      "cleared": false,
+      "saved": false,
+      "editable": false,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    },
+    "mac_terminal": {
+      "binary": "8118c95830ab4c82ef47076324ae6167b0e2cf60a448b4eb42ec668fc9736a94",
+      "cleared": false,
+      "saved": false,
+      "editable": false,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    }
+  },
+  "release": {
+    "linux_desktop": {
+      "binary": "30870c4220a5120169c90ba5cb406ef74ac2f1502dea8b5c79c0d8c477335d35",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    },
+    "linux_terminal": {
+      "binary": "9a90d26bd2465cb7d0f72fa314210f671657175e5435438652eb317ce5af26b0",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    },
+    "mac_terminal": {
+      "binary": "268ff37e649cd6fa7da9766abb26b8910689abf577bfcf8fdc6c64631133e7d7",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    }
+  },
+  "retry": {
+    "linux_desktop": {
+      "binary": "30870c4220a5120169c90ba5cb406ef74ac2f1502dea8b5c79c0d8c477335d35",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    },
+    "linux_terminal": {
+      "binary": "9a90d26bd2465cb7d0f72fa314210f671657175e5435438652eb317ce5af26b0",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    },
+    "mac_terminal": {
+      "binary": "268ff37e649cd6fa7da9766abb26b8910689abf577bfcf8fdc6c64631133e7d7",
+      "cleared": true,
+      "saved": true,
+      "editable": true,
+      "messages": 0,
+      "prompts": 0,
+      "provider_calls": 0
+    }
+  }
+}

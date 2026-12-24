@@ -2,13 +2,14 @@
 Name=BooCode
 Type=Application
 Comment=Run coding agents across project folders
-Exec=omarchycode open
+Exec=boocode open
 Icon=omarchycode
 Terminal=false
 Categories=Development;
+Keywords=P3 Code;p3code;Tasto;pBrainCode;OmarchyCode;
 StartupWMClass=omarchycode
 Actions=Terminal;
 
 [Desktop Action Terminal]
 Name=Open terminal panes
-Exec=xdg-terminal-exec -- omarchycode tui
+Exec=xdg-terminal-exec -- boocode tui

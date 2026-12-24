@@ -1,0 +1,6 @@
+["Queued 1/1  +1 file  same",[["same",["notes \"π\".txt"]]],"",[]]
+["Queued 2/2  +2 files  same",[["same",["notes \"π\".txt"]],["same",["archive","empty"]]],"",[]]
+["Queued 1/2  +2 files  same",[["same",["archive","empty"]],["same",["notes \"π\".txt"]]],"",[]]
+["Paused 1/2  +2 files  edited π",[["edited π",["archive","empty"]],["same",["notes \"π\".txt"]]],"",[]]
+["Paused 1/2  +2 files  edited π",[["edited π",["archive","empty"]],["same",["notes \"π\".txt"]]],"",[]]
+["Paused 1/1  +2 files  edited π",[["edited π",["archive","empty"]]],"same",["notes \"π\".txt"]]

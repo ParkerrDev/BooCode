@@ -1,34 +1,104 @@
 #!/usr/bin/env bash
+# The whole suite. It always runs inside bin/guard, so a build or test can
+# never starve the desktop.
+#   bin/test                 everything on this machine
+#   bin/test --rust-on mac   the Rust half on another machine, the rest here
+#   bin/test --portable      only the Rust half (what bin/offload runs)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo fmt --all -- --check
-cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
-cargo test --workspace --locked --all-features
-cargo build --locked -p omarchycode -p omarchycode-desktop -p omarchycode-remote
-target/debug/omarchycode-desktop --check-ui
-python3 tests/terminal.py target/debug/omarchycode
-python3 tests/analysis.py target/debug/omarchycode
-python3 tests/brain.py target/debug/omarchycode
-python3 tests/structured.py target/debug/omarchycode
-python3 tests/delegation.py target/debug/omarchycode
-python3 tests/github.py target/debug/omarchycode
-python3 tests/incidents.py target/debug/omarchycode
+if [[ -z ${P3_GUARDED:-} ]]; then
+  P3_GUARDED=1 exec bin/guard bin/test "$@"
+fi
+# No test may reach this person's own passwords.
+export OMARCHYCODE_KEEP=off
+
+rust_half() {
+  cargo fmt --all -- --check
+  cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
+  cargo test --workspace --locked --all-features --no-fail-fast
+  cargo build --locked -p omarchycode-desktop
+  target/debug/omarchycode-desktop --check-ui
+}
+
+remote=
+case ${1:-} in
+  --portable) rust_half; exit ;;
+  --rust-on)
+    bin/offload "${2:?--rust-on needs a host, such as mac}" &
+    remote=$!
+    cargo build --locked -p omarchycode -p omarchycode-remote
+    ;;
+  '')
+    rust_half
+    cargo build --locked -p omarchycode -p omarchycode-remote
+    ;;
+  *) echo "usage: bin/test [--rust-on HOST | --portable]" >&2; exit 2 ;;
+esac
+
+app=target/debug/omarchycode
+python3 tests/desktop_results.py
+python3 tests/composer_results.py
+python3 tests/terminal.py "$app" --rewind-only
+python3 tests/terminal.py "$app" --queue-files
+python3 -B tests/terminal.py "$app" --grok-only
+python3 -B tests/phone_delivery.py "$app" > /dev/null
+python3 tests/analysis.py "$app"
+python3 tests/brain.py "$app"
+python3 -B tests/branch_actions.py "$app" > /dev/null
+if command -v pbraincode-engine >/dev/null; then
+  engine=$(command -v pbraincode-engine)
+  python3 -B tests/action_choices.py "$app"
+  python3 -B tests/action_failures.py "$app"
+  python3 -B tests/project_skills.py "$app"
+  python3 -B tests/skill_outputs.py "$app"
+  python3 tests/action_learning.py "$app" --engine "$engine"
+  python3 -B tests/action_naming.py "$app" --engine "$engine"
+fi
+python3 tests/handoff.py "$app"
+python3 tests/structured.py "$app"
+python3 tests/phone_review.py "$app"
+python3 -B tests/phone_grok.py "$app"
+python3 -B tests/phone_home.py "$app"
+python3 tests/delegation.py "$app"
+python3 tests/github.py "$app"
+python3 tests/created.py "$app"
+python3 tests/first_request.py "$app"
+python3 tests/password_gate.py "$app"
+python3 tests/watches.py "$app"
+python3 -B tests/claude_notices.py "$app"
+python3 -B tests/agent_steps.py "$app"
+python3 tests/incidents.py "$app"
 python3 tests/signing.py
-python3 tests/upstream.py target/debug/omarchycode
+python3 tests/upstream.py "$app"
+python3 tests/reset_credit.py "$app"
 if command -v magick >/dev/null && command -v zbarimg >/dev/null; then
-  python3 tests/pairing.py target/debug/omarchycode
+  python3 tests/pairing.py "$app"
 fi
 if [[ $(uname -s) == Linux && -x /usr/bin/codex && -x /usr/bin/bwrap && -x /usr/bin/zstd ]]; then
-  bin/check-actions target/debug/omarchycode
+  bin/check-actions "$app"
 fi
-tests/shell.sh target/debug/omarchycode
+if [[ $(uname -s) == Linux && -x /usr/bin/claude && -x /usr/bin/opencode && -x /usr/bin/bwrap ]]; then
+  bin/check-tool-streams "$app"
+fi
+tests/shell.sh "$app"
+python3 -B tests/boundaries.py
+if [[ $(uname -s) == Linux ]]; then
+  python3 -B tests/watchers.py bin/refresh-watchers "$app"
+fi
 node omarchy/check.mjs
-node omarchy/check-accounts.mjs target/debug/omarchycode
-shellcheck openair/package openair/adapter/activity bin/{apple-stage,build-actionshellengine,check-folder-terminal,check-mount,install,port-ci,activate,mac-build,test} tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
+node omarchy/check-accounts.mjs "$app"
+shellcheck openair/package openair/adapter/activity \
+  bin/{apple-stage,build-pbrain,check-mount,install,package-update,update-linux,port-ci,activate,mac-build,test,guard,offload,refresh-watchers,upstream-service} \
+  tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
 desktop-file-validate assets/omarchycode.desktop
 if command -v omarchy >/dev/null; then
   omarchy plugin validate "$PWD/omarchy/parkerrdev.omarchycode"
 fi
 bend proofs/revisions.bend --verdict
 bend proofs/workspace.bend --verdict
+python3 tests/rewind_proof.py
+python3 tests/receipt_proof.py
 integrations/check
+if [[ -n $remote ]]; then
+  wait "$remote"
+fi

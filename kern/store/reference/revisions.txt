@@ -1,0 +1,36 @@
+undo 9999		Query returned no rows
+redo 3 42		Stop the agent before editing this conversation
+undo 3		Stop the agent before editing this conversation
+edit 2 0		Message changed on another client. Reopen it before saving
+undo 2 -1		Message changed on another client. Reopen it before saving
+redo 2		No further revisions
+undo 2 2		ok
+undo 2 2		Message changed on another client. Reopen it before saving
+redo 2 2		Message changed on another client. Reopen it before saving
+edit 2 2	7374616c65	Message changed on another client. Reopen it before saving
+undo 60		ok
+undo 2		ok
+undo 2 4		No further revisions
+redo 2 4		ok
+edit 2 5	e38080	Enter between 1 and 131072 bytes of text without NUL characters
+redo 60 2		ok
+redo 2		ok
+redo 2 6		No further revisions
+edit 2 6	202066696e616c207469746c65090a626f64792020	Message is unchanged
+undo 2 6		ok
+undo 2 7		ok
+edit 2 8	20206e6577207061746820f09f98800d0a6e657874	ok
+redo 2 9		No further revisions
+edit 2 8	7374616c65	Message changed on another client. Reopen it before saving
+undo 116 2		ok
+redo 116		ok
+undo 7 1		ok
+undo 1194 1		ok
+redo 1194 2		ok
+edit 1194 3	666f726b206f6e6c79	ok
+undo 13 0		ok
+redo 13 0		ok
+undo 1 0		ok
+edit 1 0	7a65726f2076657273696f6e	Message changed on another client. Reopen it before saving
+edit 60 3	610062	Enter a reply up to 2 MiB without NUL characters
+edit 9 0	66726f6d207a65726f	ok

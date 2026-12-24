@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "worktree": "Local master including count grammar and regression coverage",
+  "inputs": {
+    "tests/action_requests.py": "f5d491ff7f811c2d22d074af3b2c623560df4c8c43b4232ea5df0c6432c1c1d0",
+    "bin/bench-actions": "18d7213b56484362e301177e903dbc24309835616bbe5d79e1b7df825bb1f7df",
+    "bin/bench-routing": "cbb56f6b8ad2de060839d48c385776c4486c7675fc68cb3fe0ef3fce74359c79",
+    "bin/check-knowledge": "47dab2b047c003b8352ad52b5f564d5ad221a44437679839fd406e0cea68d8f7",
+    "src/brain/intent.rs": "7d197ec17f3ca12899ea27514f09cabb144d777fc219029a6d2e697f5137c071",
+    "src/brain/reduction.rs": "730b10b196cf889d4cd070d1a1805c3df3edfce752063c17f7062d5c40517fb9",
+    "bin/bench-requests": "d0d633cbcb5c8e9ccb368f593f8f3fe73c2fac0e92ea9dd942e096b7920715b4"
+  },
+  "binaries": {
+    "before": "85cbe489c5bdc7e284360684f9a32a0861773de21229597baa7a1cfe5e944a7a",
+    "linux": "680a7c637cf9a54c3bfc71a6cdf28033cbac725a9cd396974668f0979ca25d2a",
+    "mac": "01444950bd9771220ff9a19ca07a84a35cfcc7be020caa9c22ece05682f8aef4",
+    "engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+  },
+  "sha256": "247762b99d56f63f81be67bfcf04adff4c37d1f76154effdf0bb016b7ea1816e",
+  "bin/test": {
+    "rust_passed": 367,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "rust_workspace": 343,
+  "rust_integrations": 24,
+  "additional_runs": {
+    "cargo test --locked -p omarchycode --lib -- --ignored --test-threads=1": 2,
+    "bin/check-agents target/release/omarchycode --desktop --history": 1,
+    "bin/check-brainshell target/release/omarchycode --desktop": 1
+  },
+  "paired_sha256": "c5bb1bf29c968ef83070bd6b2817d50b82f73e0f3a1f58d212bd81d6b2e6f05e",
+  "desktop_renders": {
+    "linux": 45,
+    "mac": 45
+  },
+  "release_files": {
+    "linux": {
+      "omarchycode": "680a7c637cf9a54c3bfc71a6cdf28033cbac725a9cd396974668f0979ca25d2a",
+      "omarchycode-desktop": "58f940b62501929ffa8432d7d2f2bcd87d7ac8b0154ff8c6021571423f657e64",
+      "omarchycode-remote": "fdb44d65e875b708406d13d6ed5e1c9858b20133a5c8ef59b5c46fd0a40f71e7",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "mac": {
+      "omarchycode": "01444950bd9771220ff9a19ca07a84a35cfcc7be020caa9c22ece05682f8aef4",
+      "omarchycode-desktop": "c8457320874a16176d1ac002897a8d7247fdd4eca749fd55fb1fe3a1e8fec9ab",
+      "omarchycode-remote": "706e790913650488db16df120923a60bc74b1288a6d7df2499c39f32a97a0176",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    }
+  }
+}

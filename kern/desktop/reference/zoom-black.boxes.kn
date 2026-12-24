@@ -1,0 +1,326 @@
+# The zoom-black sample, theme black, frozen from the Rust desktop by
+# desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.
+
+table boxes {
+  n path key role x y w h opacity text
+  0 "workspace" "workspace" "group" 0 0 1420000 900000 1000 ~
+  1 "workspace/project-sidebar" "project-sidebar" "group" 0 0 266000 900000 1000 ~
+  2 "workspace/project-sidebar/rail" "rail" "group" 0 0 261000 900000 1000 ~
+  3 "workspace/project-sidebar/rail/rail-title" "rail-title" "group" 12000 0 237000 52000 1000 ~
+  4 "workspace/project-sidebar/rail/rail-title/#0" ~ "group" 18000 4875 88516 42266 1000 ~
+  5 "workspace/project-sidebar/rail/rail-title/#0/#0" ~ "group" 18000 11125 43391 36000 1000 ~
+  6 "workspace/project-sidebar/rail/rail-title/#0/#1" ~ "group" 61391 11125 45125 36000 1000 ~
+  7 "workspace/project-sidebar/rail/rail-title/#1" ~ "group" 115516 26000 86484 0 1000 ~
+  8 "workspace/project-sidebar/rail/rail-title/sidebar" "sidebar" "button" 211000 10000 32000 32000 1000 ~
+  9 "workspace/project-sidebar/rail/rail-title/sidebar/#0" ~ "icon" 218500 17500 17000 17000 1000 ~
+  10 "workspace/project-sidebar/rail/find" "find" "button" 12000 57000 237000 34000 1000 ~
+  11 "workspace/project-sidebar/rail/find/#0" ~ "icon" 21000 66000 16000 16000 1000 ~
+  12 "workspace/project-sidebar/rail/find/#1" ~ "text" 45000 65250 127203 17500 1000 "Search"
+  13 "workspace/project-sidebar/rail/find/#2" ~ "text" 180203 66500 59797 15000 1000 "Ctrl Shift F"
+  14 "workspace/project-sidebar/rail/#2" ~ "group" 12000 96000 237000 34000 1000 ~
+  15 "workspace/project-sidebar/rail/#2/new" "new" "button" 12000 96000 165000 34000 1000 ~
+  16 "workspace/project-sidebar/rail/#2/new/#0" ~ "icon" 21000 104500 17000 17000 1000 ~
+  17 "workspace/project-sidebar/rail/#2/new/#1" ~ "text" 46000 104250 76484 17500 1000 "New thread"
+  18 "workspace/project-sidebar/rail/#2/prompts" "prompts" "button" 181000 97000 32000 32000 1000 ~
+  19 "workspace/project-sidebar/rail/#2/prompts/#0" ~ "icon" 188500 104500 17000 17000 1000 ~
+  20 "workspace/project-sidebar/rail/#2/models" "models" "button" 217000 97000 32000 32000 1000 ~
+  21 "workspace/project-sidebar/rail/#2/models/#0" ~ "icon" 224500 104500 17000 17000 1000 ~
+  22 "workspace/project-sidebar/rail/actions" "actions" "button" 12000 135000 237000 34000 1000 ~
+  23 "workspace/project-sidebar/rail/actions/#0" ~ "icon" 21000 143500 17000 17000 1000 ~
+  24 "workspace/project-sidebar/rail/actions/#1" ~ "text" 46000 143250 49688 17500 1000 "Actions"
+  25 "workspace/project-sidebar/rail/#4" ~ "group" 12000 174000 237000 6000 1000 ~
+  26 "workspace/project-sidebar/rail/#5" ~ "group" 12000 185000 237000 601000 1000 ~
+  27 "workspace/project-sidebar/rail/#5/#0" ~ "group" 12000 185000 237000 32000 1000 ~
+  28 "workspace/project-sidebar/rail/#5/#0/project-order" "project-order" "button" 12000 187500 60078 27000 1000 ~
+  29 "workspace/project-sidebar/rail/#5/#0/project-order/#0" ~ "text" 19000 193500 46078 15000 1000 "Projects"
+  30 "workspace/project-sidebar/rail/#5/#0/recent-order" "recent-order" "button" 74078 187500 53422 27000 1000 ~
+  31 "workspace/project-sidebar/rail/#5/#0/recent-order/#0" ~ "text" 81078 193500 39422 15000 1000 "Recent"
+  32 "workspace/project-sidebar/rail/#5/#0/#2" ~ "group" 129500 201000 51500 0 1000 ~
+  33 "workspace/project-sidebar/rail/#5/#0/organize" "organize" "button" 183000 185000 32000 32000 1000 ~
+  34 "workspace/project-sidebar/rail/#5/#0/organize/#0" ~ "icon" 190500 192500 17000 17000 1000 ~
+  35 "workspace/project-sidebar/rail/#5/#0/project" "project" "button" 217000 185000 32000 32000 1000 ~
+  36 "workspace/project-sidebar/rail/#5/#0/project/#0" ~ "icon" 224500 192500 17000 17000 1000 ~
+  37 "workspace/project-sidebar/rail/#5/project-list" "project-list" "group" 12000 223000 237000 563000 1000 ~
+  38 "workspace/project-sidebar/rail/#5/project-list/project-row-1" "project-row-1" "group" 12000 223000 237000 34000 1000 ~
+  39 "workspace/project-sidebar/rail/#5/project-list/project-row-1/project-1" "project-1" "button" 12000 223000 173000 34000 1000 ~
+  40 "workspace/project-sidebar/rail/#5/project-list/project-row-1/project-1/#0" ~ "group" 21000 230000 20000 20000 1000 ~
+  41 "workspace/project-sidebar/rail/#5/project-list/project-row-1/project-1/#0/#0" ~ "text" 23781 233875 14438 12250 1000 "HA"
+  42 "workspace/project-sidebar/rail/#5/project-list/project-row-1/project-1/#1" ~ "text" 49000 231250 46531 17500 1000 "Harbor"
+  43 "workspace/project-sidebar/rail/#5/project-list/project-row-1/manage-1" "manage-1" "button" 185000 224000 32000 32000 0 ~
+  44 "workspace/project-sidebar/rail/#5/project-list/project-row-1/manage-1/#0" ~ "icon" 192500 231500 17000 17000 0 ~
+  45 "workspace/project-sidebar/rail/#5/project-list/project-row-1/fold-1" "fold-1" "button" 217000 224000 32000 32000 1000 ~
+  46 "workspace/project-sidebar/rail/#5/project-list/project-row-1/fold-1/#0" ~ "icon" 224500 231500 17000 17000 1000 ~
+  47 "workspace/project-sidebar/rail/#5/project-list/thread-row-8" "thread-row-8" "group" 12000 259000 237000 54000 1000 ~
+  48 "workspace/project-sidebar/rail/#5/project-list/thread-row-8/thread-8" "thread-8" "button" 12000 259000 205000 54000 1000 ~
+  49 "workspace/project-sidebar/rail/#5/project-list/thread-row-8/thread-8/#0" ~ "group" 21000 267750 161000 36500 1000 ~
+  50 "workspace/project-sidebar/rail/#5/project-list/thread-row-8/thread-8/#0/#0" ~ "text" 21000 267750 161000 17500 1000 "Restore the last workspace"
+  51 "workspace/project-sidebar/rail/#5/project-list/thread-row-8/thread-8/#0/#1" ~ "group" 21000 289250 161000 15000 1000 ~
+  52 "workspace/project-sidebar/rail/#5/project-list/thread-row-8/thread-8/#0/#1/#0" ~ "icon" 21000 290250 13000 13000 1000 ~
+  53 "workspace/project-sidebar/rail/#5/project-list/thread-row-8/thread-8/#0/#1/#1" ~ "text" 40000 289250 61313 15000 1000 "Sonnet 4.6"
+  54 "workspace/project-sidebar/rail/#5/project-list/thread-row-8/thread-8/#1" ~ "group" 190000 277000 18000 18000 1000 ~
+  55 "workspace/project-sidebar/rail/#5/project-list/thread-row-8/thread-8/#1/#0" ~ "text" 195406 278500 7203 15000 1000 "1"
+  56 "workspace/project-sidebar/rail/#5/project-list/thread-row-8/thread-more-8" "thread-more-8" "button" 217000 270000 32000 32000 0 ~
+  57 "workspace/project-sidebar/rail/#5/project-list/thread-row-8/thread-more-8/#0" ~ "icon" 224500 277500 17000 17000 0 ~
+  58 "workspace/project-sidebar/rail/#5/project-list/thread-row-7" "thread-row-7" "group" 12000 315000 237000 54000 1000 ~
+  59 "workspace/project-sidebar/rail/#5/project-list/thread-row-7/thread-7" "thread-7" "button" 12000 315000 205000 54000 1000 ~
+  60 "workspace/project-sidebar/rail/#5/project-list/thread-row-7/thread-7/#0" ~ "group" 21000 323750 161000 36500 1000 ~
+  61 "workspace/project-sidebar/rail/#5/project-list/thread-row-7/thread-7/#0/#0" ~ "text" 21000 323750 161000 17500 1000 "Review keyboard shortcuts"
+  62 "workspace/project-sidebar/rail/#5/project-list/thread-row-7/thread-7/#0/#1" ~ "group" 21000 345250 161000 15000 1000 ~
+  63 "workspace/project-sidebar/rail/#5/project-list/thread-row-7/thread-7/#0/#1/#0" ~ "icon" 21000 346250 13000 13000 1000 ~
+  64 "workspace/project-sidebar/rail/#5/project-list/thread-row-7/thread-7/#0/#1/#1" ~ "text" 40000 345250 47016 15000 1000 "GPT-5.4"
+  65 "workspace/project-sidebar/rail/#5/project-list/thread-row-7/thread-7/#1" ~ "group" 190000 333000 18000 18000 1000 ~
+  66 "workspace/project-sidebar/rail/#5/project-list/thread-row-7/thread-7/#1/#0" ~ "text" 195406 334500 7203 15000 1000 "2"
+  67 "workspace/project-sidebar/rail/#5/project-list/thread-row-7/thread-more-7" "thread-more-7" "button" 217000 326000 32000 32000 0 ~
+  68 "workspace/project-sidebar/rail/#5/project-list/thread-row-7/thread-more-7/#0" ~ "icon" 224500 333500 17000 17000 0 ~
+  69 "workspace/project-sidebar/rail/#5/project-list/thread-row-6" "thread-row-6" "group" 12000 371000 237000 54000 1000 ~
+  70 "workspace/project-sidebar/rail/#5/project-list/thread-row-6/thread-6" "thread-6" "button" 12000 371000 205000 54000 1000 ~
+  71 "workspace/project-sidebar/rail/#5/project-list/thread-row-6/thread-6/#0" ~ "group" 21000 379750 187000 36500 1000 ~
+  72 "workspace/project-sidebar/rail/#5/project-list/thread-row-6/thread-6/#0/#0" ~ "text" 21000 379750 187000 17500 1000 "Trace a slow first frame"
+  73 "workspace/project-sidebar/rail/#5/project-list/thread-row-6/thread-6/#0/#1" ~ "group" 21000 401250 187000 15000 1000 ~
+  74 "workspace/project-sidebar/rail/#5/project-list/thread-row-6/thread-6/#0/#1/#0" ~ "icon" 21000 402250 13000 13000 1000 ~
+  75 "workspace/project-sidebar/rail/#5/project-list/thread-row-6/thread-6/#0/#1/#1" ~ "text" 40000 401250 51281 15000 1000 "Opus 4.6"
+  76 "workspace/project-sidebar/rail/#5/project-list/thread-row-6/thread-more-6" "thread-more-6" "button" 217000 382000 32000 32000 0 ~
+  77 "workspace/project-sidebar/rail/#5/project-list/thread-row-6/thread-more-6/#0" ~ "icon" 224500 389500 17000 17000 0 ~
+  78 "workspace/project-sidebar/rail/#5/project-list/thread-row-5" "thread-row-5" "group" 12000 427000 237000 54000 1000 ~
+  79 "workspace/project-sidebar/rail/#5/project-list/thread-row-5/thread-5" "thread-5" "button" 12000 427000 205000 54000 1000 ~
+  80 "workspace/project-sidebar/rail/#5/project-list/thread-row-5/thread-5/#0" ~ "group" 21000 435750 187000 36500 1000 ~
+  81 "workspace/project-sidebar/rail/#5/project-list/thread-row-5/thread-5/#0/#0" ~ "text" 21000 435750 187000 17500 1000 "Cache project thumbnails"
+  82 "workspace/project-sidebar/rail/#5/project-list/thread-row-5/thread-5/#0/#1" ~ "group" 21000 457250 187000 15000 1000 ~
+  83 "workspace/project-sidebar/rail/#5/project-list/thread-row-5/thread-5/#0/#1/#0" ~ "icon" 21000 458250 13000 13000 1000 ~
+  84 "workspace/project-sidebar/rail/#5/project-list/thread-row-5/thread-5/#0/#1/#1" ~ "text" 40000 457250 47016 15000 1000 "GPT-5.4"
+  85 "workspace/project-sidebar/rail/#5/project-list/thread-row-5/thread-more-5" "thread-more-5" "button" 217000 438000 32000 32000 0 ~
+  86 "workspace/project-sidebar/rail/#5/project-list/thread-row-5/thread-more-5/#0" ~ "icon" 224500 445500 17000 17000 0 ~
+  87 "workspace/project-sidebar/rail/#5/project-list/thread-row-4" "thread-row-4" "group" 12000 483000 237000 54000 1000 ~
+  88 "workspace/project-sidebar/rail/#5/project-list/thread-row-4/thread-4" "thread-4" "button" 12000 483000 205000 54000 1000 ~
+  89 "workspace/project-sidebar/rail/#5/project-list/thread-row-4/thread-4/#0" ~ "group" 21000 491750 187000 36500 1000 ~
+  90 "workspace/project-sidebar/rail/#5/project-list/thread-row-4/thread-4/#0/#0" ~ "text" 21000 491750 187000 17500 1000 "Simplify the command menu"
+  91 "workspace/project-sidebar/rail/#5/project-list/thread-row-4/thread-4/#0/#1" ~ "group" 21000 513250 187000 15000 1000 ~
+  92 "workspace/project-sidebar/rail/#5/project-list/thread-row-4/thread-4/#0/#1/#0" ~ "icon" 21000 514250 13000 13000 1000 ~
+  93 "workspace/project-sidebar/rail/#5/project-list/thread-row-4/thread-4/#0/#1/#1" ~ "text" 40000 513250 61313 15000 1000 "Sonnet 4.6"
+  94 "workspace/project-sidebar/rail/#5/project-list/thread-row-4/thread-more-4" "thread-more-4" "button" 217000 494000 32000 32000 0 ~
+  95 "workspace/project-sidebar/rail/#5/project-list/thread-row-4/thread-more-4/#0" ~ "icon" 224500 501500 17000 17000 0 ~
+  96 "workspace/project-sidebar/rail/#5/project-list/project-gap-1" "project-gap-1" "group" 12000 539000 237000 7000 1000 ~
+  97 "workspace/project-sidebar/rail/#5/project-list/project-row-2" "project-row-2" "group" 12000 548000 237000 34000 1000 ~
+  98 "workspace/project-sidebar/rail/#5/project-list/project-row-2/project-2" "project-2" "button" 12000 548000 173000 34000 1000 ~
+  99 "workspace/project-sidebar/rail/#5/project-list/project-row-2/project-2/#0" ~ "group" 21000 555000 20000 20000 1000 ~
+  100 "workspace/project-sidebar/rail/#5/project-list/project-row-2/project-2/#0/#0" ~ "text" 24625 558875 12750 12250 1000 "AT"
+  101 "workspace/project-sidebar/rail/#5/project-list/project-row-2/project-2/#1" ~ "text" 49000 556250 33422 17500 1000 "Atlas"
+  102 "workspace/project-sidebar/rail/#5/project-list/project-row-2/manage-2" "manage-2" "button" 185000 549000 32000 32000 0 ~
+  103 "workspace/project-sidebar/rail/#5/project-list/project-row-2/manage-2/#0" ~ "icon" 192500 556500 17000 17000 0 ~
+  104 "workspace/project-sidebar/rail/#5/project-list/project-row-2/fold-2" "fold-2" "button" 217000 549000 32000 32000 1000 ~
+  105 "workspace/project-sidebar/rail/#5/project-list/project-row-2/fold-2/#0" ~ "icon" 224500 556500 17000 17000 1000 ~
+  106 "workspace/project-sidebar/rail/#5/project-list/thread-row-3" "thread-row-3" "group" 12000 584000 237000 54000 1000 ~
+  107 "workspace/project-sidebar/rail/#5/project-list/thread-row-3/thread-3" "thread-3" "button" 12000 584000 205000 54000 1000 ~
+  108 "workspace/project-sidebar/rail/#5/project-list/thread-row-3/thread-3/#0" ~ "group" 21000 592750 187000 36500 1000 ~
+  109 "workspace/project-sidebar/rail/#5/project-list/thread-row-3/thread-3/#0/#0" ~ "text" 21000 592750 187000 17500 1000 "Audit sync conflicts"
+  110 "workspace/project-sidebar/rail/#5/project-list/thread-row-3/thread-3/#0/#1" ~ "group" 21000 614250 187000 15000 1000 ~
+  111 "workspace/project-sidebar/rail/#5/project-list/thread-row-3/thread-3/#0/#1/#0" ~ "icon" 21000 615250 13000 13000 1000 ~
+  112 "workspace/project-sidebar/rail/#5/project-list/thread-row-3/thread-3/#0/#1/#1" ~ "text" 40000 614250 51281 15000 1000 "Opus 4.6"
+  113 "workspace/project-sidebar/rail/#5/project-list/thread-row-3/thread-more-3" "thread-more-3" "button" 217000 595000 32000 32000 0 ~
+  114 "workspace/project-sidebar/rail/#5/project-list/thread-row-3/thread-more-3/#0" ~ "icon" 224500 602500 17000 17000 0 ~
+  115 "workspace/project-sidebar/rail/#5/project-list/thread-row-2" "thread-row-2" "group" 12000 640000 237000 54000 1000 ~
+  116 "workspace/project-sidebar/rail/#5/project-list/thread-row-2/thread-2" "thread-2" "button" 12000 640000 205000 54000 1000 ~
+  117 "workspace/project-sidebar/rail/#5/project-list/thread-row-2/thread-2/#0" ~ "group" 21000 648750 187000 36500 1000 ~
+  118 "workspace/project-sidebar/rail/#5/project-list/thread-row-2/thread-2/#0/#0" ~ "text" 21000 648750 187000 17500 1000 "Improve offline search"
+  119 "workspace/project-sidebar/rail/#5/project-list/thread-row-2/thread-2/#0/#1" ~ "group" 21000 670250 187000 15000 1000 ~
+  120 "workspace/project-sidebar/rail/#5/project-list/thread-row-2/thread-2/#0/#1/#0" ~ "icon" 21000 671250 13000 13000 1000 ~
+  121 "workspace/project-sidebar/rail/#5/project-list/thread-row-2/thread-2/#0/#1/#1" ~ "text" 40000 670250 61313 15000 1000 "Sonnet 4.6"
+  122 "workspace/project-sidebar/rail/#5/project-list/thread-row-2/thread-more-2" "thread-more-2" "button" 217000 651000 32000 32000 0 ~
+  123 "workspace/project-sidebar/rail/#5/project-list/thread-row-2/thread-more-2/#0" ~ "icon" 224500 658500 17000 17000 0 ~
+  124 "workspace/project-sidebar/rail/#5/project-list/thread-row-1" "thread-row-1" "group" 12000 696000 237000 54000 1000 ~
+  125 "workspace/project-sidebar/rail/#5/project-list/thread-row-1/thread-1" "thread-1" "button" 12000 696000 205000 54000 1000 ~
+  126 "workspace/project-sidebar/rail/#5/project-list/thread-row-1/thread-1/#0" ~ "group" 21000 704750 187000 36500 1000 ~
+  127 "workspace/project-sidebar/rail/#5/project-list/thread-row-1/thread-1/#0/#0" ~ "text" 21000 704750 187000 17500 1000 "Add release notes"
+  128 "workspace/project-sidebar/rail/#5/project-list/thread-row-1/thread-1/#0/#1" ~ "group" 21000 726250 187000 15000 1000 ~
+  129 "workspace/project-sidebar/rail/#5/project-list/thread-row-1/thread-1/#0/#1/#0" ~ "icon" 21000 727250 13000 13000 1000 ~
+  130 "workspace/project-sidebar/rail/#5/project-list/thread-row-1/thread-1/#0/#1/#1" ~ "text" 40000 726250 47016 15000 1000 "GPT-5.4"
+  131 "workspace/project-sidebar/rail/#5/project-list/thread-row-1/thread-more-1" "thread-more-1" "button" 217000 707000 32000 32000 0 ~
+  132 "workspace/project-sidebar/rail/#5/project-list/thread-row-1/thread-more-1/#0" ~ "icon" 224500 714500 17000 17000 0 ~
+  133 "workspace/project-sidebar/rail/#5/project-list/project-gap-2" "project-gap-2" "group" 12000 752000 237000 7000 1000 ~
+  134 "workspace/project-sidebar/rail/quota-Codex" "quota-Codex" "button" 12000 791000 237000 25000 1000 ~
+  135 "workspace/project-sidebar/rail/quota-Codex/#0" ~ "icon" 21000 796500 14000 14000 1000 ~
+  136 "workspace/project-sidebar/rail/quota-Codex/#1" ~ "text" 43000 796000 130891 15000 1000 "Codex"
+  137 "workspace/project-sidebar/rail/quota-Codex/#2" ~ "text" 181891 796000 58109 15000 1000 "34% used"
+  138 "workspace/project-sidebar/rail/quota-Claude" "quota-Claude" "button" 12000 821000 237000 25000 1000 ~
+  139 "workspace/project-sidebar/rail/quota-Claude/#0" ~ "icon" 21000 826500 14000 14000 1000 ~
+  140 "workspace/project-sidebar/rail/quota-Claude/#1" ~ "text" 43000 826000 131297 15000 1000 "Claude"
+  141 "workspace/project-sidebar/rail/quota-Claude/#2" ~ "text" 182297 826000 57703 15000 1000 "62% used"
+  142 "workspace/project-sidebar/rail/#8" ~ "group" 12000 851000 237000 1000 1000 ~
+  143 "workspace/project-sidebar/rail/#9" ~ "group" 12000 857000 237000 32000 1000 ~
+  144 "workspace/project-sidebar/rail/#9/settings" "settings" "button" 12000 857000 32000 32000 1000 ~
+  145 "workspace/project-sidebar/rail/#9/settings/#0" ~ "icon" 19500 864500 17000 17000 1000 ~
+  146 "workspace/project-sidebar/rail/#9/providers" "providers" "button" 48000 857000 32000 32000 1000 ~
+  147 "workspace/project-sidebar/rail/#9/providers/#0" ~ "icon" 55500 864500 17000 17000 1000 ~
+  148 "workspace/project-sidebar/rail/#9/upstream" "upstream" "button" 84000 857000 32000 32000 1000 ~
+  149 "workspace/project-sidebar/rail/#9/upstream/#0" ~ "icon" 91500 864500 17000 17000 1000 ~
+  150 "workspace/project-sidebar/rail/#9/inbox" "inbox" "button" 120000 857000 32000 32000 1000 ~
+  151 "workspace/project-sidebar/rail/#9/inbox/#0" ~ "icon" 127500 864500 17000 17000 1000 ~
+  152 "workspace/project-sidebar/rail/#9/#4" ~ "group" 156000 873000 57000 0 1000 ~
+  153 "workspace/project-sidebar/rail/#9/help" "help" "button" 217000 857000 32000 32000 1000 ~
+  154 "workspace/project-sidebar/rail/#9/help/#0" ~ "icon" 224500 864500 17000 17000 1000 ~
+  155 "workspace/project-sidebar/rail/#10" ~ "group" 12000 894000 237000 6000 1000 ~
+  156 "workspace/project-sidebar/size-navigation" "size-navigation" "separator" 261000 0 5000 900000 1000 ~
+  157 "workspace/project-sidebar/size-navigation/#0" ~ "group" 263000 0 1000 900000 1000 ~
+  158 "workspace/main" "main" "group" 266000 0 1154000 900000 1000 ~
+  159 "workspace/main/toolbar" "toolbar" "group" 266000 0 1154000 52000 1000 ~
+  160 "workspace/main/toolbar/folder" "folder" "button" 280000 9000 92531 34000 1000 ~
+  161 "workspace/main/toolbar/folder/#0" ~ "group" 289000 16000 20000 20000 1000 ~
+  162 "workspace/main/toolbar/folder/#0/#0" ~ "text" 291781 19875 14438 12250 1000 "HA"
+  163 "workspace/main/toolbar/folder/#1" ~ "text" 317000 17250 46531 17500 1000 "Harbor"
+  164 "workspace/main/toolbar/#1" ~ "group" 376531 26000 641172 0 1000 ~
+  165 "workspace/main/toolbar/find-in-thread" "find-in-thread" "button" 1021703 10000 32000 32000 1000 ~
+  166 "workspace/main/toolbar/find-in-thread/#0" ~ "icon" 1029203 17500 17000 17000 1000 ~
+  167 "workspace/main/toolbar/delegate" "delegate" "button" 1057703 10000 32000 32000 1000 ~
+  168 "workspace/main/toolbar/delegate/#0" ~ "icon" 1065203 17500 17000 17000 1000 ~
+  169 "workspace/main/toolbar/changes" "changes" "button" 1093703 10000 32000 32000 1000 ~
+  170 "workspace/main/toolbar/changes/#0" ~ "icon" 1101203 17500 17000 17000 1000 ~
+  171 "workspace/main/toolbar/github" "github" "button" 1129703 9000 128375 34000 1000 ~
+  172 "workspace/main/toolbar/github/#0" ~ "icon" 1138703 17500 17000 17000 1000 ~
+  173 "workspace/main/toolbar/github/#1" ~ "text" 1163703 17250 85375 17500 1000 "Pull requests"
+  174 "workspace/main/toolbar/reload" "reload" "button" 1262078 10000 32000 32000 1000 ~
+  175 "workspace/main/toolbar/reload/#0" ~ "icon" 1269578 17500 17000 17000 1000 ~
+  176 "workspace/main/toolbar/split" "split" "button" 1298078 9000 71922 34000 1000 ~
+  177 "workspace/main/toolbar/split/#0" ~ "icon" 1307078 17500 17000 17000 1000 ~
+  178 "workspace/main/toolbar/split/#1" ~ "text" 1332078 17250 28922 17500 1000 "Split"
+  179 "workspace/main/toolbar/inspector" "inspector" "button" 1374000 10000 32000 32000 1000 ~
+  180 "workspace/main/toolbar/inspector/#0" ~ "icon" 1381500 17500 17000 17000 1000 ~
+  181 "workspace/main/tiles" "tiles" "group" 266000 52000 1154000 848000 1000 ~
+  182 "workspace/main/tiles/row-0" "row-0" "group" 276000 61000 1134000 830000 1000 ~
+  183 "workspace/main/tiles/row-0/pane-2" "pane-2" "group" 276000 61000 1134000 830000 1000 ~
+  184 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead" "pane-2/head" "group" 276000 61000 1134000 44000 1000 ~
+  185 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/#!pane-2%2Ftitle" "pane-2/title" "button" 284000 66000 982516 34000 1000 ~
+  186 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/#!pane-2%2Ftitle/#0" ~ "icon" 293000 75000 16000 16000 1000 ~
+  187 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/#!pane-2%2Ftitle/#1" ~ "text" 315000 74250 181438 17500 1000 "Review keyboard shortcuts"
+  188 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/#1" ~ "text" 1269516 75500 20484 15000 1000 "Idle"
+  189 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/#2" ~ "group" 1293000 83000 4000 0 1000 ~
+  190 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/tree-2" "tree-2" "button" 1300000 67000 32000 32000 1000 ~
+  191 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/tree-2/#0" ~ "icon" 1307500 74500 17000 17000 1000 ~
+  192 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/#!pane-2%2Fmaximize" "pane-2/maximize" "button" 1335000 67000 32000 32000 1000 ~
+  193 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/#!pane-2%2Fmaximize/#0" ~ "icon" 1342500 74500 17000 17000 1000 ~
+  194 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/#!pane-2%2Fclose" "pane-2/close" "button" 1370000 67000 32000 32000 1000 ~
+  195 "workspace/main/tiles/row-0/pane-2/#!pane-2%2Fhead/#!pane-2%2Fclose/#0" ~ "icon" 1377500 74500 17000 17000 1000 ~
+  196 "workspace/main/tiles/row-0/pane-2/timeline-7" "timeline-7" "group" 276000 105000 1134000 638000 1000 ~
+  197 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation" "thread-7/conversation" "group" 276000 105000 1134000 638000 1000 ~
+  198 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201" "message-201" "group" 438000 117000 810000 76000 1000 ~
+  199 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#0" ~ "group" 438000 117000 810000 44000 1000 ~
+  200 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#0/#0" ~ "group" 764359 117000 28000 44000 1000 ~
+  201 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#0/#1" ~ "group" 792359 117000 455641 44000 1000 ~
+  202 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#0/#1/#0" ~ "text" 808359 128000 423641 22000 1000 "Can we reopen the last workspace without losing unsent drafts?"
+  203 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#1" ~ "group" 438000 167000 810000 26000 1000 ~
+  204 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#1/#0" ~ "group" 438000 180000 718000 0 1000 ~
+  205 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#1/#1" ~ "group" 1160000 168000 88000 24000 0 ~
+  206 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#1/#1/edit-201" "edit-201" "button" 1160000 168000 28000 24000 0 ~
+  207 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#1/#1/edit-201/#0" ~ "icon" 1168000 174000 12000 12000 0 ~
+  208 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#1/#1/copy-201" "copy-201" "button" 1190000 168000 28000 24000 0 ~
+  209 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#1/#1/copy-201/#0" ~ "icon" 1198000 174000 12000 12000 0 ~
+  210 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#1/#1/fork-201" "fork-201" "button" 1220000 168000 28000 24000 0 ~
+  211 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-201/#1/#1/fork-201/#0" ~ "icon" 1228000 174000 12000 12000 0 ~
+  212 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202" "message-202" "group" 438000 211000 810000 107797 1000 ~
+  213 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#0" ~ "group" 438000 211000 810000 26000 1000 ~
+  214 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#0/#0" ~ "icon" 438000 216000 16000 16000 1000 ~
+  215 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#0/#1" ~ "text" 460000 215250 43109 17500 1000 "Codex"
+  216 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/response-202" "response-202" "group" 438000 243000 810000 45797 1000 ~
+  217 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/response-202/#0" ~ "group" 438000 243000 810000 45797 1000 ~
+  218 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/response-202/#0/b0" "b0" "text" 438000 243000 810000 45797 1000 "Yes. The window already remembers its open projects, but the composer only keeps its text in memory. I’ll save each draft alongside its pane in ⁦  ⁦workspace.json⁩  ⁩."
+  219 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#2" ~ "group" 438000 294797 810000 24000 0 ~
+  220 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#2/copy-202" "copy-202" "button" 438000 294797 28000 24000 0 ~
+  221 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#2/copy-202/#0" ~ "icon" 446000 300797 12000 12000 0 ~
+  222 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#2/fork-202" "fork-202" "button" 468000 294797 28000 24000 0 ~
+  223 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#2/fork-202/#0" ~ "icon" 476000 300797 12000 12000 0 ~
+  224 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#2/reply-202" "reply-202" "button" 498000 294797 28000 24000 0 ~
+  225 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#2/reply-202/#0" ~ "icon" 506000 300797 12000 12000 0 ~
+  226 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#2/edit-202" "edit-202" "button" 528000 294797 28000 24000 0 ~
+  227 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-202/#2/edit-202/#0" ~ "icon" 536000 300797 12000 12000 0 ~
+  228 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203" "message-203" "group" 438000 336797 810000 76000 1000 ~
+  229 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#0" ~ "group" 438000 336797 810000 44000 1000 ~
+  230 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#0/#0" ~ "group" 750406 336797 28000 44000 1000 ~
+  231 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#0/#1" ~ "group" 778406 336797 469594 44000 1000 ~
+  232 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#0/#1/#0" ~ "text" 794406 347797 437594 22000 1000 "Keep the cursor position too. Add a regression test for split panes."
+  233 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#1" ~ "group" 438000 386797 810000 26000 1000 ~
+  234 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#1/#0" ~ "group" 438000 399797 718000 0 1000 ~
+  235 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#1/#1" ~ "group" 1160000 387797 88000 24000 0 ~
+  236 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#1/#1/edit-203" "edit-203" "button" 1160000 387797 28000 24000 0 ~
+  237 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#1/#1/edit-203/#0" ~ "icon" 1168000 393797 12000 12000 0 ~
+  238 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#1/#1/copy-203" "copy-203" "button" 1190000 387797 28000 24000 0 ~
+  239 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#1/#1/copy-203/#0" ~ "icon" 1198000 393797 12000 12000 0 ~
+  240 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#1/#1/fork-203" "fork-203" "button" 1220000 387797 28000 24000 0 ~
+  241 "workspace/main/tiles/row-0/pane-2/timeline-7/#!thread-7%2Fconversation/message-203/#1/#1/fork-203/#0" ~ "icon" 1228000 393797 12000 12000 0 ~
+  242 "workspace/main/tiles/row-0/pane-2/timeline-7/turn-map-7" "turn-map-7" "group" 308000 415000 40000 18000 1000 ~
+  243 "workspace/main/tiles/row-0/pane-2/timeline-7/turn-map-7/turns" "turns" "slider" 308000 415000 40000 18000 1000 ~
+  244 "workspace/main/tiles/row-0/pane-2/timeline-7/turn-map-7/turns/#0" ~ "group" 308000 420000 24000 8000 1000 ~
+  245 "workspace/main/tiles/row-0/pane-2/timeline-7/turn-map-7/turns/#0/tick-0" "tick-0" "group" 308000 419000 8000 2000 1000 ~
+  246 "workspace/main/tiles/row-0/pane-2/timeline-7/turn-map-7/turns/#0/tick-1" "tick-1" "group" 308000 427000 8000 2000 1000 ~
+  247 "workspace/main/tiles/row-0/pane-2/#2" ~ "group" 276000 743000 1134000 148000 1000 ~
+  248 "workspace/main/tiles/row-0/pane-2/#2/#0" ~ "group" 438000 759000 810000 116000 1000 ~
+  249 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Finput" "pane-2/input" "group" 450000 771000 786000 42000 1000 ~
+  250 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Finput/#!pane-2%2Fprompt" "pane-2/prompt" "textbox" 456000 771000 774000 22000 1000 "Keep this draft."
+  251 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools" "pane-2/tools" "group" 450000 829000 786000 34000 1000 ~
+  252 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fattach" "pane-2/attach" "button" 450000 830000 32000 32000 1000 ~
+  253 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fattach/#0" ~ "icon" 457500 837500 17000 17000 1000 ~
+  254 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fpath" "pane-2/path" "button" 485000 830000 32000 32000 1000 ~
+  255 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fpath/#0" ~ "icon" 492500 837500 17000 17000 1000 ~
+  256 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fprompts" "pane-2/prompts" "button" 520000 830000 32000 32000 1000 ~
+  257 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fprompts/#0" ~ "icon" 527500 837500 17000 17000 1000 ~
+  258 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Factions" "pane-2/actions" "button" 555000 830000 32000 32000 1000 ~
+  259 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Factions/#0" ~ "icon" 562500 837500 17000 17000 1000 ~
+  260 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fsave-draft" "pane-2/save-draft" "button" 590000 830000 32000 32000 1000 ~
+  261 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fsave-draft/#0" ~ "icon" 597500 837500 17000 17000 1000 ~
+  262 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#5" ~ "group" 625000 846000 423156 0 1000 ~
+  263 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fmodel" "pane-2/model" "button" 1051156 830000 32000 32000 1000 ~
+  264 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fmodel/#0" ~ "icon" 1058656 837500 17000 17000 1000 ~
+  265 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fproviders" "pane-2/providers" "button" 1086156 829000 114844 34000 1000 ~
+  266 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fproviders/#0" ~ "icon" 1095156 838000 16000 16000 1000 ~
+  267 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fproviders/#1" ~ "text" 1117156 837250 54844 17500 1000 "GPT-5.4"
+  268 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fproviders/#2" ~ "icon" 1178000 839000 14000 14000 1000 ~
+  269 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fsend" "pane-2/send" "button" 1204000 830000 32000 32000 1000 ~
+  270 "workspace/main/tiles/row-0/pane-2/#2/#0/#!pane-2%2Ftools/#!pane-2%2Fsend/#0" ~ "icon" 1210500 836500 19000 19000 1000 ~
+  271 "workspace/window-edge" "window-edge" "group" 0 0 1420000 900000 1000 ~
+}
+
+table texts {
+  n family size weight line tracking tw th truncate wrap
+  12 "Inter" 14000 400000 17500 0 46469 17500 0 0
+  13 "Inter" 12000 400000 15000 0 59797 15000 0 0
+  17 "Inter" 14000 400000 17500 0 76484 17500 0 0
+  24 "Inter" 14000 400000 17500 0 49688 17500 0 0
+  29 "Inter" 12000 400000 15000 0 46078 15000 0 0
+  31 "Inter" 12000 400000 15000 0 39422 15000 0 0
+  41 "Inter" 9800 700000 12250 0 14438 12250 1 0
+  42 "Inter" 14000 500000 17500 0 46531 17500 1 0
+  50 "Inter" 14000 400000 17500 0 158719 17500 1 0
+  53 "Inter" 12000 400000 15000 0 61313 15000 1 0
+  55 "Liberation Mono" 12000 400000 15000 0 7203 15000 0 0
+  61 "Inter" 14000 400000 17500 0 157531 17500 1 0
+  64 "Inter" 12000 400000 15000 0 47016 15000 1 0
+  66 "Liberation Mono" 12000 400000 15000 0 7203 15000 0 0
+  72 "Inter" 14000 400000 17500 0 156078 17500 1 0
+  75 "Inter" 12000 400000 15000 0 51281 15000 1 0
+  81 "Inter" 14000 400000 17500 0 168813 17500 1 0
+  84 "Inter" 12000 400000 15000 0 47016 15000 1 0
+  90 "Inter" 14000 400000 17500 0 184031 17500 1 0
+  93 "Inter" 12000 400000 15000 0 61313 15000 1 0
+  100 "Inter" 9800 700000 12250 0 12750 12250 1 0
+  101 "Inter" 14000 500000 17500 0 33422 17500 1 0
+  109 "Inter" 14000 400000 17500 0 130344 17500 1 0
+  112 "Inter" 12000 400000 15000 0 51281 15000 1 0
+  118 "Inter" 14000 400000 17500 0 147688 17500 1 0
+  121 "Inter" 12000 400000 15000 0 61313 15000 1 0
+  127 "Inter" 14000 400000 17500 0 119656 17500 1 0
+  130 "Inter" 12000 400000 15000 0 47016 15000 1 0
+  136 "Inter" 12000 400000 15000 0 36594 15000 1 0
+  137 "Inter" 12000 400000 15000 0 58109 15000 0 0
+  140 "Inter" 12000 400000 15000 0 39859 15000 1 0
+  141 "Inter" 12000 400000 15000 0 57703 15000 0 0
+  162 "Inter" 9800 700000 12250 0 14438 12250 1 0
+  163 "Inter" 14000 500000 17500 0 46531 17500 1 0
+  173 "Inter" 14000 400000 17500 0 85375 17500 0 0
+  178 "Inter" 14000 400000 17500 0 28922 17500 0 0
+  187 "Inter" 14000 500000 17500 0 181438 17500 1 0
+  188 "Inter" 12000 400000 15000 0 20484 15000 0 0
+  202 "Inter" 14000 400000 22000 0 423641 22000 0 1
+  215 "Inter" 14000 500000 17500 0 43109 17500 1 0
+  218 "Inter" 14000 400000 22000 0 808328 45797 0 1
+  232 "Inter" 14000 400000 22000 0 437594 22000 0 1
+  250 "Inter" 14000 400000 22000 0 100297 22000 0 1
+  267 "Inter" 14000 400000 17500 0 54844 17500 1 0
+}

@@ -1,0 +1,301 @@
+# Escape sequences may span reads. Paste payloads never re-enter the command decoder.
+
+  proc open_list() {
+    picking=1;
+    snapshot(0);
+    needle_n=0;
+    return search();
+  }
+
+  proc menu_key(code) {
+    if picking==1 && filter_dirty==1 && code!=127 && code!=8 { search(); }
+    if code==65+256 && selection>0 { selection=selection-1; }
+    if code==66+256 && selection+1<matches_n { selection=selection+1; }
+    if code==13 || code==10 {
+      if matches_n==0 { return 0; }
+      if picking==2 {
+        picking=0;
+        if selection==11 { return form_open(0); }
+        if selection==matches_n-1 || selection==10 { return usage_open(); }
+        if selection==0 { return open_list(); }
+        if selection==1 && pane_count>0 { zoom=1-zoom; }
+        if selection==2 { snapshot(0); notice=3; }
+        if selection==3 && rw_args>0 { return start_rewind(); }
+        if selection==6 { return providers_open(); }
+        if selection==7 { return catalog_open(); }
+        if selection==8 { return revision_open(); }
+        if selection==9 { return shelf_open(); }
+        if selection==5 || (selection==4 && rw_args==0) { return launch_open(0); }
+        if selection>=3 { return saved_open(); }
+      } else {
+        let old_count=pane_count;
+        open_thread(integer_at(thread_table,0,matches[selection]));
+        if pane_count>old_count {
+          if rw_args>0 { branch_origin[active]=handoff_source(active,matches[selection],view_branches,view_moves); }
+          inspect_job(active);
+        }
+        if notice!=1 { picking=0; }
+      }
+    }
+    if (code==127 || code==8) && picking==1 && needle_n>0 {
+      needle_n=needle_n-1;
+      while needle_n>0 && needle[needle_n]>=128 && needle[needle_n]<192 { needle_n=needle_n-1; }
+      filter_dirty=1;
+    }
+    return 0;
+  }
+
+  proc resize_split(code) {
+    if code==48 { split_columns=50; split_rows=50; }
+    if code==321 && split_rows>20 { split_rows=split_rows-5; }
+    if code==322 && split_rows<80 { split_rows=split_rows+5; }
+    if code==323 && split_columns<80 { split_columns=split_columns+5; }
+    if code==324 && split_columns>20 { split_columns=split_columns-5; }
+    notice=2;
+    return 0;
+  }
+
+  proc key(code) {
+    undo_flush();
+    if retry_gate>=2 { return retry_key(code); }
+    if picking<0 { return 0; }
+    notice=0;
+    if launch_opened!=0 { return launch_keypress(code); }
+    if provider_panel!=0 { return provider_key(code); }
+    if saved_opened==1 { return saved_key(code); }
+    if rw_slot!=0 { return rewind_key(code); }
+    if reviewing>0 { return review_key(code); }
+    if picking==3 { return catalog_key(code); }
+    if picking==4 { return revision_key(code); }
+    if picking==6 { return file_key(code); }
+    if picking==7 { return picked_key(code); }
+    if picking==8 { return queue_review_key(code); }
+    if picking==9 { return shelf_key(code); }
+    if picking==10 { return usage_key(code); }
+    if picking==11 { return form_key(code); }
+    if queue_edit>0 && blocked==0 {
+      if code==3 { return stop_job(active); }
+      if code==27 { return finish_edit(active,0); }
+      if code==19 { return finish_edit(active,1); }
+      if code==17 { quitting=1; return 0; }
+      if too_small()==1 { return 0; }
+      if code==321 || code==322 || code==421 || code==422 { geometry(); }
+      return edit_key(active,code);
+    }
+    if sending==1 && pane_count>0 && picking==0 && blocked==0 && prefix==0 {
+      if queue_controls(active)==1 && too_small()==0 {
+        if code==7 { return toggle_queue(active); }
+        if code==27 { return withdraw(active); }
+        if code==15 { return edit_queued(active); }
+        if code==321 || code==322 || code==521 || code==522 { return shift_queue(active,code); }
+        if code==3 && job_phase[active]<4 { return pause_queue(active); }
+      }
+      if code==3 && job_phase[active]>0 { return stop_job(active); }
+    }
+    if sending==1 && code==7 && pane_count>0 && picking==0 && queue_n[active]==0 {
+      prefix=0;
+      return stop_job(active);
+    }
+    if blocked==1 {
+      if warned==1 && code==17 { quitting=1; }
+      if code==9 && pane_count>0 { active=(active+1)%pane_count; }
+      return 0;
+    }
+    if code==17 || (code==3 && editing==0) { quitting=1; return 0; }
+    if code==27 && editing==1 && picking==0 && prefix==0 && pane_count>0 {
+      return select_range(active,carets[active],carets[active]);
+    }
+    if code==27 { picking=0; prefix=0; return 0; }
+    if too_small()==1 { return 0; }
+    if (code==15 || code==11 || code==23) && busy_panes()==1 { notice=7; return 0; }
+    if code==15 || code==18 || code==23 || code==11 {
+      preserve();
+      if blocked==1 { return 0; }
+    }
+    if picking>0 { return menu_key(code); }
+    let leader=prefix;
+    prefix=0;
+    if leader==0 {
+      if code==11 {
+        picking=2; selection=0; matches_n=3; needle_n=0;
+        if pane_count>0 { matches_n=5; if rw_args>0 { matches_n=11; } }
+        matches_n=matches_n+1;
+        return 0;
+      }
+      if code==15 { return open_list(); }
+      if code==6 { return picked_open(); }
+      if code==16 { return catalog_open(); }
+      if code==5 { return revision_open(); }
+      if code==18 { snapshot(0); notice=3; return 0; }
+      if code==2 { prefix=1; return 0; }
+    }
+    if leader==1 && code==115 { return usage_open(); }
+    if leader==1 && code==110 { return form_open(0); }
+    if pane_count==0 { return 0; }
+    if code==400 || code==401 {
+      geometry();
+      if code==400 { return scroll(active,1,leader); }
+      return scroll(active,0,leader);
+    }
+    if leader==1 {
+      if code==117 { return undo_apply(active,0); }
+      if code==121 { return undo_apply(active,1); }
+      if code==113 && sending==1 && queue_controls(active)==1 {
+        return inspect_queued(active,queue_index[active]);
+      }
+      if code==114 { return start_rewind(); }
+      if code==100 { return shelf_open(); }
+      if code==116 { return saved_open(); }
+      if code==104 { return launch_open(1); }
+      if code==112 { return providers_open(); }
+      if code>=49 && code<=52 && code-49<pane_count { active=code-49; }
+      if code==111 { active=(active+1)%pane_count; }
+      if code==122 { zoom=1-zoom; }
+      if (code>=321 && code<=324) || code==48 { resize_split(code); }
+      return 0;
+    }
+    if sending==1 {
+      if code==19 && rw_ack!=0 { return 0; }
+      if code==19 { return submit(active,0); }
+      if code==25 && delivery[active]==5 { return resolve_job(active); }
+    }
+    if code==9 { active=(active+1)%pane_count; }
+    if code==26 { zoom=1-zoom; }
+    if code==23 { close_pane(); }
+    if code==328 { anchor[active]=0; }
+    if code==326 { latest_page(active); }
+    if editing==1 && code!=23 {
+      if code==321 || code==322 || code==421 || code==422 { geometry(); }
+      return edit_key(active,code);
+    }
+    return 0;
+  }
+
+  proc timeout_escape() {
+    if escape==2 { return 0; }
+    if escape==1 { key(27); late_escape=1; }
+    escape=0; seq_n=0;
+    return 0;
+  }
+
+  proc escape_byte(b) {
+    if escape==1 {
+      if b==91 || b==79 { escape=2; return 0; }
+      timeout_escape(); late_escape=0;
+      return 0;
+    }
+    if seq_n<len(sequence) { sequence[seq_n]=b; seq_n=seq_n+1; }
+    if b<64 || b>126 { return 0; }
+    escape=0;
+    if seq_n==1 { return key(b+256); }
+    if is(sequence,seq_n,"1~") || is(sequence,seq_n,"7~") { return key(328); }
+    if is(sequence,seq_n,"4~") || is(sequence,seq_n,"8~") { return key(326); }
+    if is(sequence,seq_n,"5~") { return key(400); }
+    if is(sequence,seq_n,"6~") { return key(401); }
+    if is(sequence,seq_n,"3~") { return key(402); }
+    if seq_n==4 && sequence[0]==49 && sequence[1]==59 {
+      if sequence[2]==50 && ((b>=65 && b<=68) || b==70 || b==72) { return key(b+356); }
+      if sequence[2]==53 && (b==65 || b==66 || b==70 || b==72) { return key(b+456); }
+    }
+    if is(sequence,seq_n,"200~") {
+      if pane_count>0 && delivery[active]==1 && following[active]==0 { cancel_job(active,10); }
+      review_paste=reviewing;
+      if saved_opened==1 || launch_opened!=0 || provider_panel!=0 || picking==10 || picking<0 { review_paste=1; }
+      if rw_slot!=0 { review_paste=rw_slot; }
+      paste=1; paste_n=0; insert_n=0; prefix=0;
+    }
+    return 0;
+  }
+
+  proc paste_data(b) {
+    if insert_n<len(inserted) { inserted[insert_n]=b; }
+    if insert_n<=len(inserted) { insert_n=insert_n+1; }
+    return 0;
+  }
+
+  proc paste_byte(b) {
+    if b!=paste_end[paste_n] {
+      var i=0;
+      while i<paste_n { paste_data(paste_end[i]); i=i+1; }
+      paste_n=0;
+      if b!=27 { return paste_data(b); }
+    }
+    paste_n=paste_n+1;
+    if paste_n<6 { return 0; }
+    paste=0; paste_n=0;
+    if review_paste!=0 { review_paste=0; return 0; }
+    if picking==11 { return form_input(insert_n); }
+    if picking==7 { return picked_input_bytes(insert_n); }
+    if picking==9 { return shelf_input(insert_n); }
+    if picking==3 { return catalog_input(insert_n); }
+    if picking==4 { return revision_input(insert_n); }
+    if editing==0 || blocked==1 || picking!=0 || pane_count==0 || insert_n==0 { return 0; }
+    notice=0;
+    if insert_n>131072 { notice=5; return 0; }
+    if utf8(inserted,0,insert_n)!=insert_n || findbyte(inserted,0,insert_n,0)!=insert_n {
+      notice=6; return 0;
+    }
+    return replace_text(active,insert_n);
+  }
+
+  proc input_byte(b) {
+    if paste==1 { return paste_byte(b); }
+    if late_escape==1 {
+      late_escape=0;
+      if b==91 { escape=2; seq_n=0; return 0; }
+    }
+    if b<128 || b>=192 {
+      if pending_n!=0 && picking==7 { picked_notice=4; }
+      if pending_n!=0 && picking==3 { catalog_invalid(); }
+      if pending_n!=0 && picking==4 { revision_input_error(); }
+      if pending_n!=0 && picking==9 { shelf_invalid(); }
+      if pending_n!=0 && picking==11 { form_invalid(); }
+      pending_n=0;
+    }
+    # A fresh ESC starts a new sequence even after a truncated CSI.
+    # Otherwise the old prefix can consume a bracketed paste opener.
+    if b==27 { escape=1; seq_n=0; return 0; }
+    if b==17 || b==3 || (b==7 && sending==1) { escape=0; return key(b); }
+    if escape>0 { return escape_byte(b); }
+    if reviewing>0 || rw_slot!=0 || saved_opened==1 || launch_opened!=0 || provider_panel!=0 { return key(b); }
+    if b<32 || b==127 || too_small()==1 || prefix==1 || blocked==1 { return key(b); }
+    if picking!=1 && picking!=3 && picking!=4 && picking!=7 && picking!=9 && picking!=11 && (picking!=0 || editing==0 || pane_count==0) { return key(b); }
+    if pending_n==0 && b>=128 && b<192 {
+      if picking==7 { picked_notice=4; }
+      if picking==3 { catalog_invalid(); }
+      if picking==4 { revision_input_error(); }
+      if picking==9 { shelf_invalid(); }
+      if picking==11 { form_invalid(); }
+      return 0;
+    }
+    pending[pending_n]=b; pending_n=pending_n+1;
+    if utf8(pending,0,pending_n)==pending_n {
+      notice=0;
+      if picking==0 || picking==3 || picking==4 || picking==7 || picking==9 || picking==11 {
+        copybytes(inserted,0,pending,0,pending_n);
+        if picking==3 { catalog_input(pending_n); }
+        if picking==4 { revision_input(pending_n); }
+        if picking==7 { picked_input_bytes(pending_n); }
+        if picking==11 { form_input(pending_n); }
+        if picking==9 { shelf_input(pending_n); }
+        if picking==0 { replace_action(active,pending_n,1,marks[active],carets[active]); }
+      } else {
+        if needle_n+pending_n>len(needle) { notice=4; }
+        else {
+          copybytes(needle,needle_n,pending,0,pending_n);
+          needle_n=needle_n+pending_n;
+          filter_dirty=1;
+        }
+      }
+      pending_n=0;
+    }
+    if pending_n==4 {
+      if picking==7 { picked_notice=4; }
+      if picking==3 { catalog_invalid(); }
+      if picking==4 { revision_input_error(); }
+      if picking==9 { shelf_invalid(); }
+      if picking==11 { form_invalid(); }
+      pending_n=0;
+    }
+    return 0;
+  }

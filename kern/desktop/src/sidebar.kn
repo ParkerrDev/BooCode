@@ -1,0 +1,301 @@
+  # sidebar.rs: the project rail with its title, search, quick actions,
+  # projects and their threads, provider quotas and tools.
+
+  # assets/brand.rs: the mark and the name, padded down to sit on the line.
+  proc brand(height_) {
+    row();
+    let h = f32(height_);
+    npt[cur] = h * (f32(1) - f32(2) * (f32(413) / f32(1000)));
+    leaf(0);
+    paint_kind[made] = 5;
+    nw[made] = h * f32(176) / f32(146);
+    nh[made] = h;
+    leaf(0);
+    paint_kind[made] = 6;
+    nw[made] = h * f32(183) / f32(146);
+    nh[made] = h;
+    return up();
+  }
+
+  proc rail_title() {
+    row();
+    keyed(cur, put(ar, ap, "rail-title"));
+    nhit[cur] = 1;
+    height(cur, 52);
+    gap(cur, 9);
+    center_y(cur);
+    pad(cur, 6, 0, 6, 0);
+    brand(36);
+    leaf(0);
+    grow(made);
+    small(put(ar, ap, "sidebar"));
+    return up();
+  }
+
+  proc sidebar_search() {
+    button(put(ar, ap, "find"));
+    draw_icon(16);
+    text(1, put(ar, ap, "Search"));
+    grow(made);
+    text(0, put(ar, ap, "Ctrl Shift F"));
+    return up();
+  }
+
+  proc quick_actions() {
+    row();
+    center_y(cur);
+    gap(cur, 4);
+    button(put(ar, ap, "new"));
+    grow(cur);
+    labeled(put(ar, ap, "New thread"));
+    small(put(ar, ap, "prompts"));
+    small(put(ar, ap, "models"));
+    return up();
+  }
+
+  proc order_button(end) {
+    button(end);
+    height(cur, 27);
+    return padx(cur, 7);
+  }
+
+  proc order_buttons() {
+    row();
+    center_y(cur);
+    gap(cur, 2);
+    order_button(put(ar, ap, "project-order"));
+    text(0, put(ar, ap, "Projects"));
+    up();
+    order_button(put(ar, ap, "recent-order"));
+    text(0, put(ar, ap, "Recent"));
+    up();
+    leaf(0);
+    grow(made);
+    small(put(ar, ap, "organize"));
+    small(put(ar, ap, "project"));
+    return up();
+  }
+
+  proc project_row(r) {
+    let id = int_cell(st_projects, r, column(st_projects, put(name, 0, "id")));
+    let c = column(st_projects, put(name, 0, "name"));
+    let s = text_s(st_projects, r, c);
+    let n = text_n(st_projects, r, c);
+    row();
+    keyed(cur, putnum(ar, put(ar, ap, "project-row-"), id));
+    center_y(cur);
+    button(putnum(ar, put(ar, ap, "project-"), id));
+    grow(cur);
+    min_w0(cur);
+    shrink(cur);
+    monogram(s, n, 20);
+    text_at(2, s, n);
+    truncate(made);
+    shrink(made);
+    min_w0(made);
+    up();
+    small(putnum(ar, put(ar, ap, "manage-"), id));
+    small(putnum(ar, put(ar, ap, "fold-"), id));
+    return up();
+  }
+
+  # The number of the pane showing thread id, or 0.
+  proc slot(id) {
+    if st_panes < 0 {
+      return 0;
+    }
+    let tc = column(st_panes, put(name, 0, "thread"));
+    let nc = column(st_panes, put(name, 0, "number"));
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      if is_null(st_panes, r, tc) == 0 && int_cell(st_panes, r, tc) == id {
+        return int_cell(st_panes, r, nc);
+      }
+      r = r + 1;
+    }
+    return 0;
+  }
+
+  # The model line under a thread's title: the model, or the provider's
+  # default. Model display names (picker catalogs) are not ported; the
+  # sample threads carry their display names.
+  proc thread_detail(r) {
+    let mc = column(st_threads, put(name, 0, "model"));
+    if is_null(st_threads, r, mc) == 1 {
+      let pc = column(st_threads, put(name, 0, "provider"));
+      text_at(0, text_s(st_threads, r, pc), text_n(st_threads, r, pc));
+      return 0;
+    }
+    return text_at(0, text_s(st_threads, r, mc), text_n(st_threads, r, mc));
+  }
+
+  proc thread_button(r) {
+    let id = int_cell(st_threads, r, column(st_threads, put(name, 0, "id")));
+    let tc = column(st_threads, put(name, 0, "title"));
+    let pc = column(st_threads, put(name, 0, "provider"));
+    button(putnum(ar, put(ar, ap, "thread-"), id));
+    height(cur, 54);
+    col();
+    gap(cur, 4);
+    grow(cur);
+    shrink(cur);
+    min_w0(cur);
+    text_at(1, text_s(st_threads, r, tc), text_n(st_threads, r, tc));
+    min_w0(made);
+    shrink(made);
+    truncate(made);
+    row();
+    full_w(cur);
+    center_y(cur);
+    gap(cur, 6);
+    provider_mark(text_s(st_threads, r, pc), text_n(st_threads, r, pc), 13);
+    thread_detail(r);
+    truncate(made);
+    min_w0(made);
+    shrink(made);
+    up();
+    up();
+    let pane_no = slot(id);
+    if pane_no > 0 {
+      node(0);
+      size(cur, 18, 18);
+      center(cur);
+      text(7, putnum(ar, ap, pane_no));
+      up();
+    }
+    return up();
+  }
+
+  proc thread_row(r) {
+    let id = int_cell(st_threads, r, column(st_threads, put(name, 0, "id")));
+    row();
+    keyed(cur, putnum(ar, put(ar, ap, "thread-row-"), id));
+    center_y(cur);
+    thread_button(r);
+    grow(made);
+    min_w0(made);
+    shrink(made);
+    small(putnum(ar, put(ar, ap, "thread-more-"), id));
+    return up();
+  }
+
+  proc projects() {
+    col();
+    grow(cur);
+    min_h0(cur);
+    gap(cur, 6);
+    order_buttons();
+    scroll(put(ar, ap, "project-list"));
+    gap(cur, 2);
+    let idc = column(st_projects, put(name, 0, "id"));
+    let pc = column(st_threads, put(name, 0, "project"));
+    var p = 0;
+    while p < tb_rows[st_projects] {
+      let id = int_cell(st_projects, p, idc);
+      project_row(p);
+      var t = 0;
+      while t < tb_rows[st_threads] {
+        if int_cell(st_threads, t, pc) == id {
+          thread_row(t);
+        }
+        t = t + 1;
+      }
+      leaf(0);
+      keyed(made, putnum(ar, put(ar, ap, "project-gap-"), id));
+      height(made, 7);
+      p = p + 1;
+    }
+    up();
+    return up();
+  }
+
+  # A provider's peak use, kept in tenths, as format!("{peak:.0}") shows it:
+  # rounded to the nearest whole, ties to even.
+  proc percent(tenths) {
+    var whole = tenths / 10;
+    let rest = tenths % 10;
+    if rest > 5 || (rest == 5 && whole % 2 == 1) {
+      whole = whole + 1;
+    }
+    return whole;
+  }
+
+  # Provider quotas, then the tools row (sidebar.rs footer).
+  proc footer() {
+    let nc = column(st_providers, put(name, 0, "name"));
+    let pc = column(st_providers, put(name, 0, "peak"));
+    var r = 0;
+    var shown = 0;
+    while r < tb_rows[st_providers] && shown < 3 {
+      if is_null(st_providers, r, pc) == 0 {
+        let s = text_s(st_providers, r, nc);
+        let n = text_n(st_providers, r, nc);
+        button(copy_at(put(ar, ap, "quota-"), s, n));
+        height(cur, 25);
+        provider_mark(s, n, 14);
+        text_at(0, s, n);
+        min_w0(made);
+        grow(made);
+        shrink(made);
+        truncate(made);
+        text(0, put(ar, putnum(ar, ap, percent(int_cell(st_providers, r, pc))), "% used"));
+        up();
+        shown = shown + 1;
+      }
+      r = r + 1;
+    }
+    leaf(0);
+    height(made, 1);
+    row();
+    center_y(cur);
+    gap(cur, 4);
+    small(put(ar, ap, "settings"));
+    small(put(ar, ap, "providers"));
+    small(put(ar, ap, "upstream"));
+    small(put(ar, ap, "inbox"));
+    leaf(0);
+    grow(made);
+    small(put(ar, ap, "help"));
+    up();
+    leaf(0);
+    return height(made, 6);
+  }
+
+  # grid.rs edge: the 5 point resize handle with its 1 point line.
+  proc edge(end) {
+    node(4);
+    divider_axis[cur] = 3;
+    keyed(cur, end);
+    width(cur, 5);
+    full_h(cur);
+    center(cur);
+    leaf(0);
+    width(made, 1);
+    full_h(made);
+    return up();
+  }
+
+  proc sidebar(width_: f32) {
+    row();
+    keyed(cur, put(ar, ap, "project-sidebar"));
+    full_h(cur);
+    nw[cur] = width_;
+    col();
+    keyed(cur, put(ar, ap, "rail"));
+    nw[cur] = width_ - f32(5);
+    full_h(cur);
+    padx(cur, 12);
+    gap(cur, 5);
+    rail_title();
+    sidebar_search();
+    quick_actions();
+    button(put(ar, ap, "actions"));
+    labeled(put(ar, ap, "Actions"));
+    leaf(0);
+    height(made, 6);
+    projects();
+    footer();
+    up();
+    edge(put(ar, ap, "size-navigation"));
+    return up();
+  }

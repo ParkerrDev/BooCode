@@ -1,0 +1,138 @@
+  proc host_distinct(i) {
+    if host_ancestors[i]==info[6] && host_ancestors[i+1]==info[7] && host_ancestors[i+2]==info[8] {
+      fail("Keep draft pin storage outside both workspaces.");
+    }
+    return 0;
+  }
+
+  # Reject links in every component. Compare the host against each
+  # workspace ancestor and each workspace against every host ancestor.
+  proc host_walk(index) {
+    let n=arg(index,path);
+    if n<2 || n>4095 || path[0]!=47 || path[n-1]==47 { fail("Choose an absolute private directory."); }
+    try let root=dir(path,1,0) else { fail("Cannot open the filesystem root."); }
+    var fd=root;
+    var at=1;
+    while at<n {
+      let end=findbyte(path,at,n-at,47);
+      try let child=childdir(fd,path,at,end-at) else { fail("Choose existing directories without links."); }
+      close(fd);
+      fd=child;
+      try dirmeta(fd,info) else { fail("Cannot check private directory."); }
+      if index==1 {
+        host_ancestors[host_depth]=info[6];
+        host_ancestors[host_depth+1]=info[7];
+        host_ancestors[host_depth+2]=info[8];
+        host_depth=host_depth+3;
+      } else {
+        host_distinct(host_depth-3);
+        if end==n {
+          var i=0;
+          while i<host_depth { host_distinct(i); i=i+3; }
+        }
+      }
+      at=end+1;
+    }
+    if info[0]!=16832 || info[2]!=pair_uid { fail("Choose a private directory owned by this user."); }
+    return fd;
+  }
+
+  proc host_open() {
+    host_fd=host_walk(1);
+    try lock(host_fd,6) else { fail("Draft pin busy. Retry later."); }
+    if pair_safe(host_name(1),1)!=0 { fail("Pending draft pin. Verify interrupted publication."); }
+    # A preceding writer may have died between rename and directory sync.
+    return host_fence();
+  }
+
+  proc host_validate(t) {
+    if tab_rows[t]!=1 { fail("Invalid draft pin."); }
+    var i=0;
+    while i<3 {
+      let id=cell(t,i,0);
+      if cl[id]!=32 { fail("Invalid draft pin identity."); }
+      pair_hex(cv[id]);
+      i=i+1;
+    }
+    if same_text(cell(t,0,0),cell(t,1,0))==1 { fail("Repeated draft pin identity."); }
+    let digest=cell(t,7,0);
+    if cl[digest]!=64 { fail("Invalid draft pin digest."); }
+    pair_hex(cv[digest]);
+    pair_hex(cv[digest]+32);
+    host_position(integer_at(t,3,0),integer_at(t,4,0),integer_at(t,5,0));
+    let scope=cell(t,6,0);
+    if cl[scope]<8 || cl[scope]>131080 { fail("Invalid draft pin scope."); }
+    copybytes(arena,0,arena,cv[scope],cl[scope]);
+    peer_end=cl[scope];
+    pair_scope_input(0);
+    # An empty catalog checks the complete DSP1 syntax without matching
+    # or authorizing any project. The pair checks both actual mappings.
+    peer_match(1);
+    return 0;
+  }
+
+  proc host_read() {
+    let n=host_name(0);
+    if pair_safe(n,1)==0 { fail("Missing independent draft pin. Verify caller evidence."); }
+    if info[4]<13 || info[4]>132096 { fail("Invalid draft pin size."); }
+    let fd=open(path,n);
+    # Reserve the usual manifest prefix for the stored DSP1 blob.
+    arena_used=131080;
+    host_prior=arena_used;
+    host_prior_n=read_up_to(fd,info[4]+1);
+    close(fd);
+    if host_prior_n!=info[4] { fail("Incomplete draft pin."); }
+    host_record=typed_layout(parse(host_prior,host_prior_n),host_columns(),56,64);
+    return host_validate(host_record);
+  }
+
+  proc host_match() {
+    let t=host_record;
+    pair_same(cell(t,2,0),pair_epoch,32);
+    if integer_at(t,3,0)!=pair_generation || integer_at(t,4,0)!=pair_cursor[0] ||
+       integer_at(t,5,0)!=pair_cursor[1] { fail("Stale pinned draft position."); }
+    pair_same(cell(t,7,0),send_digest(pair_copy,pair_copy_n),64);
+    return 0;
+  }
+
+  proc host_cmd(mode) {
+    host_mode=mode;
+    if mode==1 {
+      if argc()!=10 || !is(want,arg(9,want),"confirm") { fail("Explicit draft pin confirmation required."); }
+      peer_end=read_up_to(0,131081);
+      pair_scope_input(0);
+    } else {
+      if (mode==2 && argc()!=3) || (mode==3 && argc()!=5 && argc()!=6) { fail("Invalid draft pin arguments."); }
+      if read_up_to(0,1)!=0 { fail("Unexpected input for draft pin."); }
+    }
+    pair_user();
+    host_open();
+    let pin_issue=sync_evidence(host_name(0),8,
+      put(format_names,0,"TTTIIIBT left right epoch generation sent received scope checkpoint"));
+    if pin_issue!=0 { return sync_refuse(pin_issue); }
+    if mode==1 { host_absent(); }
+    else {
+      host_read();
+      if mode==2 { write(1,arena,host_prior,host_prior_n); return 0; }
+    }
+    pair_lock(0,host_walk(3));
+    pair_lock(1,host_walk(4));
+    if cmpbytes(arena,pair_id[0],arena,pair_id[1],32)==0 { fail("Choose another workspace."); }
+    let issue=sync_pair();
+    if issue!=0 { return sync_refuse(issue); }
+    pair_resume();
+    if mode==3 {
+      host_match();
+      return run_pair(5);
+    }
+    if arg(7,pair_arg)!=32 || cmpbytes(pair_arg,0,arena,pair_epoch,32)!=0 ||
+       number_arg(8)!=pair_generation { fail("Stale draft generation."); }
+    run_prepare();
+    # Commit any preceding checkpoint rename before attesting to it.
+    try sync(pair_fd[0]) else { fail("Cannot sync left checkpoint."); }
+    try sync(pair_fd[1]) else { fail("Cannot sync right checkpoint."); }
+    host_stage(pair_copy,pair_copy_n);
+    host_publish();
+    write(1,arena,host_next,host_next_n);
+    return 0;
+  }

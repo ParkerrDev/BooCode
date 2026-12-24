@@ -1,0 +1,209 @@
+  # Keep edits outside every composer. No project fields enter autosave.
+  proc form_open(initial) {
+    if initial==0 {
+      if rw_args==0 || rw_ack!=0 || pane_count==0 { return 0; }
+      if pane_count>=4 { notice=1; return 0; }
+      preserve();
+      if blocked!=0 { return 0; }
+      if panes_idle()==0 { notice=57; return 0; }
+    }
+    form_init=initial;
+    form_size=0; form_name=0; form_paths=0;
+    form_problem=0; form_field=0; form_follow=1;
+    review_width=0; review_end=0; review_top=0;
+    picking=11;
+    return 0;
+  }
+
+  proc form_invalid() {
+    if form_size==0 { form_problem=1; }
+    return 0;
+  }
+
+  proc form_input(n) {
+    if form_size>0 || form_problem==1 || n==0 { return 0; }
+    let paths=form_field==0;
+    if (paths && n>131072-form_paths) || (!paths && n>128-form_name) ||
+       utf8(inserted,0,n)!=n { return form_invalid(); }
+    var i=0;
+    while i<n {
+      let b=inserted[i];
+      if (b<32 && (b!=10 || !paths)) || b==127 ||
+         (b==194 && i+1<n && inserted[i+1]<160) { return form_invalid(); }
+      i=i+1;
+    }
+    if paths {
+      copybytes(form_fields,136+form_paths,inserted,0,n);
+      form_paths=form_paths+n;
+    } else {
+      copybytes(form_fields,8+form_name,inserted,0,n);
+      form_name=form_name+n;
+    }
+    form_follow=1; form_problem=0;
+    return 0;
+  }
+
+  proc form_remove() {
+    var first=136;
+    var size=form_paths;
+    if form_field==1 { first=8; size=form_name; }
+    if size>0 {
+      size=size-1;
+      while size>0 && form_fields[first+size]>=128 && form_fields[first+size]<192 { size=size-1; }
+    }
+    if form_field==0 { form_paths=size; } else { form_name=size; }
+    form_problem=0; form_follow=1;
+    return 0;
+  }
+
+  proc form_empty() {
+    if form_init==1 { return 1; }
+    if panes_idle()==0 || blocked!=0 { return 0; }
+    wire_n=putnum(wire,put(wire,0,"occupied "),revision);
+    append_number(bitcast_i64(load64(form_plan,4)));
+    append_number(bitcast_i64(load64(form_plan,12)));
+    if draft_status(6)==0 { return 1; }
+    return 0;
+  }
+
+  proc form_preview() {
+    var at=136;
+    var count=0;
+    while at<136+form_paths {
+      let end=findbyte(form_fields,at,136+form_paths-at,10);
+      if form_fields[at]!=47 || end-at>4095 || count==32 { form_problem=2; return 0; }
+      count=count+1;
+      at=end+1;
+    }
+    if count==0 { form_problem=2; return 0; }
+    if form_exchange(0)==0 {
+      form_size=0; form_problem=3;
+      return 0;
+    }
+    if form_empty()==0 { form_size=0; form_problem=4; return 0; }
+    form_problem=0;
+    review_top=0; review_end=0; review_width=0;
+    return 0;
+  }
+
+  proc form_key(code) {
+    if code==17 { quitting=1; return 0; }
+    if rw_ack==5 { return 0; }
+    if code==3 || code==27 {
+      if form_size!=0 { form_size=0; form_follow=1; return 0; }
+      if form_init==1 { quitting=1; }
+      picking= -1;
+      return 0;
+    }
+    if screen_w<56 || screen_h<9 { return 0; }
+    if form_size!=0 { return review_scroll(code,screen_h-5); }
+    if code==400 || code==401 || code==328 || code==326 { return file_key_scroll(code); }
+    if code==21 {
+      if form_field==1 { form_name=0; } else { form_paths=0; }
+      form_problem=0; form_follow=1;
+      return 0;
+    }
+    if form_problem==1 { return 0; }
+    if code==9 { form_field=1-form_field; form_follow=1; form_problem=0; }
+    if code==14 && form_field==0 { inserted[0]=10; return form_input(1); }
+    if code==127 || code==8 { return form_remove(); }
+    if code==10 || code==13 { return form_preview(); }
+    return 0;
+  }
+
+  # One fresh Enter, after the entire reviewed plan has reached the screen.
+  proc form_event(n) {
+    if picking!=11 || n!=1 || packet[12]!=13 || form_size==0 || rw_ack!=0 ||
+       escape!=0 || paste!=0 || pending_n!=0 || screen_w<56 || screen_h<9 ||
+       review_width!=screen_w || review_height!=screen_h ||
+       review_end==0 || review_end!=review_total { return 0; }
+    if form_empty()==0 || form_exchange(1)==0 {
+      if rw_ack==0 { form_size=0; form_follow=1; form_problem=4; }
+      return 1;
+    }
+    rw_ack=0;
+    if form_init==1 { form_created=1; quitting=1; return 1; }
+    let thread=bitcast_i64(load64(form_plan,12));
+    picking=0; form_size=0;
+    snapshot(0);
+    open_thread(thread);
+    if ids[active]!=thread || projects[active]!=bitcast_i64(load64(form_plan,4)) {
+      fail("terminal: check the saved project");
+    }
+    inspect_job(active);
+    notice=58;
+    return 1;
+  }
+
+  proc form_hint() {
+    if form_problem==1 { return put(page_text,0,"Invalid or long input. ^U clear field   Esc cancel"); }
+    if form_problem==2 { return put(page_text,0,"Use 1 to 32 absolute paths, one per line"); }
+    if form_problem==3 && form_init==1 { return put(page_text,0,"Check folders, name and unused workspace path"); }
+    if form_problem==3 { return put(page_text,0,"Check folders, Codex and saved pane order"); }
+    if form_problem==4 { return put(page_text,0,"Project or drafts changed. Reopen to check."); }
+    if form_field==0 { return put(page_text,0,"One absolute path per line   ^N next folder"); }
+    return put(page_text,0,"Leave blank to use the first folder name");
+  }
+
+  proc form_editor() {
+    move_to(0,1,2);
+    if form_field==0 { used=put(frame,used,"[Folders]    Name"); }
+    else { used=put(frame,used," Folders    [Name]"); }
+    move_to(0,2,0);
+    clipped(0,form_hint(),screen_w-1);
+    var n=form_paths;
+    var off=136;
+    if form_field==1 { n=form_name; off=8; }
+    copybytes(page_text,0,form_fields,off,n);
+    let end=put(page_text,n,"▏");
+    review_total=1; starts[0].offset=0;
+    var i=0;
+    var cells=0;
+    while i<end {
+      let c=scalar(i);
+      let span_=width(c);
+      if c==10 || cells+span_>screen_w-4 {
+        starts[review_total].offset=i;
+        if c==10 { starts[review_total].offset=i+1; }
+        review_total=review_total+1;
+        cells=0;
+      }
+      cells=cells+span_;
+      i=i+step_n;
+    }
+    starts[review_total].offset=end;
+    if form_follow==1 {
+      review_top=review_total-(screen_h-5);
+      if review_top<0 { review_top=0; }
+      form_follow=0;
+    }
+    review_rows(3);
+    used=put(frame,used,"Tab field   ^U clear   Enter review   Esc cancel");
+    return 0;
+  }
+
+  proc form_screen() {
+    if screen_w==0 || screen_h==0 { return 0; }
+    move_to(0,0,1);
+    if rw_ack==5 { return clipped(0,put(page_text,0,"Save uncertain. Reopen to check. ^Q quit"),screen_w-1); }
+    if screen_w<56 || screen_h<9 {
+      review_width=0;
+      return clipped(0,put(page_text,0,"Resize to 56x9 or press Esc"),screen_w-1);
+    }
+    if form_init==1 { used=put(frame,used,"New workspace"); }
+    else { used=put(frame,used,"New project"); }
+    if review_width!=screen_w || review_height!=screen_h {
+      review_top=0; form_follow=1;
+      review_width=screen_w; review_height=screen_h;
+    }
+    if form_size==0 { return form_editor(); }
+    move_to(0,1,2);
+    used=put(frame,used,"Review resolved folders   No provider will start");
+    let n=load32(form_plan,20);
+    copybytes(page_text,len(page_text)-n,form_plan,80-32*form_init,n);
+    review_lines(n);
+    review_rows(3);
+    if review_end<review_total { used=put(frame,used,"PgDn to continue   Esc edit"); }
+    else { used=put(frame,used,"Enter create   Esc edit"); }
+    return 0;
+  }

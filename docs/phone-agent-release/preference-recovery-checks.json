@@ -1,0 +1,324 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "worktree": "Local master with project naming formats and verified draft recovery.",
+  "bin/test": {
+    "rust_passed": 366,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "rust_workspace": 342,
+  "rust_integrations": 24,
+  "additional_runs": {
+    "cargo test --locked -p omarchycode --lib -- --ignored --test-threads=1": 2,
+    "bin/check-agents target/release/omarchycode --desktop --history": 1,
+    "bin/check-brainshell target/release/omarchycode --desktop": 1
+  },
+  "proofs": {
+    "laws": 26,
+    "rewind_laws": 4,
+    "receipt_laws": 5,
+    "faults_rejected": 10,
+    "commands": [
+      "python3 tests/rewind_proof.py",
+      "python3 tests/receipt_proof.py"
+    ]
+  },
+  "desktop_renders": {
+    "Linux Vulkan": 45,
+    "Mac Metal": 45
+  },
+  "install": {
+    "Omarchy": "Compared binaries, retained previous version, checked Rewind in terminal and rendered on Intel Vulkan.",
+    "macOS": "Isolated migration, failure rollback, installed signature, OpenAir, terminal and Apple M2 Metal render passed.",
+    "iPhone": "Xcode verified the unsigned iPhone package. iOS 27.2 simulator passed draft controls after QR pairing. Physical device paired, tunnel unavailable."
+  },
+  "commands": [
+    "cargo test --locked -p omarchycode-remote --lib preference_recovery",
+    "cargo test --locked -p omarchycode-desktop device_review_requires_a_click",
+    "bin/check-preferences --models --drafts CLI CURRENT_GATEWAY PREVIOUS_GATEWAY",
+    "python3 tests/paired_recovery.py mac",
+    "bin/check-lan mac",
+    "bin/check-device-sync mac",
+    "cargo test --test drafts",
+    "cargo test -p omarchycode-desktop -p omarchycode-remote draft",
+    "python3 tests/paired_recovery.py --drafts mac",
+    "python3 -B tests/draft_gateway.py mac PREVIOUS_CLI",
+    "bin/check-phone --draft-only",
+    "bin/check-website-ui",
+    "bin/goal --benchmarks",
+    "bin/check-preferences --models --parallel CLI CURRENT_GATEWAY PREVIOUS_GATEWAY"
+  ],
+  "previous_gateway": "1fe6888214208c265a2c47e0b707f58f9d5447f9055f0d90be04531f484e1eb2",
+  "recovery": {
+    "trials": "website/sync.json",
+    "count": 3,
+    "client": "macOS",
+    "gateway": "Omarchy",
+    "conditions": "Fresh temporary databases and disposable provider profiles per run. Sync-only QR profile. Two loopback SSH forwards on the same LAN. Trigger aborts sender receipt in SQLite during each of two interrupted exchanges. Concurrent fixture edits span the route change. Gateway restarted before retry.",
+    "verified": [
+      "A removal after the interrupted commit survives and the theme returns to black",
+      "Both favorite additions, density and plain text survive",
+      "Two project drafts and three distinct prompt bodies on each computer",
+      "Local provider files unchanged and SQLite integrity checks passed",
+      "Trial stops on competing theme changes until explicit remote choice",
+      "No interface revision change on repeated delivery",
+      "Original route restored, disabled selection skipped, explicit re-enable honored, revoked profile rejected"
+    ],
+    "limits": [
+      "No independent WAN",
+      "No physical phone",
+      "Both endpoints must support receipts"
+    ]
+  },
+  "sha256": {
+    "installed_linux": {
+      "omarchycode": "85cbe489c5bdc7e284360684f9a32a0861773de21229597baa7a1cfe5e944a7a",
+      "omarchycode-desktop": "05ed41cc04cbbe14dcc22792aa14f7d5eaf2d6f121dde6926c125ea42a73b815",
+      "omarchycode-remote": "ffacd91cd69c2e64e33dd1ed2294384853441963f64f722aff4b488f265675db"
+    },
+    "installed_mac": {
+      "omarchycode": "34489a5b9c0a50c052b10a43a2a5f4e60ac0bd72fcffab9aa63af47224bee0ac",
+      "omarchycode-desktop": "c0805d3202c98fb9492ab64e19824aa4a87526f5078929ca7920e9b2fb89aa3e",
+      "omarchycode-remote": "900087fb77946f60daa64811d3fb4e2da971554f24fd847a668ca0e967f3d9b5"
+    },
+    "sources": {
+      "proofs/workspace.bend": "ed076f7be572bb2fb948cd6e1328ce9b96fe56363ef8bdaa865afaac55a65546",
+      "proofs/revisions.bend": "805ad3dda420dc250fa28540393c7907645f6f4da88a3894166b24b2de776ad6",
+      "proofs/README.md": "901c4e981933218ab5b4db4e89bbd20861084e701bb839ff206bfc60c31f485a",
+      "tests/receipt_proof.py": "4f2e0a76442b78d619a55228c3bb55cdc8c13e8fdc804a7d9cdf3f910187b43d",
+      "tests/rewind_proof.py": "3a42e9e83e25b900d4b1866ff4ec24775807aa100491f314e93a7b73dd76f635",
+      "src/store.rs": "f54151a5ceff0f7e9228a91f2f6ab8c8fbe5393e62c65171d2586e5ba462585a",
+      "remote/src/pairing.rs": "8bcd91bbd7f9426427f9aaf548bdf33d644b196a5d9c730ab31800b5574952af",
+      "src/interface.rs": "f231e68c7d7e59360711dfb220c6ee2a63d914c779964842639f09ef9828ed85",
+      "src/interface/receipt.rs": "954a84a76b89aa9823736dd366bf319d26b4cba1ff22409d3e7c1e0155d7ed83",
+      "src/schema.sql": "dfbfa89c4ee2a5916699e7aceb491d0ee682aa419d1c01463964c487e1f5cf2b",
+      "remote/src/sync.rs": "04d476252550b8cc3c04cd46f9f5af146839dbbe15c75762454ed0d36a2c4637",
+      "remote/src/sync/settings.rs": "09e52997a73e499734d2330d20daf86d3d064daa6ed9bb25ed4def380fea3c77",
+      "remote/src/sync/settings/review.rs": "3df2585abb9b485aa994c4328d90ddd1a60c5f419463b314e9c5aa735f820690",
+      "remote/src/sync/state.rs": "22f3f343daa09a82068d7a0791a141f373ae6aa28c0bff534ca5a3e347852556",
+      "remote/src/sync/receipt.rs": "f037b49369ecb0f6ffd71f9292e457ed3394853299dc9f010eb6bfafc02de035",
+      "remote/src/sync/interface.rs": "14d5f7b0517b2b797156177ca101544cb93afc646c069ae2ece1c369aa4ab149",
+      "remote/src/grants.rs": "c18d54024b603967b2bea91bbe55746364b9952c223046623d3aa289bec0d832",
+      "remote/src/tests.rs": "90e99da545a91676140b7243fb498793df3dea9ef1cb5938d1c97f49a91af78e",
+      "remote/src/tests/preference_recovery.rs": "7695746a1497da6614730cdb5eb48e4e947af2b72fdd055178077fbf8afd6a68",
+      "desktop/src/devices.rs": "8d7b57acf63812048df3a42deed0d5cc77f579f1df4b5fc770c63cc0f979de15",
+      "desktop/src/tests.rs": "af38b725ea2fcc6ba2afb75a0923bfd27f9a63d6d7263b18a297cdbd921fd1f6",
+      "tests/paired_recovery.py": "2e86f9bd83c4a2707a2652f88e35b353198da28be3255f40bc71c122e377e526",
+      "bin/check-lan": "45d6d2d7e1b35c721673e2f238dcb3d6c0a80440f1fd0cec905e2362b3c2f2c6",
+      "bin/check-device-sync": "3c3215ca96c0ba9cd8cd592fba1d38ffb2a09ba09a7497f2b3db58cceea414a7",
+      "bin/check-preferences": "09716c0ab6dde8557d6635c5328cedb2b22dcf98cb8b7a639e56b25aa1295ab2",
+      "bin/goal": "d1bc51aa8747a2b96bcb14749b2f501ec526a946a76335739464e34f3a73ebea",
+      "bin/test": "97b5efa93c82a23e8196569c182bbb5e47adefead803565ad06a107c83af07b7",
+      "tests/goal.py": "af4666a60b2ee109883ae73d8664fafd82f5a1cb8d591de9fa843c42e869f4af",
+      "bin/check-website": "d852f64a33a7c9f31dd6e9d11141323e67524e7468a29dedc6fd1b7b2adc4250",
+      "bin/check-website-ui": "9f856b39653915dea9084879f9627b823356f0cbeab831ba708f78471cbbb3a4",
+      "tests/website.cjs": "fb1f8150d1a01d841a2fe8d733c10d2dc7d5696d16f79bf316d38174fea39281",
+      "website/index.html": "6d385df16a9417c22408ef90e72622be7ea8b94bfae48838a3bc13f1d5b312bc",
+      "website/docs.html": "959bcbb0a50596ef9d5c13e6b1ac745b7061a902bf595383ba8386f3e7a0000f",
+      "website/measurements.json": "06654ac1158a6b7fc1193147c34f84217de3e4e919fe6759e5b4233fb739894f",
+      "website/sync.json": "868a808a2bbc38d05c1cddf4ce4a22a58d2ce5692008db2e8943e2199340cff8",
+      "website/drafts.json": "47d33d1d76cd04fcc1c725d45a19a9e34091baa90575049605ff04c638405abb",
+      "website/style.css": "5a539d46d049138172e025fee0883304c162335f5193a2a39a8cd51d1c4a5167",
+      "src/drafts.rs": "fbd4197344cd43d6d831fa27fb72f250f27a83b83d2d692078dcfe1cbc55e30a",
+      "src/drafts/edit.rs": "9ff0e9961832dc41cb8652c1a66eeff405de0329474b56edcbd624ce15283c4f",
+      "src/main.rs": "720415780d9774928073a72ae7b9ab4c014aa02e3a711be98262414ac44dab9a",
+      "tests/drafts.rs": "7684fde324bd2a4fb47a6f3a915ede476ac848f0515d9efad21efcfd7968619b",
+      "tests/draft_gateway.py": "763382c1641fecd5e811958fe0a5f73c8112f0dd51e7b47c7a1a235ae7c9f526",
+      "desktop/src/drafts.rs": "9e965bb95640821e36e62cfb7c73429ba87d29a918daf5c68ef21f90fd689ce0",
+      "desktop/src/panels.rs": "14f2578a233029c188eb8dc7ef07dc44b9f9fc4fc56c910c88518daee075e5f3",
+      "remote/src/api.rs": "49e79bdbb7cee810be2833bc732981da99ad5d30d48252f87c011a5dbd524ca6",
+      "remote/src/sync/drafts.rs": "bd82fccdb2acacc24c7d84ca7751ba71b26a2a379ab51e1508217866cab3e4c2",
+      "remote/phone/src/main.rs": "2a6db68dda09769cd5da1b475b80f6d87f1e4102e05df84573bb4483efda97d3",
+      "remote/phone/src/view.rs": "c4088a0105f1843af81ce58b3992244368f488870d69aadc14263aec52d52820",
+      "remote/phone/src/net.rs": "c33d564a0bc4d9fcd82678118884808e3fe9fb62b2e8808d056dabbd015b7a8e",
+      "remote/phone/src/tests.rs": "f253224dd35b7f6d27cd4c4ead19928439d8420cd752f3e53043a6f602f40469",
+      "bin/check-phone": "deb94e4b16c5d0f85c505eb9571ddde2599b5af58a8badb59ecc085c295d88bf",
+      "website/naming.json": "875bd85deacc72322d8f1d0cf74099bfbdfafd73078ae01168efbb0c9dd7d72e",
+      "website/site.js": "31c56740b4de5d4bb09b14da8e05f90e9c5c9a44be4115005e6a39cc02b0f24a",
+      "docs/choice-sync.json": "1c03cdc33ebf5dbe07daf52d65fc8b054c2b487e1088b1eefea6e371b1d652b0",
+      "docs/retry-sync.json": "2b88bbde30bc686a35f5d55fb4f8015f45567bf262192bd3f8f3d7d83b858d42",
+      "docs/skill-sync.json": "a7b90bd2714b680e95a3c19c69f65010edcc5b41fc3321520a1d5c30395a35fc"
+    },
+    "unsigned_iphone": "29292695a176aee078729cd81e86285517b2fd88092275c17873b23179b86bc2"
+  },
+  "website": {
+    "command": "bin/check-website-ui",
+    "static_chart_values": 159,
+    "widths": 16
+  },
+  "initial_trials": {
+    "method": "First installed build before the disabled provider fix. Same route and overlapping edits. No second interruption or provider availability checks. Superseded by the three verified runs in website/sync.json.",
+    "runs": [
+      {
+        "mac": {
+          "omarchycode": "8468eed8e1de02a9a3285521425ee5cfe2f4b444da0b4ce37fb418c3a73e5419",
+          "omarchycode-remote": "a87e04b272925d4925d5517bef9cd5ef8a3cb00b0900485789201f152b32778d"
+        },
+        "primary": {
+          "samples_ms": [
+            49.854,
+            47.357,
+            51.866,
+            57.709,
+            56.472,
+            63.727,
+            63.034,
+            68.499,
+            65.588,
+            66.731
+          ],
+          "median_ms": 60.371
+        },
+        "recovery_ms": 212.327,
+        "fallback": {
+          "samples_ms": [
+            96.187,
+            72.959,
+            66.959,
+            74.014,
+            67.531,
+            67.213,
+            71.814,
+            64.985,
+            67.544,
+            79.248
+          ],
+          "median_ms": 69.679
+        },
+        "return_ms": 63.866,
+        "linux": {
+          "omarchycode": "3ea6a73bb312a08ca78ad3a94558bff3a1df9dda9dfd2c9755c6b22275c07901",
+          "omarchycode-remote": "ce7a7ee16b354ffe6baeeb5a19b68c5b4b242cc2d05e202e68de384be9ea7ce1"
+        }
+      },
+      {
+        "mac": {
+          "omarchycode": "8468eed8e1de02a9a3285521425ee5cfe2f4b444da0b4ce37fb418c3a73e5419",
+          "omarchycode-remote": "a87e04b272925d4925d5517bef9cd5ef8a3cb00b0900485789201f152b32778d"
+        },
+        "primary": {
+          "samples_ms": [
+            57.356,
+            59.086,
+            59.653,
+            60.026,
+            65.825,
+            62.984,
+            65.942,
+            49.359,
+            67.792,
+            65.098
+          ],
+          "median_ms": 61.505
+        },
+        "recovery_ms": 212.703,
+        "fallback": {
+          "samples_ms": [
+            56.474,
+            57.126,
+            62.097,
+            63.04,
+            70.65,
+            63.575,
+            65.584,
+            59.276,
+            59.844,
+            71.972
+          ],
+          "median_ms": 62.569
+        },
+        "return_ms": 62.203,
+        "linux": {
+          "omarchycode": "3ea6a73bb312a08ca78ad3a94558bff3a1df9dda9dfd2c9755c6b22275c07901",
+          "omarchycode-remote": "ce7a7ee16b354ffe6baeeb5a19b68c5b4b242cc2d05e202e68de384be9ea7ce1"
+        }
+      },
+      {
+        "mac": {
+          "omarchycode": "8468eed8e1de02a9a3285521425ee5cfe2f4b444da0b4ce37fb418c3a73e5419",
+          "omarchycode-remote": "a87e04b272925d4925d5517bef9cd5ef8a3cb00b0900485789201f152b32778d"
+        },
+        "primary": {
+          "samples_ms": [
+            43.365,
+            49.983,
+            49.613,
+            46.591,
+            44.968,
+            54.504,
+            56.842,
+            66.479,
+            63.967,
+            81.298
+          ],
+          "median_ms": 52.243
+        },
+        "recovery_ms": 214.034,
+        "fallback": {
+          "samples_ms": [
+            57.756,
+            55.583,
+            65.329,
+            67.898,
+            69.762,
+            68.805,
+            64.267,
+            79.915,
+            71.113,
+            70.994
+          ],
+          "median_ms": 68.352
+        },
+        "return_ms": 59.089,
+        "linux": {
+          "omarchycode": "3ea6a73bb312a08ca78ad3a94558bff3a1df9dda9dfd2c9755c6b22275c07901",
+          "omarchycode-remote": "ce7a7ee16b354ffe6baeeb5a19b68c5b4b242cc2d05e202e68de384be9ea7ce1"
+        }
+      }
+    ]
+  },
+  "prior_verified_trials": "docs/sync-before-naming.json",
+  "drafts": {
+    "trials": "website/drafts.json",
+    "count": 6,
+    "comparison_runs": 8,
+    "verified": [
+      "Both offline edits retained with the same IDs after interrupted import and fallback",
+      "Replayed edits preserve both copies and project isolation",
+      "Removal retires only the selected version",
+      "Undo creates a fresh ID and leaves other devices' recovery records private",
+      "A concurrent deletion cannot erase a newer edit",
+      "Older gateway in both roles preserves text, deletion and undo without sibling labels",
+      "Control required, stale edit and repeated undo rejected",
+      "Phone simulator and desktop retain stale edits for Save a copy",
+      "Previous release kept both version labels in both roles"
+    ],
+    "limits": [
+      "No physical iPhone",
+      "No independent WAN",
+      "Ordinary composer typing stays local",
+      "One recovery slot per project on the initiating computer for ten minutes"
+    ]
+  },
+  "schema_recheck": {
+    "date": "2026-12-12",
+    "original_sha256": "65b98289eb4de2b56e524af0ea00fc0cb49b07a964bb1f2443c8c36ded02ec58",
+    "builds": "docs/choice-checks.json",
+    "trials": "docs/choice-sync.json",
+    "host": "Staged Linux release and installed Mac client. Existing observations in website/sync.json and website/drafts.json use the earlier binaries."
+  },
+  "rechecked": {
+    "date": "2026-12-13",
+    "trials": "skill-sync.json",
+    "previous_schema": "addfc9c811f7d3b4f07c423c29aa53832baa5b95d76eb79f04cf8f6ea0dd2fa0",
+    "scope": "Paired preferences and drafts, fallback, mixed release gateways and five Rust recovery tests. Earlier timing samples retain their original binaries."
+  },
+  "retry_recheck": {
+    "date": "2026-12-13",
+    "trials": "retry-sync.json",
+    "previous_schema": "a27bb44e992d3f52b9908acf1fc31b84ac336525f45d579352a8cbfdc2422cbd",
+    "scope": "Paired preferences and drafts, fallback, mixed release gateways and five Rust recovery tests. Earlier timing samples retain their original binaries."
+  }
+}

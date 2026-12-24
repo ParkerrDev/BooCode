@@ -1,0 +1,16 @@
+law accepted(s,p,w,c,f,n) =
+  (main(s,p,w,c,f,n) != 0) ==
+  (((s == 0 && 4 <= f <= 7) || (s == 1 && 0 <= f <= 3)) &&
+   0 <= p <= 4294968 && 0 <= w <= 1 &&
+   ((c == 0 && (f == 0 || f == 1 || f == 4 || f == 5)) ||
+    (1 <= c <= 4294968 && c >= p)) && (n == 0 || 13 <= n <= 2621452))
+
+law unchanged(s,p,w,c,f,n) =
+  (main(s,p,w,c,f,n) == 3) ==
+  (s == 1 && n == 0 && 0 <= p <= 4294968 && 0 <= w <= 1 &&
+   ((c == 0 && 0 <= f <= 1) ||
+    (c == p && c > 0 && 2*w <= f <= 2*w+1)))
+
+law result(s,p,w,c,f,n) =
+  main(s,p,w,c,f,n) == 0 || main(s,p,w,c,f,n) == 1 || main(s,p,w,c,f,n) == 3
+never retired(p,w,c,f,n) = main(2,p,w,c,f,n) != 0

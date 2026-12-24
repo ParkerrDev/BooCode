@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "worktree": "Local changes on master with reviewed natural-language counts and local model confirmation",
+  "t3_tag_0.1.16": "64fe9a63cd58b36bf61ef950796c1a2f7fcfcbff",
+  "t3_reference": "34977e48f58b62ed91ab4f84d443b9cd4bf0ebe0",
+  "bin/test": {
+    "rust_passed": 311,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "separate_runs": {
+    "cargo test -p omarchycode --lib -- --ignored --test-threads=1": 2,
+    "bin/check-agents target/release/omarchycode --desktop --history": 1,
+    "bin/check-brainshell target/release/omarchycode --desktop": 1
+  },
+  "desktop_renders": {
+    "Linux Vulkan": 45,
+    "Mac Metal": 45
+  },
+  "migration_rehearsal": [
+    {
+      "attachments": 76,
+      "configurations": 4,
+      "events": 143599,
+      "imported": 19612,
+      "incomplete": 0,
+      "models": 839,
+      "unavailable": 0,
+      "work": 823,
+      "worktrees": 407
+    },
+    {
+      "attachments": 76,
+      "configurations": 0,
+      "events": 0,
+      "imported": 0,
+      "incomplete": 0,
+      "models": 0,
+      "unavailable": 0,
+      "work": 0,
+      "worktrees": 407
+    }
+  ],
+  "sha256": {
+    "installed_linux": {
+      "omarchycode": "3c1614221f62d69fe6d329a48d1f5becd5ab08fe58334fed480d3e8673b33a13",
+      "omarchycode-desktop": "72f7b054baa83416c30c4ecc87967293c8363b0d155363a4a332b5421656463a",
+      "omarchycode-remote": "c220e1dfb97ba84b3900002585ef3e3232a4d3cff4396c63342da9cac4241e82"
+    },
+    "arm64_mac_package_before_signing": "9affccbcb1bb07cf14403def2345402d16a846ff626b8b090957ff779abf64ff",
+    "arm64_iphone_package_before_signing": "aa05f1f6f428db69d1999926168ffbac29323ec6a572b80d0d02d287d4ddd095"
+  },
+  "phone": "Unchanged package from the queue update. No phone installation or physical test in this pass.",
+  "actions": {
+    "installed_replay": {
+      "matches": 20,
+      "skips": 20,
+      "wrong": 0,
+      "calls": 0,
+      "input": 0,
+      "output": 0,
+      "select_us": 5539.5,
+      "total_us": 9624.5,
+      "matched_us": 16493.5
+    },
+    "dataset": "website/measurements.json, routing.first and routing.regression"
+  }
+}

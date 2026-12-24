@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+source "$here/../env.sh"
+export TMPDIR="${TMPDIR:-/var/tmp}" CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+work=$(mktemp -d "$TMPDIR/kern-send.XXXXXXXX")
+trap 'rm -r "$work"' EXIT
+if [[ ${1:-} == --arm ]]; then
+  python3 -B "$here/replay.py" "$work" --arm
+  exit 0
+fi
+if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+  python3 -B "$here/freeze.py" "$work"
+  diff -qr "$here/reference" "$work/reference"
+fi
+python3 -B "$here/digest_source.py" "$work/digests"
+mapfile -t lengths < <(cut -d' ' -f1 "$here/reference/digests.out")
+"$work/digests" "${lengths[@]}" | diff -u "$here/reference/digests.out" -
+"$KERN" --json build "$here/controller.kn" --io --include "$KERN_TREE" -o "$work/send"
+python3 -B "$here/compare.py" "$work/send"
+python3 -B "$here/controls.py" "$work/send"
+python3 -B "$here/build.py" "$work/durable"
+python3 -B "$here/replay.py" "$work"
+# The standalone recovery suite has a private directory named receipt.
+bin="$work/handoff"
+"$here/../watch/build.sh" "$bin"
+"$KERN" --json build "$here/../store/store.kn" --io --files --include "$KERN_TREE" -o "$bin/plain-store"
+cp "$work/durable" "$bin/"
+if [[ -x "$work/targets" ]]; then cp "$work/targets" "$bin/"; fi
+STORE_TMP="$bin" timeout 90s python3 -B "$here/handoff.py" "$bin" "$KERN_TREE"
+STORE_TMP="$bin" timeout 45s python3 -B "$here/opencode.py" "$bin" "$KERN_TREE"
+if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+  cd "$here/../.."
+  cargo build --locked --offline --example store_import
+  STORE_TMP="$bin" timeout 120s python3 -B "$here/attachment_test.py" "$bin" "$KERN_TREE" \
+    "${CARGO_TARGET_DIR:-target}/debug/examples/store_import"
+  STORE_TMP="$bin" timeout 120s python3 -B "$here/history_test.py" "$bin" "$KERN_TREE" \
+    "${CARGO_TARGET_DIR:-target}/debug/examples/store_import"
+fi

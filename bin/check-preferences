@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Run an old and a current gateway in both directions, using disposable profiles."""
+import json
+import os
+from pathlib import Path
+import secrets
+import select
+import subprocess
+import sys
+import tempfile
+
+def settings(app, home, *args, body=None):
+    return json.loads(subprocess.check_output(
+        [app, *args], env=home, cwd=home['HOME'], input=body, text=True, timeout=10))
+
+def fixture(app, path, model):
+    path.mkdir()
+    env = dict(os.environ, HOME=str(path), TASTO_HOME=str(path),
+               OMARCHYCODE_HOME=str(path), PBRAINCODE_HOME=str(path))
+    ui = settings(app, env, 'preferences')
+    ui['value']['models']['favorites'] = [['Codex', model]]
+    settings(app, env, 'preferences', 'apply', body=json.dumps(ui))
+    return env
+
+def draft_roundtrip(app, server, local, sync, mode):
+    folder = 'Offline project'
+    for home in (server, local):
+        project = Path(home['HOME']) / 'project'
+        project.mkdir()
+        assert settings(app, home, 'project', folder, str(project)) == 2
+    def drafts(home, *args, body=None):
+        return settings(app, home, 'drafts', '2', *args, body=body)
+    original, = drafts(server, 'save', body='original')['rows']
+    sync()
+    assert drafts(local)['rows'][0]['id'] == original['id']
+    for home, name in ((server, 'server'), (local, 'local')):
+        drafts(home, 'edit', original['id'], body=name)
+    sync()
+    for home in (server, local):
+        rows = drafts(home)['rows']
+        assert sorted(r['body'] for r in rows) == ['local', 'server']
+        assert all(bool(r.get('parallel')) == (mode == '--parallel') for r in rows)
+    remove = next(r for r in rows if r['body'] == 'local')
+    drafts(local, 'remove', remove['id'])
+    sync()
+    assert [r['body'] for r in drafts(server)['rows']] == ['server']
+    drafts(local, 'undo', remove['id'])
+    sync()
+    assert sorted(r['body'] for r in drafts(server)['rows']) == ['local', 'server']
+
+
+def check(app, host, client, older_host, shares_models, test_drafts):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        key = root / 'key'
+        key.write_text(secrets.token_hex(32))
+        server = fixture(app, root / 'host', 'server')
+        local = fixture(app, root / 'local', 'client')
+        subprocess.run([app, 'settings', 'dark'], env=server, cwd=server['HOME'],
+                       check=True, timeout=10, stdout=subprocess.DEVNULL)
+        gateway = subprocess.Popen([host, key, '--port', '0', '--sync'],
+                                   cwd=server['HOME'], env=server, stderr=subprocess.PIPE, text=True)
+        try:
+            assert select.select([gateway.stderr], [], [], 10)[0], 'startup timed out'
+            line = gateway.stderr.readline().strip()
+            assert line.startswith('Listening on 127.0.0.1:'), line
+            url = 'http://' + line.split()[-1]
+            def sync():
+                return subprocess.run([client, 'sync', key, url], env=local, cwd=local['HOME'],
+                                      check=True, timeout=15, text=True, capture_output=True)
+            result = sync()
+            if test_drafts:
+                draft_roundtrip(app, server, local, sync, test_drafts)
+            assert settings(app, local, 'settings')['theme'] == 'dark'
+            if older_host and not shares_models:
+                assert 'stayed local' in result.stderr
+            for home, model in ((server, 'server'), (local, 'client')):
+                ui = settings(app, home, 'preferences')['value']
+                expected = ['client', 'server'] if shares_models else [model]
+                assert ui['models']['favorites'] == [['Codex', key] for key in expected]
+                assert not list(Path(home['HOME']).glob('sync-*.pending'))
+        finally:
+            gateway.terminate()
+            gateway.wait(timeout=8)
+
+if __name__ == '__main__':
+    args = sys.argv[1:]
+    models = args[:1] == ['--models']
+    if models:
+        args.pop(0)
+    test_drafts = args.pop(0) if args[:1] in (['--drafts'], ['--parallel']) else None
+    if len(args) != 3 or not __debug__:
+        sys.exit('usage: bin/check-preferences [--models] [--drafts|--parallel] TASTO NEW_GATEWAY OLD_GATEWAY')
+    os.umask(0o077)
+    cli, new, old = (Path(arg).resolve(strict=True) for arg in args)
+    check(cli, new, old, False, models, test_drafts)
+    check(cli, old, new, True, models, test_drafts)
+    result = 'merged favorites' if models else 'kept their model preferences local'
+    print(f'Both mixed-version pairs synced the theme and {result}.')
+    if test_drafts:
+        mode = 'with version labels' if test_drafts == '--parallel' else 'without version labels'
+        print(f'Both gateway roles preserved offline draft edits, deletion and undo {mode}.')

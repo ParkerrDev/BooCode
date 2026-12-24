@@ -1,0 +1,193 @@
+  # Match Store::incidents(false). Keep only the newest 100 open rows.
+  proc report_table() {
+    read_lock();
+    log_load();
+    return layout(side(put(want,0,"incidents")),
+      put(query,0,"id fingerprint source component symptom pid thread occurrences first_seen last_seen status repository issue"),5089);
+  }
+
+  proc crash_fields(t,r) {
+    let pid=integer_at(t,5,r);
+    if pid<=0 || pid>4294967295 { fail("Invalid crash PID."); }
+    emit_int(pid); emit(10);
+    let a=cell(t,4,r);
+    let prefix=put(query,0,"Process terminated by signal ");
+    if cl[a]>=prefix && cmpbytes(arena,cv[a],query,0,prefix)==0 {
+      let n=cl[a]-prefix;
+      if n>1024 { fail("Invalid crash signal."); }
+      copybytes(out,out_n,arena,cv[a]+prefix,n);
+      out_n=out_n+n;
+    }
+    return flush();
+  }
+
+  # Resolve the report PID and signal under
+  # the read lock, then release it before asking the journal for text.
+  proc crash_report(id) {
+    if id<1 { fail("Choose a crash report."); }
+    let t=report_table();
+    let r=lookup(t,id);
+    if r<0 || cl[cell(t,5,r)]<0 { fail("No recorded crash for this report."); }
+    return crash_fields(t,r);
+  }
+
+  # A request carries six length-prefixed UTF-8 values. Supplied facts
+  # have priority even when they are empty or the watcher sent a dash.
+  proc crash_input() {
+    let size=read_up_to(0,6815745);
+    if size>6815744 { fail("Crash report too large."); }
+    var cursor_=0;
+    var i=0;
+    while i<6 {
+      if cursor_+4>size { fail("Incomplete crash report."); }
+      let n=load32(arena,cursor_);
+      cursor_=cursor_+4;
+      if n>size-cursor_ || (i==0 && n>4096) || (i<4 && n>131072) || n>3145728 {
+        fail("Invalid crash field length.");
+      }
+      unicode(cursor_,n);
+      picks[i]=cursor_;
+      flags[i]=cursor_+n;
+      cursor_=cursor_+n;
+      i=i+1;
+    }
+    if cursor_!=size { fail("Unexpected crash report data."); }
+    return 0;
+  }
+
+  proc crash_trim(start,end) {
+    var i=start;
+    var stop=start;
+    while i<end {
+      let next=i+char_size(i);
+      if whitespace(i)==0 { stop=next; }
+      i=next;
+    }
+    return stop;
+  }
+
+  # Take at most 256 non-control Unicode scalars including any SIG prefix.
+  proc crash_field(start,end,prefix) {
+    var i=trimmed_start(start,end);
+    if prefix==1 { i=start; }
+    let stop=crash_trim(i,end);
+    if prefix==0 && (stop==i || (stop==i+1 && arena[i]==45)) {
+      out_n=put(out,out_n,"unknown");
+      return 0;
+    }
+    var count=0;
+    if prefix==1 { out_n=put(out,out_n,"SIG"); count=3; }
+    while i<stop && count<256 {
+      let n=char_size(i);
+      let c=arena[i];
+      if c>=32 && c!=127 && !(c==194 && arena[i+1]<160) {
+        copybytes(out,out_n,arena,i,n);
+        out_n=out_n+n;
+        count=count+1;
+      }
+      i=i+n;
+    }
+    return 0;
+  }
+
+  # Match the first exact field on the first 64 lines of coredumpctl info.
+  proc crash_fact(index,mask,n) {
+    if bit(mask,shl(1,index-1))!=0 { return crash_field(picks[index],flags[index],0); }
+    var cursor_=picks[4];
+    let end=flags[4];
+    var line=0;
+    while line<64 && cursor_<end {
+      let stop=findbyte(arena,cursor_,end-cursor_,10);
+      let start=trimmed_start(cursor_,stop);
+      if start+n<=stop && cmpbytes(arena,start,query,0,n)==0 {
+        let first=trimmed_start(start+n,stop);
+        let last=crash_trim(first,stop);
+        if index==2 { return crash_field(first,last,0); }
+        let left=findbyte(arena,first,last-first,40);
+        if left==last { return crash_field(0,0,0); }
+        if index==1 && arena[last-1]==41 { return crash_field(left+1,last-1,0); }
+        let right=findbyte(arena,left+1,last-left-1,41);
+        if index==3 && right<last { return crash_field(left+1,right,1); }
+        return crash_field(0,0,0);
+      }
+      cursor_=stop+1;
+      line=line+1;
+    }
+    return crash_field(0,0,0);
+  }
+
+  # The last listed record supplies its first four whitespace-separated words.
+  proc crash_time() {
+    let start=picks[5];
+    var end=flags[5];
+    if end>start && arena[end-1]==10 { end=end-1; }
+    let prior=rfindbyte(arena,start,end-start,10);
+    var i=start;
+    if prior<end { i=prior+1; }
+    var count=0;
+    var cursor_=arena_used;
+    while count<4 && i<end {
+      i=trimmed_start(i,end);
+      let first=i;
+      while i<end && whitespace(i)==0 { i=i+char_size(i); }
+      if i>first {
+        if count>0 { arena[cursor_]=32; cursor_=cursor_+1; }
+        copybytes(arena,cursor_,arena,first,i-first);
+        cursor_=cursor_+i-first;
+        count=count+1;
+      }
+    }
+    return crash_field(arena_used,cursor_,0);
+  }
+
+  # Check the raw line before trimming it. Only complete lines count.
+  proc crash_logs() {
+    var cursor_=picks[4];
+    let end=flags[4];
+    let original=out_n;
+    emit(10); emit(10);
+    out_n=put(out,out_n,"Logs from coredumpctl info:");
+    emit(10); emit(10);
+    let start=out_n;
+    var last=original;
+    var line=0;
+    while line<120 && cursor_<end {
+      let next=findbyte(arena,cursor_,end-cursor_,10);
+      var raw_end=next;
+      if next<end && raw_end>cursor_ && arena[raw_end-1]==13 { raw_end=raw_end-1; }
+      if out_n-start+raw_end-cursor_>=16384 { out_n=last; return 0; }
+      let stop=crash_trim(cursor_,raw_end);
+      if stop>cursor_ {
+        copybytes(out,out_n,arena,cursor_,stop-cursor_);
+        out_n=out_n+stop-cursor_;
+        last=out_n;
+      }
+      emit(10);
+      cursor_=next+1;
+      line=line+1;
+    }
+    out_n=last;
+    return 0;
+  }
+
+  proc crash_prompt(pid,mask) {
+    if pid<=0 || pid>4294967295 || mask<0 || mask>7 { fail("Invalid crash arguments."); }
+    crash_input();
+    out_n=put(out,0,"A process crashed on this Omarchy machine and I want to know why.");
+    emit(10); emit(10);
+    out_n=put(out,out_n,"What systemd-coredump recorded:"); emit(10);
+    out_n=put(out,out_n,"  process:  "); crash_fact(1,mask,put(query,0,"PID:")); emit(10);
+    out_n=put(out,out_n,"  PID:      "); emit_int(pid); emit(10);
+    out_n=put(out,out_n,"  binary:   "); crash_fact(2,mask,put(query,0,"Executable:")); emit(10);
+    out_n=put(out,out_n,"  signal:   "); crash_fact(3,mask,put(query,0,"Signal:")); emit(10);
+    out_n=put(out,out_n,"  time:     "); crash_time(); emit(10); emit(10);
+    out_n=put(out,out_n,"Use the omarchy-diagnose-crash skill: it covers how to investigate, what to report, and"); emit(10);
+    out_n=put(out,out_n,"when a crash is worth reporting upstream to Omarchy. If your harness has no skill"); emit(10);
+    out_n=put(out,out_n,"mechanism, read the skill files directly and follow them instead:"); emit(10); emit(10);
+    out_n=put(out,out_n,"  ");
+    copybytes(out,out_n,arena,picks[0],flags[0]-picks[0]);
+    out_n=out_n+flags[0]-picks[0];
+    out_n=put(out,out_n,"/default/agents/skills/omarchy-diagnose-crash/SKILL.md");
+    crash_logs();
+    return flush();
+  }

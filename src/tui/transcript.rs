@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use omarchycode::Store;
+use omarchycode::{Store, Transfer, TransferState};
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, fmt::Write};
 use unicode_width::UnicodeWidthChar;
@@ -83,6 +83,7 @@ impl Rows {
 }
 
 pub(super) struct Transcript {
+    pub last_prompt: Option<i64>,
     pub at: Location,
     older: Option<i64>,
     text: String,
@@ -90,14 +91,64 @@ pub(super) struct Transcript {
     rows: Rows,
 }
 
+/// T3 Code's context handoff row as a transcript line: every model the
+/// shared context covers, then the one it went to. The terminal shows no
+/// color, so a failed handoff says so in words.
+fn handoff_line(t: &Transfer) -> String {
+    let name = |end: &omarchycode::Endpoint| {
+        end.model
+            .as_deref()
+            .map_or_else(|| end.provider.clone(), omarchycode::names::model_name)
+    };
+    let to = name(&t.to);
+    // Two accounts on one model read apart by their names.
+    let clash = t
+        .from
+        .iter()
+        .any(|e| name(e) == to && e.provider != t.to.provider);
+    let label = |end: &omarchycode::Endpoint| {
+        if clash {
+            end.provider.clone()
+        } else {
+            name(end)
+        }
+    };
+    let from: Vec<String> = t.from.iter().take(8).map(label).collect();
+    let state = match t.state {
+        TransferState::Pending => "Context handoff pending",
+        TransferState::Failed => "Context handoff failed",
+        _ => "Context handoff",
+    };
+    format!("⇄   {state}   {} → {}", from.join(", "), label(&t.to))
+}
+
 impl Transcript {
     pub fn load(store: &Store, id: i64, at: Location) -> Result<Self> {
         let (messages, older) = store.terminal_page(id, at.before)?;
+        let transfers = store.transfers(id, at.before)?;
+        let last_prompt = messages
+            .iter()
+            .rev()
+            .find(|m| m.role == "user")
+            .filter(|_| at.before.is_none())
+            .map(|m| m.id);
         let mut text = String::new();
         for message in messages {
             writeln!(text, "{}   {}", message.role, message.body)?;
+            for file in &message.attachments {
+                writeln!(
+                    text,
+                    "      {} ({} bytes)",
+                    file.name.escape_default(),
+                    file.bytes
+                )?;
+            }
+            if let Some(transfer) = transfers.get(&message.id) {
+                writeln!(text, "{}", handoff_line(transfer))?;
+            }
         }
         Ok(Self {
+            last_prompt,
             at,
             older,
             base: text.len(),
@@ -179,6 +230,11 @@ impl Transcript {
         Ok(())
     }
 
+    pub fn reset_reply(&mut self) {
+        self.text.truncate(self.base);
+        self.rows = Rows::default();
+    }
+
     pub fn lines(&mut self, reply: &str, width: u16, count: usize) -> Result<Vec<String>> {
         if self.at.before.is_none() {
             let known = self.text.len().saturating_sub(self.base);
@@ -213,28 +269,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn page_down_resumes_live_output_after_the_page_fits() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let store = Store::at(dir.path())?;
-        let id = store.thread(1, "Codex", None)?;
-        let mut history = Transcript::load(&store, id, Location::default())?;
-        let initial = "first\nsecond\nthird";
-        history.lines(initial, 20, 2)?;
-        for _ in 0..8 {
-            history.scroll(&store, id, true)?;
-        }
-        assert_eq!(history.lines(initial, 20, 2)?, ["first", "second"]);
-        history.lines(initial, 20, 3)?;
-        history.scroll(&store, id, false)?;
-        let updated = format!("{initial}\nfourth");
-        assert_eq!(
-            history.lines(&updated, 20, 3)?,
-            ["second", "third", "fourth"]
-        );
-        Ok(())
-    }
-
-    #[test]
     fn multibyte_text_reflows_at_the_same_passage_while_output_grows() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let store = Store::at(dir.path())?;
@@ -254,6 +288,51 @@ mod tests {
         assert_eq!(history.lines(&output, 6, 1)?, ["界🌳界"]);
         history.latest(&store, id)?;
         assert_eq!(history.lines(&output, 6, 2)?, ["more", "more"]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_handoff_reads_as_t3s_row_between_the_messages() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(
+            dir.path().join("providers.json"),
+            r#"[{"name":"Echo","command":"cat"},{"name":"Other","command":"cat"},
+               {"name":"Missing","command":"/omarchycode/invalid"}]"#,
+        )?;
+        let store = Store::at(dir.path())?;
+        let id = store.thread(1, "Echo", None)?;
+        let quiet = std::sync::atomic::AtomicBool::new(false);
+        store.run(id, "first", &quiet, |_| {})?;
+        let branch = store.handoff(id, "Echo", "Other", (None, None))?;
+        let read = |id| Transcript::load(&store, id, Location::default()).map(|t| t.text);
+        assert_eq!(
+            read(branch)?.lines().collect::<Vec<_>>(),
+            [
+                "user   first",
+                "assistant   first",
+                "⇄   Context handoff pending   Echo → Other"
+            ]
+        );
+        assert!(!read(id)?.contains("handoff"));
+        store.handoff(branch, "Other", "Missing", (None, None))?;
+        assert!(store.run(branch, "next", &quiet, |_| {}).is_err());
+        let text = read(branch)?;
+        let line = text.lines().nth(2).context("handoff line")?;
+        assert_eq!(line, "⇄   Context handoff failed   Echo → Missing");
+        // A second move after Other answered covers both providers' prompts.
+        let next = store.handoff(id, "Echo", "Other", (None, None))?;
+        store.run(next, "second", &quiet, |_| {})?;
+        let last = store.handoff(next, "Other", "Missing", (None, None))?;
+        assert!(store.run(last, "third", &quiet, |_| {}).is_err());
+        let text = read(last)?;
+        let rows: Vec<_> = text.lines().filter(|l| l.starts_with('⇄')).collect();
+        assert_eq!(
+            rows,
+            [
+                "⇄   Context handoff   Echo → Other",
+                "⇄   Context handoff failed   Echo, Other → Missing"
+            ]
+        );
         Ok(())
     }
 

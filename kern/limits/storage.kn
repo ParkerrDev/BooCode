@@ -1,0 +1,37 @@
+  # All local identities are one-based. Zero is no selection.
+  var limit_clock;
+  var limit_now;
+  var limit_feed;
+  var limit_live;
+  var limit_waiting;
+  var limit_missing;
+  words limit_source[65];
+  var limit_linked;
+  var limit_groups;
+  var limit_count;
+  buf limit_people: LimitAccount[65];
+  buf limit_readings: LimitWindow[769];
+  buf limit_pools: LimitPool[769];
+  words limit_order[137];
+  # Eight windows per profile across up to 64 rows in total.
+  words limit_members[513];
+  var limit_total;
+  var limit_tab;
+  var limit_start;
+  var limit_stop;
+  var limit_prev;
+  var limit_account;
+  var limit_window;
+  var limit_phase;
+  var limit_request;
+  var limit_result;
+  var limit_ready;
+  words limit_stale[65];
+  buf limit_profiles: LimitProfile[65];
+  words limit_matches[65];
+  # Positive rows are profiles. Negative rows are unmatched readings.
+  words limit_cards[129];
+  var limit_card_count;
+  var limit_profile;
+  var limit_focus;
+  var limit_adding;

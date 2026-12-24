@@ -471,7 +471,7 @@
       "peak_rss_kib": 77012
     },
     {
-      "arm": "actionshell",
+      "arm": "pbrainshell",
       "trial": 1,
       "solved": 10,
       "tasks": 10,
@@ -482,7 +482,7 @@
       "peak_rss_kib": 30716
     },
     {
-      "arm": "actionshell",
+      "arm": "pbrainshell",
       "trial": 2,
       "solved": 10,
       "tasks": 10,
@@ -493,7 +493,7 @@
       "peak_rss_kib": 33132
     },
     {
-      "arm": "actionshell",
+      "arm": "pbrainshell",
       "trial": 3,
       "solved": 10,
       "tasks": 10,
@@ -746,19 +746,19 @@
       "engine": "c2df03b",
       "input": "Synthetic file operations and refusals, three 240-event trials per arm, seeds 571 to 573",
       "mode": {
-        "full": "Action Shell Engine + Qwen",
+        "full": "pBrain + Qwen",
         "memory": "With memory",
         "skills": "Memory + skill",
         "provider": "Qwen alone"
       }
     },
     "coding": {
-      "fresh": "2026-12-12. One suite per harness. OpenCode 2.5.1 then ActionShell (bs).",
-      "archive": "Three prior suites per harness from the ActionShell A8 comparison.",
+      "fresh": "2026-12-12. One suite per harness. OpenCode 2.5.1 then pBrainShell (bs).",
+      "archive": "Three prior suites per harness from the pBrainShell A8 comparison.",
       "tokens_per_success": "Uncached input plus output over all attempts divided by verified successes.",
       "peak_rss_kib": "Maximum harness resident set size in a suite, excluding inference server."
     },
-    "context": "ActionShell C2 compared 0 and 1,000 learned records. Selector prompts exclude learned scripts.",
+    "context": "pBrainShell C2 compared 0 and 1,000 learned records. Selector prompts exclude learned scripts.",
     "fork": {
       "date": "2026-12-11",
       "reference": "T1 Code 0.0.24",

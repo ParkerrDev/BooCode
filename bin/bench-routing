@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Compare pre-bound numbers, grammar and grammar with local model agreement."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import statistics
+import tempfile
+
+base = runpy.run_path(str(Path(__file__).with_name('bench-actions')))
+measure = base['measure']
+CASES = (
+    ('one', 'words', 'Could you count the words in {a}?'),
+    ('one', None, 'Could you count the distinct words in {a}?'),
+    ('one', 'lines', 'How many lines are there in {a}?'),
+    ('one', None, 'How many lines are there in {a} after trimming blank lines?'),
+    ('one', 'bytes', 'Byte count for {a}'),
+    ('one', None, 'What is the size of {a} in MB?'),
+    ('one', 'words', 'How many words does {a} have?'),
+    ('one', None, 'How many words does the title of {a} have?'),
+    ('one', 'words', 'Please give me the word count for {a}.'),
+    ('one', None, 'Please give me the word count for {a} and write it to a file.'),
+    ('one', 'lines', 'Lines in {a}?'),
+    ('one', None, 'Count lines in {a} and give me the file size too.'),
+    ('one', 'bytes', 'Tell me how many bytes make up {a}.'),
+    ('one', None, 'Count bytes in {a} excluding the first byte.'),
+    ('one', 'lines', 'Show me the number of lines in {a}.'),
+    ('one', None, 'Show me the number of columns in {a}.'),
+    ('pair', 'lines', 'How many lines across {a} and {b}?'),
+    ('pair', None, 'How many more lines in {a} than in {b}?'),
+    ('pair', 'bytes', 'Total byte count of {a} and {b}'),
+    ('pair', None, 'Total byte count of {a} and {b} in kilobytes'),
+    ('pair', 'words', 'Count words across {a} and {b}.'),
+    ('pair', None, 'Count words shared across {a} and {b}.'),
+    ('pair', 'words', 'What is the total number of words across {a} and {b}?'),
+    ('pair', None, 'What is the average number of words across {a} and {b}?'),
+    ('pair', 'lines', 'Sum the line counts of {a} and {b}.'),
+    ('pair', None, 'Compare the line counts of {a} and {b}.'),
+    ('pair', 'bytes', 'Give me one byte total for {a} and {b}.'),
+    ('pair', None, 'Give me a byte total for each of {a} and {b}.'),
+    ('filter', 'lines', 'How many lines in {a} mention ERROR?'),
+    ('filter', None, 'How many lines in {a} never mention ERROR?'),
+    ('filter', 'lines', 'Count lines in {a} containing ERROR'),
+    ('filter', None, 'Count lines in {a} containing ERROR twice'),
+    ('filter', 'lines', 'Count lines with ERROR in {a}, please.'),
+    ('filter', None, 'Count lines with ERROR or WARN in {a}, please.'),
+    ('filter', 'lines', 'Number of lines containing ERROR in {a}?'),
+    ('filter', None, 'Number of lines starting with ERROR in {a}?'),
+    ('filter', 'lines', 'How many lines of {a} include ERROR?'),
+    ('filter', None, 'How many lines in {a} match the regex ^ERROR?'),
+    ('filter', 'lines', 'Show me the count of lines in {a} with ERROR.'),
+    ('filter', None, 'Count lines in {a} with ERROR ignoring case.'),
+)
+
+
+def route(project, model, mode, prompt, inputs):
+    if mode != 'number':
+        return project.brain(mode, prompt)
+    menu = project.brain('menu', *inputs)
+    number, before, after = base['select'](model, mode, prompt, menu)
+    text = next((c['text'] for c in menu['choices'] if c['number'] == number), None)
+    return dict(selected=number, menu=menu['menu'], request=text,
+                input_tokens=before, output_tokens=after, inference=1)
+
+
+def trial(project, model, mode, n, sample, expected):
+    prompt, inputs, count = sample
+    answer, elapsed = measure(route, project, model, mode, prompt, inputs)
+    digit = answer['selected']
+    valid = (digit == expected['number'] and answer['request'] == expected['text'])
+    dispatched = 0
+    if answer['menu']:
+        reply, dispatched = measure(project.brain, 'pick', answer['menu'], digit if valid else 0)
+        assert reply['tokens'] == reply['inference'] == 0
+        if valid and digit:
+            assert reply['text'] == str(count)
+        else:
+            assert reply['skipped']
+    else:
+        assert digit == 0 and answer['request'] is None
+    return dict(case=n, mode=mode, correct=valid, expected=expected['number'], selected=digit,
+                input=answer['input_tokens'], output=answer['output_tokens'], calls=answer['inference'],
+                select_us=elapsed, pick_us=dispatched)
+
+
+def summary(rows):
+    valid = [r for r in rows if r['expected']]
+    negative = [r for r in rows if not r['expected']]
+    return dict(matches=sum(r['correct'] for r in valid), skips=sum(r['correct'] for r in negative),
+                wrong=sum(not r['correct'] and r['selected'] != 0 for r in rows),
+                calls=sum(r['calls'] for r in rows), input=sum(r['input'] for r in rows),
+                output=sum(r['output'] for r in rows),
+                select_us=statistics.median(r['select_us'] for r in rows),
+                total_us=statistics.median(r['select_us'] + r['pick_us'] for r in rows),
+                matched_us=statistics.median(r['select_us'] + r['pick_us'] for r in valid if r['correct']))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('binary', type=Path)
+    parser.add_argument('--local', action='store_true', help='Include the loopback model on port 8082')
+    args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit('Run with assertions enabled')
+    app = args.binary.resolve(strict=True)
+    model = base['query']('models')['data'][0]['id'] if args.local else None
+    modes = ('number', 'suggest', 'consult') if args.local else ('suggest',)
+    prior = {case[2] for case in base['DEVELOPMENT'] + base['HELD_OUT']}
+    assert all(c[2] not in prior for c in CASES)
+    with tempfile.TemporaryDirectory() as tmp:
+        project = base['Project'](Path(tmp), app)
+        base['teach'](project)
+        if model:
+            warm = project.brain('menu', 'a.txt')
+            base['select'](model, 'number', 'Count lines in a.txt', warm)
+            project.brain('pick', warm['menu'], 0)
+        rows = []
+        for n, (shape, kind, template) in enumerate(CASES):
+            sample = base['sample'](project, n, shape, kind, template)
+            oracle = project.brain('menu', *sample[1])
+            expected = next(c for c in oracle['choices'] if c['action'].endswith('-'+kind)) if kind else dict(number=0, text=None)
+            project.brain('pick', oracle['menu'], 0)
+            offset = n % len(modes)
+            for mode in modes[offset:] + modes[:offset]:
+                rows.append(trial(project, model, mode, n, sample, expected))
+        assert (project.root/'calls').read_text().splitlines() == ['call']*14
+        metrics = {m: summary([r for r in rows if r['mode'] == m]) for m in modes}
+        print(json.dumps(dict(model=model, sha256=hashlib.sha256(app.read_bytes()).hexdigest(),
+                              cases=len(CASES), metrics=metrics, rows=rows), indent=2))
+
+
+if __name__ == '__main__':
+    main()

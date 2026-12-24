@@ -1,0 +1,553 @@
+{
+  "linux": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "kernel": "7.3.6-17-omarchy",
+    "sha256": "79b9328782d7777d5e88443b38f420ebbb7f8024d9ecfe92eb2e5d859fa2d17a",
+    "runner": "d554d2f435c22cd5130975576a86d4d74e8a898b968a0d4227f75d755aa5a90b",
+    "units": "ms",
+    "target_p95": 100,
+    "groups": [
+      {
+        "summary": [
+          {
+            "messages": 2,
+            "median": 22.189640500000003,
+            "p95": 97.221725,
+            "maximum": 207.287712
+          },
+          {
+            "messages": 1000,
+            "median": 46.282585499999996,
+            "p95": 163.292273,
+            "maximum": 211.427304
+          }
+        ],
+        "samples": [
+          {
+            "pair": 0,
+            "warmup": true,
+            "messages": 2,
+            "elapsed": 11.432547
+          },
+          {
+            "pair": 0,
+            "warmup": true,
+            "messages": 1000,
+            "elapsed": 176.87957
+          },
+          {
+            "pair": 1,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 41.732313
+          },
+          {
+            "pair": 1,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 15.025195
+          },
+          {
+            "pair": 2,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 58.98257
+          },
+          {
+            "pair": 2,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 37.256428
+          },
+          {
+            "pair": 3,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 88.860673
+          },
+          {
+            "pair": 3,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 13.359935
+          },
+          {
+            "pair": 4,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 15.167062
+          },
+          {
+            "pair": 4,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 38.121938
+          },
+          {
+            "pair": 5,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 48.172923
+          },
+          {
+            "pair": 5,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 17.950633
+          },
+          {
+            "pair": 6,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 29.019462
+          },
+          {
+            "pair": 6,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 34.057068
+          },
+          {
+            "pair": 7,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 44.392248
+          },
+          {
+            "pair": 7,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 19.700876
+          },
+          {
+            "pair": 8,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 15.975847
+          },
+          {
+            "pair": 8,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 23.33912
+          },
+          {
+            "pair": 9,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 159.881498
+          },
+          {
+            "pair": 9,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 17.063664
+          },
+          {
+            "pair": 10,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 13.791542
+          },
+          {
+            "pair": 10,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 112.519115
+          },
+          {
+            "pair": 11,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 38.914441
+          },
+          {
+            "pair": 11,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 29.537541
+          },
+          {
+            "pair": 12,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 44.88833
+          },
+          {
+            "pair": 12,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 211.427304
+          },
+          {
+            "pair": 13,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 56.533022
+          },
+          {
+            "pair": 13,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 14.32177
+          },
+          {
+            "pair": 14,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 12.444455
+          },
+          {
+            "pair": 14,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 163.292273
+          },
+          {
+            "pair": 15,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 35.553085
+          },
+          {
+            "pair": 15,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 24.678405
+          },
+          {
+            "pair": 16,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 85.14933
+          },
+          {
+            "pair": 16,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 34.955003
+          },
+          {
+            "pair": 17,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 73.2815
+          },
+          {
+            "pair": 17,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 207.287712
+          },
+          {
+            "pair": 18,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 97.221725
+          },
+          {
+            "pair": 18,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 31.832894
+          },
+          {
+            "pair": 19,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 146.460211
+          },
+          {
+            "pair": 19,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 90.826116
+          },
+          {
+            "pair": 20,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 51.437515
+          },
+          {
+            "pair": 20,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 70.540425
+          }
+        ]
+      },
+      {
+        "summary": [
+          {
+            "messages": 2,
+            "median": 17.313755999999998,
+            "p95": 91.377813,
+            "maximum": 92.122563
+          },
+          {
+            "messages": 1000,
+            "median": 49.7323285,
+            "p95": 164.082968,
+            "maximum": 168.399129
+          }
+        ],
+        "samples": [
+          {
+            "pair": 0,
+            "warmup": true,
+            "messages": 1000,
+            "elapsed": 42.372462
+          },
+          {
+            "pair": 0,
+            "warmup": true,
+            "messages": 2,
+            "elapsed": 20.732732
+          },
+          {
+            "pair": 1,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 91.377813
+          },
+          {
+            "pair": 1,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 65.643289
+          },
+          {
+            "pair": 2,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 149.388123
+          },
+          {
+            "pair": 2,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 18.773757
+          },
+          {
+            "pair": 3,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 33.72971
+          },
+          {
+            "pair": 3,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 50.213945
+          },
+          {
+            "pair": 4,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 37.419948
+          },
+          {
+            "pair": 4,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 27.301849
+          },
+          {
+            "pair": 5,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 33.015564
+          },
+          {
+            "pair": 5,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 41.266477
+          },
+          {
+            "pair": 6,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 168.399129
+          },
+          {
+            "pair": 6,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 17.131895
+          },
+          {
+            "pair": 7,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 24.732655
+          },
+          {
+            "pair": 7,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 35.608756
+          },
+          {
+            "pair": 8,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 87.810323
+          },
+          {
+            "pair": 8,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 17.647809
+          },
+          {
+            "pair": 9,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 13.732853
+          },
+          {
+            "pair": 9,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 157.149781
+          },
+          {
+            "pair": 10,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 42.242556
+          },
+          {
+            "pair": 10,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 92.122563
+          },
+          {
+            "pair": 11,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 17.495617
+          },
+          {
+            "pair": 11,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 164.082968
+          },
+          {
+            "pair": 12,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 49.250712
+          },
+          {
+            "pair": 12,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 17.68102
+          },
+          {
+            "pair": 13,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 9.146458
+          },
+          {
+            "pair": 13,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 16.486355
+          },
+          {
+            "pair": 14,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 14.258716
+          },
+          {
+            "pair": 14,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 7.249727
+          },
+          {
+            "pair": 15,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 7.249393
+          },
+          {
+            "pair": 15,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 70.074392
+          },
+          {
+            "pair": 16,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 30.143743
+          },
+          {
+            "pair": 16,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 10.589173
+          },
+          {
+            "pair": 17,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 8.124103
+          },
+          {
+            "pair": 17,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 15.232433
+          },
+          {
+            "pair": 18,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 139.079728
+          },
+          {
+            "pair": 18,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 12.384557
+          },
+          {
+            "pair": 19,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 11.364817
+          },
+          {
+            "pair": 19,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 23.802424
+          },
+          {
+            "pair": 20,
+            "warmup": false,
+            "messages": 1000,
+            "elapsed": 143.946074
+          },
+          {
+            "pair": 20,
+            "warmup": false,
+            "messages": 2,
+            "elapsed": 13.702102
+          }
+        ]
+      }
+    ]
+  }
+}

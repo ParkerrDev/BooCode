@@ -1,0 +1,26 @@
+# P3P1 and P3P2 share one offset space for UTF-8. Offset 65536 is
+# reserved for tool records on an activity pipe.
+fn frame_extent(activity,offset,size,used,frames,tools,capacity,budget) =
+  if 0 <= activity <= 1 && 0 <= used <= capacity && 0 <= frames <= budget && 0 <= tools <= 8192 {
+    if offset == capacity {
+      2*int(activity == 1 && 24 <= size <= 2072 && tools < 8192)
+    } else {
+      int(offset == used && 1 <= size <= min(4088,capacity-used) && frames < budget)
+    }
+  } else { 0 }
+
+fn preview_extent(activity,offset,size,used,frames,tools) =
+  frame_extent(activity,offset,size,used,frames,tools,65536,512)
+
+# P3P3 allows one frame per byte and reserves the first offset past
+# the last text byte for tools, even after a full reply.
+fn desktop_extent(offset,size,used,frames,tools) =
+  frame_extent(1,offset,size,used,frames,tools,2097152,2097152)
+
+# Strip only the renderer replay bit. Empty reads require a replay.
+fn preview_mode(flags,count) =
+  if 0 <= count <= 16384 {
+    if 24 <= flags <= 25 || flags == 27 { flags-16 } else {
+      if count > 0 && (0 <= flags <= 3 || 8 <= flags <= 9 || flags == 11) { flags } else { -1 }
+    }
+  } else { -1 }

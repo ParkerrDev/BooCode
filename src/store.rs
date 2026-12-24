@@ -1,22 +1,136 @@
 use crate::{Error, Message, Project, Result, Snapshot, Thread, check};
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use std::{
     env, fs,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
 };
 
+mod declarations;
+pub(crate) use declarations::current as check_writable_schema;
+pub use declarations::{check_import_schema, inspect_import_schema, workspace_table_sql};
+
+const SCHEMA_VERSION: i64 = 4;
+
+/// Check a workspace on the supplied connection without migrating or writing to it.
+///
+/// # Errors
+/// Returns [`Error::Incompatible`] for unsupported versions, or the SQLite error
+/// if the workspace version cannot be read.
+pub fn schema_version(db: &Connection) -> Result<i64> {
+    let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if (0..=SCHEMA_VERSION).contains(&version) {
+        Ok(version)
+    } else {
+        Err(Error::Incompatible)
+    }
+}
+
+fn ready(db: &mut Connection) -> Result<bool> {
+    // A healthy WAL workspace needs no writer slot. Even if another writer
+    // is active we can report an incompatible committed schema immediately.
+    let tx = db.transaction()?;
+    let version = schema_version(&tx)?;
+    let complete = declarations::inspect(&tx, version)?;
+    if version != SCHEMA_VERSION || !complete {
+        return Ok(false);
+    }
+    let wal = tx.pragma_query_value(None, "journal_mode", |row| {
+        Ok(row.get_ref(0)?.as_str().is_ok_and(|mode| mode == "wal"))
+    })?;
+    Ok(wal
+        && tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects)
+            AND NOT EXISTS(SELECT 1 FROM draft_undo WHERE expires<=unixepoch())
+            AND NOT EXISTS(SELECT 1 FROM threads WHERE status='running')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?)
+}
+
+fn initialize_schema(tx: &Connection) -> Result<()> {
+    // Inspect under the same writer lock as migration and startup recovery.
+    let current = schema_version(tx)?;
+    let complete = declarations::inspect(tx, current)?;
+    if current == SCHEMA_VERSION && complete {
+        return Ok(());
+    }
+    let schema = include_str!("schema.sql");
+    // SQLite cannot extend an existing CHECK constraint in place.
+    let previous = current < 4 && tx.table_exists(None, "name_formats")?;
+    if previous {
+        tx.execute_batch(
+            "ALTER TABLE name_formats RENAME TO name_formats_v3;
+             DROP INDEX IF EXISTS formats_by_folder;",
+        )?;
+    }
+    tx.execute_batch(schema)?;
+    if previous {
+        tx.execute_batch(
+            "INSERT INTO name_formats(revision,project,root,identity,action,parent,model,source,created)
+             SELECT revision,project,root,identity,action,parent,model,source,created FROM name_formats_v3;
+             DROP TABLE name_formats_v3;",
+        )?;
+    }
+    if current < 3 || !complete {
+        tx.execute_batch(include_str!("catalog.sql"))?;
+    }
+    if !complete {
+        crate::threads::adopt_t3(tx)?;
+    }
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    declarations::current(tx)
+}
+
+pub(crate) fn checked_write<T>(
+    db: &Connection,
+    op: impl FnOnce(&Connection) -> Result<T>,
+) -> Result<T> {
+    // A turn watcher reuses one connection. A nested transaction fails before
+    // the callback runs. No write can occur between validation and commit.
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    check_writable_schema(&tx)?;
+    let out = op(&tx)?;
+    tx.commit()?;
+    Ok(out)
+}
+
 #[derive(Clone, Debug)]
-pub struct Store(PathBuf);
+pub struct Store {
+    path: PathBuf,
+    pub(crate) decisions: std::sync::Arc<tokio::sync::Notify>,
+}
+
+pub struct PhonePage {
+    pub rewind: Option<crate::RewindPoint>,
+    pub turn: crate::Turn,
+    pub messages: Vec<Message>,
+    pub older: Option<i64>,
+    pub delivery: Option<crate::DeliveryTarget>,
+}
 
 #[derive(Clone, Copy)]
 enum History<'a> {
     Full,
     Desktop,
+    Find,
     Terminal,
     Mobile,
     Search(&'a str),
+}
+
+impl<'a> History<'a> {
+    fn limits(self) -> (Option<&'a str>, u16, usize) {
+        match self {
+            History::Full => (None, 4096u16, 32 * 1024 * 1024),
+            History::Terminal => (None, 128, crate::MAX_REPLY_BYTES),
+            History::Desktop | History::Find => (None, 128, 32 * 1024 * 1024),
+            History::Search(value) => (Some(value), 250, 32 * 1024 * 1024),
+            // Even six-byte JSON escapes must fit inside the phone's 16 MiB response cap.
+            History::Mobile => (None, 40, 2560 * 1024),
+        }
+    }
 }
 
 /// Validate input before dispatch.
@@ -38,17 +152,21 @@ fn root(path: &str) -> Result<String> {
 }
 
 impl Store {
-    /// Open the user's workspace.
-    /// # Errors
-    /// Returns filesystem, configuration or database errors.
-    pub fn open() -> Result<Self> {
-        let path = env::var_os("BOOCODE_HOME")
+    pub(crate) fn home() -> Option<PathBuf> {
+        env::var_os("TASTO_HOME")
+            .or_else(|| env::var_os("PBRAINCODE_HOME"))
             .or_else(|| env::var_os("OMARCHYCODE_HOME"))
             .map(PathBuf::from)
             .or_else(|| {
                 env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share/omarchycode"))
             })
-            .ok_or_else(|| Error::Invalid("Set HOME or OMARCHYCODE_HOME".into()))?;
+    }
+
+    /// Open the user's workspace.
+    /// # Errors
+    /// Returns filesystem, configuration or database errors.
+    pub fn open() -> Result<Self> {
+        let path = Self::home().ok_or_else(|| Error::Invalid("Set HOME or TASTO_HOME".into()))?;
         Self::at(path)
     }
     /// Open a workspace directory and initialize it on first use.
@@ -59,24 +177,37 @@ impl Store {
             .mode(0o700)
             .recursive(true)
             .create(path.as_ref())?;
-        let s = Self(path.as_ref().canonicalize()?);
-        let mut db = s.db()?;
-        db.execute_batch(include_str!("schema.sql"))?;
-        if db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? < 3 {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(include_str!("catalog.sql"))?;
-            tx.commit()?;
+        let s = Self {
+            path: path.as_ref().canonicalize()?,
+            decisions: std::sync::Arc::default(),
+        };
+        let mut db =
+            s.connection(OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
+        if !ready(&mut db)? {
+            s.startup(&mut db)?;
         }
-        if !db.query_row("SELECT EXISTS(SELECT 1 FROM projects)", [], |r| {
-            r.get::<_, bool>(0)
-        })? {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            s.initialize_project(&tx)?;
-            tx.commit()?;
-        }
-        s.recover(&db)?;
         crate::incidents::recover(&s);
         Ok(s)
+    }
+    fn startup(&self, db: &mut Connection) -> Result<()> {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        initialize_schema(&tx)?;
+        if !tx.query_row("SELECT EXISTS(SELECT 1 FROM projects)", [], |r| {
+            r.get::<_, bool>(0)
+        })? {
+            self.initialize_project(&tx)?;
+        }
+        if tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM draft_undo WHERE expires<=unixepoch())",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? {
+            tx.execute("DELETE FROM draft_undo WHERE expires<=unixepoch()", [])?;
+        }
+        self.recover(&tx)?;
+        tx.commit()?;
+        db.execute_batch("PRAGMA journal_mode=WAL;")?;
+        Ok(())
     }
     fn initialize_project(&self, db: &Connection) -> Result<()> {
         let mut cwd = env::current_dir()?;
@@ -104,10 +235,19 @@ impl Store {
     }
     #[must_use]
     pub fn directory(&self) -> &Path {
-        &self.0
+        &self.path
     }
     pub(crate) fn db(&self) -> Result<Connection> {
-        let db = Connection::open(self.0.join("state.db"))?;
+        self.connection(OpenFlags::SQLITE_OPEN_READ_ONLY)
+    }
+    pub(crate) fn writer(&self) -> Result<Connection> {
+        self.connection(OpenFlags::SQLITE_OPEN_READ_WRITE)
+    }
+    fn connection(&self, mode: OpenFlags) -> Result<Connection> {
+        let db = Connection::open_with_flags(
+            self.path.join("state.db"),
+            mode | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
         db.pragma_update(None, "foreign_keys", true)?;
         db.create_scalar_function(
             "reusable",
@@ -117,15 +257,28 @@ impl Store {
                 | FunctionFlags::SQLITE_INNOCUOUS,
             |ctx| Ok(ctx.get_raw(0).as_str().is_ok_and(|s| validate(s).is_ok())),
         )?;
+        db.create_scalar_function(
+            "has_words",
+            2,
+            FunctionFlags::SQLITE_UTF8
+                | FunctionFlags::SQLITE_DETERMINISTIC
+                | FunctionFlags::SQLITE_INNOCUOUS,
+            |ctx| Ok(has_words(ctx)),
+        )?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(db)
     }
     pub(crate) fn write<T>(&self, op: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        checked_write(&self.writer()?, op)
+    }
+    pub(crate) fn change(&self, sql: &str, params: impl rusqlite::Params) -> Result<usize> {
+        self.write(|db| Ok(db.execute(sql, params)?))
+    }
+
+    pub(crate) fn check_workspace(&self) -> Result<()> {
         let mut db = self.db()?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let out = op(&tx)?;
-        tx.commit()?;
-        Ok(out)
+        let snapshot = db.transaction()?;
+        declarations::current(&snapshot)
     }
     /// Add a project using existing local directories.
     /// # Errors
@@ -216,8 +369,8 @@ impl Store {
         provider: &str,
         parent: Option<i64>,
     ) -> Result<i64> {
-        let count=db.execute("INSERT INTO threads(project,provider,parent)
-                SELECT ?1,?2,?3 WHERE ?3 IS NULL OR EXISTS(SELECT 1 FROM threads WHERE id=?3 AND project=?1)",params![project,provider,parent])?;
+        let count=db.execute(concat!("INSERT INTO threads(id,project,provider,parent)
+                SELECT ",crate::threads::next_thread!(),",?1,?2,?3 WHERE ?3 IS NULL OR EXISTS(SELECT 1 FROM threads WHERE id=?3 AND project=?1)"),params![project,provider,parent])?;
         check(count == 1, "Parent must belong to this project")?;
         let id = db.last_insert_rowid();
         Ok(id)
@@ -226,13 +379,17 @@ impl Store {
     /// # Errors
     /// Reports an unknown thread or a storage error.
     pub fn thread_by_id(&self, id: i64) -> Result<Thread> {
-        Ok(self.db()?.query_row(
+        Self::stored_thread(&self.db()?, id)
+    }
+
+    pub(crate) fn stored_thread(db: &Connection, id: i64) -> Result<Thread> {
+        Ok(db.prepare_cached(
             "SELECT id,project,parent,title,provider,status,
                (SELECT model FROM thread_models WHERE thread=threads.id),
-               (SELECT path FROM thread_folders WHERE thread=threads.id) FROM threads WHERE id=?",
-            [id],
-            thread_row,
-        )?)
+               (SELECT path FROM thread_folders WHERE thread=threads.id), (SELECT level FROM thread_effort WHERE thread=threads.id),
+               EXISTS(SELECT 1 FROM thread_speed WHERE thread=threads.id),
+               (SELECT url FROM github_links WHERE thread=threads.id AND url LIKE 'https://github.com/%/pull/%' ORDER BY rowid DESC LIMIT 1) FROM threads WHERE id=?",
+        )?.query_row([id], thread_row)?)
     }
     /// Read the project and thread index and most recent reusable prompts.
     /// # Errors
@@ -254,7 +411,9 @@ impl Store {
             .prepare(
                 "SELECT id,project,parent,title,provider,status,
                (SELECT model FROM thread_models WHERE thread=threads.id),
-               (SELECT path FROM thread_folders WHERE thread=threads.id) FROM threads
+               (SELECT path FROM thread_folders WHERE thread=threads.id), (SELECT level FROM thread_effort WHERE thread=threads.id),
+               EXISTS(SELECT 1 FROM thread_speed WHERE thread=threads.id),
+               (SELECT url FROM github_links WHERE thread=threads.id AND url LIKE 'https://github.com/%/pull/%' ORDER BY rowid DESC LIMIT 1) FROM threads
              WHERE id IN (SELECT id FROM threads ORDER BY id DESC LIMIT 4096)
              OR id IN (SELECT thread FROM panes) ORDER BY id DESC",
             )?
@@ -273,21 +432,32 @@ impl Store {
     /// Returns storage errors or an invalid query length.
     pub fn find_threads(&self, query: &str) -> Result<Vec<i64>> {
         check(query.len() <= 512, "Shorten the search to 512 bytes")?;
+        let words = crate::fuzzy::words(query);
         let db = self.db()?;
-        let mut stmt = db.prepare(
-            "SELECT t.id FROM (SELECT * FROM threads ORDER BY id DESC LIMIT 4096) AS t
-            JOIN projects AS p ON t.project=p.id
-            WHERE instr(lower(p.name),lower(?1)) OR instr(lower(t.title),lower(?1))
-               OR instr(lower(t.provider),lower(?1)) OR EXISTS(
-                   SELECT 1 FROM messages AS m WHERE m.thread=t.id
-                   AND m.role != 'error' AND instr(lower(m.body),lower(?1)))
-            ORDER BY t.id DESC LIMIT 500",
+        let mut told = db.prepare(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE thread=?1 AND role!='error'
+             AND has_words(body,?2))",
         )?;
-        Ok(stmt
-            .query_map([query], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?)
+        let mut stmt = db.prepare(
+            "SELECT t.id, p.name || ' ' || t.title || ' ' || t.provider
+             FROM (SELECT * FROM threads ORDER BY id DESC LIMIT 4096) AS t
+             JOIN projects AS p ON t.project=p.id ORDER BY t.id DESC",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut found = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (id, about): (i64, String) = (row.get(0)?, row.get(1)?);
+            if let Some(far) = crate::fuzzy::distance(&words, &about.to_lowercase()) {
+                found.push((far, id));
+            } else if told.query_row(params![id, query], |r| r.get(0))? {
+                found.push((SAID, id));
+            }
+        }
+        let mut ids = crate::fuzzy::rank(found);
+        ids.truncate(500);
+        Ok(ids)
     }
-    /// Find catalog entries by substring, newest first.
+    /// Find catalog entries by their words: the closest first, then the newest.
     /// # Errors
     /// Returns database errors.
     pub fn prompts(&self, query: &str) -> Result<Vec<String>> {
@@ -348,6 +518,14 @@ impl Store {
         thread: i64,
         before: Option<i64>,
     ) -> Result<(crate::Turn, Vec<Message>, Option<i64>)> {
+        let page = self.phone_page(thread, before, false)?;
+        Ok((page.turn, page.messages, page.older))
+    }
+
+    /// Capture the current conversation and optional follow-up destination together.
+    /// # Errors
+    /// Rejects a cursor from another thread or an oversized individual record.
+    pub fn phone_page(&self, thread: i64, before: Option<i64>, control: bool) -> Result<PhonePage> {
         let mut db = self.db()?;
         let tx = db.transaction()?;
         let turn = Self::inspect_in(&tx, thread)?;
@@ -360,8 +538,25 @@ impl Store {
             check(found, "Invalid conversation cursor")?;
         }
         let (messages, older) = Self::transcript(&tx, thread, before, History::Mobile)?;
+        // Reading history must work even when the provider has been removed.
+        let delivery = if control && before.is_none() {
+            self.delivery_in(&tx, thread, None).ok()
+        } else {
+            None
+        };
+        let rewind = if control && before.is_none() && !turn.stopping {
+            Self::rewind_in(&tx, thread)?.map(|(target, _)| target)
+        } else {
+            None
+        };
         tx.commit()?;
-        Ok((turn, messages, older))
+        Ok(PhonePage {
+            rewind,
+            turn,
+            messages,
+            older,
+            delivery,
+        })
     }
 
     /// Read one desktop window and its exclusive cursor for the preceding window.
@@ -373,6 +568,30 @@ impl Store {
         before: Option<i64>,
     ) -> Result<(Vec<Message>, Option<i64>)> {
         Self::transcript(&self.db()?, thread, before, History::Desktop)
+    }
+
+    /// Walk desktop message pages in a single snapshot, without loading attachments.
+    /// Returns true when the visitor or the page budget left older history unread.
+    /// # Errors
+    /// Reports storage errors and oversized records.
+    pub fn visit_desktop_pages(
+        &self,
+        thread: i64,
+        mut visit: impl FnMut(Option<i64>, &[Message]) -> bool,
+    ) -> Result<bool> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        let mut before = None;
+        for _ in 0..512 {
+            let (page, older) = Self::transcript(&tx, thread, before, History::Find)?;
+            let more = visit(before, &page);
+            before = older;
+            if !more || before.is_none() {
+                break;
+            }
+        }
+        tx.commit()?;
+        Ok(before.is_some())
     }
 
     /// Read a terminal page bounded by the size of one maximum provider reply.
@@ -403,19 +622,16 @@ impl Store {
         before: Option<i64>,
         history: History<'_>,
     ) -> Result<(Vec<Message>, Option<i64>)> {
-        let (query, limit, max_bytes) = match history {
-            History::Full => (None, 4096u16, 32 * 1024 * 1024),
-            History::Terminal => (None, 128, crate::MAX_REPLY_BYTES),
-            History::Desktop => (None, 128, 32 * 1024 * 1024),
-            History::Search(value) => (Some(value), 250, 32 * 1024 * 1024),
-            // Even six-byte JSON escapes must fit inside the phone's 16 MiB response cap.
-            History::Mobile => (None, 40, 2560 * 1024),
-        };
+        let (query, limit, max_bytes) = history.limits();
         let mut stmt = db.prepare(
             "SELECT m.id,m.role,m.body,EXISTS(SELECT 1 FROM revisions WHERE message=m.id),
                     coalesce((SELECT version FROM message_versions WHERE message=m.id),0),
-                    EXISTS(SELECT 1 FROM redo_edits WHERE message=m.id)
-             FROM messages m JOIN threads t ON t.id=m.thread
+                    EXISTS(SELECT 1 FROM redo_edits WHERE message=m.id),
+                    EXISTS(SELECT 1 FROM attachments WHERE message=m.id),
+                    EXISTS(SELECT 1 FROM message_citations WHERE message=m.id),
+                    EXISTS(SELECT 1 FROM organization_plans WHERE message=m.id),w.turn,w.elapsed_ms,w.tools,coalesce(i.problems,0)
+             FROM messages m JOIN threads t ON t.id=m.thread LEFT JOIN reply_turns w ON w.reply=m.id
+             LEFT JOIN turn_issues i ON i.turn=w.turn
              WHERE m.thread=?1 AND m.id<?2 AND (?3 IS NULL OR
                 (m.role!='error' AND (length(?3)=0 OR instr(lower(m.body),lower(?3))>0
                  OR instr(lower(CASE m.role WHEN 'user' THEN 'You' ELSE t.provider END),lower(?3))>0)))
@@ -440,18 +656,55 @@ impl Store {
                 more = true;
                 break;
             }
-            messages.push(Message {
-                id: r.get(0)?,
-                role: r.get(1)?,
-                body,
-                edited: r.get(3)?,
-                can_redo: r.get(5)?,
-                version: r.get(4)?,
-            });
+            messages.push(Self::transcript_row(db, r, body, history)?);
         }
         let older = messages.last().filter(|_| more).map(|m| m.id);
         messages.reverse();
         Ok((messages, older))
+    }
+    fn transcript_row(
+        db: &Connection,
+        r: &rusqlite::Row<'_>,
+        body: String,
+        history: History<'_>,
+    ) -> Result<Message> {
+        let attachments = if matches!(
+            history,
+            History::Desktop | History::Terminal | History::Mobile
+        ) && r.get(6)?
+        {
+            Self::stored_files(db, r.get(0)?)?
+        } else {
+            Vec::new()
+        };
+        let work = if matches!(history, History::Desktop)
+            && let Some(turn) = r.get(9)?
+        {
+            Some(crate::Work {
+                turn,
+                elapsed_ms: r.get(10)?,
+                tools: r.get(11)?,
+                issues: r.get(12)?,
+            })
+        } else {
+            None
+        };
+        Ok(Message {
+            organization: r.get(8)?,
+            work,
+            citations: if matches!(history, History::Desktop) && r.get(7)? {
+                crate::Citation::read(db, r.get(0)?, &body)?
+            } else {
+                Vec::new()
+            },
+            attachments,
+            id: r.get(0)?,
+            role: r.get(1)?,
+            body,
+            edited: r.get(3)?,
+            can_redo: r.get(5)?,
+            version: r.get(4)?,
+        })
     }
     /// Replace text while retaining the prior revision for undo.
     /// # Errors
@@ -539,16 +792,49 @@ fn thread_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Thread> {
         status: r.get(5)?,
         model: r.get(6)?,
         folder: r.get(7)?,
+        effort: r.get(8)?,
+        fast: r.get(9)?,
+        pull: r.get(10)?,
     })
 }
 
-fn search(db: &Connection, query: &str, limit: i64) -> Result<Vec<String>> {
-    let mut stmt = db.prepare(
-        "SELECT body FROM prompts WHERE instr(lower(body),lower(?))>0 AND reusable(body) ORDER BY id DESC LIMIT ?",
-    )?;
-    Ok(stmt
-        .query_map(params![query, limit], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?)
+/// Where a thread ranks when only its messages hold the words.
+const SAID: u32 = 64;
+/// How many of the newest prompts a search reads.
+const READ: i64 = 20_000;
+
+fn search(db: &Connection, query: &str, limit: usize) -> Result<Vec<String>> {
+    check(query.len() <= 512, "Shorten the search to 512 bytes")?;
+    let words = crate::fuzzy::words(query);
+    let most = if words.is_empty() {
+        i64::try_from(limit).unwrap_or(READ)
+    } else {
+        READ
+    };
+    let mut stmt =
+        db.prepare("SELECT body FROM prompts WHERE reusable(body) ORDER BY id DESC LIMIT ?")?;
+    let mut rows = stmt.query([most])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        let body: String = row.get(0)?;
+        if let Some(far) = crate::fuzzy::distance(&words, &body.to_lowercase()) {
+            found.push((far, body));
+        }
+    }
+    let mut bodies = crate::fuzzy::rank(found);
+    bodies.truncate(limit);
+    Ok(bodies)
+}
+
+/// Whether a text holds every word of a query, in any order.
+fn has_words(ctx: &rusqlite::functions::Context) -> bool {
+    let (Ok(text), Ok(query)) = (ctx.get_raw(0).as_str(), ctx.get_raw(1).as_str()) else {
+        return false;
+    };
+    let text = text.to_lowercase();
+    crate::fuzzy::words(query)
+        .iter()
+        .all(|word| text.contains(word))
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -561,7 +847,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             provider: None,
-            theme: "system".into(),
+            theme: "black".into(),
         }
     }
 }
@@ -572,7 +858,7 @@ impl Store {
     pub fn settings(&self) -> Result<Settings> {
         Self::read_settings(&self.db()?)
     }
-    fn read_settings(db: &Connection) -> Result<Settings> {
+    pub(crate) fn read_settings(db: &Connection) -> Result<Settings> {
         use rusqlite::OptionalExtension;
         let raw: Option<String> = db
             .query_row("SELECT body FROM settings WHERE id=1", [], |r| r.get(0))
@@ -586,29 +872,32 @@ impl Store {
     /// # Errors
     /// Rejects unsupported themes and providers.
     pub fn save_settings(&self, settings: &Settings) -> Result<()> {
-        self.write(|db| self.write_settings(db, settings))
+        self.write(|db| self.write_settings(db, settings, None))
     }
     /// Only apply a merge if the local preferences still match its inputs.
     /// # Errors
     /// Rejects invalid settings and reports storage or configuration failures.
     pub fn compare_exchange_settings(&self, expected: &Settings, next: &Settings) -> Result<bool> {
-        self.write(|db| {
-            if Self::read_settings(db)? != *expected {
-                return Ok(false);
-            }
-            self.write_settings(db, next)?;
-            Ok(true)
-        })
+        self.apply_preferences(expected, next, None)
     }
-    fn write_settings(&self, db: &Connection, settings: &Settings) -> Result<()> {
+    pub(crate) fn write_settings(
+        &self,
+        db: &Connection,
+        settings: &Settings,
+        previous: Option<&Settings>,
+    ) -> Result<()> {
         check(
             matches!(
                 settings.theme.as_str(),
-                "system" | "black" | "dark" | "light"
+                "system" | "vetro" | "black" | "dark" | "light"
             ),
             "Unknown theme",
         )?;
-        if let Some(name) = &settings.provider {
+        // A theme-only sync may preserve a disabled profile. Selecting a
+        // different profile still requires an enabled local definition.
+        if let Some(name) = &settings.provider
+            && previous.is_none_or(|old| old.provider != settings.provider)
+        {
             self.profile(name)?;
         }
         db.execute(
@@ -661,6 +950,48 @@ impl Store {
                 )?;
             }
             Ok(())
+        })
+    }
+}
+
+impl Store {
+    /// Rename a project or switch its primary checkout without touching Git.
+    /// # Errors
+    /// A changed project, missing checkout, live agent or explicitly pinned
+    /// thread prevents moving the primary root.
+    pub fn edit_project(&self, project: &Project, name: &str, checkout: &str) -> Result<()> {
+        let name = name.trim();
+        check(
+            !name.is_empty() && name.len() <= 128 && !name.chars().any(char::is_control),
+            "Choose a short project name",
+        )?;
+        let mut roots = project.roots.clone();
+        let old = roots
+            .first()
+            .ok_or_else(|| Error::Invalid("Missing project folder".into()))?
+            .clone();
+        let moved = checkout != old;
+        if moved {
+            let next = root(checkout)?;
+            check(!roots.contains(&next), "Choose a different checkout")?;
+            if let Some(path) = roots.first_mut() {
+                *path = next;
+            }
+        }
+        self.write(|db|{
+            if moved{
+                let busy:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM threads t LEFT JOIN thread_folders f ON f.thread=t.id
+                    WHERE t.project=? AND (t.status='running' OR f.path=?))",params![project.id,old],|r|r.get(0))?;
+                check(!busy,"Stop active agents and unpin this folder before moving the project")?;
+                if let Some(path)=roots.first(){crate::folder::verify_root(db,project.id,path)?;}
+                db.execute("INSERT OR IGNORE INTO import_roots(project,path)
+                    SELECT id,? FROM projects WHERE id=? AND source IS NOT NULL",params![old,project.id])?;
+                db.execute("DELETE FROM bs_sessions WHERE thread IN
+                    (SELECT id FROM threads WHERE project=?)", [project.id])?;
+            }
+            let changed=db.execute("UPDATE projects SET name=?,roots=? WHERE id=? AND name=? AND roots=?",
+                params![name,serde_json::to_string(&roots)?,project.id,project.name,serde_json::to_string(&project.roots)?])?;
+            check(changed==1,"Project changed. Reopen it before saving")
         })
     }
 }

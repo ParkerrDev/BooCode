@@ -1,0 +1,121 @@
+  # Emit a complete release or query from the checkpoint, never from a
+  # second copy of the host's editor text. Only fresh releases may launch.
+  var bound_mode;
+  # 0 fresh, 1 dispatched, 2 accepted with a live watcher.
+  words issued[5];
+  buf watched_turn[160];
+
+  proc make_envelope(mode) {
+    let job=base+1;
+    let n=length[job];
+    arena[0]=1;
+    arena[1]=mode;
+    arena[2]=terminal;
+    arena[3]=window;
+    store32(arena,4,n);
+    store64(arena,8,u64(thread));
+    store64(arena,16,u64(token[p]));
+    copybytes(arena,24,workspace_id,0,32);
+    copybytes(arena,56,tickets,p*32,32);
+    copybytes(arena,88,digests,destination[job]*64,64);
+    # Handle zero is permanently empty.
+    copybytes(arena,152,digests,previous[job]*64,64);
+    copybytes(arena,216,body,offset(job),n);
+    arena_used=216+n;
+    return send_digest(0,arena_used);
+  }
+
+  proc envelope() {
+    if bound_mode==0 || size!=0 || phase[p]!=4 || thread!=identity[p] || key!=token[p] {
+      return emit(put(response,0,"packet 0"));
+    }
+    var mode=2;
+    if is(header,verb,"dispatch") {
+      if unresolved[p]==1 || issued[p]==1 || stopping[p]==1 { return emit(put(response,0,"packet 0")); }
+      issued[p]=1;
+      mode=1;
+    }
+    unchanged();
+    let end=make_envelope(mode);
+    emit(putnum(response,put(response,0,"packet "),end+68));
+    store32(response,0,end+64);
+    write(1,response,0,4);
+    write(1,arena,end,64);
+    write(1,arena,0,end);
+    return 0;
+  }
+
+  # The watcher writes a canonical decimal thread, turn and mode flag.
+  # Compare the whole line before accepting any live preview or review.
+  proc announced() {
+    let at=putnum(response,put(response,0,"started "),thread);
+    response[at]=32;
+    let start_=at+1;
+    if size!=160+start_+35 || cmpbytes(incoming,160,response,0,start_)!=0 { return 0; }
+    let turn_=160+start_;
+    if incoming[64]==0 || cmpbytes(incoming,turn_,incoming,64,32)!=0 { return 0; }
+    if incoming[turn_+32]!=32 || incoming[turn_+34]!=10 { return 0; }
+    let flag=incoming[turn_+33];
+    if flag==48 || flag==49 { return 1; }
+    return 0;
+  }
+
+  # The trusted store's fixed receipt includes the query binding, the
+  # accepted turn (zero bytes for sealed absence) and a transport check.
+  proc settle() {
+    let watched=is(header,verb,"settle-watch");
+    if phase[p]!=4 || key!=token[p] { return put(response,0,"stale"); }
+    if watched {
+      if size<=160 || issued[p]!=1 || unresolved[p]!=0 { return put(response,0,"stale"); }
+      # Refuse a conflicting watcher before interpreting the store proof.
+      if announced()==0 {
+        return put(response,0,"disagree");
+      }
+    } else {
+      if size!=160 { return put(response,0,"stale"); }
+    }
+    let binding=make_envelope(2);
+    if cmpbytes(incoming,0,arena,binding,64)!=0 { return put(response,0,"stale"); }
+    copybytes(arena,0,incoming,0,96);
+    let checksum=send_digest(0,96);
+    if cmpbytes(incoming,96,arena,checksum,64)!=0 { return put(response,0,"uncertain"); }
+    if arena[64]==0 {
+      var i=65;
+      while i<96 {
+        if arena[i]!=0 { return put(response,0,"uncertain"); }
+        i=i+1;
+      }
+      return apply_receipt(1);
+    }
+    if valid_hex(64,32)==0 { return put(response,0,"uncertain"); }
+    arg1=intern(send_digest(64,32),64);
+    after=previous[base+1];
+    if arg1<1 { return put(response,0,"uncertain"); }
+    let result=apply_receipt(0);
+    if watched && phase[p]==5 {
+      copybytes(watched_turn,p*32,incoming,64,32);
+      issued[p]=2;
+    }
+    return result;
+  }
+
+  # The accepted turn is local to this dispatch. A malformed completion
+  # cannot retire a live job or start the next queued prompt.
+  proc finish_watch() {
+    if phase[p]!=5 || issued[p]!=2 || key!=token[p] { return put(response,0,"stale"); }
+    let magic=put(response,0,"P3D1");
+    if size!=45 || cmpbytes(incoming,0,response,0,magic)!=0 ||
+       bitcast_i64(load64(incoming,4))!=thread ||
+       cmpbytes(incoming,12,watched_turn,p*32,32)!=0 {
+      return put(response,0,"invalid");
+    }
+    let status_=incoming[44];
+    if status_<1 || status_>3 { return put(response,0,"invalid"); }
+    if status_==1 {
+      if finish(1)==0 { fail("send: empty completion"); }
+      return put(response,0,"idle");
+    }
+    if finish(0)==0 { fail("send: empty completion"); }
+    if status_==2 { return put(response,0,"failed"); }
+    return put(response,0,"stopped");
+  }

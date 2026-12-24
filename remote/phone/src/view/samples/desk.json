@@ -1,0 +1,110 @@
+{
+ "computer": "strixy",
+ "addresses": [
+  "strixy.local"
+ ],
+ "now": 1800000000,
+ "loose": 1,
+ "commands": {
+  "Claude": "claude",
+  "Codex": "codex",
+  "OpenCode": "opencode",
+  "Antigravity": "agy"
+ },
+ "threads": {
+  "11": {
+   "active": 1799942400,
+   "flags": [
+    "pinned"
+   ],
+   "trouble": null,
+   "model": "Opus 5.6",
+   "done": 3,
+   "tasks": 7
+  },
+  "12": {
+   "active": 1799985600,
+   "flags": [
+    "pinned"
+   ],
+   "trouble": null,
+   "model": null
+  },
+  "13": {
+   "active": 1799942400,
+   "flags": [
+    "pinned"
+   ],
+   "trouble": null,
+   "model": null
+  },
+  "14": {
+   "active": 1799999400,
+   "flags": [
+    "unread"
+   ],
+   "trouble": null,
+   "model": null
+  },
+  "15": {
+   "active": 1799999940,
+   "flags": [],
+   "trouble": null,
+   "model": "Opus 5.6"
+  },
+  "16": {
+   "active": 1799999880,
+   "flags": [
+    "approval"
+   ],
+   "trouble": null,
+   "model": "Opus 5.6"
+  },
+  "17": {
+   "active": 1799938800,
+   "flags": [],
+   "trouble": null,
+   "model": null,
+   "pull": "open"
+  },
+  "18": {
+   "active": 1799920800,
+   "flags": [],
+   "trouble": null,
+   "model": null
+  },
+  "19": {
+   "active": 1799920000,
+   "flags": [
+    "limited"
+   ],
+   "trouble": "You've hit your usage limit. Visit the usage page to see when it resets.",
+   "model": null
+  },
+  "20": {
+   "active": 1799910000,
+   "flags": [],
+   "trouble": null,
+   "model": null,
+   "pull": "merged"
+  },
+  "21": {
+   "active": 1799905000,
+   "flags": [],
+   "trouble": null,
+   "model": null
+  },
+  "22": {
+   "active": 1799820000,
+   "flags": [],
+   "trouble": "The agent stopped.",
+   "model": null
+  },
+  "23": {
+   "active": 1799720000,
+   "flags": [],
+   "trouble": null,
+   "model": "Opus 5.6"
+  }
+ }
+}

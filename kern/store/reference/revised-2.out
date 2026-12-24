@@ -1,0 +1,39 @@
+id role body edited can_redo version organization
+2 "user" "  new path 😀\r\nnext" 1 0 9 0
+60 "assistant" "revised reply" 1 0 3 0
+116 "user" "　first 😀  \r\nsecond\n" 1 0 4 0
+171 "assistant" "control \u0001 \u001f and DEL  #2.3" 0 1 0 0
+225 "user" "MiXeD CaSe NeEdLe #2.4" 0 0 0 0
+278 "assistant" "percent % underscore _ star * #2.5" 0 0 0 0
+329 "error" "  padded with spaces   #2.6" 0 0 0 0
+378 "assistant" "alpha beta gamma #2.7" 0 0 0 0
+426 "user" "<b>markup</b> & entities &amp; #2.8" 0 0 0 0
+473 "assistant" "a #2.9" 0 0 0 0
+518 "user" "Plan the parser rewrite #2.10" 0 0 0 1
+561 "assistant" "Ünïcödé ÄÖÜ äöü ß #2.11" 1 0 2 0
+603 "user" "emoji 😀 and CJK 漢字 #2.12" 0 0 0 0
+644 "assistant" "quote \" and backslash \\ inside #2.13" 0 0 1 0
+683 "user" "tab\tnewline\ncarriage\rreturn #2.14" 0 0 0 0
+720 "error" "control \u0001 \u001f and DEL  #2.15" 0 0 0 0
+756 "user" "MiXeD CaSe NeEdLe #2.16" 0 0 0 0
+791 "assistant" "percent % underscore _ star * #2.17" 0 0 0 0
+824 "user" "  padded with spaces   #2.18" 0 0 0 0
+855 "assistant" "alpha beta gamma #2.19" 0 1 0 0
+885 "user" "<b>markup</b> & entities &amp; #2.20" 0 0 0 0
+914 "assistant" "a #2.21" 0 0 0 0
+942 "user" "Plan the parser rewrite #2.22" 0 0 0 0
+968 "assistant" "Ünïcödé ÄÖÜ äöü ß #2.23" 0 0 0 0
+993 "error" "emoji 😀 and CJK 漢字 #2.24" 0 0 0 0
+1017 "assistant" "quote \" and backslash \\ inside #2.25" 0 0 0 0
+1039 "user" "tab\tnewline\ncarriage\rreturn #2.26" 0 0 0 0
+1059 "assistant" "control \u0001 \u001f and DEL  #2.27" 0 0 0 0
+1078 "user" "MiXeD CaSe NeEdLe #2.28" 0 0 0 0
+1096 "assistant" "percent % underscore _ star * #2.29" 0 0 0 0
+1112 "user" "  padded with spaces   #2.30" 0 0 0 0
+1126 "assistant" "alpha beta gamma #2.31" 0 0 0 0
+1139 "user" "<b>markup</b> & entities &amp; #2.32" 1 0 2 0
+1189 "user" "new 😀" 0 0 0 0
+1190 "assistant" "a\nreply" 0 0 0 0
+1191 "user" "skip catalog" 0 0 0 0
+1192 "user" " " 0 0 0 0
+1193 "user" "new 😀" 0 0 0 0

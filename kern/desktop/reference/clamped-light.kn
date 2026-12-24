@@ -1,0 +1,67 @@
+# The clamped-light sample, theme light, frozen from the Rust desktop by
+# desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.
+
+table window {
+  width height rail inspector sidebar details recent compact theme pane expanded welcome
+  1500000 1000000 266000 265000 1 0 0 0 "light" 2 0 0
+}
+
+table splits {
+  columns rows
+  1048687477 1061122440
+}
+
+table palette {
+  background rail surface text muted line accent error
+  16777215 16119285 15461355 1381653 5592405 13421772 2580653 12334389
+}
+
+table projects {
+  id name
+  1 "Harbor"
+  2 "Atlas"
+}
+
+table threads {
+  id project title provider model status
+  8 1 "Restore the last workspace" "Claude" "Sonnet 4.6" "idle"
+  7 1 "Review keyboard shortcuts" "Codex" "GPT-5.4" "idle"
+  6 1 "Trace a slow first frame" "OpenCode" "Opus 4.6" "idle"
+  5 1 "Cache project thumbnails" "Codex" "GPT-5.4" "idle"
+  4 1 "Simplify the command menu" "Claude" "Sonnet 4.6" "idle"
+  3 2 "Audit sync conflicts" "OpenCode" "Opus 4.6" "idle"
+  2 2 "Improve offline search" "Claude" "Sonnet 4.6" "idle"
+  1 2 "Add release notes" "Codex" "GPT-5.4" "idle"
+}
+
+table providers {
+  name peak
+  "Codex" 340
+  "Claude" 620
+  "OpenCode" ~
+  "Brainshell" ~
+  "ChatGPT" ~
+}
+
+table panes {
+  number project thread provider draft scroll parent
+  1 1 8 "Claude" "Check the cursor.\nThen save." 41000 ~
+  2 1 7 "Codex" "Keep this draft." ~ ~
+  3 1 6 "OpenCode" "Run tests" ~ ~
+  4 1 ~ "Codex" "" ~ ~
+}
+
+table messages {
+  thread id role body
+  6 301 "user" "Can we reopen the last workspace without losing unsent drafts?"
+  6 302 "assistant" "Yes. The window already remembers its open projects, but the composer only keeps its text in memory. I’ll save each draft alongside its pane in `workspace.json`."
+  6 303 "user" "Keep the cursor position too. Add a regression test for split panes."
+  6 304 "assistant" "Done. Each pane now restores its **draft, cursor and selection** independently.\n\nI updated `session.rs` to save the selection with the text. Older workspaces still open with the cursor at the end of the draft.\n\n```rust\nlet mut draft = TextEdit::new(saved.text);\ndraft.set_selection(saved.anchor, saved.cursor);\n```\n\nThe regression test reopens two panes with different drafts and checks both selections."
+  7 201 "user" "Can we reopen the last workspace without losing unsent drafts?"
+  7 202 "assistant" "Yes. The window already remembers its open projects, but the composer only keeps its text in memory. I’ll save each draft alongside its pane in `workspace.json`."
+  7 203 "user" "Keep the cursor position too. Add a regression test for split panes."
+  8 101 "user" "Can we reopen the last workspace without losing unsent drafts?"
+  8 102 "assistant" "Yes. The window already remembers its open projects, but the composer only keeps its text in memory. I’ll save each draft alongside its pane in `workspace.json`."
+  8 103 "user" "Keep the cursor position too. Add a regression test for split panes."
+  8 104 "assistant" "Done. Each pane now restores its **draft, cursor and selection** independently.\n\nI updated `session.rs` to save the selection with the text. Older workspaces still open with the cursor at the end of the draft.\n\n```rust\nlet mut draft = TextEdit::new(saved.text);\ndraft.set_selection(saved.anchor, saved.cursor);\n```\n\nThe regression test reopens two panes with different drafts and checks both selections."
+}

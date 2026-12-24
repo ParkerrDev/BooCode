@@ -1,0 +1,116 @@
+  # The saved layout must match every visible pane. An idle terminal may
+  # release its own delivery lock, never another session's or a queued job's.
+  proc panes_idle() {
+    if busy_panes()!=0 || queue_edit!=0 || reviewing!=0 { return 0; }
+    var p=0;
+    while p<pane_count {
+      if job_phase[p]!=0 || queue_n[p]!=0 || following[p]!=0 || delivery[p]==5 || offer_n[p]!=0 {
+        return 0;
+      }
+      p=p+1;
+    }
+    return 1;
+  }
+
+  proc park_delivery() {
+    if sending==1 {
+      action(active,put(wire,0,"park"));
+      if !is(wire,result_n,"parked") { return 0; }
+    }
+    return 1;
+  }
+
+  proc start_rewind() {
+    if rw_args==0 || pane_count==0 || queue_edit!=0 || reviewing!=0 || rw_ack!=0 { return 0; }
+    preserve();
+    if blocked==1 { return 0; }
+    notice=20;
+    if panes_idle()==0 || park_delivery()==0 { return 0; }
+    notice=21;
+    if rw_exchange(0)==0 { return 0; }
+    rw_slot=active+1;
+    review_top=0; review_end=0; review_total=0;
+    review_width=0; review_height=0;
+    notice=0;
+    return 0;
+  }
+
+  proc rewind_event(n) {
+    if rw_slot==0 || n!=1 || packet[12]!=18 || escape!=0 || paste!=0 || pending_n!=0 ||
+       prefix!=0 || picking!=0 || rw_slot!=active+1 || review_width!=screen_w ||
+       review_height!=screen_h || review_end==0 || review_end!=review_total { return 0; }
+    rw_slot=0;
+    notice=22;
+    if rw_exchange(1)==0 { return 1; }
+    rw_ack=0;
+    snapshot(0);
+    let row=lookup(thread_table,rw_branch);
+    if row<0 { fail("terminal: reopen the workspace to check the branch"); }
+    let p=active;
+    ids[p]=rw_branch;
+    recover(p,row);
+    anchor[p]=-1; before[p]=0; older[p]=0; depth[p]=0;
+    inspect_job(p);
+    notice=23;
+    return 1;
+  }
+
+  proc rewind_key(code) {
+    if code==17 { quitting=1; }
+    if code==27 || code==3 || code==9 {
+      if code==9 && rw_slot>0 { active=(active+1)%pane_count; }
+      # Keep consuming the rest of this input record as review keys.
+      rw_slot=-1;
+      return 0;
+    }
+    return review_scroll(code,review_height-rw_top-2);
+  }
+
+  proc rw_counts(offset) {
+    let files_n=rw_parts[offset];
+    let quotes_n=rw_parts[offset+1];
+    used=putnum(frame,used,files_n);
+    if files_n==1 { used=put(frame,used," file, "); }
+    else { used=put(frame,used," files, "); }
+    used=putnum(frame,used,quotes_n);
+    if quotes_n==1 { used=put(frame,used," quote"); }
+    else { used=put(frame,used," quotes"); }
+    return 0;
+  }
+
+  proc rewind_screen() {
+    if screen_w!=review_width || screen_h!=review_height {
+      review_width=screen_w; review_height=screen_h;
+      review_top=0; review_end=0;
+    }
+    if screen_w==0 || screen_h==0 { return 0; }
+    move_to(0,0,1);
+    if screen_w<56 || screen_h<8 {
+      return clipped(0,put(page_text,0,"Resize to 56x8 to review or press Esc"),screen_w);
+    }
+    used=putnum(frame,put(frame,used,"Rewind   Pane "),rw_slot);
+    used=putnum(frame,put(frame,used,"   Thread "),ids[active]);
+    if rw_status==1 { used=put(frame,used,"   Completed"); }
+    if rw_status==2 { used=put(frame,used,"   Stopped"); }
+    if rw_status==3 { used=put(frame,used,"   Failed"); }
+    move_to(0,1,2);
+    used=put(frame,used,"Open a new branch before this prompt. Keep the chat.");
+    move_to(0,2,2);
+    used=put(frame,used,"File changes and provider actions stay in effect.");
+    if rw_top==5 {
+      move_to(0,3,2);
+      used=put(frame,used,"Branch keeps    ");
+      rw_counts(0);
+      move_to(0,4,2);
+      used=put(frame,used,"Original only   ");
+      rw_counts(2);
+    }
+    if review_end==0 {
+      copybytes(page_text,len(page_text)-rw_bytes,rw_result,rw_prompt,rw_bytes);
+      review_lines(rw_bytes);
+    }
+    review_rows(rw_top);
+    if review_end==review_total { used=put(frame,used,"^R Rewind last turn   Esc back"); }
+    else { used=put(frame,used,"Read to the end to enable Rewind   Esc back"); }
+    return 0;
+  }

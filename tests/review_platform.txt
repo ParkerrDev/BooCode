@@ -1,0 +1,11 @@
+Local evidence for this build of P3 Code
+
+Desktop on Omarchy and Mac and the iPhone app are native Rust clients built with Rune. The web site is separate.
+D1. desktop/src/sidebar.rs shows project and provider names. desktop/src/devices.rs contains device settings.
+D2. desktop/src/view.rs contains the chat pane and its composer.
+D3. desktop/src/main.rs refreshes the workspace through desktop/src/worker.rs. A refresh during a read marks that read stale.
+P1. remote/phone/src/view.rs shows user-defined project and provider names on the Projects page. A separate Chat page has a composer.
+P2. remote/phone/src/main.rs reads messages in the background in a visible chat while a reply runs. This loop does not refresh project lists.
+T1. src/tui.rs is the CLI's crossterm mode. desktop/src/worker.rs opens an external system terminal. There is no iPhone terminal emulator.
+
+Limit local claims to these facts. Keep upstream technologies and code names out of the local plan. A shared user-visible behavior can merit adaptation across frameworks. A behavior that needs an absent feature does not. If a specific feature is absent, skip its patch and save the test idea for later. When facts are insufficient, give a concrete inspection step before any proposed work. Do not name hypothetical local modules or claim a bug exists. Treat the need for a fix as unverified until a local test fails. In rationale cite only relevant evidence IDs or say that the target is unconfirmed. Explain a symptom to check, never assert that users already see it. Do not turn a narrowly scoped fix into a general redesign. A review cannot authorize changes.

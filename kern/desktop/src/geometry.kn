@@ -1,0 +1,183 @@
+  # A hit is over display graphemes, even when Rune shaped several
+  # together. Parley divides a ligature's advance evenly. Midpoint ties
+  # select the leading edge. gb_text still holds the complete paragraph.
+  proc grapheme_step(first, stop, advance: f32): f32 {
+    var pieces = 0;
+    var p = first;
+    while p < stop {
+      p = gb_scan(p, stop, 18, 1);
+      pieces = pieces + 1;
+    }
+    return advance / f32(pieces);
+  }
+
+  proc cluster_caret(first, stop, x: f32, origin: f32, advance: f32) {
+    let step = grapheme_step(first, stop, advance);
+    var left = origin;
+    var p = first;
+    while p < stop {
+      if x <= left + step / f32(2) { return p; }
+      left = left + step;
+      p = gb_scan(p, stop, 18, 1);
+      if x <= left { hit_side = 1; return p; }
+    }
+    hit_side = 1;
+    return stop;
+  }
+
+  proc group_advance(first, stop): f32 {
+    var i = first;
+    var advance = f32(0);
+    while i < stop {
+      advance = advance + f32(atom_width(i));
+      i = i + 1;
+    }
+    return advance;
+  }
+
+  # Include spaces that hang beyond the visible width. A click after a
+  # hard line stops before its separator, even when it occupies two bytes.
+  proc line_caret(s, n, first, stop, x: f32) {
+    var i = first;
+    var p = 0;
+    if first > 0 { p = atoms[first-1].stop - s; }
+    var origin = f32(0);
+    while i < stop {
+      if atoms[i].kind == 2 { return p; }
+      let next = wrap_stop(s, n, i);
+      let advance = group_advance(i, next);
+      i = next;
+      let end = atoms[i-1].stop - s;
+      if x <= origin + advance { return cluster_caret(p, end, x, origin, advance); }
+      p = end;
+      origin = origin + advance;
+    }
+    if p > 0 { hit_side = 1; }
+    return p;
+  }
+
+  # Never apply left-to-right positions to an unknown script. Estimated
+  # emoji still occupy their layout cells and move as complete graphemes.
+  proc pointer_supported(s) {
+    if fallback == 0 { return 1; }
+    var i = 0;
+    var p = s;
+    while i < atom_count {
+      if atom_face[i] == 4 {
+        let c = gb_scalar(p - s);
+        let category = gb_property(c, 18) % 16;
+        if lb_kind(c) != 2 && unicode_base(c) == 0 &&
+           (c < 768 || c > 879) && (c < 8203 || c > 8205) && c != 8288 &&
+           (c < 12288 || c > 12305) && (c < 65281 || c > 65376) &&
+           category != 9 && category != 14 && category != 15 { return 0; }
+      }
+      p = atoms[i].stop;
+      i = i + 1;
+    }
+    return 1;
+  }
+
+  proc field_shape(hit) {
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    let analyzed = prepare_wrap(s, n, nface[hit]);
+    if analyzed == 0 && n <= len(lb_text) && n > 0 { return 0; }
+    return pointer_supported(s);
+  }
+
+  proc field_caret(hit, target_line, x: f32) {
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    if n == 0 { return 0; }
+    if field_shape(hit) == 0 { return -1; }
+    let limit = wrap_limit(nfw[hit] - npl[hit] - npr[hit]);
+    var first = 0;
+    var line = 0;
+    while first < atom_count {
+      let stop = next_break(s, n, first, limit, 1);
+      if stop == 0 { return line_caret(s, n, first, atom_count, x); }
+      if line == target_line { return line_caret(s, n, first, stop, x); }
+      first = stop;
+      line = line + 1;
+    }
+    return n;
+  }
+
+  proc lesser(a, b) {
+    if a < b { return a; }
+    return b;
+  }
+
+  proc greater(a, b) {
+    if a > b { return a; }
+    return b;
+  }
+
+  proc viewport_detached(hit) {
+    if workspace_key(0,put(name,0,"revision")) == 1 ||
+       workspace_key(0,put(name,0,"project-drafts")) == 1 ||
+       workspace_key(0,put(name,0,"queued-edit")) == 1 ||
+       (focus_pane[hit] == 2 && workspace_key(0,put(name,0,"new-project")) == 1) { return 1; }
+    return 0;
+  }
+
+  # Both directions use the painted field origin. A detached document
+  # starts at the top. The composer and the search box center short text.
+  proc field_frame(hit, offset_y) {
+    if hit < 0 || nrole[hit] != 5 || ntext_n[hit] < 0 || nwrap[hit] != 1 ||
+       offset_y > 2147483647 || np[hit] < 0 { return 0; }
+    field_step = snap(nline[hit]);
+    field_view = snap(fmin(nfh[hit], nfh[np[hit]]));
+    let height_ = snap(nch[hit]);
+    if field_view <= 0 || field_step <= 0 || height_ <= 0 { return 0; }
+    field_scroll = lesser(offset_y, greater(0, height_ - field_view));
+    field_origin = -field_scroll;
+    if height_ < field_view && viewport_detached(hit) == 0 {
+      field_origin = (field_view - height_) / 2;
+    }
+    if mixed_field(hit) == 1 { field_origin = field_origin+snap(mixed_inset()); }
+    field_left = 0;
+    field_top = 0;
+    field_right = snap(nfw[hit]);
+    field_bottom = field_view;
+    let x = snap(nfx[hit]);
+    let y = snap(nfy[hit]);
+    var p = np[hit];
+    while p >= 0 {
+      if p == 0 || nclip[p] == 1 {
+        let dx = snap(nfx[p]) - x;
+        let dy = snap(nfy[p]) - y;
+        field_left = greater(field_left, dx);
+        field_top = greater(field_top, dy);
+        field_right = lesser(field_right, dx + snap(nfw[p]));
+        field_bottom = lesser(field_bottom, dy + snap(nfh[p]));
+      }
+      p = np[p];
+    }
+    if field_right <= field_left || field_bottom <= field_top { return 0; }
+    return 1;
+  }
+
+  # Query 34 takes a positive scroll distance and a window point in
+  # 64ths. Pick from the last frame before translating to field space.
+  proc pointer_byte(offset_y, x, y) {
+    hit_side = 0;
+    if offset_y > 2147483647 || x >= snap(nfw[0]) || y >= snap(nfh[0]) { return -1; }
+    let hit = pick(f32(x) / f32(64), f32(y) / f32(64));
+    if field_frame(hit, offset_y) == 0 { return -1; }
+    if mixed_field(hit) == 1 {
+      bh_hit(f32(x-snap(nfx[hit]))/f32(64),f32(y-snap(nfy[hit])-field_origin)/f32(64),f32(0));
+      hit_side = bh_result[0].side;
+      return bh_result[0].at;
+    }
+    let local = greater(0, y - snap(nfy[hit]) - field_origin);
+    return field_caret(hit, local / field_step, f32(x - snap(nfx[hit])) / f32(64));
+  }
+
+  proc pointer_query() {
+    let pos = pointer_byte(load32(packet, 4), load32(packet, 8), load32(packet, 12));
+    op = putnum(out, op, pos);
+    out[op] = 10;
+    op = op + 1;
+    return flush();
+  }

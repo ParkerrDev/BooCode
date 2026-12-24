@@ -1,0 +1,224 @@
+  # The sample state the view reads: the tables of the state file.
+
+  proc state_tables() {
+    follow_table = find_table(put(name, 0, "queued_edit"));
+    if follow_table >= 0 && tb_rows[follow_table] != 1 { fail("invalid queue editor"); }
+    limit_clock = find_table(put(name, 0, "limit_clock"));
+    usage_table = find_table(put(name, 0, "usage"));
+    if usage_table >= 0 { usage_tables(); }
+    harness_table = find_table(put(name, 0, "harness"));
+    picker_table = find_table(put(name, 0, "picker"));
+    transfer_preview = find_table(put(name, 0, "transfer_preview"));
+    private_handoff = find_table(put(name, 0, "private_handoff"));
+    candidates = find_table(put(name, 0, "candidates"));
+    reports_table = find_table(put(name, 0, "reports"));
+    firsts_table = find_table(put(name, 0, "firsts"));
+    if firsts_table >= 0 {
+      let c = column(firsts_table, put(name, 0, "message"));
+      var i = 0;
+      var last = 0;
+      while i < tb_rows[firsts_table] {
+        let id = int_cell(firsts_table, i, c);
+        if id <= last { fail("invalid first request order"); }
+        last = id;
+        i = i + 1;
+      }
+    }
+    revision_table = find_table(put(name, 0, "revision"));
+    if revision_table >= 0 {
+      if tb_rows[revision_table] != 1 { fail("invalid revision page"); }
+      revision_depth = int_cell(revision_table, 0, column(revision_table, put(name, 0, "depth")));
+    }
+    sent_table = find_table(put(name, 0, "sent"));
+    shelf_rows = find_table(put(name, 0, "drafts"));
+    shelf_undo = find_table(put(name, 0, "undo"));
+    if sent_table >= 0 && (tb_rows[sent_table] != 1 || shelf_rows < 0 || tb_rows[shelf_rows] > 16) {
+      fail("invalid sent prompt page");
+    }
+    if sent_table < 0 && shelf_rows >= 0 && (shelf_undo < 0 || find_table(put(name, 0, "shelf")) < 0 ||
+       tb_rows[shelf_rows] > 16 || tb_rows[shelf_undo] > 1) { fail("invalid draft page"); }
+    st_window = find_table(put(name, 0, "window"));
+    st_projects = find_table(put(name, 0, "projects"));
+    st_threads = find_table(put(name, 0, "threads"));
+    st_providers = find_table(put(name, 0, "providers"));
+    st_panes = find_table(put(name, 0, "panes"));
+    st_messages = find_table(put(name, 0, "messages"));
+    if st_window < 0 || st_projects < 0 || st_threads < 0 || st_providers < 0 || st_panes < 0 || st_messages < 0 {
+      fail("the state file lacks a table the view reads");
+    }
+    return 0;
+  }
+
+  # A window field named name[0, n).
+  proc win(n) {
+    return int_cell(st_window, 0, column(st_window, n));
+  }
+
+  # The window field in points (the file keeps thousandths).
+  proc win_points(n): f32 {
+    return f32(win(n)) / f32(1000);
+  }
+
+  proc text_s(t, row, c) {
+    let at = cell_at(t, row, c);
+    if ck[at] != 1 {
+      fail("expected a text cell");
+    }
+    return ca[at];
+  }
+
+  proc text_n(t, row, c) {
+    return cb[cell_at(t, row, c)];
+  }
+
+  proc is_null(t, row, c) {
+    if ck[cell_at(t, row, c)] == 2 {
+      return 1;
+    }
+    return 0;
+  }
+
+  proc lower(c) {
+    if c >= 65 && c <= 90 {
+      return c + 32;
+    }
+    return c;
+  }
+
+  # Whether ar[s, s+n) equals name[0, m), ignoring ASCII case.
+  proc same_ci(s, n, m) {
+    if n != m {
+      return 0;
+    }
+    var i = 0;
+    while i < n {
+      if lower(ar[s + i]) != lower(name[i]) {
+        return 0;
+      }
+      i = i + 1;
+    }
+    return 1;
+  }
+
+
+  # Puts ar[s, s+n) at offset at; returns the end.
+  proc copy_at(at, s, n) {
+    copybytes(ar, at, ar, s, n);
+    return at + n;
+  }
+
+  # Whether ar[s, s+n) equals name[0, m) exactly.
+  proc same(s, n, m) {
+    if n == m && cmpbytes(ar, s, name, 0, n) == 0 {
+      return 1;
+    }
+    return 0;
+  }
+
+  # The row of table t whose integer column c holds v, or -1.
+  proc row_of(t, c, v) {
+    var r = 0;
+    while r < tb_rows[t] {
+      if is_null(t, r, c) == 0 && int_cell(t, r, c) == v {
+        return r;
+      }
+      r = r + 1;
+    }
+    return -1;
+  }
+
+  proc pane_number(r) {
+    return int_cell(st_panes, r, column(st_panes, put(name, 0, "number")));
+  }
+
+  proc read_panes() {
+    if !stick_bit(win(put(name, 0, "expanded"))) || !stick_bit(win(put(name, 0, "welcome"))) {
+      fail("invalid window flag");
+    }
+    if tb_rows[st_panes] < 1 || tb_rows[st_panes] > 4 {
+      fail("expected one to four panes");
+    }
+    let sc = column(st_panes, put(name, 0, "scroll"));
+    var r = 0;
+    var last = 0;
+    while r < tb_rows[st_panes] {
+      let n = pane_number(r);
+      if n <= last || n > 4 {
+        fail("invalid or duplicate pane number");
+      }
+      last = n;
+      offsets[r] = -1;
+      if is_null(st_panes, r, sc) == 0 {
+        let y = int_cell(st_panes, r, sc);
+        if y < 0 || y > 17179869184000 {
+          fail("invalid scroll offset");
+        }
+        offsets[r] = (y * 64 + 500) / 1000;
+      }
+      r = r + 1;
+    }
+    return 0;
+  }
+
+  # The active pane's row in panes.
+  proc active_row() {
+    let r = row_of(st_panes, column(st_panes, put(name, 0, "number")), win(put(name, 0, "pane")));
+    if r < 0 {
+      fail("the active pane is not in the panes table");
+    }
+    return r;
+  }
+
+  # The thread a pane row shows, or -1.
+  proc pane_thread(r) {
+    let c = column(st_panes, put(name, 0, "thread"));
+    if is_null(st_panes, r, c) == 1 {
+      return -1;
+    }
+    return int_cell(st_panes, r, c);
+  }
+
+  proc thread_index(id) {
+    return row_of(st_threads, column(st_threads, put(name, 0, "id")), id);
+  }
+
+  # Messages of thread id.
+  proc message_count(id) {
+    let tc = column(st_messages, put(name, 0, "thread"));
+    var count = 0;
+    var r = 0;
+    while r < tb_rows[st_messages] {
+      if int_cell(st_messages, r, tc) == id {
+        count = count + 1;
+      }
+      r = r + 1;
+    }
+    return count;
+  }
+
+  # view.rs blank_draft: no thread, or an idle untitled one with no messages.
+  proc blank_draft(id) {
+    if id < 0 {
+      return 1;
+    }
+    let r = thread_index(id);
+    if r < 0 {
+      return 0;
+    }
+    let tc = column(st_threads, put(name, 0, "title"));
+    let sc = column(st_threads, put(name, 0, "status"));
+    let titled = same(text_s(st_threads, r, tc), text_n(st_threads, r, tc), put(name, 0, "New thread"));
+    let idle = same(text_s(st_threads, r, sc), text_n(st_threads, r, sc), put(name, 0, "idle"));
+    if titled == 1 && idle == 1 && message_count(id) == 0 {
+      return 1;
+    }
+    return 0;
+  }
+
+  # Text cell c of pane row r into (cell_s, cell_n).
+  proc pane_text(r, end) {
+    let c = column(st_panes, end);
+    cell_s = text_s(st_panes, r, c);
+    cell_n = text_n(st_panes, r, c);
+    return 0;
+  }

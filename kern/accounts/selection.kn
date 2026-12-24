@@ -1,0 +1,193 @@
+  # 0 unavailable, 1 blank, 2 fork, 3 retarget the pending transfer.
+  proc choice_action(thread,r,last) {
+    if matches(cell(br_threads,5,r),put(want,0,"idle"))==0 || lookup(br_live,thread)>=0 ||
+       cl[cell(br_threads,2,r)]>=0 || cl[cell(br_threads,6,r)]>=0 { return 0; }
+    let owners=layout(side(put(want,0,"ci_owners")),put(query,0,"rowid repo target thread"),9);
+    var i=0;
+    while i<tab_rows[owners] {
+      if integer_at(owners,3,i)==thread { return 0; }
+      i=i+1;
+    }
+    if last>0 {
+      if lookup(br_transfers,last)>=0 { return 3; }
+      return 2;
+    }
+    if lookup(br_branches,thread)>=0 { return 0; }
+    i=0;
+    while i<tab_rows[br_threads] {
+      let a=cell(br_threads,2,i);
+      if cl[a]>=0 && cv[a]==thread { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # Error messages are copied too. Their edits advance message_versions
+  # without changing the context version used by the turn planner.
+  proc choice_revision(thread) {
+    var revision=br_version(br_context,thread);
+    if revision<0 { fail("Invalid context version"); }
+    var i=0;
+    while i<tab_rows[br_messages] {
+      if integer_at(br_messages,1,i)==thread && matches(cell(br_messages,2,i),put(want,0,"error"))==1 {
+        let v=br_version(br_versions,br_id(br_messages,i));
+        if v<0 || v>9223372036854775807-revision { fail("Invalid message version"); }
+        revision=revision+v;
+      }
+      i=i+1;
+    }
+    return revision;
+  }
+
+  # The saved name can outlive a definition. Keep it visible even then.
+  proc choice_display(thread,project,version,a,current,action,last,context) {
+    out_n=put(out,0,"thread project version provider profile action last revision command enabled preset");
+    emit(10);
+    emit_int(thread); emit(32); emit_int(project); emit(32); emit_int(version); emit(32);
+    emit_text(cv[a],cl[a]); emit(32);
+    if current<0 { emit_int(-1); } else { emit_int(versions_meta[current]); }
+    emit(32); emit_int(action); emit(32); emit_int(last); emit(32); emit_int(context); emit(32);
+    if current<0 { out_n=put(out,out_n,"~ 0 0"); }
+    else {
+      load_profile(current);
+      emit_text(pf[2],pf[3]);
+      if disabled_at(current)>=0 { out_n=put(out,out_n," 0 0"); }
+      else { out_n=put(out,out_n," 1 "); emit_int(preset_ok(cl[a])); }
+    }
+    emit(10);
+    return flush();
+  }
+
+  proc choice_command(size) {
+    if size!=pf[3] || cmpbytes(arena,pf[2],source_key,0,size)!=0 { return 0; }
+    return 1;
+  }
+
+  proc choice_target() {
+    try let n=arg(11,source_key) else { fail("Invalid provider"); }
+    let row=named_profile(n);
+    if row<0 || disabled_at(row)>=0 {
+      write(2,query,0,put(query,0,"No enabled profile named "));
+      write(2,source_key,0,n);
+      warn("");
+      return -1;
+    }
+    load_profile(row);
+    try let size=arg(13,source_key) else { fail("Invalid harness"); }
+    if versions_meta[row]!=number_arg(12) || choice_command(size)==0 {
+      fail("Provider changed. Reopen settings to see the latest values.");
+    }
+    return row;
+  }
+
+  proc choice_fork(thread,last,a) {
+    br_plan(0,last,0,0,0,0,-1);
+    if lookup(br_models,br_thread)>=0 || lookup(br_effort,br_thread)>=0 || lookup(br_speed,br_thread)>=0 ||
+       lookup(br_details,br_message_id)>=0 || lookup(br_transfers,br_message_id)>=0 {
+      fail("branch: conflicting metadata");
+    }
+    tx_row(put(want,0,"provider_transfers"),3,br_message_id);
+    saved_text(a);
+    tx_text(pf[0],pf[1]);
+    tx_row(put(want,0,"transfer_details"),5,br_message_id);
+    let model=lookup(br_models,thread);
+    if model<0 { tx_text(0,-1); } else { saved_text(cell(br_models,1,model)); }
+    tx_byte(0); tx_byte(0); tx_byte(0);
+    return br_thread;
+  }
+
+  proc choice_replace(thread,r,last,retarget) {
+    tx_begin();
+    tx_row(put(want,0,"threads"),7,thread);
+    br_copy(br_threads,1,r);
+    br_copy(br_threads,2,r);
+    br_copy(br_threads,3,r);
+    tx_text(pf[0],pf[1]);
+    br_suffix(br_threads,5,r);
+    if retarget==1 {
+      tx_row(put(want,0,"provider_transfers"),3,last);
+      saved_text(cell(br_transfers,1,lookup(br_transfers,last)));
+      tx_text(pf[0],pf[1]);
+      if lookup(br_speed,thread)>=0 { tx_row(put(want,0,"thread_speed"),0,thread); }
+    }
+    if lookup(br_effort,thread)>=0 { tx_row(put(want,0,"thread_effort"),0,thread); }
+    if lookup(br_models,thread)>=0 { tx_row(put(want,0,"thread_models"),0,thread); }
+    return 0;
+  }
+
+  # Advance the original even on a fork. Two simultaneous choices must
+  # not both create a branch from the same picker snapshot.
+  proc choice_commit(t,thread,version,dest) {
+    tx_row(put(want,0,"provider_choices"),2,thread);
+    tx_integer(version+1);
+    var next=version+1;
+    if dest!=thread {
+      if t>=0 && lookup(t,dest)>=0 { fail("branch: conflicting provider choice"); }
+      tx_row(put(want,0,"provider_choices"),2,dest);
+      tx_integer(1);
+      next=1;
+    }
+    let start=tx_finish();
+    let size=arena_used-start;
+    tx_frame(start,size,1);
+    if t<0 || tab_rows[t]==0 {
+      let directory=open(path,dir_n);
+      if t<0 {
+        install_schema(directory,put(path,dir_n,"/provider_choices.ktb"),put(query,0,"thread version"),2);
+      } else {
+        try sync(directory) else { fail("store: cannot sync provider schemas"); }
+      }
+      close(directory);
+    }
+    publish_frame(start,size);
+    out_n=put(out,0,"thread version");
+    emit(10); emit_int(dest); emit(32); emit_int(next); emit(10);
+    return flush();
+  }
+
+  proc selection_cmd(thread,save) {
+    if save==1 { begin_linked_write(); check_log_tail(); } else { read_lock(); log_load(); }
+    if load_definitions()!=0 { return 2; }
+    let t=profile_image(put(want,0,"provider_choices"),put(query,0,"thread version"),3);
+    var version=0;
+    if t>=0 && lookup(t,thread)>=0 {
+      version=br_version(t,thread);
+      if version<1 { fail("Invalid provider choice version"); }
+    }
+    choice_load();
+    let r=lookup(br_threads,thread);
+    if thread<1 || r<0 { fail("Query returned no rows"); }
+    let project=integer_at(br_threads,1,r);
+    let a=cell(br_threads,4,r);
+    if cl[a]<1 || cl[a]>len(source_key) { fail("Invalid saved provider"); }
+    copybytes(source_key,0,arena,cv[a],cl[a]);
+    let current=named_profile(cl[a]);
+    let prior=br_prior(thread,tab_rows[br_messages],0);
+    var last=0;
+    if prior>=0 {
+      last=br_id(br_messages,prior);
+      if last<=0 { fail("Invalid message id"); }
+    }
+    let context=choice_revision(thread);
+    let action=choice_action(thread,r,last);
+    if save==0 { return choice_display(thread,project,version,a,current,action,last,context); }
+    try let n=arg(6,source_key) else { fail("Invalid provider"); }
+    var expected=-1;
+    if current>=0 { expected=versions_meta[current]; }
+    if number_arg(4)!=project || number_arg(5)!=version || cl[a]!=n || cmpbytes(arena,cv[a],source_key,0,n)!=0 ||
+       number_arg(7)!=expected || number_arg(8)!=action || number_arg(9)!=last || number_arg(10)!=context {
+      fail("Selection changed. Reopen the picker.");
+    }
+    if action==0 { fail("This thread has started. Use a new thread for another provider."); }
+    if version==9223372036854775807 { fail("Provider choice version exhausted"); }
+    let chosen=choice_target();
+    if chosen<0 { return 2; }
+    var dest=thread;
+    if current!=chosen && action==2 { dest=choice_fork(thread,last,a); }
+    else {
+      var retarget=0;
+      if current!=chosen && action==3 { retarget=1; }
+      choice_replace(thread,r,last,retarget);
+    }
+    return choice_commit(t,thread,version,dest);
+  }

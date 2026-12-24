@@ -1,0 +1,187 @@
+  # Use the actual untrimmed wrap endpoints. Do not consume the layout
+  # scratch after another field or label has been shaped.
+  proc visual_lines(hit, limit) {
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    var count = 0;
+    var stop = next_break(s, n, 0, limit, 1);
+    while stop > 0 {
+      vl_lines[count].stop = source_byte(s, stop);
+      vl_lines[count].origin = 0;
+      count = count + 1;
+      stop = next_break(s, n, stop, limit, 1);
+    }
+    vl_lines[count].stop = n;
+    vl_lines[count].origin = 0;
+    return count + 1;
+  }
+
+  # Rune's visual atoms are caret intervals. Keep a joined grapheme in
+  # one interval and give each grapheme of a ligature its share.
+  proc visual_atoms(s, n) {
+    var count = 0;
+    var i = 0;
+    var p = 0;
+    while i < atom_count {
+      let next = wrap_stop(s, n, i);
+      let end = source_byte(s, next);
+      let advance = group_advance(i, next);
+      let step = grapheme_step(p, end, advance);
+      if step < f32(0) { return -1; }
+      while p < end {
+        p = gb_scan(p, end, 18, 1);
+        vl_atoms[count].stop = p;
+        vl_atoms[count].advance = i64(to_bits(step));
+        count = count + 1;
+      }
+      i = next;
+    }
+    return count;
+  }
+
+  proc visual_layout(hit, r, limit) {
+    let n = ntext_n[hit];
+    if visual_goal[r] >= 2147483648 { return 0; }
+    if n > len(vl_atoms) { return 0; }
+    if vl_count > 0 && n == vl_size && visual_limit == limit &&
+       visual_face == nface[hit] && cmpbytes(visual_text, 0, ar, ntext_s[hit], n) == 0 {
+      copybytes(gb_text, 0, visual_text, 0, n);
+      vl_set(anchors[r], carets[r], visual_side[r], visual_goal[r]);
+      return 1;
+    }
+    if field_shape(hit) == 0 { return 0; }
+    vl_count = 0;
+    let count = visual_atoms(ntext_s[hit], n);
+    if count < 0 { return 0; }
+    let lines = visual_lines(hit, limit);
+    vl_prepare(n, count, lines);
+    copybytes(visual_text, 0, gb_text, 0, n);
+    visual_limit = limit;
+    visual_face = nface[hit];
+    vl_set(anchors[r], carets[r], visual_side[r], visual_goal[r]);
+    return 1;
+  }
+
+  proc commit_motion(r, unit, extend, dest, goal) {
+    let n = cb[draft_cell(r)];
+    let a = anchors[r];
+    let b = carets[r];
+    anchors[r] = field_move(n, a, b, unit, extend, dest, 0);
+    carets[r] = field_move(n, a, b, unit, extend, dest, 1);
+    visual_side[r] = vl_vertical_side(unit, visual_side[r], extend);
+    visual_goal[r] = goal;
+    edit_run[r] = 0;
+    return 0;
+  }
+
+  # The desktop can hold more than Rune's 65536-byte visual buffer.
+  # In that case scan untrimmed breaks and hit only the neighboring
+  # line with the same goal and downstream policy as vl_move(18).
+  proc long_motion(hit, r, limit, unit, extend) {
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    let b = carets[r];
+    let line = locate_focus(hit, b, limit, 0);
+    if unit <= 7 {
+      var at = focus_first;
+      if unit % 2 == 1 {
+        at = focus_stop;
+        if at > focus_first && atoms[at-1].kind == 2 { at = at - 1; }
+      }
+      return commit_motion(r, unit, extend, source_byte(s, at), -1);
+    }
+    var goal = visual_goal[r];
+    if goal < 0 {
+      goal = i64(to_bits(field_x(s, n, focus_first, focus_stop, b)));
+    }
+    if unit == 10 && line == 0 { return commit_motion(r, unit, extend, 0, goal); }
+    var first = prior_first;
+    var stop = focus_first;
+    if unit == 11 {
+      if (line+1) * field_step >= snap(nch[hit]) {
+        return commit_motion(r, unit, extend, -2, -1);
+      }
+      first = focus_stop;
+      stop = next_break(s, n, first, limit, 1);
+      if stop == 0 { stop = atom_count; }
+    }
+    let dest = line_caret(s, n, first, stop, vl_pixel(goal));
+    return commit_motion(r, unit, extend, dest, goal);
+  }
+
+  proc visual_key(r, unit, extend) {
+    editor_warning = 0;
+    let hit = active_field();
+    if hit < 0 { return 0; }
+    if unit == 8 || unit == 9 || unit >= 12 {
+      return commit_motion(r, unit, extend, -1, -1);
+    }
+    if field_frame(hit, 0) == 0 {
+      editor_warning = 4;
+      return 0;
+    }
+    let limit = wrap_limit(nfw[hit] - npl[hit] - npr[hit]);
+    if ntext_n[hit] > len(vl_atoms) {
+      if field_shape(hit) == 0 { editor_warning = 4; return 0; }
+      return long_motion(hit, r, limit, unit, extend);
+    }
+    if visual_layout(hit, r, limit) == 0 { editor_warning = 4; return 0; }
+    vl_move(unit, extend, 18);
+    anchors[r] = vl_caret[0].anchor;
+    carets[r] = vl_caret[0].focus;
+    visual_side[r] = vl_caret[0].side;
+    visual_goal[r] = vl_caret[0].goal;
+    edit_run[r] = 0;
+    return 0;
+  }
+
+  proc mixed_query(r) {
+    if mixed_boundary(anchors[r]) == 0 || mixed_boundary(carets[r]) == 0 ||
+       mixed_state(r) == 0 { return workspace_reply(put(out,0,"-1")); }
+    bh_caret(carets[r],visual_side[r],f32(0));
+    op = putnum(out,0,anchors[r]);
+    metric(carets[r]);
+    metric(visual_side[r]);
+    metric(visual_goal[r]);
+    metric(bh_result[0].row);
+    metric(bh_result[0].x0);
+    var down = 0;
+    while down < 2 {
+      nv_strict(down);
+      metric(nv_landing[0].at);
+      metric(nv_landing[0].side);
+      metric(mixed_goal(nv_landing[0].goal));
+      down = down + 1;
+    }
+    return workspace_reply(op);
+  }
+
+  # Query 37 matches Rune's visual oracle. Strict neighbors use affinity
+  # and report a missing neighbor without moving the live editor.
+  proc visual_query() {
+    let hit = active_field();
+    let r = active_row();
+    if load32(packet, 4) != 0 || load32(packet, 8) != 0 || load32(packet, 12) != 0 ||
+       field_frame(hit, 0) == 0 { return workspace_reply(put(out,0,"-1")); }
+    if mixed_field(hit) == 1 { return mixed_query(r); }
+    if visual_layout(hit, r, wrap_limit(nfw[hit] - npl[hit] - npr[hit])) == 0 {
+      return workspace_reply(put(out, 0, "-1"));
+    }
+    let b = carets[r];
+    let side = visual_side[r];
+    op = putnum(out, 0, anchors[r]);
+    metric(b);
+    metric(side);
+    metric(visual_goal[r]);
+    metric(vl_row(b, side));
+    metric(vl_x(b, side));
+    var down = 0;
+    while down < 2 {
+      vl_strict(down);
+      metric(vl_hit[0].at);
+      metric(vl_hit[0].side);
+      metric(vl_hit[0].goal);
+      down = down + 1;
+    }
+    return workspace_reply(op);
+  }

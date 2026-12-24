@@ -1,5 +1,5 @@
 use super::{
-    Desk, Rect,
+    Desk, Outbox, Rect,
     transcript::{Location, Transcript},
 };
 use anyhow::{Context, Result, ensure};
@@ -13,8 +13,12 @@ const MAX_DRAFTS: usize = 64;
 const RECOVERED_BYTES: usize = MAX_PROMPT_BYTES.saturating_mul(2).saturating_add(1);
 
 #[derive(Clone, Default, Serialize, Deserialize)]
-struct Entry {
-    draft: String,
+pub(super) struct Entry {
+    pub draft: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<omarchycode::DraftFile>,
+    #[serde(default, skip_serializing_if = "Outbox::is_empty")]
+    pub outbox: Outbox,
     #[serde(flatten)]
     at: Location,
 }
@@ -34,14 +38,20 @@ impl Layout {
         ensure!(
             self.order.len() <= MAX_PANES
                 && self.drafts.len() <= MAX_DRAFTS.saturating_add(MAX_PANES)
-                && self
-                    .drafts
-                    .values()
-                    .all(|entry| { entry.draft.len() <= RECOVERED_BYTES && entry.at.valid() }),
+                && self.drafts.values().all(|entry| {
+                    entry.draft.len() <= RECOVERED_BYTES
+                        && entry.at.valid()
+                        && entry.outbox.valid()
+                        && entry.files.len() <= omarchycode::MAX_FILES
+                }),
             "Invalid terminal session"
         );
         ensure!(
-            self.drafts.values().filter(|d| !d.draft.is_empty()).count() <= MAX_DRAFTS,
+            self.drafts
+                .values()
+                .filter(|d| !d.draft.is_empty() || !d.files.is_empty() || !d.outbox.is_empty())
+                .count()
+                <= MAX_DRAFTS,
             "Too many pending drafts. Send or clear a draft first"
         );
         Ok(())
@@ -152,14 +162,16 @@ fn span(total: u16, index: u16, count: u16, ratio: u16, min: u16) -> (u16, u16) 
 impl Desk {
     pub fn restore(&mut self, args: &[String]) -> Result<()> {
         let previous = &self.grid.saved;
-        let needs_drafts = previous
-            .order
-            .iter()
-            .any(|id| previous.drafts.get(id).is_some_and(|s| !s.draft.is_empty()));
+        let needs_drafts = previous.order.iter().any(|id| {
+            previous
+                .drafts
+                .get(id)
+                .is_some_and(|s| !s.draft.is_empty() || !s.files.is_empty() || !s.outbox.is_empty())
+        });
         let ids = if !args.is_empty() {
             args.iter()
-                .map(|arg| arg.parse())
-                .collect::<Result<Vec<i64>, _>>()?
+                .map(|arg| self.store.thread_argument(arg))
+                .collect::<omarchycode::Result<Vec<i64>>>()?
         } else if self.grid.session.primary && !needs_drafts {
             self.store.layout()?
         } else {
@@ -209,37 +221,56 @@ impl Desk {
         Ok(())
     }
 
-    pub fn restore_pane(&mut self, id: i64) -> Result<(String, Transcript)> {
+    pub fn restore_pane(&mut self, id: i64) -> Result<(Entry, Transcript)> {
         let drafts = &mut self.grid.saved.drafts;
-        let location = drafts
-            .get(&id)
-            .map(|entry| entry.at.clone())
-            .unwrap_or_default();
+        let location = drafts.get(&id).map_or_default(|entry| entry.at.clone());
         let history = Transcript::load(&self.store, id, location)?;
         let entry = drafts.remove(&id).unwrap_or_default();
-        Ok((entry.draft, history))
+        Ok((entry, history))
+    }
+
+    pub(super) fn save_due_draft(&mut self) {
+        const WARNING: &str = " Draft changes are only in this terminal. Retrying.";
+        if !self.draft_save.wait().is_some_and(|wait| wait.is_zero()) {
+            return;
+        }
+        if let Err(error) = self.save() {
+            self.draft_save.failed();
+            self.notice = format!("{WARNING} {error}");
+        } else if self.notice.starts_with(WARNING) {
+            self.notice.clear();
+        }
     }
 
     pub fn save(&self) -> Result<()> {
         let mut layout = self.grid.saved.clone();
-        layout.drafts.retain(|_, v| !v.draft.is_empty());
+        layout
+            .drafts
+            .retain(|_, v| !v.draft.is_empty() || !v.files.is_empty() || !v.outbox.is_empty());
         layout.order = self.panes.iter().map(|p| p.id).collect();
         layout.focus = self.panes.get(self.active).context("No active pane")?.id;
         layout.zoom = self.zoom;
         for p in &self.panes {
-            if p.draft.is_empty() && p.history.at.following() {
+            if p.draft.is_empty()
+                && p.files.is_empty()
+                && p.outbox.is_empty()
+                && p.history.at.following()
+            {
                 continue;
             }
             layout.drafts.insert(
                 p.id,
                 Entry {
                     draft: p.draft.clone(),
+                    files: p.files.clone(),
+                    outbox: p.outbox.clone(),
                     at: p.history.at.clone(),
                 },
             );
         }
         layout.validate()?;
         self.grid.session.save(&layout)?;
+        self.draft_save.saved();
         Ok(())
     }
 }

@@ -1,0 +1,122 @@
+  # Page through an immutable snapshot. Reload or a successful dismissal
+  # replaces the list. The store rechecks the selected row on each action.
+  proc report_number(r, length_) {
+    return int_cell(reports_table, r, column(reports_table, length_));
+  }
+
+  proc report_label(at, r, length_) {
+    let c = column(reports_table, length_);
+    let n = text_n(reports_table, r, c);
+    if n > 4096 || at > len(rf) - n - 128 { fail("report label too long"); }
+    let end = copy_at(at, text_s(reports_table, r, c), n);
+    var i = at;
+    while i < end {
+      if ar[i] < 32 || ar[i] == 127 { ar[i] = 32; }
+      i = i + 1;
+    }
+    return end;
+  }
+
+  proc report_can_dismiss(r) {
+    let status = report_number(r, put(name, 0, "status"));
+    if status == 1 || status == 3 { return 1; }
+    return 0;
+  }
+
+  proc report_line(r, line_height) {
+    let id = report_number(r, put(name, 0, "id"));
+    let pid = report_number(r, put(name, 0, "pid"));
+    let count = report_number(r, put(name, 0, "occurrences"));
+    if id < 1 || pid < 0 || count < 1 { fail("invalid report identity"); }
+    usage_line(line_height);
+    gap(cur, 12);
+    col();
+    min_w0(cur);
+    grow(cur);
+    shrink(cur);
+    gap(cur, 2);
+    # Keep the reviewed count visible even when a long title is clipped.
+    let times = putnum(ar, put(ar, ap, "×"), count);
+    let title = report_label(put(ar, times, "  "), r, put(name, 0, "component"));
+    usage_text(5, report_label(put(ar, title, " · "), r, put(name, 0, "source")));
+    truncate(made);
+    text(0, report_label(ap, r, put(name, 0, "symptom")));
+    truncate(made);
+    up();
+    let stacked = line_height == 68;
+    if stacked { col(); gap(cur, 4); }
+    button(putnum(ar, put(ar, ap, "report-"), id));
+    if stacked { height(cur, 30); center(cur); }
+    paint_kind[cur] = 2;
+    usage_text(1, put(ar, ap, "Diagnose with AI"));
+    up();
+    if report_can_dismiss(r) == 1 {
+      button(putnum(ar, put(ar, ap, "dismiss-report-"), id));
+      if stacked { height(cur, 30); center(cur); }
+      paint_kind[cur] = 2;
+      usage_text(0, put(ar, ap, "Dismiss locally"));
+      up();
+    }
+    if stacked { up(); }
+    return up();
+  }
+
+  proc reports_view() {
+    let w = win(put(name, 0, "width")) / 1000;
+    let h = win(put(name, 0, "height")) / 1000;
+    var margin = 12;
+    if w > 808 { margin = (w - 784) / 2; }
+    let count = tb_rows[reports_table];
+    if count > 100 { fail("too many reports"); }
+    var line_height = 62;
+    if w < 520 { line_height = 68; }
+    reports_size = (h - 104) / line_height;
+    if reports_size < 1 { reports_size = 1; }
+    if reports_size > 16 { reports_size = 16; }
+    if reports_start >= count { reports_start = 0; }
+    col();
+    keyed(cur, put(ar, ap, "reports"));
+    full_w(cur);
+    full_h(cur);
+    pad(cur, margin, 12, margin, 12);
+    usage_line(40);
+    gap(cur, 6);
+    usage_text(7, put(ar, ap, "Reports"));
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "reports-reload"));
+    usage_label(put(ar, ap, "Reload"));
+    button(put(ar, ap, "reports-back"));
+    usage_label(put(ar, ap, "Back"));
+    up();
+    if count == 0 {
+      usage_text(1, put(ar, ap, "No open reports on this device."));
+      return up();
+    }
+    var r = reports_start;
+    while r < count && r < reports_start + reports_size {
+      report_line(r, line_height);
+      r = r + 1;
+    }
+    if reports_start > 0 || r < count {
+      usage_line(40);
+      gap(cur, 4);
+      if reports_start > 0 {
+        button(put(ar, ap, "reports-prev"));
+        usage_label(put(ar, ap, "Previous"));
+      }
+      leaf(0);
+      grow(made);
+      let at = putnum(ar, ap, reports_start + 1);
+      let end = putnum(ar, put(ar, at, " to "), r);
+      usage_text(0, putnum(ar, put(ar, end, " of "), count));
+      leaf(0);
+      grow(made);
+      if r < count {
+        button(put(ar, ap, "reports-next"));
+        usage_label(put(ar, ap, "Next"));
+      }
+      up();
+    }
+    return up();
+  }

@@ -1,0 +1,9 @@
+{
+  "name": "agent-sync-mcp",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "mcp-remote": "0.17.2"
+  }
+}

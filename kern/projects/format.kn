@@ -1,0 +1,8 @@
+  proc check_format() {
+    let ln=put(path,dir_n,"/lock");
+    if format_file(ln)==1 {
+      try let lk=open(path,ln) else { fail("Cannot open the workspace lock."); }
+      try lock(lk,1) else { fail("Cannot read the workspace under lock."); }
+    }
+    return format_tables(1);
+  }

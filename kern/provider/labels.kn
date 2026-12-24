@@ -1,0 +1,55 @@
+  # Decoded JSON strings are valid UTF-8. These helpers count scalar values.
+  proc scalarWidth(i) {
+    if text[i]<128 { return 1; }
+    if text[i]<224 { return 2; }
+    if text[i]<240 { return 3; }
+    return 4;
+  }
+
+  proc scalar(i) {
+    let k=scalarWidth(i);
+    if k==1 { return text[i]; }
+    if k==2 { return (text[i]-192)*64+text[i+1]-128; }
+    if k==3 { return ((text[i]-224)*64+text[i+1]-128)*64+text[i+2]-128; }
+    return (((text[i]-240)*64+text[i+1]-128)*64+text[i+2]-128)*64+text[i+3]-128;
+  }
+
+  proc space(c) {
+    if (c>=9 && c<=13) || c==32 || c==133 || c==160 || c==5760 || (c>=8192 && c<=8202) ||
+       c==8232 || c==8233 || c==8239 || c==8287 || c==12288 { return 1; }
+    return 0;
+  }
+
+  # Match work/tool.rs. Replace controls and direction overrides, then trim.
+  proc label(at,n) {
+    var i=at;
+    var chars=0;
+    var used=0;
+    var last=0;
+    while i<at+n && chars<256 {
+      let c=scalar(i);
+      let k=scalarWidth(i);
+      let replace=c<32 || (c>=127 && c<160) || (c>=8234 && c<=8238) || (c>=8294 && c<=8297);
+      if replace {
+        if used>0 { cleaned[used]=32; used=used+1; }
+      } else {
+        if used>0 || space(c)==0 {
+          copybytes(cleaned,used,text,i,k);
+          used=used+k;
+          if space(c)==0 { last=used; }
+        }
+      }
+      i=i+k;
+      chars=chars+1;
+    }
+    return last;
+  }
+
+  proc blank(at,n) {
+    var i=at;
+    while i<at+n {
+      if space(scalar(i))==0 { return 0; }
+      i=i+scalarWidth(i);
+    }
+    return 1;
+  }

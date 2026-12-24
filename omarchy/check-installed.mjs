@@ -7,8 +7,8 @@ import { runInNewContext } from 'node:vm'
 
 const base = 'parkerrdev.omarchycode'
 const folder = join(homedir(),'.config/omarchy/plugins',base)
-const app = join(homedir(),'.local/bin/omarchycode')
-for (const file of ['Usage.js','BarWidget.qml','manifest.json']) {
+const app = join(homedir(),'.local/bin/tasto')
+for (const file of ['Usage.js','BarWidget.qml','manifest.json','i18n/en.json','LICENSE.omarchy']) {
   const installed = readFileSync(join(folder,file))
   const local = readFileSync(new URL('./'+base+'/'+file,import.meta.url))
   assert.ok(installed.equals(local), 'Installed '+file+' differs from the checkout')
@@ -53,7 +53,7 @@ const workspace = mkdtempSync(join(tmpdir(),'collector-check-'))
 try {
   const profiles = files.map(file=>({name:file.slice(0,-5),command:'cat',usage_file:join(root,file)}))
   writeFileSync(join(workspace,'providers.json'),JSON.stringify(profiles))
-  const reports = snapshot({HOME:workspace,BOOCODE_HOME:workspace,OMARCHYCODE_HOME:workspace})
+  const reports = snapshot({HOME:workspace,PBRAINCODE_HOME:workspace,OMARCHYCODE_HOME:workspace})
   let windows=0
   for (const [index,profile] of profiles.entries()) {
     const file = profile.usage_file

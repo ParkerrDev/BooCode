@@ -4,7 +4,7 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 name=${1:-list}
 if [ "$#" -gt 0 ]; then shift; fi
 
-fail() { printf 'omarchycode: %s\n' "$1" >&2; exit 2; }
+fail() { printf 'boocode: %s\n' "$1" >&2; exit 2; }
 external() {
   command -v "$1" >/dev/null || fail "$1 is unavailable on this device"
   exec "$@"
@@ -17,23 +17,23 @@ built() {
 }
 case "$name" in
   list)
-    printf '%s\n' 'sync      status | apply' 'lazy      --name SERVER -- COMMAND ...' \
-      'browser   install BROWSER | snapshot | click LINK_ID | up | down | top | bottom | mcp' \
+    printf '%s\n' 'sync      status | now | lazy on|off | login SERVER | auth status | secret list' \
+      'keep      ls | mcp | help' 'agent-browser  status | mcp | call TOOL JSON' 'lazy      --name SERVER -- COMMAND ...' \
+      'browser   install BROWSER | snapshot | click LINK_ID | follow LINK_ID | up | down | top | bottom | mcp' \
       'workspace help' 'shared    install | uninstall' 'chat      ask | turn | CHATGPT-AGENT-ARGS' \
-      'elevate   mcp | doctor | help' 'openair   mcp | status | devices' 'actionshell --help' ;;
+      'sudo      mcp | doctor | help' 'openair   mcp | status | devices' 'brainshell --help' ;;
   sync)
     if [ -x "$here/bin/mcp-lazy" ]; then export OMARCHYCODE_LAZY="$here/bin/mcp-lazy"; fi
     case "${1:-status}" in
-      apply) shift; set -- sync "$@" ;;
+      apply|now) shift; set -- sync "$@" ;;
       status) set -- status ;;
     esac
     exec python3 -B "$here/sync/agent-sync" "$@" ;;
   lazy) built mcp-lazy "$@" ;;
+  keep) built keep "$@" ;;
+  agent-browser) built agent-browser "$@" ;;
   browser) built omarchycode-browser "$@" ;;
-  workspace)
-    export AGENT_WS_DESK_CONFIG="$here/workspace/hypr/desk.lua"
-    export PATH="$here/workspace/bin:$PATH"
-    exec "$here/workspace/bin/agent-ws" "$@" ;;
+  workspace) fail 'the CLI runs the workspace itself. Run boocode tool workspace' ;;
   shared)
     case "${1:-}" in
       install|uninstall) exec "$here/shared/$1.sh" ;;
@@ -42,19 +42,14 @@ case "$name" in
   chat)
     if [ "${1:-}" = ask ]; then built omarchycode-chat; fi
     if [ "${1:-}" = turn ]; then built omarchycode-chat turn; fi
-    external chatgpt-agent "$@" ;;
-  elevate)
-    [ "$#" -le 1 ] || fail 'choose exactly one broker mode'
-    case "${1:-mcp}" in
-      mcp|doctor|help) external elevate "${1:-mcp}" ;;
-      *) fail 'choose elevate mcp, doctor or help' ;;
-    esac ;;
+    exec "$here/chatgpt/bin/chatgpt-agent" "$@" ;;
+  sudo|elevate) fail 'the CLI runs this itself. Run boocode sudo' ;;
   openair)
     case "${1:-status}" in
       mcp) external openair-mcp ;;
       status|devices) external openair "${1:-status}" ;;
       *) fail 'choose openair mcp, status or devices' ;;
     esac ;;
-  actionshell) external actionshell "$@" ;;
-  *) fail 'unknown integration. Run omarchycode tool list' ;;
+  brainshell) external brainshell "$@" ;;
+  *) fail 'unknown integration. Run boocode tool list' ;;
 esac

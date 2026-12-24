@@ -1,0 +1,28 @@
+{
+  "linux": {
+    "binary": {
+      "omarchycode": "d4c821b95d4d7d2c12133544ea7229c0b10e408b1e2ea9993d01d2c8218b5f44",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "received": {
+      "revision": 2,
+      "duplicate": true,
+      "conflict_preserved": true,
+      "inferred": false,
+      "sent": false
+    }
+  },
+  "mac": {
+    "binary": {
+      "omarchycode": "8118c95830ab4c82ef47076324ae6167b0e2cf60a448b4eb42ec668fc9736a94",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    },
+    "received": {
+      "revision": 2,
+      "duplicate": true,
+      "conflict_preserved": true,
+      "inferred": false,
+      "sent": false
+    }
+  }
+}

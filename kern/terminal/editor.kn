@@ -1,0 +1,248 @@
+# The last slice belongs only to the detached message editor.
+  proc select_range(p,a,b) {
+    if p!=4 && queue_edit==0 && (marks[p]!=a || carets[p]!=b) { dirty=1; }
+    if p==4 && picking==9 && (marks[p]!=a || carets[p]!=b) { shelf_dirty=1; }
+    marks[p]=a; carets[p]=b;
+    return 0;
+  }
+
+  proc range_start(p) {
+    if marks[p]<carets[p] { return marks[p]; }
+    return carets[p];
+  }
+
+  proc range_end(p) {
+    if marks[p]>carets[p] { return marks[p]; }
+    return carets[p];
+  }
+
+  proc replace_action(p,n,kind,old_mark,old_caret) {
+    let a=range_start(p);
+    let b=range_end(p);
+    let tail=sizes[p]-b;
+    if p==4 && a+n+tail>revision_limit { revision_notice=1; return 0; }
+    if p!=4 && a+n+tail>131072 { notice=5; return 0; }
+    if a==b && n==0 { return 0; }
+    if p!=4 && delivery[p]==1 && following[p]==0 { cancel_job(p,10); }
+    if p==4 && picking==9 {
+      shelf_dirty=1;
+      shelf_changes=shelf_changes+1;
+      shelf_from=a; shelf_cut=b-a; shelf_added=n;
+    }
+    undo_begin(p,kind,a,tail,old_mark,old_caret);
+    invalidate_edges(p,a);
+    let base=p*131072;
+    copybytes(gb_text,base+a+n,gb_text,base+b,tail);
+    copybytes(gb_text,base+a,inserted,0,n);
+    sizes[p]=a+n+tail;
+    if p!=4 && queue_edit==0 {
+      dirty=1;
+      # Only a direct edit that removes the last byte dismisses a handoff.
+      # Sending, moving a selection and editing a queue leave hints alone.
+      cleared_origin[p]=0;
+      if sizes[p]==0 {
+        cleared_origin[p]=branch_origin[p];
+        copy_origin[p]=0;
+      }
+    }
+    let joined_end=ceiling_edge(p,a+n);
+    return select_range(p,joined_end,joined_end);
+  }
+
+  proc replace_text(p,n) {
+    return replace_action(p,n,0,marks[p],carets[p]);
+  }
+
+  # Row breaks and advances use cluster ordinals, while draft offsets
+  # stay in bytes. Reserve one cell for an unrenderably large cluster.
+  proc cluster_width(start,stop,limit) {
+    if stop-start>256 || stop-start>(limit+4)*16+64 { return -1; }
+    var cells=0;
+    var i=start;
+    while i<stop {
+      cells=cells+width(scalar(i));
+      if cells>limit { return -1; }
+      i=i+step_n;
+    }
+    return cells;
+  }
+
+  proc advance(k) {
+    if advances_by_cluster[k].cells<0 { return 1; }
+    return advances_by_cluster[k].cells;
+  }
+
+  proc wrap_draft(p) {
+    page_n=sizes[p];
+    copybytes(page_text,0,gb_text,p*131072,page_n);
+    let count=seek_edge(p,page_n);
+    breaks[0].offset=0;
+    draft_count=1;
+    var filled=0;
+    var row_bytes=0;
+    var k=0;
+    while k<count {
+      let start=edge(p,k);
+      let stop=edge(p,k+1);
+      var cells=1;
+      if stop-start!=1 || page_text[start]<32 || page_text[start]>=127 {
+        cells=cluster_width(start,stop,pw[p]-4);
+      }
+      advances_by_cluster[k].cells=cells;
+      var display_n=stop-start;
+      if cells<0 { display_n=3; }
+      if page_text[stop-1]==10 {
+        breaks[draft_count].offset=k+1;
+        draft_count=draft_count+1;
+        filled=0; row_bytes=0;
+      } else {
+        if filled+advance(k)>pw[p]-4 || row_bytes+display_n>pw[p]*16+64 {
+          breaks[draft_count].offset=k;
+          draft_count=draft_count+1;
+          filled=0; row_bytes=0;
+        }
+        filled=filled+advance(k);
+        row_bytes=row_bytes+display_n;
+      }
+      k=k+1;
+    }
+    breaks[draft_count].offset=count;
+    wrapped_pane=p+1;
+    wrapped_width=pw[p];
+    return 0;
+  }
+
+  # Auto-repeat can put hundreds of vertical keys into one packet.
+  # Reuse the row map until the width, pane or draft changes.
+  proc draft_layout(p) {
+    draft_height=1;
+    if editing==0 { return 0; }
+    if wrapped_pane!=p+1 || wrapped_width!=pw[p] { wrap_draft(p); }
+    caret_row=0;
+    var high=draft_count;
+    while caret_row+1<high {
+      let mid=(caret_row+high)/2;
+      if edge(p,breaks[mid].offset)<=carets[p] { caret_row=mid; }
+      else { high=mid; }
+    }
+    draft_height=ph[p]/2;
+    if draft_height<1 { draft_height=1; }
+    if draft_height>10 { draft_height=10; }
+    if p==4 { draft_height=ph[p]; }
+    if draft_height>draft_count { draft_height=draft_count; }
+    draft_top=draft_count-draft_height;
+    if caret_row<draft_top { draft_top=caret_row; }
+    return 0;
+  }
+
+  proc vertical(p,direction) {
+    draft_layout(p);
+    let row=caret_row+direction;
+    if row<0 { return 0; }
+    if row>=draft_count { return sizes[p]; }
+    var k=breaks[caret_row].offset;
+    var distance=0;
+    while edge(p,k)<carets[p] {
+      distance=distance+advance(k);
+      k=k+1;
+    }
+    k=breaks[row].offset;
+    while k<breaks[row+1].offset {
+      if gb_text[p*131072+edge(p,k+1)-1]==10 || advance(k)>distance { return edge(p,k); }
+      if k+1==breaks[row+1].offset && row+1<draft_count { return edge(p,k); }
+      distance=distance-advance(k);
+      k=k+1;
+    }
+    return edge(p,k);
+  }
+
+  proc move_caret(p,code,extend) {
+    var x=carets[p];
+    if code==324 {
+      if extend==0 && x!=marks[p] { x=range_start(p); }
+      else { x=previous_cluster(p,x); }
+    }
+    if code==323 {
+      if extend==0 && x!=marks[p] { x=range_end(p); }
+      else { x=next_cluster(p,x); }
+    }
+    if code==321 { x=vertical(p,0-1); }
+    if code==322 { x=vertical(p,1); }
+    if code==328 { x=0; }
+    if code==326 { x=sizes[p]; }
+    if extend==1 { return select_range(p,marks[p],x); }
+    return select_range(p,x,x);
+  }
+
+  proc edit_key(p,code) {
+    let a=marks[p];
+    let b=carets[p];
+    if code==1 { return select_range(p,0,sizes[p]); }
+    if code==21 || code==3 {
+      marks[p]=0; carets[p]=sizes[p];
+      return replace_action(p,0,0,a,b);
+    }
+    if code==127 || code==8 || code==402 {
+      if marks[p]==carets[p] {
+        if code==402 { marks[p]=next_cluster(p,carets[p]); }
+        else { marks[p]=previous_cluster(p,carets[p]); }
+      }
+      return replace_action(p,0,2,a,b);
+    }
+    if code==10 || code==13 { inserted[0]=10; return replace_text(p,1); }
+    if code>=321 && code<=324 { return move_caret(p,code,0); }
+    if code>=421 && code<=428 { return move_caret(p,code-100,1); }
+    if code==526 || code==528 { return move_caret(p,code-200,0); }
+    return 0;
+  }
+
+  proc draft_segment(p,start,stop) {
+    var k=start;
+    var first=edge(p,k);
+    while k<stop {
+      if advances_by_cluster[k].cells<0 {
+        clipped(first,edge(p,k),pw[p]);
+        used=put(frame,used,"…");
+        first=edge(p,k+1);
+      }
+      k=k+1;
+    }
+    return clipped(first,edge(p,stop),pw[p]);
+  }
+
+  proc draft_line(p,row,style) {
+    let start=breaks[row].offset;
+    let stop=breaks[row+1].offset;
+    move_to(px[p],py[p]+ph[p]-draft_height+row-draft_top,style);
+    if row==draft_top && row>0 { used=put(frame,used,"… "); }
+    else {
+      if row==draft_count-1 { used=put(frame,used,"> "); }
+      else { used=put(frame,used,"│ "); }
+    }
+    var a=locate(p,range_start(p));
+    var b=locate(p,range_end(p));
+    if a<start { a=start; }
+    if b<start { b=start; }
+    if a>stop { a=stop; }
+    if b>stop { b=stop; }
+    draft_segment(p,start,a);
+    if (active==p || p==4) && caret_row==row && carets[p]==edge(p,a) { used=put(frame,used,"▏"); }
+    if b>a {
+      csi(); used=put(frame,used,"7m");
+      draft_segment(p,a,b);
+      csi(); used=put(frame,used,"27m");
+      if (active==p || p==4) && caret_row==row && carets[p]==edge(p,b) { used=put(frame,used,"▏"); }
+    }
+    return draft_segment(p,b,stop);
+  }
+
+  proc composer(p,style) {
+    page_n=sizes[p];
+    copybytes(page_text,0,gb_text,p*131072,page_n);
+    var row=draft_top;
+    while row<draft_top+draft_height {
+      draft_line(p,row,style);
+      row=row+1;
+    }
+    return 0;
+  }

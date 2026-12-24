@@ -1,0 +1,103 @@
+  # Called with the workspace locked and the private slot reserved.
+  # An ID and a matching history are insufficient after rollback. Require
+  # the independent receipt from this particular branch transaction.
+  proc retry_matches() {
+    if retry_allowed==0 || rw_args==0 || retry_revision>revision || revision-retry_revision>1 { return 0; }
+    let dest=lookup(thread_table,retry_dest);
+    let origin=lookup(thread_table,retry_origin);
+    if dest<0 || origin<0 || parent_id(dest)!=0 ||
+       integer_at(thread_table,1,dest)!=retry_project || integer_at(thread_table,1,origin)!=retry_project ||
+       label_eq(cell(thread_table,5,dest),put(want,0,"idle"))==0 { return 0; }
+    let receipts=profile_image(put(want,0,"retry_receipts"),put(query,0,"thread provider tip receipt"),5);
+    if receipts<0 { return 0; }
+    let row=lookup(receipts,retry_dest);
+    if row<0 { return 0; }
+    let nonce=cell(receipts,3,row);
+    if (cl[nonce]!=32 && cl[nonce]!=96) || cmpbytes(arena,cv[nonce],retry_token,0,32)!=0 ||
+       same_text(cell(receipts,1,row),cell(thread_table,4,dest))==0 { return 0; }
+    var tip=0;
+    if latest[dest]>0 { tip=integer_at(messages,0,latest[dest]-1); }
+    if tip!=integer_at(receipts,2,row) { return 0; }
+    if cl[nonce]==96 && (arch_pending(receipts,messages,retry_dest)!=nonce || arch_verify(files,messages,retry_dest,nonce)==0) { return 0; }
+    let branches=profile_image(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31);
+    if branches<0 { return 0; }
+    let b=lookup(branches,retry_dest);
+    if b<0 || integer_at(branches,2,b)!=retry_origin || integer_at(branches,3,b)!=retry_message ||
+       integer_at(branches,4,b)!=retry_version { return 0; }
+    let a=cell(branches,5,b);
+    if label_eq(a,put(want,0,"resend"))==0 && label_eq(a,put(want,0,"regenerate"))==0 { return 0; }
+    let choices=profile_image(put(want,0,"provider_choices"),put(query,0,"thread version"),3);
+    let contexts=profile_image(put(want,0,"context_versions"),put(query,0,"thread version"),3);
+    if handoff_version(choices,retry_dest)!=0 || handoff_context(contexts,retry_dest)!=0 { return 0; }
+    return 1;
+  }
+
+  proc retry_read() {
+    wire_n=putnum(wire,put(wire,0,"retry-status "),revision);
+    if write_line()==0 || status_word()!=8 { fail("terminal: missing retry record"); }
+    retry_allowed=token();
+    retry_revision=token();
+    retry_project=token(); retry_dest=token(); retry_origin=token();
+    let pane_=token();
+    retry_message=token(); retry_version=token(); retry_size=token();
+    if (retry_allowed!=0 && retry_allowed!=1) || retry_revision<0 || retry_project<1 || retry_dest<1 || retry_origin<1 ||
+       retry_dest==retry_origin || pane_<1 || pane_>4 || retry_message<1 || retry_version<0 ||
+       retry_size<1 || retry_size>131072 || token_at!=reply_n+1 { fail("terminal: invalid retry"); }
+    var i=0;
+    while i<32+retry_size {
+      let got=read(rx,rw_result,i,32+retry_size-i);
+      if got==0 { fail("terminal: incomplete retry"); }
+      i=i+got;
+    }
+    if utf8(rw_result,32,retry_size)!=32+retry_size || findbyte(rw_result,32,retry_size,0)!=32+retry_size {
+      fail("terminal: invalid retry text");
+    }
+    copybytes(retry_token,0,rw_result,0,32);
+    copybytes(retry_text,0,rw_result,32,retry_size);
+    return 0;
+  }
+
+  proc retry_finish(accept) {
+    var n=put(wire,0,"discard-retry ");
+    if accept==1 { n=put(wire,0,"accept-retry "); }
+    if accept==2 { n=put(wire,0,"keep-retry "); }
+    wire_n=putnum(wire,n,revision);
+    if write_line()==0 { fail("terminal: retry settlement interrupted"); }
+    if accept==2 {
+      if status_word()!=9 { fail("terminal: retry copy unconfirmed"); }
+      retry_copy=token();
+      if retry_copy<1 || retry_copy>1024 || token_at!=reply_n+1 { fail("terminal: invalid retry copy"); }
+    }
+    if status_word()!=3 { fail("terminal: retry settlement interrupted"); }
+    let next=token();
+    let count=token();
+    if next<revision || (accept==1 && next!=retry_revision+1) || (accept!=1 && next!=revision) ||
+       count<0 || count>68 || token_at!=reply_n+1 { fail("terminal: invalid retry settlement"); }
+    revision=next;
+    retry_gate=0;
+    return 0;
+  }
+
+  proc retry_resolve(initial) {
+    # On a live confirmation the viewer already holds the staged bytes.
+    # The session rereads and compares its complete record on settlement.
+    if initial==1 { retry_read(); }
+    if retry_matches()==1 {
+      retry_finish(1);
+      var p=0;
+      while p<pane_count {
+        if ids[p]==retry_dest {
+          recover(p,lookup(thread_table,retry_dest));
+          if sizes[p]!=retry_size || cmpbytes(gb_text,p*131072,retry_text,0,retry_size)!=0 {
+            fail("terminal: check the recovered retry");
+          }
+        }
+        p=p+1;
+      }
+      notice=40;
+    } else {
+      retry_gate=2; picking=5;
+      review_width=0; review_height=0;
+    }
+    return 0;
+  }

@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+root="$HOME/.local"
+bin="$root/bin"
+names=(omarchycode omarchycode-desktop omarchycode-remote)
+for name in "${names[@]}"; do
+  for prefix in boocode p3code; do
+    alias_path="$bin/$prefix${name#omarchycode}"
+    if [[ -e "$alias_path" || -L "$alias_path" ]]; then
+      [[ -L "$alias_path" && "$(readlink "$alias_path")" == "$name" ]]
+    fi
+  done
+  [[ -f "$bin/$name" && ! -L "$bin/$name" && -O "$bin/$name" ]]
+done
+scratch=$(mktemp -d "$bin/.p3code.XXXXXXXX")
+bundle_stage=
+notification_stage=
+updates=()
+cleanup() {
+  rm -rf "$scratch"
+  if [[ -n "$bundle_stage" ]]; then rm -rf "$bundle_stage"; fi
+  if [[ -n "$notification_stage" ]]; then rm -f "$notification_stage"; fi
+}
+trap cleanup EXIT
+bundle="$root/share/omarchycode/integrations"
+marker="$bundle/.omarchycode-integrations"
+owned_file() {
+  [[ -f "$1" && -O "$1" && ! -L "$1" ]]
+}
+owned_dir() {
+  [[ -d "$1" && -O "$1" && ! -L "$1" ]]
+}
+crash="$root/share/omarchycode/crash"
+notification="$crash/omarchy-notification-send"
+if owned_dir "$root/share/omarchycode" && owned_dir "$crash" && owned_file "$notification"; then
+  # Replace only the two shipped PID-based adapters. Keep custom actions.
+  previous=$(sha256sum < "$notification")
+  case ${previous%% *} in
+    755e9bf8f36da9afcff808bf8ead228264145965b8d70519a4e39d598bd5cd9e|87169c0aadcd470cb970a0c350c2ed283a8a6c931904ac51053f894e4887b8db)
+      notification_stage=$(mktemp "$crash/.notification.XXXXXXXX")
+      install -m755 omarchy-notification-send "$notification_stage"
+      ;;
+  esac
+fi
+stage_tool() {
+  local item=$1 mode=$2 source=$3 name=${1//\//_}
+  # A file this version adds has no old copy, and goes again on a failure.
+  if [[ -e "$bundle/$item" ]]; then ln "$bundle/$item" "$bundle_stage/old/$name"; fi
+  install -m"$mode" "$source" "$bundle_stage/new/$name"
+  updates+=("$item")
+}
+extension=(confirm.html confirm.js icon.png page.mjs worker.js manifest.json)
+managed_browser() {
+  owned_dir "$bundle/browser" && owned_dir "$bundle/browser/extension" &&
+    owned_file "$bundle/bin/omarchycode-browser" && owned_file "$bundle/run" || return 1
+  local file
+  for file in "${extension[@]}"; do
+    owned_file "$bundle/browser/extension/$file" || return 1
+  done
+}
+# keep, agent-browser and what goes with them, where bin/install put them.
+managed_tools() {
+  owned_file "$bundle/bin/keep" && owned_file "$bundle/bin/agent-browser" &&
+    owned_file "$bundle/enable" && owned_dir "$bundle/keep" && owned_dir "$bundle/agent-browser"
+}
+tools=
+if owned_dir "$root/share/omarchycode" && owned_dir "$bundle" &&
+    owned_dir "$bundle/bin" && owned_file "$marker"; then
+  bundle_stage=$(mktemp -d "$bundle/.p3code.XXXXXXXX")
+  mkdir "$bundle_stage"/{new,old}
+  if owned_file "$bundle/bin/mcp-lazy"; then
+    ./mcp-lazy --version
+    stage_tool bin/mcp-lazy 755 mcp-lazy
+  fi
+  if managed_browser; then
+    stage_tool bin/omarchycode-browser 755 omarchycode-browser
+    stage_tool run 755 run
+    for file in "${extension[@]}"; do
+      stage_tool "browser/extension/$file" 644 "extension/$file"
+    done
+  fi
+  if managed_tools; then
+    tools=1
+    while IFS= read -r -d '' file; do
+      mode=644
+      if [[ -x "tools/$file" ]]; then mode=755; fi
+      stage_tool "$file" "$mode" "tools/$file"
+    done < <(cd tools && find . -type f -printf '%P\0')
+  fi
+fi
+mkdir -m700 "$scratch/state"
+export TASTO_HOME="$scratch/state"
+./omarchycode-desktop --check-ui
+./omarchycode --version
+for name in "${names[@]}"; do
+  ln "$bin/$name" "$scratch/$name.old"
+  install -m755 "$name" "$scratch/$name"
+done
+rollback() {
+  local item old
+  for item in "${updates[@]}"; do
+    old="$bundle_stage/old/${item//\//_}"
+    if [[ ! -e "$old" ]]; then
+      rm -f "$bundle/$item"
+    elif [[ ! "$old" -ef "$bundle/$item" ]]; then
+      mv -fT "$old" "$bundle/$item"
+    fi
+  done
+  for name in "${names[@]}"; do
+    if [[ ! "$scratch/$name.old" -ef "$bin/$name" ]]; then
+      mv -f "$scratch/$name.old" "$bin/$name"
+    fi
+  done
+}
+trap rollback ERR
+for name in "${names[@]}"; do
+  mv -f "$scratch/$name" "$bin/$name"
+done
+"$bin/omarchycode" --version
+install -Dm644 SKILL.md "$root/share/omarchycode/skills/artificial-analysis/SKILL.md"
+install -Dm644 organize-threads.md "$root/share/omarchycode/skills/organize-threads/SKILL.md"
+[[ ! -f task-list.md ]] || install -Dm644 task-list.md "$root/share/omarchycode/skills/task-list/SKILL.md"
+install -Dm644 omarchycode.desktop "$root/share/applications/omarchycode.desktop"
+install -Dm644 icon.svg "$root/share/icons/hicolor/scalable/apps/omarchycode.svg"
+install -Dm755 refresh-watchers "$root/share/omarchycode/refresh-watchers"
+for name in "${names[@]}"; do
+  for prefix in boocode p3code; do
+    alias_path="$bin/$prefix${name#omarchycode}"
+    if [[ ! -L "$alias_path" ]]; then ln -s "$name" "$alias_path"; fi
+  done
+done
+for item in "${updates[@]}"; do
+  mkdir -p "$(dirname "$bundle/$item")"
+  mv -fT "$bundle_stage/new/${item//\//_}" "$bundle/$item"
+done
+if [[ -n "$notification_stage" && ! -L "$notification" &&
+      "$(sha256sum < "$notification")" == "$previous" ]]; then
+  mv -fT "$notification_stage" "$notification"
+  notification_stage=
+fi
+trap - ERR
+if [[ -n "$tools" ]]; then "$bundle/enable"; fi
+"$root/share/omarchycode/refresh-watchers"

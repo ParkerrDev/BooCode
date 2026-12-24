@@ -1,12 +1,16 @@
 use crate::lock::Lock;
 use crate::{Error, Provider, Result, Store, check};
 use serde::{Deserialize, Serialize};
+mod homes;
+mod t3;
 mod usage;
+pub use homes::MULTI_ACCOUNT;
 use std::{
     fs,
     io::{Read, Write},
     path::PathBuf,
 };
+pub use usage::{UsageAccount, UsageWindow};
 use usage::{summary, usage_file};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -39,8 +43,8 @@ fn builtins() -> Vec<Profile> {
         ),
         ("Claude", "claude", vec!["-p"]),
         ("OpenCode", "opencode", vec!["run"]),
-        ("ActionShell", "bs", vec!["--ask", "--quiet"]),
-        ("ChatGPT", "omarchycode", vec!["tool", "chat", "ask"]),
+        ("Brainshell", "bs", vec!["--ask", "--quiet"]),
+        ("ChatGPT", "tasto", vec!["tool", "chat", "ask"]),
     ]
     .into_iter()
     .map(|(name, cmd, args)| Profile {
@@ -130,26 +134,36 @@ impl Store {
     pub fn add_profile(&self, profile: Profile) -> Result<()> {
         self.save_profile(None, profile)
     }
+
     /// Update a profile only if the existing definition matches the open form.
     /// # Errors
     /// Rejects stale edits, renamed accounts, duplicates and invalid definitions.
     pub fn save_profile(&self, previous: Option<&Profile>, profile: Profile) -> Result<()> {
+        self.update_profiles(|list| {
+            if let Some(before) = previous {
+                check(
+                    profile.name == before.name,
+                    "Create a separate profile to change its name",
+                )?;
+                let entry = list.iter_mut().find(|p| *p == before).ok_or_else(|| {
+                    Error::Invalid(
+                        "Provider changed. Reopen settings to see the latest values.".into(),
+                    )
+                })?;
+                *entry = profile;
+            } else {
+                list.push(profile);
+            }
+            Ok(())
+        })
+    }
+
+    fn update_profiles<T>(&self, update: impl FnOnce(&mut Vec<Profile>) -> Result<T>) -> Result<T> {
         let path = self.directory().join("providers.json");
         let guard = fs::File::create(self.directory().join("providers.lock"))?;
         let _guard = Lock::acquire(guard).map_err(|e| Error::Invalid(e.to_string()))?;
         let mut list = self.configured()?;
-        if let Some(before) = previous {
-            check(
-                profile.name == before.name,
-                "Create a separate profile to change its name",
-            )?;
-            let entry = list.iter_mut().find(|p| *p == before).ok_or_else(|| {
-                Error::Invalid("Provider changed. Reopen settings to see the latest values.".into())
-            })?;
-            *entry = profile;
-        } else {
-            list.push(profile);
-        }
+        let result = update(&mut list)?;
         validate(&list)?;
         let mut tmp = tempfile::NamedTempFile::new_in(self.directory())?;
         let data = serde_json::to_vec_pretty(&list)?;
@@ -157,7 +171,7 @@ impl Store {
         tmp.write_all(&data)?;
         tmp.as_file().sync_all()?;
         tmp.persist(path).map_err(|e| e.error)?;
-        Ok(())
+        Ok(result)
     }
     pub(crate) fn profile(&self, name: &str) -> Result<Profile> {
         self.profiles()?
@@ -177,12 +191,7 @@ fn validate(list: &[Profile]) -> Result<()> {
     let mut names = std::collections::HashSet::new();
     for p in list {
         check(
-            !p.name.trim().is_empty()
-                && p.name.len() <= 48
-                && p.name
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || " ._-".contains(c))
-                && names.insert(p.name.to_lowercase()),
+            valid_name(&p.name) && names.insert(p.name.to_lowercase()),
             "Use a unique provider name of up to 48 characters",
         )?;
         check(
@@ -203,8 +212,8 @@ fn validate(list: &[Profile]) -> Result<()> {
         )?;
         if let Some(home) = &p.home {
             check(
-                home.is_absolute() && matches!(p.command.as_str(), "claude" | "codex" | "grok"),
-                "Use an absolute account home for Codex, Claude or Grok",
+                home.is_absolute() && MULTI_ACCOUNT.contains(&p.command.as_str()),
+                "Use an absolute account folder, for a provider that takes one",
             )?;
         }
     }
@@ -222,14 +231,31 @@ impl Profile {
             .to_str()
             .ok_or_else(|| Error::Invalid("Temporary path needs UTF-8".into()))?;
         let req = crate::run::Request {
+            link_pulls: false,
+            session: crate::run::Session::Resume,
+            control: None,
+            lean: false,
+            reach: crate::harness::Reach::Project,
+            command: None,
             delegated: false,
             profile: self.clone(),
             roots: vec![path.to_owned()],
             text: "Reply with OK. Do not run tools or modify files.".into(),
             thread: 0,
             watch: None,
+            patience: None,
+            files: None,
+            gate: crate::keep::Gate::default(),
         };
         crate::provider::execute(&req, &std::sync::atomic::AtomicBool::new(false), |_| {})
             .map(|_| ())
     }
+}
+
+pub(crate) fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.len() <= 48
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " ._()-".contains(c))
 }

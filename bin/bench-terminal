@@ -14,6 +14,8 @@ import subprocess
 import termios
 import time
 
+from terminal_resources import family
+
 
 def observe(master, target, start):
     output = bytearray()
@@ -42,26 +44,6 @@ def open_palette(master, marker, start):
         if time.monotonic_ns() - start > 5_000_000_000:
             break
     raise RuntimeError(f"Command palette did not appear for {marker!r}")
-
-
-def family(pid):
-    todo = [str(pid)]
-    samples = {}
-    while todo:
-        if len(samples) >= 256:
-            raise RuntimeError('Unexpected process count')
-        item = todo.pop()
-        if item in samples:
-            continue
-        process = Path('/proc', item)
-        for path in (process / 'task').glob('*/children'):
-            todo.extend(path.read_text().split())
-        fields = (process / 'stat').read_text().rsplit(') ',1)[1].split()
-        memory = {line.split(':',1)[0]:int(line.split()[1])
-                  for line in (process / 'smaps_rollup').read_text().splitlines()
-                  if line.startswith(('Pss:', 'Rss:'))}
-        samples[item] = (int(fields[11])+int(fields[12]), memory['Pss'], memory['Rss'])
-    return samples
 
 
 def resources(master, pid):
@@ -131,7 +113,7 @@ sandbox = ['bwrap', '--ro-bind','/usr','/usr','--symlink','usr/lib','/lib',
            '--clearenv','--setenv','HOME','/tmp','--setenv','TERM','xterm-256color',
            '--setenv','PATH','/t1/node_modules/@oven/bun-linux-x64/bin:/usr/bin',
            '--chdir','/tmp']
-cases = {'BooCode': (['/oc','tui'], b'Codex  /  1', b'New agent pane')}
+cases = {'Tasto': (['/oc','tui'], b'Codex  /  1', b'New agent pane')}
 if args.t1:
     sandbox.extend(['--ro-bind',str(args.t1.resolve(strict=True)),'/t1'])
     cases['T1 Code'] = (['bun','/t1/package/bin/t1code.js'], b'New thread', b'navigate')

@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-13",
+  "scope": "First release with count verification. Used as an intermediate baseline in retry-first-paired.json and retry-tuned-paired.json before removing redundant database opens.",
+  "release_files": {
+    "linux": {
+      "omarchycode": "26cc23460bf7c503c15bfbaced005fd34ba72eaf7b5f2fbb0224cce2b94280f0",
+      "omarchycode-desktop": "fb99875b7dba96157ab6bb1f014c808f550b38e3c953ba343174c7df7dd1c717",
+      "omarchycode-remote": "4d0e9c054de9ad3bdf264eb7b819037cb0a63b356afbd75f1ec846afb8b937f3",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "mac": {
+      "omarchycode": "1aabdbedfa683bcdd6c665b196891a8ac455a9591e0e80a83b023173772c3a39",
+      "omarchycode-desktop": "68f731e33b044183fb0d49c01630cfdf3a96e5e657a3fc8704a4896ce879e902",
+      "omarchycode-remote": "57291c14ab2112567135814e974d72c1e190f5c0ffa96fd24d37b92663164b6a",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    }
+  },
+  "inputs": {
+    "src/brain/learning.rs": "512fcef82c3e568ab915fa9ab1489d58a84a5687fbd9847136735dc4f936c615",
+    "src/brain/naming.rs": "1e565848ef24d768617a3071e61b5641ee518be9e673c514b80a20836499ffa8",
+    "src/brain/naming/history.rs": "ee8b98c59a50c070643678eb3ae5dd3fa41120cdc7948d68fcf7a8902a908058",
+    "src/brain/naming/program/ticket.rs": "ac95ac4508001a620d84a9fb858ae97f6fec5afad951cdd396d928e7a7b82e92",
+    "src/brain/naming/program.rs": "c7ee6679be0b2809b490cd578376def1bda6b6d1eaad35ed65ce33818b619251",
+    "src/brain/naming/reuse.rs": "c5e5177b7f9b8c00c4bd8b8824801b9b2abec2f88142ececd52d62509d4123d4",
+    "src/brain/naming/tests.rs": "6e10735f1acf35e0ebd1e3d09ebf0bbdcce317caf40458f59910e136c8742267",
+    "src/brain.rs": "1a3ba768730d71357ae10dd150532a65c2c38d71475fa355a5451deb6b0dd168",
+    "src/brain/attempts.rs": "ebf2e2cadd75e4f355b5cdac94aea62cf178a80b821e8d3927d1d5b5a42672c5",
+    "src/brain/menu.rs": "f07bd7e982afba4f7a04d6d5db13011239b0866f4d424e4ff6453499024bfc9c",
+    "src/brain/suggest.rs": "d2d325817c1b00ca4531a09c4abc6e7633162d7dc6997477baf84fc41721d5a6",
+    "src/brain/reduction.rs": "a0ab18453a90642428eb91bdfafa7828c839aca992ee39daeb4fe4724f28cd41",
+    "src/schema.sql": "addfc9c811f7d3b4f07c423c29aa53832baa5b95d76eb79f04cf8f6ea0dd2fa0"
+  }
+}

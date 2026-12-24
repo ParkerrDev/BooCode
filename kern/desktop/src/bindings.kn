@@ -1,0 +1,37 @@
+  # Compare one side of the four-pane layout against the other. Cache
+  # the four target identities for all source rows. The first pass
+  # marks additions. The reverse pass checks removals against send state.
+  proc binding_side(base,other,start) {
+    let a = bitcast_i64(load64(binding_input,other));
+    let b = bitcast_i64(load64(binding_input,other+8));
+    let c = bitcast_i64(load64(binding_input,other+16));
+    let d = bitcast_i64(load64(binding_input,other+24));
+    if a < 0 || b < 0 || c < 0 || d < 0 { return 0; }
+    if b != 0 && (a == 0 || b == a) { return 0; }
+    if c != 0 && (b == 0 || c == b || c == a) { return 0; }
+    if d != 0 && (c == 0 || d == c || d == b || d == a) { return 0; }
+    var result = 1;
+    var i = 0;
+    while i < 4 {
+      let id = bitcast_i64(load64(binding_input,base+8*i));
+      binding_actions[start+i] = 0;
+      if id != 0 && id != a && id != b && id != c && id != d {
+        binding_actions[start+i] = 1;
+      }
+      if start == 0 {
+        let prior_state = binding_input[4+i];
+        if prior_state > 9 || (id == 0 && prior_state != 0) { return 0; }
+        if binding_actions[i] == 1 && bit(send_policy(prior_state),2) != 0 { result = 2; }
+      }
+      i = i+1;
+    }
+    return result;
+  }
+
+  # Malformed records take precedence over busy panes. Publish the
+  # eight flags only when both lists are valid and no send is displaced.
+  proc binding_plan() {
+    if load32(binding_input,0) != 255 || load64(binding_input,40) == u64(0) { return 0; }
+    if binding_side(40,8,4) == 0 { return 0; }
+    return binding_side(8,40,0);
+  }

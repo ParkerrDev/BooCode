@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
         f = root / name
         f.write_text('#!'+sys.executable+'\n'+script)
         f.chmod(0o700)
-    env = dict(HOME=tmp, BOOCODE_HOME=tmp, PATH=tmp+':/usr/bin:/bin')
+    env = dict(HOME=tmp, PBRAINCODE_HOME=tmp, PATH=tmp+':/usr/bin:/bin')
 
     def run(command, *args):
         return json.loads(subprocess.check_output([app, 'upstream', command, *args], cwd=tmp, env=env, timeout=15))

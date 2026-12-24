@@ -1,0 +1,378 @@
+  # The input pipe is polled for writing only while it has queued bytes.
+  proc queued(end) {
+    if end>=len(input) { return 19; }
+    input[end]=10;
+    pending=end+1;
+    fds[0]=ids[1];
+    return 0;
+  }
+
+  proc initialize() {
+    hello[0].id=1;
+    hello[0].method.length=put(wire,0,"initialize");
+    hello[0].params.clientInfo.name.start=32;
+    hello[0].params.clientInfo.name.length=put(wire,32,"tasto")-32;
+    hello[0].params.clientInfo.title.start=64;
+    hello[0].params.clientInfo.title.length=put(wire,64,"BooCode")-64;
+    hello[0].params.clientInfo.version.start=96;
+    hello[0].params.clientInfo.version.length=put(wire,96,"0.1.0")-96;
+    try let end=jsonwrite(input,0,hello,0,wire) else { return 19; }
+    stage=1;
+    return queued(end);
+  }
+
+  # Dotted config keys are not Kern field names. Only fixed keys come
+  # through lit. All path values have already been escaped by jsonwrite.
+  proc configKey(at,n) {
+    var i=at;
+    if wire[i-1]!=123 { wire[i]=44; i=i+1; }
+    wire[i]=34;
+    copybytes(wire,i+1,lit,0,n);
+    wire[i+1+n]=34;
+    wire[i+2+n]=58;
+    return i+3+n;
+  }
+
+  proc disabled(at,n) {
+    return put(wire,configKey(at,n),"false");
+  }
+
+  proc threadOptions(at) {
+    var i=at;
+    if modelSize>0 {
+      startThread[0].params.model.kind=1;
+      startThread[0].params.model.start=i;
+      startThread[0].params.model.length=modelSize;
+      copybytes(wire,i,model,0,modelSize);
+      i=i+modelSize;
+    }
+    if launch[0].roots<=1 && bit(launch[0].flags,1)==0 { return 0; }
+    startThread[0].params.config.kind=5;
+    startThread[0].params.config.start=i;
+    wire[i]=123;
+    i=i+1;
+    if bit(launch[0].flags,1)!=0 {
+      i=put(wire,configKey(i,put(lit,0,"mcp_servers")),"{}");
+      i=disabled(i,put(lit,0,"features.plugins"));
+      i=disabled(i,put(lit,0,"features.apps"));
+      i=disabled(i,put(lit,0,"features.browser_use"));
+      i=disabled(i,put(lit,0,"features.in_app_browser"));
+      i=disabled(i,put(lit,0,"features.computer_use"));
+      i=disabled(i,put(lit,0,"features.image_generation"));
+      i=disabled(i,put(lit,0,"features.goals"));
+    }
+    if launch[0].roots>1 {
+      i=configKey(i,put(lit,0,"sandbox_workspace_write.writable_roots"));
+      copybytes(wire,i,rootList,0,rootBytes);
+      i=i+rootBytes;
+    }
+    wire[i]=125;
+    startThread[0].params.config.length=i+1-startThread[0].params.config.start;
+    return 0;
+  }
+
+  proc images(at) {
+    var end=at;
+    imageRow[0].type.length=put(wire,0,"localImage");
+    imageRow[0].path.start=32;
+    var i=0;
+    while i<launch[0].files {
+      let start=files[i].path.start;
+      let n=files[i].path.length;
+      if localImages[i]==1 {
+        copybytes(wire,32,fields,start,n);
+        imageRow[0].path.length=n;
+        nested[end]=44;
+        try let next=jsonwrite(nested,end+1,imageRow,0,wire) else { return -1; }
+        end=next;
+      }
+      i=i+1;
+    }
+    return end;
+  }
+
+  proc turnOptions(at) {
+    let n=launch[0].effortBytes;
+    startTurn[0].params.present=7u;
+    if n>0 {
+      copybytes(wire,at,fields,launch[0].modelBytes,n);
+      startTurn[0].params.effort.kind=1;
+      startTurn[0].params.effort.start=at;
+      startTurn[0].params.effort.length=n;
+    }
+    if bit(launch[0].flags,2)!=0 {
+      let i=at+n;
+      startTurn[0].params.present=15u;
+      startTurn[0].params.serviceTier.start=i;
+      startTurn[0].params.serviceTier.length=put(wire,i,"priority")-i;
+    }
+    return 0;
+  }
+
+  proc launchThread() {
+    initialized[0].method.length=put(wire,0,"initialized");
+    try let end=jsonwrite(input,pending,initialized,0,wire) else { return 19; }
+    if queued(end)!=0 { return 19; }
+    startThread[0].id=2;
+    startThread[0].method.length=put(wire,0,"thread/start");
+    startThread[0].params.sandbox.start=32;
+    startThread[0].params.sandbox.length=put(wire,32,"workspace-write")-32;
+    startThread[0].params.approvalPolicy.start=64;
+    startThread[0].params.approvalPolicy.length=put(wire,64,"never")-64;
+    startThread[0].params.ephemeral.kind=3;
+    let cwd=roots[0].length;
+    copybytes(wire,96,fields,roots[0].start,cwd);
+    threadOptions(96+cwd);
+    startThread[0].params.cwd.start=96;
+    startThread[0].params.cwd.length=cwd;
+    try let next=jsonwrite(input,pending,startThread,0,wire) else { return 19; }
+    stage=2;
+    return queued(next);
+  }
+
+  proc launchTurn() {
+    threadLen=notices[0].result.thread.id.length;
+    if threadLen<=0 { return 21; }
+    if threadLen>len(threadId) { return 19; }
+    copybytes(threadId,0,text,notices[0].result.thread.id.start,threadLen);
+    if setModel(notices[0].result.model.start,notices[0].result.model.length)!=0 { return 19; }
+    let first=promptItem();
+    if first<0 { return 19; }
+    let end=images(first);
+    if end<0 || end+threadLen+64>len(wire) { return 19; }
+    nested[end]=93;
+    startTurn[0].id=3;
+    startTurn[0].method.length=put(wire,0,"turn/start");
+    startTurn[0].params.threadId.start=32;
+    startTurn[0].params.threadId.length=threadLen;
+    copybytes(wire,32,threadId,0,threadLen);
+    startTurn[0].params.input.start=32+threadLen;
+    startTurn[0].params.input.length=end+1;
+    startTurn[0].params.input.kind=6;
+    copybytes(wire,32+threadLen,nested,0,end+1);
+    turnOptions(32+threadLen+end+1);
+    try let next=jsonwrite(input,pending,startTurn,0,wire) else { return 19; }
+    stage=3;
+    return queued(next);
+  }
+
+  # As in the Rust app-server client, unsolicited requests are never granted.
+  proc deny() {
+    let n=notices[0].id.length;
+    if n>len(wire)-64 { return 19; }
+    reject[0].id.start=64;
+    reject[0].id.length=n;
+    reject[0].id.kind=notices[0].id.kind;
+    if n>0 { copybytes(wire,64,text,notices[0].id.start,n); }
+    reject[0].error.code=-32601;
+    reject[0].error.message.length=put(wire,0,"Request not authorized");
+    try let end=jsonwrite(input,pending,reject,0,wire) else { return 19; }
+    return queued(end);
+  }
+
+  proc response() {
+    if bit(notices[0].present,2u)!=0u { return deny(); }
+    if notices[0].id.kind!=2 { return 22; }
+    try let id=parse64(text,notices[0].id.start,notices[0].id.length) else { return 22; }
+    if bit(notices[0].present,8u)==0u { return 23; }
+    if id!=stage { return 24; }
+    if id==1 { return launchThread(); }
+    if id==2 { return launchTurn(); }
+    if id!=3 { return 24; }
+    turnLen=notices[0].result.turn.id.length;
+    if turnLen<=0 { return 21; }
+    if turnLen>len(turnId) { return 19; }
+    copybytes(turnId,0,text,notices[0].result.turn.id.start,turnLen);
+    stage=4;
+    return 0;
+  }
+
+  proc measure() {
+    borrow e = notices {
+      if bit(e[0].params.tokenUsage.total.present,5u)==5u {
+        totals[0].present=1u;
+        totals[0].inputTokens=e[0].params.tokenUsage.total.inputTokens;
+        totals[0].cachedInputTokens=e[0].params.tokenUsage.total.cachedInputTokens;
+        totals[0].outputTokens=e[0].params.tokenUsage.total.outputTokens;
+        totals[0].reasoningOutputTokens=e[0].params.tokenUsage.total.reasoningOutputTokens;
+      }
+      if bit(e[0].params.tokenUsage.last.present,1u)!=0u {
+        return context(e[0].params.tokenUsage.last.inputTokens);
+      }
+    }
+    return 0;
+  }
+
+  proc complete() {
+    borrow e = notices {
+      if e[0].params.turn.id.length<=0 { return 21; }
+      if e[0].params.turn.id.length!=turnLen ||
+         cmpbytes(text,e[0].params.turn.id.start,turnId,0,turnLen)!=0 { return 25; }
+      if e[0].params.turn.status.length<=0 { return 21; }
+      if same(e[0].params.turn.status.start,e[0].params.turn.status.length,put(lit,0,"completed"))==0 {
+        return 26;
+      }
+    }
+    if size==0 { return 27; }
+    say("usage 1");
+    modelName();
+    if totals[0].present==0u {
+      say("? ?");
+    } else {
+      let readTokens=totals[0].inputTokens;
+      var cached=totals[0].cachedInputTokens;
+      if cached>readTokens { cached=readTokens; }
+      let output=totals[0].outputTokens;
+      var reason=totals[0].reasoningOutputTokens;
+      if reason>output { reason=output; }
+      counts(readTokens-cached,cached,0u,output,reason);
+      say("?");
+    }
+    finished=1;
+    return 0;
+  }
+
+  proc itemState(done,needsStatus,command) {
+    if done==0 { return 1; }
+    borrow e = notices {
+      let at=e[0].params.item.status.start;
+      let n=e[0].params.item.status.length;
+      if same(at,n,put(lit,0,"declined"))==1 { return 4; }
+      if same(at,n,put(lit,0,"failed"))==1 || same(at,n,put(lit,0,"error"))==1 { return 3; }
+      if same(at,n,put(lit,0,"completed"))==0 && (needsStatus==1 ||
+          same(at,n,put(lit,0,"interrupted"))==1 || same(at,n,put(lit,0,"cancelled"))==1 ||
+          same(at,n,put(lit,0,"canceled"))==1 || same(at,n,put(lit,0,"inProgress"))==1) { return 5; }
+      if command==1 && (bit(e[0].params.item.present,16u)==0u || e[0].params.item.exitCode!=0) { return 3; }
+      if e[0].params.item.success.kind==4 || e[0].params.item.error.kind!=0 { return 3; }
+    }
+    return 2;
+  }
+
+  proc action(at,n,kind) {
+    if kind!=6 { return 0; }
+    if decodeMore(at,n)!=0 { return -1; }
+    try let count=json(actions,text,cursor,nested,0,n) else { return -1; }
+    return count;
+  }
+
+  proc commandTool() {
+    let count=action(notices[0].params.item.commandActions.start,notices[0].params.item.commandActions.length,
+                     notices[0].params.item.commandActions.kind);
+    if count<0 { return 19; }
+    titleLen=put(title,0,"Shell");
+    var unknown=1;
+    if count>0 {
+      let at=actions[0].type.start;
+      let n=actions[0].type.length;
+      if n>0 && same(at,n,put(lit,0,"unknown"))==0 { unknown=0; }
+      if same(at,n,put(lit,0,"read"))==1 { titleLen=put(title,0,"Read"); }
+      if same(at,n,put(lit,0,"listFiles"))==1 { titleLen=put(title,0,"List files"); }
+      if same(at,n,put(lit,0,"search"))==1 { titleLen=put(title,0,"Search"); }
+      detailLen=filename(actions[0].path.start,actions[0].path.length);
+    }
+    let exit=notices[0].params.item.exitCode;
+    if bit(notices[0].params.item.present,16u)!=0u && (exit!=0 || unknown==1) {
+      if detailLen>0 { detailLen=put(detail,detailLen," · "); }
+      detailLen=putnum(detail,put(detail,detailLen,"Exit "),exit);
+    }
+    return 0;
+  }
+
+  proc fileTool() {
+    let count=action(notices[0].params.item.changes.start,notices[0].params.item.changes.length,
+                     notices[0].params.item.changes.kind);
+    if count<0 { return 19; }
+    if count==1 {
+      let at=actions[0].kind.type.start;
+      let n=actions[0].kind.type.length;
+      titleLen=put(title,0,"Edit file");
+      if same(at,n,put(lit,0,"add"))==1 { titleLen=put(title,0,"Create file"); }
+      if same(at,n,put(lit,0,"delete"))==1 { titleLen=put(title,0,"Delete file"); }
+      detailLen=filename(actions[0].path.start,actions[0].path.length);
+    } else {
+      titleLen=put(title,0,"File changes");
+      if count>0 { detailLen=put(detail,putnum(detail,0,count)," files"); }
+    }
+    return 0;
+  }
+
+  proc describe(at,n) {
+    if symbol(at,n)==1 {
+      detailLen=n;
+      copybytes(detail,0,text,at,n);
+    }
+    return 0;
+  }
+
+  proc codexItem(done) {
+    borrow e = notices {
+      let at=e[0].params.item.type.start;
+      let n=e[0].params.item.type.length;
+      if done==1 && same(at,n,put(lit,0,"agentMessage"))==1 {
+        size=e[0].params.item.text.length;
+        if size<=0 { return 21; }
+        if size>len(answer) { return 13; }
+        copybytes(answer,0,text,e[0].params.item.text.start,size);
+        return 0;
+      }
+      if e[0].params.item.id.length<=0 { return 0; }
+      detailLen=0;
+      titleLen=0;
+      let command=same(at,n,put(lit,0,"commandExecution"));
+      let mcp=same(at,n,put(lit,0,"mcpToolCall"));
+      if command==1 && commandTool()!=0 { return 19; }
+      if same(at,n,put(lit,0,"fileChange"))==1 && fileTool()!=0 { return 19; }
+      if mcp==1 || same(at,n,put(lit,0,"dynamicToolCall"))==1 {
+        titleLen=put(title,0,"Tool");
+        if mcp==1 {
+          titleLen=put(title,0,"MCP tool");
+          detailLen=put(detail,0,"MCP");
+          describe(e[0].params.item.server.start,e[0].params.item.server.length);
+        } else {
+          describe(e[0].params.item.namespace.start,e[0].params.item.namespace.length);
+        }
+        if symbol(e[0].params.item.tool.start,e[0].params.item.tool.length)==1 {
+          titleLen=e[0].params.item.tool.length;
+          copybytes(title,0,text,e[0].params.item.tool.start,titleLen);
+        }
+      }
+      if same(at,n,put(lit,0,"collabAgentToolCall"))==1 {
+        titleLen=put(title,0,"Subagent");
+        describe(e[0].params.item.tool.start,e[0].params.item.tool.length);
+      }
+      var required=1;
+      if titleLen==0 {
+        required=0;
+        if same(at,n,put(lit,0,"webSearch"))==1 { titleLen=put(title,0,"Web search"); }
+        if same(at,n,put(lit,0,"imageGeneration"))==1 { titleLen=put(title,0,"Generate image"); }
+        if same(at,n,put(lit,0,"imageView"))==1 {
+          titleLen=put(title,0,"View image");
+          detailLen=filename(e[0].params.item.path.start,e[0].params.item.path.length);
+        }
+      }
+      if titleLen==0 { return 0; }
+      return activity(e[0].params.item.id.start,e[0].params.item.id.length,itemState(done,required,command));
+    }
+  }
+
+  proc codex(at,n) {
+    try let count=json(notices,text,cursor,line,at,n) else { return 11; }
+    if count!=1 { return 22; }
+    if bit(notices[0].present,1u)!=0u { return response(); }
+    borrow e = notices {
+      if stage!=4 || e[0].params.threadId.length!=threadLen ||
+         cmpbytes(text,e[0].params.threadId.start,threadId,0,threadLen)!=0 { return 0; }
+      let method=e[0].method.start;
+      let width=e[0].method.length;
+      if same(method,width,put(lit,0,"turn/completed"))==1 { return complete(); }
+      if e[0].params.turnId.length!=turnLen ||
+         cmpbytes(text,e[0].params.turnId.start,turnId,0,turnLen)!=0 { return 0; }
+      if same(method,width,put(lit,0,"thread/tokenUsage/updated"))==1 { return measure(); }
+      if same(method,width,put(lit,0,"item/agentMessage/delta"))==1 {
+        return preview(e[0].params.delta.start,e[0].params.delta.length);
+      }
+      if same(method,width,put(lit,0,"item/started"))==1 { return codexItem(0); }
+      if same(method,width,put(lit,0,"item/completed"))==1 { return codexItem(1); }
+    }
+    return 0;
+  }

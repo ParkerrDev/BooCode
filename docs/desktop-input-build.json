@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "description": "Local master with desktop setup recovery on top of desktop-phone-checks.json",
+  "installed_linux": {
+    "omarchycode": "eb552ce9cefe5f5ec21979ba6c5fdddfd13244d76e2611da0fc45df9b8444d72",
+    "omarchycode-desktop": "844b38f77aaeb2c7790193936e0684c13d668140678736657bdb2485ed318a6f",
+    "omarchycode-remote": "48427f6fae71ae9e053dfde0ed9b2edf03260fc4d44a83ae8852a83b43eedd09"
+  },
+  "arm64_mac_package_before_signing": "a17b9d9e9160451c5870c233572e8277b8a1bc777dbe06cbd6703729ab12e86b",
+  "mac_checks": [
+    "three isolated installs",
+    "rollback",
+    "signature",
+    "local install",
+    "45 Metal renders",
+    "OpenAir"
+  ],
+  "linux_checks": [
+    "installed binaries match release",
+    "45 Vulkan renders",
+    "first_run_local_path_returns_to_the_original_draft",
+    "interrupted desktop after setup and reopened project"
+  ],
+  "counts": {
+    "rust": 332,
+    "additional": 4,
+    "bend_files": 2,
+    "bend_laws": 17
+  },
+  "iphone": "Unchanged package, physical connection unavailable",
+  "t3_appimage_sha256": "a2ac3008b3335247ec097d3e09d08caf43ce7187fd40f46f930f0d4e4313c8de",
+  "t3_cli_sha256": "47236f17e396a2aca45e0dadb2d6066f6f1c497c67a110300304ebae5a6cbc97",
+  "e3_release_sha256": "9f680f278edb92bf25b9ac08d101883e202177b89b835ffc308486d673885d18",
+  "terminal_update": {
+    "linux_cli_sha256": "28c3ec8b570bea8fab740f6afbbd2d518cd92dcd4da6cc06d64cc6f951c2ed9c",
+    "mac_archive_sha256": "1f3b3bd561fdfa89d3b7bc99dd3bd7d000b6a82bad1e3da0b8e577975ec9fbba",
+    "checks": [
+      "Installed on Linux and macOS",
+      "Three isolated Mac installs and failed upgrade rollback",
+      "Terminal redraw and Unicode backspace on both installed CLIs",
+      "45 Metal renders and OpenAir checks",
+      "E3 built twice with identical SHA-256"
+    ]
+  },
+  "records": {
+    "desktop-input.jsonl": "ba10385c2046458e0c943559b56105a1128991efd2f9ca6c281e31d1f919ad76",
+    "e3-original.jsonl": "caf18e6f356be0af74fa787534200619df2126b22b584d5095e4432d77d02559",
+    "e3-terminal.jsonl": "e24f3987d4f8db295c7fe89aaa7f2f6f2900dc892c98cd2c5e42b9c76f3f9e3b"
+  }
+}

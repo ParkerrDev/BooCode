@@ -1,0 +1,261 @@
+{
+  "date": "2026-12-13",
+  "scope": "Installed browser hosts on Omarchy and Mac. Disposable Brave on Omarchy with a local model and a test provider. Keyboard actions in this fixture simulate a person reviewing a link. No signed-in browser profile exercised.",
+  "commands": [
+    "bin/test",
+    "bin/package-update",
+    "bin/check-update",
+    "bin/package-update macos-aarch64",
+    "bin/mac-build",
+    "bin/apple-stage mac",
+    "python3 -B check-mac",
+    "python3 -B apple-install mac-local",
+    "python3 -B tests/browser_grant.py --model --expiry /tmp/p3-grant"
+  ],
+  "brave": {
+    "checks": [
+      "Default shortcut, grant and visible content",
+      "Independent temporary home starts without a grant",
+      "Dismiss, default Deny and stale link rejection",
+      "Live cancellation and ping",
+      "Expiry without approval",
+      "Changing the destination stops sharing",
+      "P3 conversation, reviewed destination, one visit and grant ended",
+      "Tab isolation, grant transfer and close",
+      "Restart and manual stop"
+    ],
+    "model": "qwen4-35b-a3b-geode-q4i",
+    "extension": "0.2.0",
+    "timing": {
+      "cancel_and_ping_ms": 0.2,
+      "expiry_s": 45.003
+    },
+    "approved_visits": 1,
+    "host_sha256": "8fa0795f568f480d96fbc7e97688759ffe2f4331114208c9678244661a091c11",
+    "browser": "Brave Browser 159.1.101.63 unknown"
+  },
+  "linux": {
+    "sha256": "8fa0795f568f480d96fbc7e97688759ffe2f4331114208c9678244661a091c11",
+    "registration_matches": true,
+    "follow_listed": true,
+    "assets": {
+      "worker.js": "b6c08b0ab22b67b6015fb6ab383872bd92e54d34b7aa2cab06c8cc9fc4bb4e43",
+      "page.mjs": "4d3db2f0dcf40de8cbb11e92e9208790ba21bbfbd19fca062fa2173fb2c99cd4",
+      "confirm.html": "a7e30b38835ce460eedddb36ea8bb736c012fab7eef985e908bec83b37277eaa",
+      "confirm.js": "4641774c1549b66339bea3208205354541d0ed8bdab894a0f0e30c3cfbbeb836",
+      "manifest.json": "002c820554d5abeacb7fa12926766a3df9e6f92be96b39c9d3605ecd7b7609b7",
+      "icon.png": "6cdd5caa6b4e64cfe764599f0b277224d7bbadab282e4933b6e52f66be9d2853"
+    },
+    "brave_default_profile_entry": false,
+    "prior_sha256": "f9bdf553acdd649482f0e3134e4705e74606f48f2587743324e7fe94ddcf7049"
+  },
+  "mac": {
+    "sha256": "312f1f77e1be5c504415c6c52efd31e3a9873d60b34ef5c1e19b1472b540c903",
+    "registration_matches": true,
+    "follow_listed": true,
+    "assets": {
+      "confirm.html": "a7e30b38835ce460eedddb36ea8bb736c012fab7eef985e908bec83b37277eaa",
+      "icon.png": "6cdd5caa6b4e64cfe764599f0b277224d7bbadab282e4933b6e52f66be9d2853",
+      "worker.js": "b6c08b0ab22b67b6015fb6ab383872bd92e54d34b7aa2cab06c8cc9fc4bb4e43",
+      "page.mjs": "4d3db2f0dcf40de8cbb11e92e9208790ba21bbfbd19fca062fa2173fb2c99cd4",
+      "confirm.js": "4641774c1549b66339bea3208205354541d0ed8bdab894a0f0e30c3cfbbeb836",
+      "manifest.json": "002c820554d5abeacb7fa12926766a3df9e6f92be96b39c9d3605ecd7b7609b7"
+    },
+    "brave_default_profile_entry": null,
+    "prior_sha256": "cd11cc0765169689f1621d18a5baeda17b2a4b427dbb0a25610c6c946b93fd2c"
+  },
+  "checks": {
+    "native_per_platform": 11,
+    "worker": 26,
+    "popup": true,
+    "linux_reinstall": true,
+    "linux_interruption_rollback": true,
+    "mac_upgrade_rollback": true,
+    "mac_signature": true
+  },
+  "pending": [
+    "Normal Brave profiles on both platforms",
+    "Interactive browser on macOS",
+    "Separate signed-in accounts"
+  ],
+  "notes": "One timing sample each. Time to ping includes cancellation dispatch, not popup painting. The Mac did not allow reading the profile setting. Six separate Rust tests use the matching installed client builds documented in draft-restart-checks.json. Browser tests are additional.",
+  "package_sha256": {
+    "linux-x86_64": "b0b97549228cec093b2806590d05830c1652a0741121d2b58ec33596d89fbd63",
+    "macos-aarch64": "3a2a2b981e3863cdc9a4354f403633dd5688890a3318d46150eb16e8133f95bf"
+  },
+  "rust": {
+    "rust_passed": 425,
+    "ignored": 6,
+    "bend": 2,
+    "ignored_passed_separately": 6
+  },
+  "suites": {
+    "workspace": [
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/omarchycode)",
+        "passed": 75,
+        "ignored": 2
+      },
+      {
+        "target": "Running unittests src/bin/mac-launch.rs (target/debug/deps/mac_launch)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode)",
+        "passed": 10,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/attachments.rs (target/debug/deps/attachments)",
+        "passed": 4,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/drafts.rs (target/debug/deps/drafts)",
+        "passed": 8,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/interface.rs (target/debug/deps/interface)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/link_sync.rs (target/debug/deps/link_sync)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/migration.rs (target/debug/deps/migration)",
+        "passed": 18,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/provider_sessions.rs (target/debug/deps/provider_sessions)",
+        "passed": 5,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/recovery.rs (target/debug/deps/recovery)",
+        "passed": 4,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/workspace.rs (target/debug/deps/workspace)",
+        "passed": 38,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_desktop)",
+        "passed": 145,
+        "ignored": 4
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_phone)",
+        "passed": 44,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/omarchycode_remote)",
+        "passed": 35,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_remote)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/sync.rs (target/debug/deps/sync)",
+        "passed": 9,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests omarchycode",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests omarchycode_remote",
+        "passed": 0,
+        "ignored": 0
+      }
+    ],
+    "integrations": [
+      {
+        "target": "Running unittests src/lib.rs (target/debug/deps/mcp_lazy)",
+        "passed": 12,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/mcp_lazy)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Running tests/shim.rs (target/debug/deps/shim)",
+        "passed": 9,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_browser)",
+        "passed": 3,
+        "ignored": 0
+      },
+      {
+        "target": "Running unittests src/main.rs (target/debug/deps/omarchycode_chat)",
+        "passed": 0,
+        "ignored": 0
+      },
+      {
+        "target": "Doc-tests mcp_lazy",
+        "passed": 0,
+        "ignored": 0
+      }
+    ]
+  },
+  "inputs": {
+    "bin/activate": "0aa7a114c550de115701fdb2e6b409204daea0fc8cebbb8e3db0e82cc061537d",
+    "bin/check-update": "0949255ac0e56d47841d24ad0359b8192b61e2bd4792d27b00322903ef9e7985",
+    "bin/check-website": "0f98a4aa4866ddcb0eb8b510a05440d096666d6b235d4f9116bf65f8a5198cd1",
+    "bin/goal": "4f34c467924bb05ed8782b178bc8d85633476669cff3069a0c99f5229f6e245b",
+    "bin/package-update": "caacb9425a026358aeda7e658bdbcb9c935c072d320af042cfdb43d3b39e008b",
+    "bin/update-linux": "f153009ead7ddd94943580295bceaa101597960b5bf686a8b63bf4cd2d578b87",
+    "docs/activation-checks.json": "ec4ccec21c63fe93a63848269b9517194372bf08d4b41998d1e3228f3aea23dd",
+    "docs/draft-restart-checks.json": "cd8455f351163af35c7929abadf4268e3848cd20ec0b54321833fc28ac3e2bc9",
+    "docs/installed-checks.json": "43c9b1edfe3e71413d30b069661f65fc1e4b90324868a70830d81101a454a6f6",
+    "docs/phone-recovery-checks.json": "9a3fab4369642bd73e0f83949edc332031070356a7a15ac99d3babbde575a1ce",
+    "docs/rewind-load.json": "89fb4e6f501da733abf7f7b632b53c2fb6cbf39461725ed220cdacb57249081a",
+    "integrations/Cargo.lock": "c0505c81d3f86ee17557e0474e18b3c041634f4572191df0832bc3a17c6a10ff",
+    "integrations/browser/Cargo.toml": "656a829a7edc9e853fee5a9a047c905f8a79ee113dc6977ba144262976acf2af",
+    "integrations/browser/LICENSE": "80e014a2694c53c2d25d952e62781274a7cdbafa7110c810952da4e44a801aee",
+    "integrations/browser/extension/confirm.html": "a7e30b38835ce460eedddb36ea8bb736c012fab7eef985e908bec83b37277eaa",
+    "integrations/browser/extension/confirm.js": "4641774c1549b66339bea3208205354541d0ed8bdab894a0f0e30c3cfbbeb836",
+    "integrations/browser/extension/icon.png": "6cdd5caa6b4e64cfe764599f0b277224d7bbadab282e4933b6e52f66be9d2853",
+    "integrations/browser/extension/manifest.json": "002c820554d5abeacb7fa12926766a3df9e6f92be96b39c9d3605ecd7b7609b7",
+    "integrations/browser/extension/page.mjs": "4d3db2f0dcf40de8cbb11e92e9208790ba21bbfbd19fca062fa2173fb2c99cd4",
+    "integrations/browser/extension/worker.js": "b6c08b0ab22b67b6015fb6ab383872bd92e54d34b7aa2cab06c8cc9fc4bb4e43",
+    "integrations/browser/src/frame.rs": "a873705a1a3b7b432f7ca654b2af1ceb9622387b7018a67b7796bb534864e658",
+    "integrations/browser/src/main.rs": "348fb5bf7a1d26b6131386a0f5dec6d637433c5846c3bd788eeefe8069363cb6",
+    "integrations/browser/src/mcp.rs": "3ce0f434d8d979a27b674ba2193492b0d03ef1aacb44ebbaa02209d426e0a6c4",
+    "integrations/browser/src/review.rs": "9798b3914aa98ac07a5851e9aa3d4e105dd92d889a9cf9c5abde718f93096149",
+    "integrations/browser/src/wire.rs": "789d81611f8efa0935f0af0463164ac20e042579c67d353debaf361098ffd3b5",
+    "integrations/browser/tests/extension.mjs": "42f5a12015baa59eeacf397f378b24274808c766593ff0ff664c0a70965ede1b",
+    "integrations/browser/tests/host.py": "393b8140fc9721aa21534065b3c4c65a1d7ab60a3ca87c6337a10b99b6f8673b",
+    "integrations/browser/tests/popup.mjs": "c106301960fc44b01bff8cdeecf446f72703a81570f580fc546f0aef2df229fb",
+    "integrations/build": "61225c47368d7cc631908f1925881d62854e997f4c4c2df01944537221af04bf",
+    "integrations/run": "269060f69cf5b291ac89f9880d3e851e04de3b221397fe0e708f0e9f0fbdf527",
+    "omarchy/crash/omarchy-notification-send": "6cce923600bdb7a040678dd98a3d68ae87df28880ce6fbe3d25749d6aee35a3c",
+    "omarchy/key.lua": "2b33c64a8488d487b189826bc1814b4558387bf2e8c658232fda6faf704f1bcc",
+    "omarchy/watch.conf": "4990636ac4e2a94fc465877c09c38e605f6ddfd207e03cfd9e009671063a6107",
+    "tests/activation.py": "f1b9128bf67af7c5fd183176cc5e7aef32fdaebf72ca5cf29454ea5e8f19df0f",
+    "tests/browser_grant.py": "9ba618fa5c9af9fff7dcfd08ed23cf7a2900a830265503e5abc9508ed78f5995",
+    "tests/crash_desktop.py": "c8cd68714d73bed07e848d7ac92f3c260c1714420095c7283d9cf2a452b34343",
+    "tests/crash_route.py": "4023ebf3ecbb6245bc6ed676fa55606080e915104476f63a269c696f8834a8f7",
+    "tests/goal.py": "b70079e54ca28eaff314e96c5e7b05f7e7a83ea6ddcd97fd99a84fb54ef4d8d6",
+    "tests/naming_model.py": "00e0087cf2852e5673ecb8b21101e0546d6af1df3289d6d0c8cd29f67440ccf8",
+    "tests/rewind_load.py": "9f789f0520aea2fea6d7941f66e73014f0508983335094055c3a6518a17896ce",
+    "tests/shell.sh": "8ff2c9f043bce7c21f224aee1e8a935c54602e8bb40c9675ed3054a3214b578b"
+  }
+}

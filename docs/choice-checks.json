@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "worktree": "Local master with explicit Action picks and skips",
+  "inputs": {
+    "src/brain/decisions.rs": "03a92221f466b69dfe0a04a74e536266d1c3fa458128792c0350c1e1cdfc4af8",
+    "src/brain/menu.rs": "8d262aba9de2224fc9d66771f0785a51836ee153f531239e4c5b267dfacac7c9",
+    "src/brain/suggest.rs": "7fe69b4fb3b9df510ca66645af73e8d5fba035f032f6c136b7e70b0c25a8e17f",
+    "src/brain.rs": "db230b102dfb2798d68eeba2a9a91d9a701ea4ab90989d2634274d457d69b18f",
+    "src/lib.rs": "9eb312d783b59ba713487421f27c7bf8d252cc80649fb6000daa4f20501a179a",
+    "src/schema.sql": "a27bb44e992d3f52b9908acf1fc31b84ac336525f45d579352a8cbfdc2422cbd",
+    "tests/action_choices.py": "001a6284e446294c16856413bd003c66171330b7f78e4a1453bf8df3503dda59",
+    "bin/request-results": "30a6ad59136857d865e693c13555dffe2fe4f94cd3a34f4ab61b55e8ba5505cb"
+  },
+  "release_files": {
+    "linux": {
+      "omarchycode": "66b894db6922d7613ed13a2a77f5fda18245cbe4fc3b402cd2dadb58c503a13e",
+      "omarchycode-desktop": "67bd5da1629823cd637dc4221d4324a4dc5da5c55d249cd60ad804ab25a7fd62",
+      "omarchycode-remote": "1f6338521462e5b47991515290065521662b2a27aeb43008161cfede2f625f19",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "mac": {
+      "omarchycode": "12c2518cc95af70cc45b5b269808a678dc7831389bb777ed87b677e36a739553",
+      "omarchycode-desktop": "22d82ffc377f5d5663172c53b3b24edb22f6280ccd3320141f91a0adeeda0f51",
+      "omarchycode-remote": "8ef7a844b84220d8fde6a964ce3f738a58f5a29142a984df5531ff5a240f4795",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    }
+  },
+  "commands": [
+    "python3 -B tests/action_choices.py \"$HOME/.local/bin/p3code\"",
+    "bin/request-results --installed",
+    "bin/bench-choices --measure \"$HOME/.local/bin/p3code\" --output \"$new_file\"",
+    "bin/bench-choices",
+    "bin/test",
+    "bin/goal --benchmarks",
+    "bin/check-website-ui"
+  ],
+  "predictions": {
+    "linux": "100a403a08cd053547bd6ecfd4f7315a15258d7a55870823a6dbe48e785c03b8",
+    "mac": "37e55c10b3c7c7d40cc918b5ad55cb2e53fb863fa473d6f4489cf298b4ff437c"
+  },
+  "bin/test": {
+    "rust_passed": 369,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "rust_workspace": 345,
+  "rust_integrations": 24,
+  "desktop_renders": {
+    "mac": 45,
+    "linux": 45
+  },
+  "additional_runs": {
+    "cargo test --locked -p omarchycode --lib -- --ignored --test-threads=1": 2,
+    "bin/check-agents target/release/omarchycode --desktop --history": 1,
+    "bin/check-brainshell target/release/omarchycode --desktop": 1
+  },
+  "sync": {
+    "summary": "docs/choice-sync.json",
+    "commands": [
+      "cargo test --locked -p omarchycode-remote --lib preference_recovery",
+      "cargo test --locked -p omarchycode-desktop device_review_requires_a_click",
+      "bin/check-preferences --models --drafts CLI CURRENT_GATEWAY PREVIOUS_GATEWAY",
+      "python3 tests/paired_recovery.py mac",
+      "bin/check-lan mac",
+      "bin/check-device-sync mac",
+      "cargo test --test drafts",
+      "cargo test -p omarchycode-desktop -p omarchycode-remote draft",
+      "python3 tests/paired_recovery.py --drafts mac",
+      "python3 -B tests/draft_gateway.py mac PREVIOUS_CLI",
+      "bin/check-preferences --models --parallel CLI CURRENT_GATEWAY PREVIOUS_GATEWAY"
+    ],
+    "previous": "docs/request-checks.json",
+    "pre_label_gateway": "5d88045eacd772bb54cc757ac2a74579c291fd1b8008f9ae6a7d0862644d7454",
+    "parallel_gateway": "1fe6888214208c265a2c47e0b707f58f9d5447f9055f0d90be04531f484e1eb2"
+  },
+  "release_note": "The only Rust source change after packaging was an equivalent empty-string assertion in a unit test.",
+  "installed": {
+    "mac": "2026-12-12",
+    "linux": "2026-12-13"
+  },
+  "website": {
+    "verified": "2026-12-13",
+    "chart_values": 303,
+    "widths": 16,
+    "desktop_comparisons": 7,
+    "pick_patterns": 5
+  },
+  "prediction_files": {
+    "linux": "choices-linux-20261212.json",
+    "mac": "choices-mac-20261212.json"
+  }
+}

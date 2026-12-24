@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Predict scripted choices before each response and score the issued percentages."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = ('frequent', 'rare', 'even', 'alternating', 'switch')
+COUNT = 128
+INPUTS = ('tests/action_choices.py', 'bin/check-knowledge', 'src/brain/decisions.rs',
+          'src/brain/menu.rs', 'src/brain/suggest.rs', 'src/schema.sql', 'bin/bench-choices',
+          'src/brain/attempts.rs', 'src/brain.rs', 'src/brain/reduction.rs')
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def require(valid, reason):
+    if not valid:
+        raise ValueError(reason)
+
+
+def responses(case):
+    for i in range(COUNT):
+        value = hashlib.sha256(f'P3 picks {i}'.encode()).digest()[0]
+        if case == 'alternating':
+            yield i % 2
+        elif case == 'even':
+            yield int(value < 128)
+        else:
+            rare = case == 'rare' or (case == 'switch' and i >= COUNT // 2)
+            yield int(value < (32 if rare else 224))
+
+
+def estimate(history):
+    # The first five decisions have no published estimate.
+    total = len(history)
+    if total < 5:
+        return None
+    return (200 * (sum(history) + 1) + total + 2) // (2 * (total + 2))
+
+
+def measure_case(test, binary, case):
+    with tempfile.TemporaryDirectory() as directory:
+        project = test['Project'](Path(directory), binary)
+        project.train()
+        outcomes, rates = [], []
+        for response in responses(case):
+            row = test['suggestion'](project)
+            history = row['history']
+            previous = outcomes[-64:]
+            require(history['picked'] == sum(previous) and
+                    history['skipped'] == len(previous) - sum(previous), 'Wrong history')
+            rates.append(history['estimated_pick_percent'])
+            test['decide'](project, row, bool(response))
+            outcomes.append(response)
+        calls = (project.root/'calls').read_text().splitlines()
+        require(calls == ['call', 'call'], 'Unexpected provider request')
+        return dict(responses=''.join(map(str, outcomes)), estimates=rates)
+
+
+def measure(binary, dest):
+    require(__debug__, 'Use Python with assertions enabled')
+    test = runpy.run_path(str(ROOT/'tests/action_choices.py'))
+    sha = digest(binary)
+    observed = {case: measure_case(test, binary, case) for case in CASES}
+    require(digest(binary) == sha, 'Binary changed')
+    record = dict(binary=sha, sources={src: digest(ROOT/src) for src in INPUTS}, cases=observed)
+    with dest.open('x') as stream:
+        stream.write(json.dumps(record, separators=(',', ':')) + '\n')
+
+
+def score(case, row):
+    outcomes = list(responses(case))
+    require(row['responses'] == ''.join(map(str, outcomes)), 'Wrong decision sequence')
+    issued = row['estimates']
+    require(len(issued) == COUNT, 'Incomplete choice sequence')
+    totals = [0, 0, 0, 0]
+    for i, actual in enumerate(outcomes):
+        past = outcomes[:i]
+        expected = estimate(past[-64:])
+        require(type(issued[i]) is type(expected) and issued[i] == expected, 'Invalid choice prediction')
+        if expected is None:
+            continue
+        for n, rate in enumerate((issued[i], 50, estimate(past[-8:]), estimate(past))):
+            totals[n] += (100 * actual - rate) ** 2
+    return [value / ((COUNT - 5) * 10000) for value in totals]
+
+
+def report():
+    builds = json.loads((ROOT/'docs/installed-checks.json').read_text())
+    scores = {}
+    for host in ('linux', 'mac'):
+        path = ROOT/f'docs/choices-{host}.json'
+        run = json.loads(path.read_bytes())
+        require(run['binary'] == builds['release_files'][host]['omarchycode'], 'Wrong choice binary')
+        require(run['sources'] == {src: digest(ROOT/src) for src in INPUTS}, 'Choice inputs changed')
+        require(tuple(run['cases']) == CASES, 'Wrong choice cases')
+        for case, row in run['cases'].items():
+            values = score(case, row)
+            require(scores.setdefault(case, values) == values, 'Choice scores differ by platform')
+        require(digest(path) == builds['predictions'][host], 'Choice measurements changed')
+    print('\nSynthetic choices, mean squared probability error. Lower is better.')
+    print('123 predictions per case and host after five choices. Linux and Mac agree.')
+    print('Pattern             P3   Fixed 50%    Last 8       All')
+    for case, values in scores.items():
+        print(f'{case:12}' + ''.join(f'{value:10.4f}' for value in values))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--measure', type=Path, metavar='CLI')
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    if bool(args.measure) != bool(args.output):
+        parser.error('Supply --measure and --output together')
+    if args.measure:
+        measure(args.measure.resolve(strict=True), args.output)
+    else:
+        report()

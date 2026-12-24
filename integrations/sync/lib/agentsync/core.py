@@ -20,6 +20,7 @@ HUB = DATA_DIR / "hub"
 STATE_FILE = DATA_DIR / "state.json"
 SECRETS_FILE = CONFIG_DIR / "secrets.json"
 MACHINE_FILE = CONFIG_DIR / "config.json"
+PREFERENCES_FILE = CONFIG_DIR / "preferences.json"
 
 # Each program is given at most this long, so that a timer's run always ends.
 TIMEOUT = 120

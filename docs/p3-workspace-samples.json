@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "working_tree": "local changes on master",
+  "sha256": {
+    "linux-x86_64": {
+      "desktop": "4a2c71d2138d32f2154d64150da3fa6b2206f435e6f8f84d3dd2e17e6f44eb68",
+      "cli": "9ab6d30479f214dbe44fd769680b7a723b1acba003dbea8e3eb68ae78e411588",
+      "package": "b7865ff8f02fd64d617b6760d610151cafe5a3af394c1964fd04db4cb5d64b15"
+    },
+    "macos-aarch64": {
+      "desktop": "05442a84a1ed5f5d88f854b4f00e6f8a06ab4a122b1640c893184bea5df7a1b2",
+      "cli": "421abd4f51b397385804d5fbc46d16cecabeef908a7aea26ff76190aa2c5aa12",
+      "package": "8404d97b6a2eb43bd5b3243a530982a1c2a2f4f3cf047a9a7d6ca848ff61cf7c"
+    },
+    "ios-aarch64-unsigned": "402e94d648a82d426e831bcf5f045cd89226d1b5da664f5c049249dc1b218aed"
+  },
+  "branch": {
+    "platform": "Linux-7.3.6-17-omarchy-x86_64-with-glibc2.44",
+    "load": [
+      29.75341796875,
+      18.56005859375,
+      13.39501953125
+    ],
+    "messages": 1000,
+    "bytes_per_message": 256,
+    "median_ms": 6.0068465,
+    "p95_ms": 6.577452,
+    "samples_ms": [
+      6.890799,
+      6.071512,
+      5.385675,
+      6.371381,
+      4.765664,
+      5.162218,
+      5.232583,
+      5.115648,
+      6.577452,
+      5.607576,
+      6.151335,
+      6.556755,
+      6.506758,
+      6.465924,
+      5.010117,
+      5.738229,
+      6.294699,
+      6.396493,
+      6.372451,
+      5.200344,
+      5.699549,
+      6.224415,
+      5.42571,
+      5.471024,
+      6.038347,
+      5.975346,
+      5.388379,
+      3.950728,
+      6.250777,
+      6.088196
+    ],
+    "command": "bin/bench-branches ~/.local/bin/p3code"
+  },
+  "sync": {
+    "command": "bin/check-lan mac",
+    "transport": "private test gateway over SSH",
+    "unchanged_ms": [
+      64.776375,
+      69.894167,
+      70.293291,
+      70.658333,
+      72.192917,
+      73.716125,
+      80.984125,
+      91.284417,
+      97.339417
+    ],
+    "first_ms": 76.0,
+    "reconnect_ms": 101.3
+  }
+}

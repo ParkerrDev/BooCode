@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Puts the installed bundle to work for this user: its programs on PATH, the
+# browser extension with its native host, the skills that are not linked yet,
+# and the sync timer where this machine is already enrolled. A program that
+# was there before is kept in ~/.local/share/omarchycode/backups. Safe to run
+# again: it changes only what differs.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+[[ -f $here/.omarchycode-integrations ]] || { echo 'Run this from the installed bundle' >&2; exit 2; }
+bin="$HOME/.local/bin"
+kept="$HOME/.local/share/omarchycode/backups/commands-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$bin"
+
+# command NAME FILE: ~/.local/bin/NAME is the bundle's own FILE.
+command_link() {
+  local link="$bin/$1" file="$here/$2"
+  [[ -x $file ]] || return 0
+  [[ -L $link && $(readlink "$link") == "$file" ]] && return 0
+  if [[ -e $link || -L $link ]]; then
+    install -d -m700 "$kept"
+    cp -aP "$link" "$kept/$1"
+    echo "The $1 that was here is in $kept"
+  fi
+  # By rename, so a program that is running is never written into.
+  ln -sfn "$file" "$bin/.$1.new"
+  mv -fT "$bin/.$1.new" "$link"
+}
+# skill NAME FOLDER: linked for each agent that has no skill of that name.
+skill_link() {
+  local dir
+  for dir in "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.agents/skills"; do
+    [[ -d $dir && ! -e $dir/$1 ]] || continue
+    ln -sfn "$here/$2" "$dir/$1"
+  done
+}
+
+# elevate was a program of its own. Hooks and MCP settings still call it that,
+# and get the app's own command line.
+if [[ -x $bin/omarchycode && $(readlink "$bin/elevate" || true) != omarchycode ]]; then
+  if [[ -e $bin/elevate || -L $bin/elevate ]]; then
+    install -d -m700 "$kept"
+    cp -aP "$bin/elevate" "$kept/elevate"
+    echo "The elevate that was here is in $kept"
+  fi
+  ln -sfn omarchycode "$bin/.elevate.new"
+  mv -fT "$bin/.elevate.new" "$bin/elevate"
+fi
+
+command_link mcp-lazy bin/mcp-lazy
+command_link agent-sync sync/agent-sync
+command_link chatgpt-agent chatgpt/bin/chatgpt-agent
+skill_link chatgpt-web-subagent chatgpt/skill/chatgpt-web-subagent
+for skill in boocode boocode-extensions boocode-make; do
+  [[ ! -d $here/boocode/skill/$skill ]] || skill_link "$skill" "boocode/skill/$skill"
+done
+
+if [[ -x $here/bin/keep ]]; then
+  command_link keep bin/keep
+  skill_link keep keep/skill/keep
+  plugins="$HOME/.config/opencode/plugins"
+  if [[ -d ${plugins%/*} && ! -e $plugins/keep.js ]]; then
+    mkdir -p "$plugins"
+    ln -sfn "$here/keep/plugin/opencode/keep.js" "$plugins/keep.js"
+  fi
+fi
+
+if [[ -x $here/bin/agent-browser ]]; then
+  command_link agent-browser bin/agent-browser
+  command_link agent-browser-shared agent-browser/shared.py
+  command_link agent-browser-workspace agent-browser/workspace.py
+  skill_link agent-browser agent-browser/skill/agent-browser
+  extension="$HOME/.local/share/agent-browser/extension"
+  if ! diff -rq "$here/agent-browser/extension/dist" "$extension" >/dev/null 2>&1; then
+    "$bin/agent-browser" install --extension "$here/agent-browser/extension/dist" --program "$bin/agent-browser"
+    for browser in brave webapps; do
+      "$bin/agent-browser" call extension_reload '{}' --browser "$browser" >/dev/null 2>&1 || true
+    done
+  fi
+fi
+
+# The timer agent-sync's own installer wrote, now running this copy.
+unit="$HOME/.config/systemd/user/agent-sync.service"
+if [[ -f $HOME/.config/agent-sync/config.json && -f $unit ]] && command -v systemctl >/dev/null; then
+  wanted="ExecStart=python3 -B $here/sync/agent-sync sync"
+  if ! grep -qxF "$wanted" "$unit"; then
+    install -d -m700 "$kept"
+    cp -a "$unit" "$kept/"
+    sed "s|^ExecStart=.*agent-sync sync\$|$wanted|" "$unit" > "$unit.new"
+    mv -f "$unit.new" "$unit"
+    systemctl --user daemon-reload
+  fi
+fi

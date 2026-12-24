@@ -1,0 +1,148 @@
+  proc send_preset(provider) {
+    if matches(provider,put(want,0,"Claude"))==1 { return put(out,out_n,"'claude','args':['-p']"); }
+    if matches(provider,put(want,0,"Codex"))==1 {
+      return put(out,out_n,"'codex','args':['exec','--skip-git-repo-check','--sandbox','workspace-write','-']");
+    }
+    if matches(provider,put(want,0,"Grok"))==1 { return put(out,out_n,"'grok','args':['--prompt-file','/dev/stdin']"); }
+    if matches(provider,put(want,0,"OpenCode"))==1 { return put(out,out_n,"'opencode','args':['run']"); }
+    fail("send: unsupported delivery profile");
+  }
+
+  # Match DeliveryTarget::new for the four profiles the watcher can
+  # launch. Reconstruct the Rust digest input only in scratch space.
+  proc send_route(thread,project,provider,root,lean) {
+    let versions=layout(side(put(want,0,"context_versions")),put(query,0,"thread version"),3);
+    let r=lookup(versions,thread);
+    var revision=0;
+    if r>=0 { revision=integer_at(versions,1,r); }
+    if out_n!=0 { fail("send: unexpected target output"); }
+    emit(91); emit_int(thread); emit(44); emit_int(project); emit(44);
+    out_n=put(out,out_n,"{'name':");
+    emit_text(cv[provider],cl[provider]);
+    out_n=put(out,out_n,",'command':");
+    out_n=send_preset(provider);
+    out_n=put(out,out_n,",'home':null,'usage_file':null},[");
+    # The fixed ASCII profile literals use apostrophes for quotes.
+    var i=0;
+    while i<out_n {
+      if out[i]==39 { out[i]=34; }
+      i=i+1;
+    }
+    if turn_path_count<1 || turn_paths[0]!=root { fail("send: missing project folders"); }
+    emit_turn_paths();
+    emit(93); emit(44); emit_int(revision); emit(93);
+    # Native watched turns also pin a non-default launch mode.
+    if lean==1 { out_n=put(out,out_n,"/lean"); }
+    if lean<0 || lean>1 { fail("send: invalid lean mode"); }
+    let start=arena_used;
+    copybytes(arena,start,out,0,out_n);
+    arena_used=start+out_n;
+    out_n=0;
+    return send_digest(start,arena_used-start);
+  }
+
+  # The latest user message alone decides which turn precedes us.
+  # A copied prompt without a reply_turns join has no predecessor.
+  proc send_previous(thread,m,work) {
+    var i=tab_rows[m]-1;
+    while i>=0 {
+      if integer_at(m,1,i)==thread && matches(cell(m,2,i),put(want,0,"user"))==1 {
+        let prompt=integer_at(m,0,i);
+        var j=0;
+        var found=-1;
+        while j<tab_rows[work] {
+          if integer_at(work,2,j)==thread && integer_at(work,3,j)==prompt {
+            if found>=0 { fail("send: ambiguous predecessor"); }
+            found=cell(work,1,j);
+          }
+          j=j+1;
+        }
+        if found<0 { return -1; }
+        return send_digest(cv[found],cl[found]);
+      }
+      i=i-1;
+    }
+    return -1;
+  }
+
+  # The host supplies the editor snapshot. Refuse a replaced workspace
+  # or reordered pane before initializing any delivery files.
+  proc send_editor(project,pane) {
+    if number_arg(5)!=project || number_arg(6)!=pane || number_arg(7)!=0 ||
+       arg(4,want)!=32 || cmpbytes(want,0,arena,send_workspace,32)!=0 {
+      fail("The workspace or pane changed. Reload before sending.");
+    }
+    return 0;
+  }
+
+  proc send_target(thread) {
+    begin_write();
+    let t=write_threads();
+    let r=lookup(t,thread);
+    if thread<1 || r<0 || cl[cell(t,2,r)]>=0 { fail("send: expected a top-level thread"); }
+    let project=integer_at(t,1,r);
+    let provider=cell(t,4,r);
+    let root=turn_scope(thread,project,provider);
+    # Desktop readers have a native editor identity but no provider
+    # field. Resolve its saved slot and profile in this same snapshot.
+    var pane=0;
+    if send_bound==1 || is(want,arg(4,want),"desktop") {
+      let panes=panes_table();
+      check_panes(panes,t);
+      var i=0;
+      while i<tab_rows[panes] {
+        if integer_at(panes,1,i)==thread { pane=i+1; }
+        i=i+1;
+      }
+      if pane==0 { fail("send: thread is no longer open"); }
+    } else { watch_target(provider,0); }
+    var route=send_route(thread,project,provider,root,turn_lean(provider));
+    let m=write_messages();
+    if arch_mode==1 {
+      if pane!=0 { fail("send: file review requires an explicit provider"); }
+      route=arch_route(thread,provider,m,route);
+    }
+    if arch_mode==3 {
+      if pane!=0 { fail("send: explicit file provider required"); }
+      send_identity();
+      route=pick_route(thread,project,m,provider,route);
+    }
+    let pred=send_previous(thread,m,work_table());
+    send_identity();
+    if send_bound==1 { send_editor(project,pane); }
+    if send_workspace_ledger(1)<0 { fail("send: missing ledger"); }
+    out_n=0;
+    if send_bound==0 {
+      if pane==0 {
+        out_n=put(out,0,"workspace route predecessor");
+      } else {
+        out_n=put(out,0,"workspace project thread pane provider route predecessor");
+      }
+      emit(10); emit_text(send_workspace,32); emit(32);
+      if pane!=0 { emit_int(project); emit(32); emit_int(thread); emit(32); emit_int(pane); emit(32); }
+    }
+    if pane!=0 { emit_text(cv[provider],cl[provider]); emit(32); }
+    emit_text(route,64); emit(32);
+    if pred<0 { emit(126); } else { emit_text(pred,64); }
+    emit(10);
+    return flush();
+  }
+
+  proc send_check(thread,project,provider,root,lean,m,work,n) {
+    let t=send_ledger(0);
+    if send_lookup(t,thread,n)>=0 { fail("send: ticket already decided"); }
+    var route=send_route(thread,project,provider,root,lean);
+    if arch_mode==2 {
+      if arena[send_header+2]!=1 { fail("send: file review requires a terminal ticket"); }
+      route=arch_route(thread,provider,m,route);
+    }
+    if arch_mode==4 {
+      if arena[send_header+2]!=1 { fail("send: terminal file ticket required"); }
+      route=pick_route(thread,project,m,provider,route);
+    }
+    if cmpbytes(arena,route,arena,send_header+88,64)!=0 { fail("send: destination changed"); }
+    let pred=send_previous(thread,m,work);
+    if (pred<0 && send_pred_n!=0) || (pred>=0 && (send_pred_n!=64 ||
+       cmpbytes(arena,pred,arena,send_header+152,64)!=0)) { fail("send: intervening turn"); }
+    return 0;
+  }

@@ -1,0 +1,166 @@
+{
+  "date": "2026-12-13",
+  "platform": "Omarchy",
+  "reference": "https://x.com/AdamHoltererer/status/2131809664442761236/video/1",
+  "reference_sha256": "fd3bd82ac93c374ad9ef8e252a465c280b3cad45bbcbcf65477c3528eb3da39c",
+  "method": "Start on Astra High with a private draft. Apply ten successive arrow keys and read the saved thread after each key. Each position depends on the previous step.",
+  "profiles": "Isolated Codex, Antigravity and Claude fixtures. No inference or provider availability claims.",
+  "stops": [
+    "Astra Low",
+    "Astra Medium",
+    "Astra High",
+    "Neon High",
+    "Fable High",
+    "Astra Ultra"
+  ],
+  "sources": {
+    "tests/effort_desktop.py": "665f821abb0a62498d90645e5bd7ab58809eb20d724472795b01c678cae0a2b3",
+    "tests/countdown_desktop.py": "6e859a37d63c83ba11060902c30cf1eda7cb1cda434b25f248f003a00e367b5f",
+    "tests/action_learning_desktop.py": "06c7a2f6677e73f4158fb39f9d0f0bd9f822d481ef928321219607258b38d934",
+    "bin/check-knowledge": "47dab2b047c003b8352ad52b5f564d5ad221a44437679839fd406e0cea68d8f7"
+  },
+  "before": {
+    "desktop_sha256": "22feac7a8a2533dc0454ee71895120d6144cdcab8eeb136f09d0676a91a39e04",
+    "steps": [
+      {
+        "key": "Down",
+        "expected": 3,
+        "actual": 1
+      },
+      {
+        "key": "Right",
+        "expected": 4,
+        "actual": 2
+      },
+      {
+        "key": "Down",
+        "expected": 5,
+        "actual": 1
+      },
+      {
+        "key": "Down",
+        "expected": 5,
+        "actual": 0
+      },
+      {
+        "key": "Up",
+        "expected": 4,
+        "actual": 1
+      },
+      {
+        "key": "Left",
+        "expected": 3,
+        "actual": 0
+      },
+      {
+        "key": "Up",
+        "expected": 2,
+        "actual": 1
+      },
+      {
+        "key": "Up",
+        "expected": 1,
+        "actual": 2
+      },
+      {
+        "key": "Left",
+        "expected": 0,
+        "actual": 1
+      },
+      {
+        "key": "Up",
+        "expected": 0,
+        "actual": 2
+      }
+    ],
+    "preserved": true,
+    "messages": 0,
+    "provider_calls": 0,
+    "frames": {
+      "00-Down.png": "6d1c05ff07a7c81e01987d5cdf811069b3a6a6b92ff91cd933d3ebb5e936050f",
+      "01-Right.png": "390112a54fc6228b2ef964501af3585567f21e131aa8531e66a3c7d7f50c2c04",
+      "02-Down.png": "6d1c05ff07a7c81e01987d5cdf811069b3a6a6b92ff91cd933d3ebb5e936050f",
+      "03-Down.png": "d95387f9641c94691c962b5ff63013e7c6deeb5b8535fd5aadce58b760f3e218",
+      "04-Up.png": "6d1c05ff07a7c81e01987d5cdf811069b3a6a6b92ff91cd933d3ebb5e936050f",
+      "05-Left.png": "d95387f9641c94691c962b5ff63013e7c6deeb5b8535fd5aadce58b760f3e218",
+      "06-Up.png": "6d1c05ff07a7c81e01987d5cdf811069b3a6a6b92ff91cd933d3ebb5e936050f",
+      "07-Up.png": "390112a54fc6228b2ef964501af3585567f21e131aa8531e66a3c7d7f50c2c04",
+      "08-Left.png": "6d1c05ff07a7c81e01987d5cdf811069b3a6a6b92ff91cd933d3ebb5e936050f",
+      "09-Up.png": "390112a54fc6228b2ef964501af3585567f21e131aa8531e66a3c7d7f50c2c04",
+      "composer.png": "090d5d918cd2b30ff300a53d81f11a16b2e8637301a7bf131df83e25b627ed77",
+      "opened.png": "6157a4a292ecfe5e1a0d4eaa1bbba90766f8a996b9081a231506d73cdd130e33"
+    }
+  },
+  "release": {
+    "desktop_sha256": "e37e5b7f9bb0764135eeddc0b2b58c332ffe5451792e23248152863b8b7614f7",
+    "steps": [
+      {
+        "key": "Down",
+        "expected": 3,
+        "actual": 3
+      },
+      {
+        "key": "Right",
+        "expected": 4,
+        "actual": 4
+      },
+      {
+        "key": "Down",
+        "expected": 5,
+        "actual": 5
+      },
+      {
+        "key": "Down",
+        "expected": 5,
+        "actual": 5
+      },
+      {
+        "key": "Up",
+        "expected": 4,
+        "actual": 4
+      },
+      {
+        "key": "Left",
+        "expected": 3,
+        "actual": 3
+      },
+      {
+        "key": "Up",
+        "expected": 2,
+        "actual": 2
+      },
+      {
+        "key": "Up",
+        "expected": 1,
+        "actual": 1
+      },
+      {
+        "key": "Left",
+        "expected": 0,
+        "actual": 0
+      },
+      {
+        "key": "Up",
+        "expected": 0,
+        "actual": 0
+      }
+    ],
+    "preserved": true,
+    "messages": 0,
+    "provider_calls": 0,
+    "frames": {
+      "00-Down.png": "b7403f3877e017180fbb1f575bb686a9867a88201b00769b9db09a0130e4b6ee",
+      "01-Right.png": "45c2f482339c2ec399d21aa08b50e1d4765e8a3b7da9de4ef6da0916e0f007a9",
+      "02-Down.png": "a9a8606f89f125bcab4678721bc9c001be7db5747d098e787bbc634c0fa62494",
+      "03-Down.png": "247fc3d2ad7ac987f459d11cd155637eceacf7da07eadad06b0abb613e704217",
+      "04-Up.png": "45c2f482339c2ec399d21aa08b50e1d4765e8a3b7da9de4ef6da0916e0f007a9",
+      "05-Left.png": "b7403f3877e017180fbb1f575bb686a9867a88201b00769b9db09a0130e4b6ee",
+      "06-Up.png": "a105966d0662991ba1b4c00dba735c92c73c7b2ef94800f7833feea914e9eab9",
+      "07-Up.png": "d111c3934a735c8fa45f83f6881cd3695672bb693985c10e1decdaa210637726",
+      "08-Left.png": "3a1d5490ef8a4887fe131028cb252f119733c03a8d4a1ed86e76d6353dcc8074",
+      "09-Up.png": "3a1d5490ef8a4887fe131028cb252f119733c03a8d4a1ed86e76d6353dcc8074",
+      "composer.png": "090d5d918cd2b30ff300a53d81f11a16b2e8637301a7bf131df83e25b627ed77",
+      "opened.png": "70d9b6674bc2c4d6168a529857d021dafdc33fde3ad1ad76cdb7113cccad13ea"
+    }
+  }
+}

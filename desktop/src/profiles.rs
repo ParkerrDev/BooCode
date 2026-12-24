@@ -1,6 +1,6 @@
 use crate::{
     Action, Change, Panel, Studio,
-    controls::{BODY, Icon, LABEL, TITLE, button, named, primary, scroll, small},
+    controls::{BODY, Icon, LABEL, TITLE, button, named, primary, scroll, small, turning},
 };
 use omarchycode::Profile;
 use rune::{El, TextEdit, Tx, row, text, text_input};
@@ -10,6 +10,8 @@ use std::path::PathBuf;
 pub struct Form {
     previous: Option<Profile>,
     pub from_settings: bool,
+    /// The optional account and usage fields are open.
+    pub more: bool,
     home: TextEdit,
     usage: TextEdit,
     account: TextEdit,
@@ -44,13 +46,12 @@ impl Studio {
         self.field = TextEdit::new(profile.command.clone());
         self.editing = TextEdit::new(profile.args.join("\n"));
         let path = |v: &Option<PathBuf>| {
-            TextEdit::new(
-                v.as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_default(),
-            )
+            TextEdit::new(v.as_ref().map_or_default(|p| p.display().to_string()))
         };
         self.profile_form = Form {
+            more: profile.home.is_some()
+                || profile.usage_file.is_some()
+                || profile.usage_account.is_some(),
             home: path(&profile.home),
             usage: path(&profile.usage_file),
             account: TextEdit::new(profile.usage_account.clone().unwrap_or_default()),
@@ -78,6 +79,15 @@ impl Studio {
         }
     }
 
+    pub fn tested_profile(&mut self, profile: &Profile) {
+        self.panel = Some(Panel::AddProfile);
+        self.note = Some(if &self.profile_from_form() == profile {
+            format!("{} returned a reply. No settings were saved.", profile.name)
+        } else {
+            "The form changed during the test. Run it again.".into()
+        });
+    }
+
     pub fn save_profile(&mut self) {
         let previous = self.profile_form.previous.clone();
         let next = self.profile_from_form();
@@ -95,37 +105,34 @@ impl Studio {
     pub fn manage_profiles(&self, mut list: El) -> El {
         let c = self.data.colors;
         let current = self.data.default_provider();
-        let top = row()
-            .gap(12.)
-            .center_y()
-            .child(
-                text("Select the default for new threads.")
-                    .font(LABEL)
-                    .color(c.muted)
-                    .grow(1.)
-                    .min_w(0.)
-                    .shrink()
-                    .wrap(),
-            )
-            .child(
-                named(
+        list = list.child(
+            row()
+                .center_y()
+                .child(
+                    text("Tap one to make it the default")
+                        .font(LABEL)
+                        .color(c.muted)
+                        .grow(1.),
+                )
+                .child(small(
                     "add",
                     "Add provider",
                     Icon::Add,
                     c,
                     Action::Show(Panel::AddProfile),
-                )
-                .fill(c.tint),
-            );
-        list = list.child(top);
-        for p in self.data.profiles.iter().take(64) {
-            let active = self
-                .data
+                )),
+        );
+        let on = |p: &Profile| {
+            self.data
                 .overview
                 .providers
                 .iter()
-                .any(|v| v.name == p.name);
-            list = list.child(self.account_row(p, active, p.name == current));
+                .any(|v| v.name == p.name)
+        };
+        for family in self.families(|_| true) {
+            list = list.child(self.family_card(&family, None, |p| {
+                self.account_row(p, on(p), p.name == current)
+            }));
         }
         list
     }
@@ -146,41 +153,57 @@ impl Studio {
             Action::Preferences(setting),
         )
         .disabled(!active)
-        .h(59.)
+        .h(36.)
+        .px(8.)
         .grow(1.)
         .shrink()
         .min_w(0.)
-        .gap(13.)
-        .child(self.provider_mark(name, 24.))
         .child(caption);
-        row()
-            .center_y()
-            .gap(5.)
-            .padding(6.)
-            .radius(12.)
-            .fill(c.rail)
-            .child(main)
-            .child(small(
-                format!("edit-{name}"),
-                "Edit provider",
-                Icon::Edit,
+        let mut line = row().center_y().gap(3.).pl(34.).pr(8.).py(3.).child(main);
+        if matches!(p.command.as_str(), "claude" | "codex" | "opencode") {
+            line = line.child(self.login_link(p));
+        }
+        line.child(small(
+            format!("edit-{name}"),
+            "Edit provider",
+            Icon::Edit,
+            c,
+            Action::EditProfile(name.clone()),
+        ))
+        .child(
+            button(
+                format!("toggle-{name}"),
+                format!("{label} {name}"),
                 c,
-                Action::EditProfile(name.clone()),
-            ))
-            .child(
-                button(
-                    format!("toggle-{name}"),
-                    format!("{label} {name}"),
-                    c,
-                    Action::Enabled(name.clone(), !active),
-                )
-                .help(if active {
-                    "Disable provider"
-                } else {
-                    "Enable provider"
-                })
-                .child(crate::settings::switch(c, active)),
+                Action::Enabled(name.clone(), !active),
             )
+            .help(if active {
+                "Disable provider"
+            } else {
+                "Enable provider"
+            })
+            .child(crate::settings::switch(c, active)),
+        )
+    }
+
+    fn login_link(&self, p: &Profile) -> El {
+        let c = self.data.colors;
+        let label = match self.accounts.known.get(&p.name) {
+            Some(Ok(omarchycode::AccountStatus::Connected(_))) if p.command == "opencode" => {
+                "Connections"
+            }
+            Some(Ok(omarchycode::AccountStatus::Connected(_))) => "Signed in",
+            Some(Ok(omarchycode::AccountStatus::SignedOut)) => "Sign in",
+            _ => "Account",
+        };
+        button(
+            format!("login-{}", p.name),
+            label,
+            c,
+            Action::Account(crate::accounts::Input::Open(p.name.clone())),
+        )
+        .fill(c.text.alpha(0.055))
+        .child(text(label).font(LABEL).color(c.text))
     }
 
     fn account_caption(&self, p: &Profile, active: bool, selected: bool) -> El {
@@ -188,7 +211,7 @@ impl Studio {
         let name = &p.name;
         let mut caption = row().center_y().gap(7.).child(
             text(name.clone())
-                .font(TITLE)
+                .font(LABEL)
                 .color(if active { c.text } else { c.muted })
                 .shrink()
                 .min_w(0.)
@@ -201,23 +224,7 @@ impl Studio {
                     .color(c.signal),
             );
         }
-        let command = if active {
-            p.command.clone()
-        } else {
-            "Disabled".to_string()
-        };
-        rune::col()
-            .gap(4.)
-            .min_w(0.)
-            .grow(1.)
-            .shrink()
-            .child(caption)
-            .child(
-                text(command)
-                    .font(crate::controls::CAPTION)
-                    .color(c.muted)
-                    .truncate(),
-            )
+        caption.min_w(0.).grow(1.).shrink()
     }
 
     fn profile_field(
@@ -237,7 +244,7 @@ impl Studio {
             .px(14.)
             .h(44.)
             .w_full()
-            .radius(8.)
+            .radius(c.soft(8.))
             .fill(c.surface)
             .border(1., if field.focused { c.signal } else { c.line })
             .on_edit(move |s: &mut Self| edit(&mut s.profile_form))
@@ -257,7 +264,9 @@ impl Studio {
             "Save changes"
         } else {
             list = list
-                .child(self.form_label("Provider name"))
+                .child(self.add_accounts())
+                .child(self.template_buttons())
+                .child(self.form_label("Custom provider"))
                 .child(row().child(self.field("Name", true)));
             "Add provider"
         };
@@ -269,21 +278,21 @@ impl Studio {
         } else {
             "Send test"
         };
-        self.profile_fields(list)
-            .child(text(hint).wrap().font(LABEL).color(c.muted))
-            .child(
-                row()
-                    .justify_end()
-                    .gap(10.)
-                    .child(named(
-                        "test-profile",
-                        test,
-                        Icon::Send,
-                        c,
-                        Action::TestProfile,
-                    ))
-                    .child(primary("save", label, c, Action::Submit)),
-            )
+        crate::panels::with_footer(
+            self.profile_fields(list)
+                .child(text(hint).wrap().font(LABEL).color(c.muted)),
+            row()
+                .justify_end()
+                .gap(10.)
+                .child(named(
+                    "test-profile",
+                    test,
+                    Icon::Send,
+                    c,
+                    Action::TestProfile,
+                ))
+                .child(primary("save", label, c, Action::Submit)),
+        )
     }
 
     fn form_label(&self, name: &str) -> El {
@@ -291,11 +300,37 @@ impl Studio {
     }
 
     fn profile_fields(&self, list: El) -> El {
-        list.child(self.form_label("Command"))
+        let c = self.data.colors;
+        let open = self.profile_form.more;
+        let list = list
+            .child(self.form_label("Command"))
             .child(row().child(self.field("Executable name or absolute path", false)))
             .child(self.form_label("Arguments"))
             .child(self.editor(Panel::AddProfile))
-            .child(self.form_label("Account folder"))
+            .child(
+                button(
+                    "profile-more",
+                    "Account folder and usage",
+                    c,
+                    Action::ProfileOptions,
+                )
+                .help(if open {
+                    "Hide the optional fields"
+                } else {
+                    "Show the optional fields"
+                })
+                .gap(6.)
+                .child(turning(open, 14., c.muted))
+                .child(
+                    text("Account folder and usage (optional)")
+                        .font(LABEL)
+                        .color(c.text),
+                ),
+            );
+        if !open {
+            return list;
+        }
+        list.child(self.form_label("Account folder"))
             .child(self.profile_field(
                 "home",
                 "Account folder for Codex, Claude or Grok (optional)",
@@ -315,5 +350,64 @@ impl Studio {
                 |f| &mut f.account,
                 &self.profile_form.account,
             ))
+    }
+}
+
+const PROVIDERS: [(&str, &str, &str); 5] = [
+    ("OpenCode", "opencode", "run"),
+    ("Grok", "grok", "--prompt-file\n/dev/stdin"),
+    ("Antigravity", "agy", "--disable-slash-commands"),
+    ("Pi", "pi", "--print\n--no-session"),
+    ("Hermes", "hermes", "--oneshot\n--query-file\n-"),
+];
+
+impl Studio {
+    pub fn suggested_name(&self, provider: &str) -> String {
+        (1..=65)
+            .map(|n| {
+                if n == 1 {
+                    provider.to_owned()
+                } else {
+                    format!("{provider} {n}")
+                }
+            })
+            .find(|name| {
+                !self
+                    .data
+                    .profiles
+                    .iter()
+                    .any(|p| p.name.eq_ignore_ascii_case(name))
+            })
+            .unwrap_or_else(|| provider.to_owned())
+    }
+
+    pub fn provider_template(&mut self, index: usize, tx: &mut Tx) {
+        if self.panel != Some(Panel::AddProfile) || self.profile_form.previous.is_some() {
+            return;
+        }
+        let Some(&(label, cmd, args)) = PROVIDERS.get(index) else {
+            return;
+        };
+        self.name = TextEdit::new(self.suggested_name(label));
+        self.field = TextEdit::new(cmd);
+        self.editing = TextEdit::new(args);
+        tx.focus("name", false);
+    }
+
+    fn template_buttons(&self) -> El {
+        let c = self.data.colors;
+        let mut list = row().center_y().gap(5.).flex_wrap();
+        for (i, (label, cmd, _)) in PROVIDERS.iter().enumerate() {
+            let tab = button(format!("template-{cmd}"), *label, c, Action::Template(i))
+                .help(format!("Fill in the {label} command for an installed CLI"))
+                .child(self.provider_mark(label, 16.))
+                .child(text(*label).font(LABEL).color(c.text));
+            list = list.child(if self.field.text == *cmd {
+                tab.fill(c.tint)
+            } else {
+                tab.fill(c.rail)
+            });
+        }
+        list
     }
 }

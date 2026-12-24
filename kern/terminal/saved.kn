@@ -1,0 +1,201 @@
+  # Loaded only for an explicit Saved tools request. The message table,
+  # turn index and activity rows come from the same locked replay.
+  proc saved_index() {
+    saved_turns=work_table();
+    saved_count=0; saved_top=0; saved_selected=0;
+    var i=0;
+    while i<tab_rows[messages] { saved_rows[i]=-1; i=i+1; }
+    let thread=ids[active];
+    var r=0;
+    while r<tab_rows[saved_turns] {
+      let answer=cell(saved_turns,4,r);
+      if integer_at(saved_turns,2,r)==thread && cl[answer]>=0 {
+        let m=lookup(messages,cv[answer]);
+        if m>=0 && integer_at(messages,1,m)==thread {
+          if saved_rows[m]!= -1 { saved_rows[m]=-2; } else { saved_rows[m]=r; }
+        }
+      }
+      r=r+1;
+    }
+    # Compact in message order and omit ambiguous, unfinished or orphaned
+    # links. The order of activity IDs does not identify a reply.
+    i=0;
+    while i<tab_rows[messages] {
+      r=saved_rows[i];
+      if r>=0 && calls_turn(cell(saved_turns,1,r))==1 && calls_amount(saved_turns,6,r)>0 {
+        let role=cell(messages,2,i);
+        if label_eq(role,put(want,0,"assistant"))==1 || label_eq(role,put(want,0,"error"))==1 {
+          saved_rows[saved_count]=r;
+          saved_count=saved_count+1;
+        }
+      }
+      i=i+1;
+    }
+    if saved_count==0 { return 0; }
+    saved_selected=saved_count-1;
+    # While this panel owns the screen, use the conversation links
+    # for issue counts. The next snapshot rebuilds those links.
+    let saved_mark_base=arena_used;
+    let saved_mark_used=cells_used;
+    let saved_mark_cols=cols_used;
+    let saved_mark_tabs=tabs_used;
+    saved_problems=calls_issues();
+    saved_hash=calls_index(saved_problems);
+    i=0;
+    while i<saved_count {
+      r=saved_rows[i];
+      let saved_mark_key=cell(saved_turns,1,r);
+      prior[i]=calls_problems(saved_problems,saved_hash,saved_mark_key,calls_amount(saved_turns,6,r));
+      i=i+1;
+    }
+    arena_used=saved_mark_base; cells_used=saved_mark_used; cols_used=saved_mark_cols; tabs_used=saved_mark_tabs;
+    saved_events=layout(side(put(want,0,"activity")),put(query,0,"id thread source kind status title updated"),3);
+    saved_details=layout(side(put(want,0,"tool_details")),put(query,0,"activity detail elapsed_ms number"),13);
+    return 0;
+  }
+
+  proc saved_choose(index) {
+    if index<0 || index>=saved_count { return 0; }
+    saved_selected=index; saved_top=0;
+    let r=saved_rows[index];
+    let key=cell(saved_turns,1,r);
+    saved_reply=integer_at(saved_turns,4,r);
+    saved_total=calls_amount(saved_turns,6,r);
+    saved_elapsed=calls_amount(saved_turns,5,r);
+    saved_issues=prior[index];
+    out_n=0;
+    saved_visible=calls_collect(ids[active],key,saved_events,saved_details);
+    return 0;
+  }
+
+  proc saved_open() {
+    if pane_count==0 { return 0; }
+    if busy_panes()==1 { notice=7; return 0; }
+    preserve();
+    if blocked==1 { return 0; }
+    saved_opened=1;
+    snapshot(0);
+    return saved_choose(saved_selected);
+  }
+
+  proc saved_key(code) {
+    if code==17 { quitting=1; return 0; }
+    if code==27 || code==3 { saved_opened=0; return snapshot(0); }
+    if code==18 { return saved_open(); }
+    if code==324 { return saved_choose(saved_selected-1); }
+    if code==323 { return saved_choose(saved_selected+1); }
+    if screen_h<6 || saved_count==0 { return 0; }
+    if code==321 { saved_top=saved_top-1; }
+    if code==322 { saved_top=saved_top+1; }
+    if code==400 { saved_top=saved_top-(screen_h-4); }
+    if code==401 { saved_top=saved_top+(screen_h-4); }
+    if code==328 { saved_top=0; }
+    if code==326 { saved_top=rows_n; }
+    if saved_top>rows_n { saved_top=rows_n; }
+    if saved_top<0 { saved_top=0; }
+    return 0;
+  }
+
+  proc saved_line(at) {
+    let ordinal=load32(out,at);
+    let state_=load32(out,at+4);
+    let elapsed=bitcast_i64(load64(out,at+8));
+    let name_n=load32(out,at+16);
+    let detail_n=load32(out,at+20);
+    if ordinal>0 { page_n=putnum(page_text,put(page_text,page_n,"#"),ordinal); page_n=put(page_text,page_n,"  "); }
+    if state_==2 { page_n=put(page_text,page_n,"Completed"); }
+    if state_==3 { page_n=put(page_text,page_n,"Failed"); }
+    if state_==4 { page_n=put(page_text,page_n,"Declined"); }
+    if state_==5 { page_n=put(page_text,page_n,"Interrupted"); }
+    if elapsed>=0 {
+      page_n=putnum(page_text,put(page_text,page_n,"  "),elapsed);
+      page_n=put(page_text,page_n," ms");
+    }
+    page_n=put(page_text,page_n,"   ");
+    copybytes(page_text,page_n,out,at+24,name_n);
+    page_n=page_n+name_n;
+    if detail_n>0 {
+      page_n=put(page_text,page_n,"   ");
+      copybytes(page_text,page_n,out,at+24+name_n,detail_n);
+      page_n=page_n+detail_n;
+    }
+    return at+24+name_n+detail_n;
+  }
+
+  proc saved_body() {
+    page_n=0;
+    var at=0;
+    while at<out_n {
+      if at>0 { page_text[page_n]=10; page_n=page_n+1; }
+      at=saved_line(at);
+    }
+    if page_n==0 { page_n=put(page_text,0,"No retained calls for this reply"); }
+    wrap_lines(screen_w);
+    let h=screen_h-4;
+    if saved_top>rows_n-h { saved_top=rows_n-h; }
+    if saved_top<0 { saved_top=0; }
+    var i=0;
+    while i<h && i+saved_top<rows_n {
+      move_to(0,i+3,0);
+      clipped(starts[i+saved_top].offset,starts[i+saved_top+1].offset,screen_w);
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc saved_heading() {
+    var end=putnum(page_text,put(page_text,0,"Saved tools   Thread "),ids[active]);
+    if saved_count>0 {
+      if screen_w<64 { end=put(page_text,0,"Reply "); }
+      else { end=put(page_text,end,"   Reply "); }
+      end=putnum(page_text,end,saved_reply);
+      end=putnum(page_text,put(page_text,end,"   "),saved_selected+1);
+      end=putnum(page_text,put(page_text,end," of "),saved_count);
+    }
+    return clipped(0,end,screen_w);
+  }
+
+  proc saved_summary() {
+    var end=0;
+    if screen_w<48 {
+      end=putnum(page_text,0,saved_visible);
+      end=putnum(page_text,put(page_text,end,"/"),saved_total);
+    } else {
+      end=putnum(page_text,put(page_text,0,"Showing "),saved_visible);
+      end=putnum(page_text,put(page_text,end," of "),saved_total);
+    }
+    end=putnum(page_text,put(page_text,end,"   Issues "),saved_issues);
+    end=putnum(page_text,put(page_text,end,"   Turn "),saved_elapsed);
+    clipped(0,put(page_text,end," ms"),screen_w);
+    let prompt=integer_at(saved_turns,3,saved_rows[saved_selected]);
+    let row=lookup(messages,prompt);
+    if row<0 || integer_at(messages,1,row)!=ids[active] ||
+       label_eq(cell(messages,2,row),put(want,0,"user"))==0 { return 0; }
+    let body=cell(messages,3,row);
+    if cl[body]<=0 { return 0; }
+    move_to(0,2,2);
+    var n=cl[body];
+    if n>1024 { n=utf8(arena,cv[body],1024)-cv[body]; }
+    n=findbyte(arena,cv[body],n,10)-cv[body];
+    end=put(page_text,0,"You   ");
+    copybytes(page_text,end,arena,cv[body],n);
+    return clipped(0,end+n,screen_w);
+  }
+
+  proc saved_screen() {
+    if screen_h==0 || screen_w==0 { return 0; }
+    move_to(0,0,1);
+    if screen_h<6 || screen_w<24 {
+      return clipped(0,put(page_text,0,"Resize to 24x6 or Esc"),screen_w);
+    }
+    saved_heading();
+    move_to(0,1,2);
+    if saved_count==0 {
+      clipped(0,put(page_text,0,"No saved tool calls"),screen_w);
+    } else {
+      saved_summary();
+      saved_body();
+    }
+    move_to(0,screen_h-1,2);
+    return clipped(0,put(page_text,0,"Esc back   ←→ reply   ↑↓ scroll   PgUp/PgDn   ^R latest   ^Q quit"),screen_w);
+  }

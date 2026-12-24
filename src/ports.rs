@@ -1,9 +1,10 @@
+//! Maintenance: reviews of the projects this one follows, for the people who
+//! develop it. No screen of the app opens this and no install sets it up.
 mod implement;
-use super::{Store, sibling};
-use anyhow::{Context, Result, bail};
+use super::Store;
+use anyhow::{Result, bail};
 use std::{
     io::{self, Write},
-    os::unix::process::CommandExt,
     process::Command,
 };
 
@@ -25,20 +26,23 @@ pub fn run(store: &Store, args: &[String]) -> Result<()> {
         [op, repo, sha] if op == "include" => {
             writeln!(io::stdout(), "{}", store.include_upstream(repo, sha)?)?;
         }
-        [op] if op == "open" => {
-            return Err(Command::new(sibling("omarchycode-desktop")?)
-                .env("BOOCODE_UPSTREAM", "1")
-                .exec())
-            .context("Could not open upstream reviews");
+        [op, id, sha] if op == "approve" || op == "decline" => {
+            let approve = op == "approve";
+            store.decide_port(id.parse()?, sha, approve)?;
+            let done = if approve { "Approved" } else { "Declined" };
+            writeln!(io::stdout(), "{done} review {id}")?;
         }
         [op] if op == "watch" => watch(store)?,
-        _ => bail!("Use upstream check, include REPO SHA, list [BEFORE], open or watch"),
+        _ => bail!(
+            "Use upstream check, include REPO SHA, list [BEFORE], approve ID SHA, decline ID SHA or watch"
+        ),
     }
     Ok(())
 }
 
 fn watch(store: &Store) -> Result<()> {
     let runner = store.clone();
+    let (stop, stopped) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
         for _ in 0..u32::MAX {
             let result = runner.run_port(|job| {
@@ -46,8 +50,12 @@ fn watch(store: &Store) -> Result<()> {
             });
             if let Ok(Some(id)) = result {
                 notify(&format!(
-                    "Port {id} finished. Check upstream reviews for the result."
+                    "Port {id} finished. Read it with boocode upstream list."
                 ));
+            }
+            if let Err(omarchycode::Error::Incompatible) = result {
+                let _sent = stop.send(());
+                return;
             }
             if let Err(e) = result {
                 let _logged = writeln!(io::stderr(), "Port check failed. {e}");
@@ -59,25 +67,29 @@ fn watch(store: &Store) -> Result<()> {
         match store.poll_upstream() {
             Ok(result) => {
                 if !result.ready.is_empty() {
-                    notify(&format!("{} upstream reviews ready", result.ready.len()));
+                    notify(&format!(
+                        "{} upstream reviews ready. Read them with boocode upstream list.",
+                        result.ready.len()
+                    ));
                 }
                 for message in result.failed {
                     writeln!(io::stderr(), "{message}")?;
                 }
             }
+            Err(error @ omarchycode::Error::Incompatible) => return Err(error.into()),
             Err(error) => writeln!(io::stderr(), "Review check deferred. {error}")?,
         }
-        std::thread::sleep(std::time::Duration::from_secs(120));
+        match stopped.recv_timeout(std::time::Duration::from_secs(120)) {
+            Ok(()) => return Err(omarchycode::Error::Incompatible.into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => bail!("Port worker stopped"),
+        }
     }
     Ok(())
 }
 
 fn notify(message: &str) {
-    if let Ok(app) = std::env::current_exe() {
-        let _status = Command::new("omarchy-notification-send")
-            .args(["--app-name", "BooCode", "BooCode", message, "--exec"])
-            .arg(app)
-            .args(["upstream", "open"])
-            .status();
-    }
+    let _status = Command::new("omarchy-notification-send")
+        .args(["--app-name", "BooCode", "BooCode", message])
+        .status();
 }

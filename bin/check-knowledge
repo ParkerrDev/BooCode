@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check installed actionshellengine with isolated project scopes, a counted provider and a file transport fixture."""
+"""Check installed pbrain with isolated project scopes, a counted provider and a file transport fixture."""
 import json
 import os
 from pathlib import Path
@@ -9,7 +9,6 @@ import tempfile
 import time
 import sqlite3
 
-app=Path(sys.argv[1]).resolve(strict=True)
 channel='review.test-1'
 
 
@@ -19,15 +18,26 @@ def program(path, source):
 
 
 class Project:
-    def __init__(self, home):
+    def __init__(self, home, app=None):
+        self.app = app or Path(sys.argv[1]).resolve(strict=True)
         self.root=home/'project'
         self.root.mkdir(parents=True)
-        self.env=dict(HOME=str(home), XDG_STATE_HOME=str(home/'xdg'), ACTIONSHELLENGINE_HOME=str(home/'knowledge'), BOOCODE_HOME=str(home/'state'),
+        self.env=dict(OMARCHYCODE_KEEP='off', HOME=str(home), XDG_STATE_HOME=str(home/'xdg'), PBRAIN_HOME=str(home/'knowledge'), PBRAINCODE_HOME=str(home/'state'),
                       PATH=str(home)+os.pathsep+os.environ['PATH'], LANG='C.UTF-8')
         program(home/'counter','''from pathlib import Path
 import sys
 with Path('calls').open('a') as f: print('call',file=f)
-print(len(Path(sys.stdin.read().split()[-1]).read_text().splitlines()))
+words=sys.stdin.read().splitlines()[-1].split()
+def count(path):
+    data=Path(path).read_text()
+    if words[1]=='bytes':
+        return len(data.encode())
+    if words[1]=='words':
+        return len(data.split())
+    if words[2]=='containing':
+        return sum(words[3] in line for line in data.splitlines())
+    return len(data.splitlines())
+print(count(words[-1]) + (count(words[3]) if words[0]=='total' else 0))
 ''')
         program(home/'openair','''from pathlib import Path
 import sys
@@ -42,7 +52,7 @@ Path('received.json').write_bytes(file.read_bytes())
             (self.root/f'{name}.txt').write_text('word here\n'*n)
 
     def cli(self,*args,fail=False,payload=None):
-        proc=subprocess.run([app,*args],text=True,capture_output=True,cwd=self.root,env=self.env,
+        proc=subprocess.run([self.app,*args],text=True,capture_output=True,cwd=self.root,env=self.env,
                             input=json.dumps(payload) if payload else '',timeout=20)
         assert bool(proc.returncode)==fail,(args,proc.stdout,proc.stderr)
         return proc.stderr if fail else proc.stdout.strip()
@@ -136,6 +146,117 @@ def optimize(project):
     print('PASS: measured optimize and explicit feedback',result)
 
 
+def selection(project):
+    brain=project.brain
+    for prompt in ('/brain menu never.txt --consent','  /brain pick abc 1','/github help'):
+        assert 'Local commands' in project.cli('send',project.tid,prompt,fail=True)
+    assert not (project.root/'calls').exists()
+    assert not json.loads(project.cli('messages',project.tid))
+    project.train()
+    old=brain('menu','c.txt')['menu']
+    for path in ('a.txt','b.txt'):
+        project.cli('send',project.tid,'count words in '+path)
+        brain('observe','words',path)
+    assert 'changed' in brain('pick',old,'1',fail=True)
+    assert 'count lines in c.txt' not in json.loads(project.cli('prompts'))
+    skipped=brain('menu','never-created.txt')
+    assert skipped['selector']=='0 skip\n1 lines\n2 words'
+    assert brain('pick',skipped['menu'],0)==dict(skipped=True,inference=0,tokens=0)
+    brain('pick',skipped['menu'],1,fail=True)
+    old=brain('menu','c.txt')['menu']
+    menu=brain('menu','d.txt')
+    assert [r['action'] for r in menu['choices']]==['count-lines','count-words']
+    assert [r['number'] for r in menu['choices']]==[1,2]
+    ticket=menu['menu']
+    assert ticket and ticket!=old and menu['inference']==0
+    assert 'expired' in brain('pick',old,1,fail=True)
+    other=project.cli('new','1','Count')
+    project.cli('brain','pick',other,ticket,'2','--consent',fail=True)
+    project.cli('brain','pick',project.tid,ticket,'2',fail=True)
+    for arg in ('4','02','2;','2\n1','2 and z.txt','3.14'):
+        brain('pick',ticket,arg,fail=True)
+    (project.root/'d.txt').write_text('one two\nthree\u2003four five\n')
+    (project.root.parent/'counter').unlink()
+    selected=brain('pick',ticket,2)
+    assert selected['request']=='count words in d.txt' and selected['text']=='5'
+    assert selected['tokens']==selected['inference']==0
+    assert 'expired' in brain('pick',ticket,2,fail=True)
+    assert selected['request'] in json.loads(project.cli('prompts'))
+    ticket=brain('menu','d.txt')['menu']
+    with sqlite3.connect(Path(project.env['PBRAINCODE_HOME'])/'state.db') as db:
+        db.execute('UPDATE brain_menus SET created=unixepoch()-301')
+    db.close()
+    assert 'expired' in brain('pick',ticket,1,fail=True)
+    ticket=brain('menu','d.txt')['menu']
+    brain('undo',selected['revision'])
+    brain('pick',ticket,1,fail=True)
+    assert (project.root/'calls').read_text().splitlines()==['call']*4
+    print('PASS: numbered Action selection, changed revisions, one use, expiry and thread isolation')
+
+
+def variables(project):
+    brain=project.brain
+    for first,second,word,state in [('a','b','word','candidate'),('b','b','word','candidate'),('c','a','here','active')]:
+        a,b=first+'.txt',second+'.txt'
+        project.cli('send',project.tid,f'total words in {a} and {b}')
+        brain('observe','words',a,'and','other.txt',fail=True)
+        assert brain('observe','words',a,'and',b)['status']==state
+        project.cli('send',project.tid,f'count lines containing {word} in {a}')
+        brain('observe','lines',a,'containing','wrong',fail=True)
+        assert brain('observe','lines',a,'containing',word)['status']==state
+        if state=='candidate':
+            assert brain('menu',a,'and',b)['menu'] is None
+            assert brain('menu',a,'containing',word)['choices']==[]
+    (project.root.parent/'counter').unlink()
+    (project.root/'one.txt').write_text('ERROR ERROR\ninfo\nerror\nERROR\n')
+    (project.root/'two.txt').write_text('two new words')
+    for extra,name,total in [('and two.txt','count-total-words','8'),('containing ERROR','count-matching-lines','2')]:
+        menu=brain('menu','one.txt',*extra.split())
+        [item]=menu['choices']
+        assert item['action']==name
+        result=brain('pick',menu['menu'],1)
+        assert result['text']==total and result['request']==item['text']
+        assert result['inference']==result['tokens']==0
+    for arg in ('../outside.txt','.private','a/.secret','one.txt;','/tmp/log'):
+        brain('menu','one.txt','and',arg,fail=True)
+    brain('menu','one.txt','containing','.*',fail=True)
+    assert (project.root/'calls').read_text().splitlines()==['call']*6
+    print('PASS: two varying inputs per Action, literal filters, two-file totals and zero-token replay')
+
+
+def suggest(project):
+    brain = project.brain
+    request = 'How many words are in c.txt?'
+    assert brain('suggest', request)['menu'] is None
+    project.train()
+    assert brain('suggest', request)['selected'] == 0
+    for path in ('a.txt', 'b.txt'):
+        project.cli('send', project.tid, 'count words in ' + path)
+        brain('observe', 'words', path)
+    (project.root.parent / 'counter').unlink()
+    before = project.cli('messages', project.tid)
+    for bad in ('Count unique words in c.txt', 'Count the words per line in c.txt',
+                'Count lines in .private', 'Count lines in c.txt and rewrite it'):
+        row = brain('consult', bad)
+        assert not row['menu'] and row['selected'] == 0 and row['inference'] == 0
+    missing = brain('suggest', 'Word count for not-created.md?')
+    assert missing['menu'] and missing['selected'] == 2
+    assert brain('pick', missing['menu'], 0)['skipped']
+    assert 'not-created.md' not in project.cli('prompts')
+    row = brain('suggest', request)
+    assert row['request'] == 'count words in c.txt' and row['selected'] == 2
+    assert row['inference'] == row['input_tokens'] == row['output_tokens'] == 0
+    brain('pick', row['menu'], 1, fail=True)
+    brain('pick', row['menu'], 2, fail=True)
+    row = brain('suggest', request)
+    reply = brain('pick', row['menu'], 2)
+    assert reply['tokens'] == reply['inference'] == 0 and reply['text'] == '8'
+    assert reply['revision'] == row['revision'] and reply['request'] == row['request']
+    assert before == project.cli('messages', project.tid)
+    assert (project.root/'calls').read_text().splitlines() == ['call'] * 4
+    print('PASS: natural language preview, refusal before inference, pinned choice and zero-token reuse')
+
+
 def reject_untrusted(project):
     def observe(file):
         return project.brain('observe','lines',file,fail=True)
@@ -153,7 +274,7 @@ def reject_untrusted(project):
             project.cli('edit',last,'0')
             project.cli('undo',last)
             assert 'unedited' in observe(filename)
-    for key in ['ACTIONSHELLENGINE_RECORD','BS_RECORD','ACTIONSHELLENGINE_LEARN','BS_LEARN']:
+    for key in ['PBRAIN_RECORD','BS_RECORD','PBRAIN_LEARN','BS_LEARN']:
         for value in ['off','0','false','no']:
             project.env[key]=value
             assert key in project.brain('learn','fact','private','not shared',fail=True)
@@ -164,6 +285,7 @@ def reject_untrusted(project):
 
 
 def clients(project, capture):
+    app = project.app
     def workspace(*args):
         return subprocess.check_output(['agent-ws',*args],timeout=15,text=True).strip()
 
@@ -172,7 +294,7 @@ def clients(project, capture):
     (project.root.parent/'counter').unlink()
     project.cli('settings','black')
     second=project.cli('new','1','Count')
-    with sqlite3.connect(Path(project.env['BOOCODE_HOME'])/'state.db') as db:
+    with sqlite3.connect(Path(project.env['PBRAINCODE_HOME'])/'state.db') as db:
         db.executemany('INSERT INTO panes(position,thread) VALUES(?,?)',[(0,project.tid),(1,second)])
     db.close()
     for name,command in [('rune',[str(app)+'-desktop']),('foot',['foot','--config=/dev/null','--',str(app),'tui',project.tid,second])]:
@@ -184,12 +306,22 @@ def clients(project, capture):
                     break
                 time.sleep(.2)
             time.sleep(.9)
-            if name=='rune':
-                workspace('mouse',desk,'click','left','451','892')
             prompt='count lines in c.txt' if name=='rune' else 'count lines in d.txt'
             (project.root/'d.txt').write_text('fresh\n'*11)
-            workspace('type',desk,'/brain run '+prompt+' --consent')
-            workspace('key',desk,'Return')
+            if name=='rune':
+                question='How many lines are in c.txt?'
+                workspace('mouse',desk,'click','left','451','892')
+                workspace('type',desk,question)
+                time.sleep(.5)
+                workspace('shot',desk,str((capture/'hint.png').resolve()))
+                workspace('mouse',desk,'click','left','823','868')
+                time.sleep(.8)
+                workspace('shot',desk,str((capture/'review.png').resolve()))
+                assert question not in json.loads(project.cli('prompts'))
+                workspace('mouse',desk,'click','left','697','689')
+            else:
+                workspace('type',desk,'/brain run '+prompt+' --consent')
+                workspace('key',desk,'Return')
             for _ in range(40):
                 if prompt in json.loads(project.cli('prompts')):
                     break
@@ -198,6 +330,9 @@ def clients(project, capture):
             photo=capture/(name+'.png')
             workspace('shot',desk,str(photo.resolve()))
             assert prompt in json.loads(project.cli('prompts')),name
+            if name=='rune':
+                assert question in json.loads(project.cli('prompts'))
+            assert (project.root/'calls').read_text().splitlines()==['call','call']
             assert len(json.loads(project.cli('messages',project.tid)))==4
             assert not json.loads(project.cli('messages',second))
             print('Check',photo,'for zero-token count and independent second pane')
@@ -205,8 +340,7 @@ def clients(project, capture):
             workspace('close',desk)
 
 
-with tempfile.TemporaryDirectory() as tmp:
-    root=Path(tmp)
+def main(root):
     if sys.argv[2:3]==['--clients']:
         clients(Project(root/'desk'),Path(sys.argv[3]))
     elif sys.argv[2:]==['--emit']:
@@ -219,8 +353,16 @@ with tempfile.TemporaryDirectory() as tmp:
     else:
         a,b=(Project(root/name) for name in ['sender','receiver'])
         reject_untrusted(Project(root/'invalid'))
+        selection(Project(root/'selection'))
+        suggest(Project(root/'suggest'))
+        variables(Project(root/'variables'))
         transfer(a,b)
         learn(a,b)
-        caps=json.loads(subprocess.check_output(['actionshellengine','protocol'],env=a.env))['capabilities']
+        caps=json.loads(subprocess.check_output(['pbrain','protocol'],env=a.env))['capabilities']
         if {'feedback','optimize'}.issubset(caps):
             optimize(Project(root/'measurement'))
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory() as tmp:
+        main(Path(tmp))

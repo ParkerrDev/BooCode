@@ -1,0 +1,7 @@
+# For a refresh use the live cursor. The controller or a restored pane
+# can provide an explicit one-based position. Navigation needs a paint.
+fn queue_cursor(position,painted,hint,action) =
+  if 0 <= position <= 9 && 0 <= hint <= 9 &&
+     ((action == 0 && 0 <= painted <= 1) || (65 <= action <= 66 && hint > 0 && hint == position && painted == 1)) {
+    if hint == 0 { max(0,position-1) } else { hint-1 }
+  } else { -1 }

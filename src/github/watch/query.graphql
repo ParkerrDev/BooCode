@@ -1,0 +1,47 @@
+query TastoReview($owner: String!, $name: String!, $number: Int!) {
+  viewer { id }
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    pullRequest(number: $number) {
+      number title state isDraft headRefOid mergeable
+      mergeQueueEntry { id }
+      comments(last: 100) {
+        totalCount
+        nodes { id updatedAt viewerDidAuthor isMinimized }
+      }
+      reviews(last: 100, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
+        totalCount
+        nodes { id updatedAt viewerDidAuthor state }
+      }
+      reviewThreads(last: 50) {
+        totalCount
+        nodes {
+          comments(last: 10) {
+            totalCount
+            nodes { id updatedAt viewerDidAuthor isMinimized }
+          }
+        }
+      }
+      commits(last: 1) {
+        nodes {
+          commit {
+            oid
+            statusCheckRollup {
+              contexts(first: 100) {
+                totalCount
+                nodes {
+                  ... on CheckRun {
+                    id status conclusion isRequired(pullRequestNumber: $number)
+                  }
+                  ... on StatusContext {
+                    id state isRequired(pullRequestNumber: $number)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

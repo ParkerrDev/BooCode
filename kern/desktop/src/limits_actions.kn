@@ -1,0 +1,204 @@
+  proc limit_redraw() {
+    return workspace_reply(put(out, 0, "redraw"));
+  }
+
+  proc limit_ignore() {
+    return workspace_reply(put(out, 0, "ignore"));
+  }
+
+  # The review belongs to one account and one request. Only a matching
+  # ready response enables confirmation. Consuming it removes the button.
+  proc limit_response(id, result) {
+    if id != limit_request || (limit_phase != 1 && limit_phase != 3) { return limit_ignore(); }
+    if limit_phase == 1 && result == 1 {
+      limit_phase = 2;
+      return limit_redraw();
+    }
+    if result == 9 { limit_result = 9; }
+    else {
+      if limit_phase == 1 {
+        if result < 3 || result > 7 { return limit_ignore(); }
+        limit_result = result;
+      } else {
+        if result < 12 || result > 17 { return limit_ignore(); }
+        limit_result = result - 10;
+        if limit_result == 2 { limit_stale[limit_account] = 1; }
+      }
+    }
+    limit_phase = 0;
+    return limit_redraw();
+  }
+
+  proc limit_back() {
+    if limit_phase == 3 { return limit_ignore(); }
+    if limit_phase > 0 {
+      limit_phase = 0;
+      return limit_redraw();
+    }
+    if limit_account > 0 || limit_profile > 0 {
+      limit_profile = 0;
+      limit_account = 0;
+      limit_window = 0;
+      limit_result = 0;
+      return limit_redraw();
+    }
+    return workspace_reply(put(out, 0, "back"));
+  }
+
+  proc limit_send(end) {
+    let pos = putnum(out, end, limit_account);
+    return workspace_reply(putnum(out, put(out, pos, " "), limit_request));
+  }
+
+  proc limit_begin() {
+    if limit_live == 1 || limit_request >= 4294967295 || limit_account == 0 || limit_stale[limit_account] != 0 ||
+       limit_people[limit_account].signed != 1 || limit_people[limit_account].credits <= 0 {
+      return limit_ignore();
+    }
+    limit_request = limit_request + 1;
+    limit_phase = 1;
+    limit_result = 0;
+    return limit_send(put(out, 0, "limit-review "));
+  }
+
+  # Bounded decimal bytes keep exact UTF-8 names in the integer action
+  # protocol. A snapshot row alone can never construct a write.
+  proc limit_profile_action(p, binding) {
+    if p <= 0 || p > 64 { return limit_ignore(); }
+    let title = limit_profiles[p].title;
+    var end = put(out, 0, "limit-hide ");
+    if limit_profiles[p].enabled == 0 { end = put(out, 0, "limit-show "); }
+    if binding == 1 {
+      if limit_live == 0 { return limit_ignore(); }
+      end = put(out, 0, "limit-link ");
+      if limit_source[p] != 0 { end = put(out, 0, "limit-unlink "); }
+    }
+    end = putnum(out, end, p);
+    end = putnum(out, put(out, end, " "), limit_profiles[p].version);
+    var i = 0;
+    while i < cb[title] {
+      end = putnum(out, put(out, end, " "), ar[ca[title] + i]);
+      i = i + 1;
+    }
+    return workspace_reply(end);
+  }
+
+  proc limit_edit_action(key) {
+    if key == 16 { return shelf_capacity(load32(packet, 8)); }
+    if key == 19 {
+      let warning = editor_warning;
+      editor_warning = 0;
+      return workspace_reply(putnum(out, put(out, 0, "warning "), warning));
+    }
+    var hit = -1;
+    if key == 0 { hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12))); }
+    if key == 15 || (hit >= 0 && workspace_key(hit, put(name, 0, "limits-discard")) == 1) {
+      limit_adding = 0;
+      cb[draft_cell(0)] = 0;
+      anchors[0] = 0;
+      carets[0] = 0;
+      clear_edits(0);
+      return limit_redraw();
+    }
+    if key == 18 || (hit >= 0 && workspace_key(hit, put(name, 0, "limits-save")) == 1) {
+      return workspace_reply(put(out, 0, "limit-add"));
+    }
+    return limit_ignore();
+  }
+
+  proc limit_click(hit) {
+    limit_focus = 0;
+    if limit_phase == 3 { return limit_ignore(); }
+    if limit_phase > 0 {
+      if workspace_key(hit, put(name, 0, "limits-cancel")) == 1 { return limit_back(); }
+      if limit_phase == 2 && workspace_key(hit, put(name, 0, "limits-use-credit")) == 1 {
+        limit_phase = 3;
+        return limit_send(put(out, 0, "limit-confirm "));
+      }
+      return limit_ignore();
+    }
+    if workspace_key(hit, put(name, 0, "close")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    if workspace_key(hit, put(name, 0, "limits-back")) == 1 { return limit_back(); }
+    if workspace_key(hit, put(name, 0, "limits-use-reset")) == 1 { return limit_begin(); }
+    if workspace_key(hit, put(name, 0, "limits-add")) == 1 {
+      limit_adding = 1;
+      return limit_redraw();
+    }
+    if workspace_key(hit, put(name, 0, "limits-visibility")) == 1 {
+      return limit_profile_action(limit_profile, 0);
+    }
+    if workspace_key(hit, put(name, 0, "limits-link")) == 1 ||
+       workspace_key(hit, put(name, 0, "limits-unlink")) == 1 {
+      return limit_profile_action(limit_profile, 1);
+    }
+    let p = workspace_id(hit, put(name, 0, "limits-profile-"));
+    if p > 0 {
+      limit_profile = p;
+      limit_account = limit_profiles[p].reading;
+      limit_window = limit_people[limit_account].first;
+      return limit_redraw();
+    }
+    if workspace_key(hit, put(name, 0, "limits-windows")) == 1 {
+      limit_tab = 0;
+      limit_start = 0;
+      return limit_redraw();
+    }
+    if workspace_key(hit, put(name, 0, "limits-accounts")) == 1 {
+      limit_tab = 1;
+      limit_start = 0;
+      return limit_redraw();
+    }
+    if workspace_key(hit, put(name, 0, "limits-prev")) == 1 { limit_start = limit_prev; return limit_redraw(); }
+    if workspace_key(hit, put(name, 0, "limits-next")) == 1 { limit_start = limit_stop; return limit_redraw(); }
+    let i = workspace_id(hit, put(name, 0, "limits-member-"));
+    if i > 0 {
+      limit_window = i;
+      limit_account = limit_readings[i].owner;
+      limit_profile = limit_matches[limit_account];
+      return limit_redraw();
+    }
+    let a = workspace_id(hit, put(name, 0, "limits-linked-"));
+    if a > 0 {
+      limit_account = a;
+      limit_window = limit_people[a].first;
+      return limit_redraw();
+    }
+    return limit_ignore();
+  }
+
+  proc limits_action(key) {
+    if limit_adding == 1 { return limit_edit_action(key); }
+    if key == 79 && limit_live == 1 {
+      let end = putnum(out, put(out, 0, "limit-at "), limit_tab * 1024 + limit_start);
+      return workspace_reply(putnum(out, put(out, end, " "), limit_profile));
+    }
+    if key == 80 && limit_live == 1 {
+      let at = load32(packet, 8);
+      let profile_ = load32(packet, 12);
+      if at >= 2048 || profile_ > 64 || profile_ > limit_card_count { return limit_ignore(); }
+      limit_tab = at / 1024;
+      limit_start = at % 1024;
+      if (limit_tab == 1 && limit_start >= limit_card_count) ||
+         (limit_tab == 0 && limit_start >= limit_total) { limit_start = 0; }
+      limit_profile = profile_;
+      if profile_ > 0 {
+        limit_account = limit_profiles[profile_].reading;
+        limit_window = limit_people[limit_account].first;
+      }
+      return limit_redraw();
+    }
+    if key == 77 { return limit_response(load32(packet, 8), load32(packet, 12)); }
+    if key == 78 {
+      let now_ = load32(packet, 8);
+      if now_ == limit_now || limit_feed == 0 { return limit_ignore(); }
+      limit_now = now_;
+      return limit_redraw();
+    }
+    if key == 15 { return limit_back(); }
+    if key == 76 && limit_phase == 0 { return workspace_reply(put(out, 0, "back")); }
+    if key == 7 && limit_phase == 0 { return workspace_reply(put(out, 0, "limits")); }
+    if key != 0 { return limit_ignore(); }
+    let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+    if hit < 0 || nrole[hit] != 1 { return limit_ignore(); }
+    return limit_click(hit);
+  }

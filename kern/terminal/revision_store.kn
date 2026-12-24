@@ -1,0 +1,72 @@
+  # Compare all bytes, including anything beyond the quoted excerpt.
+  # Only the selected response crosses this pipe. No draft is involved.
+  proc terminal_reply() {
+    let thread=number_arg(3);
+    let project=number_arg(4);
+    let id=number_arg(5);
+    let version=number_arg(6);
+    let n=number_arg(7);
+    if thread<1 || project<1 || id<1 || version<0 || n<1 || n>2097152 ||
+       arg(8,workspace_id)!=32 { fail("Invalid reply source."); }
+    var at=0;
+    while at<n {
+      let got=read(0,revision_input,at,n-at);
+      if got==0 { fail("Incomplete reply source."); }
+      at=at+got;
+    }
+    read_lock();
+    log_load();
+    verify_identity();
+    let m=write_messages();
+    let t=write_threads();
+    let row=lookup(m,id);
+    let r=lookup(t,thread);
+    if row<0 || r<0 || integer_at(t,1,r)!=project || integer_at(m,1,row)!=thread ||
+       matches(cell(m,2,row),put(want,0,"assistant"))!=1 { fail("Reply source changed."); }
+    let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+    check_version(versions,id,version);
+    let a=cell(m,3,row);
+    if cl[a]!=n || cmpbytes(arena,cv[a],revision_input,0,n)!=0 { fail("Reply text changed."); }
+    store64(head,0,u64(id));
+    store64(head,8,u64(version));
+    write(1,head,0,16);
+    return 0;
+  }
+
+  # The proposed body and the exact current text arrive before any lock.
+  # Confirming a restore also binds the selected undo or redo body.
+  proc terminal_change() {
+    let thread=number_arg(3);
+    let project=number_arg(4);
+    let id=number_arg(5);
+    let version=number_arg(6);
+    let op=number_arg(7);
+    let size=number_arg(8);
+    let original=number_arg(9);
+    let role=number_arg(10);
+    if thread<1 || project<1 || id<1 || version<0 || version==9223372036854775807 ||
+       op<0 || op>2 || size<0 || size>2097152 || original<0 || original>2097152 ||
+       (role!=1 && role!=2) { fail("Invalid message change."); }
+    var at=0;
+    while at<size+original {
+      let got=read(0,revision_input,at,size+original-at);
+      if got==0 { fail("Incomplete message change."); }
+      at=at+got;
+    }
+    quiet_delivery();
+    provider_task=3;
+    change_project=project; change_old=original; change_role=role;
+    copybytes(arena,0,revision_input,0,size);
+    arena_used=size;
+    begin_linked_write();
+    verify_identity();
+    plan_revision(id,op,version,1,thread,size);
+    store64(head,0,u64(id));
+    store64(head,8,u64(version));
+    write(1,head,0,16);
+    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Edit cancelled."); }
+    tx_commit();
+    head[0]=1;
+    write(1,head,0,1);
+    return 0;
+  }

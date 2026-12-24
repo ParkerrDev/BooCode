@@ -1,0 +1,215 @@
+  # Settings and caption controls share one panel. Focus 0 follows the
+  # selected saved reply. Focus 1 and 2 change the respective command.
+  proc launch_target() {
+    if launch_focus>0 { return launch_focus; }
+    if launch_count==0 { return 0; }
+    return launch_key;
+  }
+
+  proc launch_message() {
+    if launch_count==0 { return 0; }
+    return integer_at(firsts,0,saved_rows[launch_index]);
+  }
+
+  proc launch_reload(id) {
+    launch_pending=0;
+    snapshot(0);
+    if launch_count==0 && launch_focus==0 {
+      launch_focus=launch_key;
+      if launch_focus==0 { launch_focus=2; }
+    }
+    if id<=0 { return 0; }
+    var i=launch_count;
+    while i>0 {
+      i=i-1;
+      if integer_at(firsts,0,saved_rows[i])==id { launch_index=i; return 0; }
+    }
+    launch_focus=2; launch_notice=3;
+    return 0;
+  }
+
+  proc launch_open(from_reply) {
+    if pane_count==0 { return 0; }
+    if busy_panes()==1 { notice=7; return 0; }
+    preserve();
+    if blocked==1 { return 0; }
+    launch_opened=1; launch_focus=2; launch_notice=0;
+    if from_reply==1 { launch_focus=0; }
+    return launch_reload(visible_reply[active]);
+  }
+
+  proc launch_arg(at,value) {
+    if value==0 { return rw_next(put(rw_spec,at,"default")); }
+    return rw_next(put(rw_spec,at,"lean"));
+  }
+
+  proc launch_request(key,next) {
+    var n=rw_path_arg(0,rw_args);
+    if n<0 { return 0; }
+    n=rw_path_arg(n,1);
+    if n<0 { return 0; }
+    n=rw_next(put(rw_spec,n,"launch"));
+    if key==1 { n=rw_next(put(rw_spec,n,"claude")); }
+    else { n=rw_next(put(rw_spec,n,"codex")); }
+    n=launch_arg(n,next);
+    n=launch_arg(n,mode_value[key]);
+    copybytes(rw_spec,n,workspace,0,32);
+    n=rw_next(n+32);
+    if launch_focus!=0 { return n; }
+    let row=lookup(messages,launch_message());
+    if row<0 { return 0; }
+    n=rw_next(putnum(rw_spec,n,ids[active]));
+    n=rw_message(n,row);
+    let h=saved_rows[launch_index];
+    n=rw_next(putnum(rw_spec,n,integer_at(firsts,1,h)));
+    n=rw_next(putnum(rw_spec,n,integer_at(firsts,2,h)));
+    n=rw_next(putnum(rw_spec,n,launch_profile));
+    return rw_next(putnum(rw_spec,n,launch_version));
+  }
+
+  proc launch_write(key,next) {
+    if rw_args==0 || key==0 || mode_value[key]==next || busy_panes()!=0 { return 0; }
+    let n=launch_request(key,next);
+    if n==0 { return 0; }
+    try let clock_=monotonic() else { return 0; }
+    rw_end=clock_+3000000000;
+    try let pid=spawn(rw_spec,n,80,rw_fds) else { return 0; }
+    if rw_read(0,2)!=1 || rw_result[0]!=1 || rw_read(1,2)!=0 { return rw_finish(pid,0); }
+    return rw_finish(pid,1);
+  }
+
+  # Require a separate Enter after showing the affected harness and
+  # proposed mode. A resize, paste, ambiguous input or refusal disarms it.
+  proc launch_event(n) {
+    if launch_opened!=1 || launch_pending==0 { return 0; }
+    if launch_w!=screen_w || launch_h!=screen_h {
+      launch_pending=0;
+      return 0;
+    }
+    if n==0 { return 0; }
+    let next=launch_pending-1;
+    launch_pending=0;
+    if n!=1 || packet[12]!=13 || escape!=0 || paste!=0 || pending_n!=0 ||
+       prefix!=0 || picking!=0 || blocked==1 || launch_notice==3 { return 0; }
+    let key=launch_target();
+    let id=launch_message();
+    if launch_write(key,next)==0 {
+      launch_notice=3;
+      return 1;
+    }
+    launch_notice=1;
+    launch_reload(id);
+    if mode_value[key]!=next { launch_notice=3; }
+    return 1;
+  }
+
+  proc launch_keypress(code) {
+    if launch_opened!=1 { return 0; }
+    if code==17 { quitting=1; return 0; }
+    if code==27 || code==3 { launch_opened=-1; launch_pending=0; return 0; }
+    launch_pending=0;
+    if code==18 { launch_notice=0; return launch_reload(launch_message()); }
+    if screen_w<46 || screen_h<13 || launch_notice==3 { return 0; }
+    launch_notice=0;
+    if code==49 { launch_focus=2; }
+    if code==50 { launch_focus=1; }
+    if code==321 && launch_focus<2 { launch_focus=launch_focus+1; }
+    if code==322 && (launch_focus>1 || (launch_focus==1 && launch_count>0)) {
+      launch_focus=launch_focus-1;
+    }
+    if launch_count>0 && (code==51 || code==324 || code==323) {
+      launch_focus=0;
+      if code==324 && launch_index>0 { launch_index=launch_index-1; }
+      if code==323 && launch_index+1<launch_count { launch_index=launch_index+1; }
+    }
+    let key=launch_target();
+    if rw_args==0 || key==0 || (code!=100 && code!=108) { return 0; }
+    var choice=0;
+    if code==108 { choice=1; }
+    if choice==mode_value[key] { launch_notice=2; return 0; }
+    launch_pending=choice+1;
+    return 0;
+  }
+
+  proc launch_name(n,key) {
+    if key==1 { return put(page_text,n,"Claude Code"); }
+    return put(page_text,n,"Codex");
+  }
+
+  proc launch_option(key) {
+    var shade=0;
+    if launch_focus==key { shade=1; }
+    move_to(0,4-key,shade);
+    var end=put(page_text,0,"1  Codex         ");
+    if key==1 { end=put(page_text,0,"2  Claude Code   "); }
+    return clipped(0,launch_label(end,mode_value[key]),screen_w);
+  }
+
+  proc launch_detail() {
+    var shade=0;
+    if launch_focus==0 { shade=1; }
+    move_to(0,5,shade);
+    if launch_count==0 { return clipped(0,put(page_text,0,"No measured replies in this conversation"),screen_w); }
+    let id=launch_message();
+    var end=putnum(page_text,put(page_text,0,"3  Reply "),id);
+    end=putnum(page_text,put(page_text,end,"   "),launch_index+1);
+    end=putnum(page_text,put(page_text,end," of "),launch_count);
+    clipped(0,end,screen_w);
+    move_to(0,6,2);
+    let row=saved_rows[launch_index];
+    if screen_w<52 { clipped(0,token_label(0,row),screen_w); }
+    else { clipped(0,first_label(0,row),screen_w); }
+    let a=cell(messages,3,lookup(messages,id));
+    let start=cv[a];
+    var n=require_text(a);
+    if n>2048 {
+      n=2048;
+      while n>0 && arena[start+n]>=128 && arena[start+n]<192 { n=n-1; }
+    }
+    n=findbyte(arena,start,n,10)-start;
+    copybytes(page_text,0,arena,start,n);
+    move_to(0,7,0);
+    return clipped(0,n,screen_w);
+  }
+
+  proc launch_footer() {
+    move_to(0,screen_h-2,1);
+    if launch_notice==3 {
+      return clipped(0,put(page_text,0,"Check the saved choice. Ctrl+R to reload"),screen_w);
+    }
+    let key=launch_target();
+    if launch_pending!=0 {
+      var end=launch_label(0,launch_pending-1);
+      end=launch_name(put(page_text,end," for "),key);
+      return clipped(0,put(page_text,end,"? Enter saves"),screen_w);
+    }
+    if launch_notice==1 { return clipped(0,put(page_text,0,"Saved for future turns"),screen_w); }
+    if launch_notice==2 { return clipped(0,put(page_text,0,"Already selected"),screen_w); }
+    if rw_args==0 { return clipped(0,put(page_text,0,"Read only. Open the editor to change modes"),screen_w); }
+    if key==0 { return clipped(0,put(page_text,0,"No switch for this provider"),screen_w); }
+    let n=launch_name(0,key);
+    return clipped(0,put(page_text,n,"   d Default   l Lean"),screen_w);
+  }
+
+  proc launch_screen() {
+    launch_w=screen_w; launch_h=screen_h;
+    if screen_w==0 || screen_h==0 { return 0; }
+    move_to(0,0,1);
+    if screen_w<46 || screen_h<13 {
+      launch_pending=0;
+      return clipped(0,put(page_text,0,"Resize to 46x13 or press Esc"),screen_w);
+    }
+    let n=putnum(page_text,put(page_text,0,"Launch settings   Thread "),ids[active]);
+    clipped(0,n,screen_w);
+    move_to(0,1,2);
+    clipped(0,put(page_text,0,"Applies to future turns in this workspace"),screen_w);
+    launch_option(2); launch_option(1);
+    launch_detail();
+    move_to(0,screen_h-4,2);
+    clipped(0,put(page_text,0,"Lean Codex skips MCP, plugins, apps and more."),screen_w);
+    move_to(0,screen_h-3,2);
+    clipped(0,put(page_text,0,"Lean Claude skips MCP and slash commands."),screen_w);
+    launch_footer();
+    move_to(0,screen_h-1,2);
+    return clipped(0,put(page_text,0,"↑↓ select   ←→ reply   ^R reload   Esc back"),screen_w);
+  }

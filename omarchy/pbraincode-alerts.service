@@ -1,0 +1,16 @@
+[Unit]
+Description=BooCode GitHub Actions failure alerts
+ConditionFileIsExecutable=%h/.local/bin/tasto
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/tasto alerts watch
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+RestartSec=30
+# A workspace from a newer version: stop instead of retrying every 30 s.
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=default.target

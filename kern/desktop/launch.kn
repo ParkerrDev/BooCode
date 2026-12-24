@@ -1,0 +1,299 @@
+# Resolve the complete desktop invocation before the host touches a store.
+# Store argument indices and offsets so paths and crash facts stay opaque.
+include "src/launch_route.kn"
+task {
+  buf value[131072];
+  buf label[2048];
+  words source[192];
+  words skip[192];
+  words pane[4];
+  var mode;
+  var route;
+  var reading;
+  var review;
+  var slot;
+  var threads;
+  var facts;
+  var providers;
+  var reports;
+  var pos;
+  var found;
+  var width;
+  var prefix;
+  var exact_id;
+
+  proc show_line(n) {
+    label[n] = 10;
+    write(1,label,0,n+1);
+    return 0;
+  }
+
+  proc scenes() { return put(label,0,"SCENE_NAMES"); }
+
+  proc help() {
+    show_line(put(label,0,"usage: window.py [SCENE | --store DIR | --workspace DIR | --new-workspace DIR] [OPTIONS]"));
+    show_line(put(label,0,"Open a sample, a read-only snapshot, a writable workspace or a new project."));
+    show_line(put(label,0,"Available samples (default split-black)"));
+    show_line(scenes());
+    show_line(put(label,0,"  --thread ID                 Select a snapshot pane. Repeat up to four times."));
+    show_line(put(label,0,"  --recovery DIR              Keep drafts in a separate private directory."));
+    show_line(put(label,0,"  --slot N                    Reopen private session 1 to 16."));
+    show_line(put(label,0,"  --delivery NAME=/PATH       Enable Claude, Codex, Grok or OpenCode with recovery."));
+    show_line(put(label,0,"  --review-grok               Offer single-use permission reviews with Grok delivery."));
+    show_line(put(label,0,"Choose one usage source for Ctrl+L in a writable workspace."));
+    show_line(put(label,0,"  --limits-snapshot PATH      Read local usage tables."));
+    show_line(put(label,0,"  --limits-codex EXECUTABLE   Trust this absolute executable and linked folders."));
+    show_line(put(label,0,"  --limits-report NAME ENABLED SIGNED_IN SELECTOR FILE   Repeat per account."));
+    show_line(put(label,0,"Draft a diagnosis in an existing writable workspace."));
+    show_line(put(label,0,"  --diagnose-report ID        Use a local crash report."));
+    show_line(put(label,0,"  --diagnose PID [PROCESS BINARY SIGNAL]   Put this option last."));
+    return 0;
+  }
+
+  proc scene(n) {
+    if source[0] != 0 { fail("Choose one sample scene."); }
+    let stop = scenes();
+    var i = 0;
+    while i < stop {
+      let end = findbyte(label,i,stop-i,32);
+      if end-i == n && cmpbytes(value,0,label,i,n) == 0 {
+        source[0] = pos;
+        return 0;
+      }
+      i = end+1;
+    }
+    fail("Unknown scene. Use --help to list the samples.");
+  }
+
+  proc option(id,n) {
+    if width <= n && cmpbytes(value,0,label,0,width) == 0 {
+      if width == n { exact_id = id; }
+      if found != 0 { found = -1; } else { found = id; }
+    }
+    return 0;
+  }
+
+  proc identify(n) {
+    width = findbyte(value,0,n,61);
+    prefix = 0;
+    if width < n { prefix = width+1; }
+    found = 0;
+    exact_id = 0;
+    option(1,put(label,0,"--store"));
+    option(2,put(label,0,"--workspace"));
+    option(3,put(label,0,"--new-workspace"));
+    option(4,put(label,0,"--limits-snapshot"));
+    option(5,put(label,0,"--limits-codex"));
+    option(6,put(label,0,"--limits-report"));
+    option(7,put(label,0,"--recovery"));
+    option(8,put(label,0,"--slot"));
+    option(9,put(label,0,"--thread"));
+    option(10,put(label,0,"--delivery"));
+    option(11,put(label,0,"--review-grok"));
+    option(12,put(label,0,"--diagnose-report"));
+    option(13,put(label,0,"--diagnose"));
+    option(14,put(label,0,"--help"));
+    if exact_id != 0 { return exact_id; }
+    if found == -1 { fail("Ambiguous option. Use --help for the full names."); }
+    if found == 0 || width < 3 { fail("Unknown desktop option. Use --help for usage."); }
+    return found;
+  }
+
+  proc take(k) {
+    if prefix == 0 {
+      pos = pos+1;
+      if pos >= argc() { fail("Missing option value."); }
+    }
+    let n = arg(pos,value);
+    if prefix == 0 && n > 1 && value[0] == 45 && (value[1] < 48 || value[1] > 57) {
+      fail("Missing option value.");
+    }
+    source[k] = pos;
+    skip[k] = prefix;
+    prefix = 0;
+    return n;
+  }
+
+  proc record(k) {
+    let n = take(k);
+    if k < 32 && n == skip[k] { fail("Missing option value."); }
+    return 0;
+  }
+
+  proc positive(k,n) {
+    var i = skip[k];
+    if i < n && value[i] == 43 { i = i+1; }
+    while i+1 < n && value[i] == 48 { i = i+1; }
+    try let num = parse64(value,i,n-i) else { fail("Expected a positive number."); }
+    return num;
+  }
+
+  proc provider(n) {
+    if is(value,n,"Claude") { return 1; }
+    if is(value,n,"Codex") { return 2; }
+    if is(value,n,"Grok") { return 3; }
+    if is(value,n,"OpenCode") { return 4; }
+    return 0;
+  }
+
+  proc delivery() {
+    let n = take(16);
+    let start = skip[16];
+    let eq = findbyte(value,start,n-start,61);
+    if eq+1 >= n || value[eq+1] != 47 { fail("Use NAME=/absolute/path for delivery."); }
+    copybytes(value,0,value,start,eq-start);
+    let id = provider(eq-start);
+    if id == 0 || source[11+id] != 0 { fail("Use one absolute executable path per provider."); }
+    source[11+id] = pos;
+    skip[11+id] = start;
+    providers = providers+1;
+    return 0;
+  }
+
+  proc parse(id) {
+    if id <= 3 {
+      if mode != 0 && mode != id { fail("Choose only one store or workspace."); }
+      mode = id;
+      record(1);
+    }
+    if id >= 4 && id <= 6 {
+      if reading != 0 && reading != id { fail("Choose one usage source."); }
+      reading = id;
+      if id == 6 {
+        if reports >= 32 { fail("Supply at most 32 usage reports."); }
+        var i = 0;
+        while i < 5 { record(32+5*reports+i); i = i+1; }
+        reports = reports+1;
+      } else { record(id); }
+    }
+    if id == 7 { record(2); }
+    if id == 8 {
+      slot = positive(3,take(3));
+      if slot < 1 || slot > 16 { fail("Choose a private session from 1 to 16."); }
+    }
+    if id == 9 {
+      if threads >= 4 { fail("Open up to four panes."); }
+      let k = 8+threads;
+      let id_ = positive(k,take(k));
+      if id_ < 1 { fail("Invalid thread."); }
+      var i = 0;
+      while i < threads {
+        if pane[i] == id_ { fail("Choose a different thread for each pane."); }
+        i = i+1;
+      }
+      pane[threads] = id_;
+      threads = threads+1;
+    }
+    if id == 10 { delivery(); }
+    if id == 11 {
+      if prefix != 0 { fail("--review-grok takes no value."); }
+      review = 1;
+    }
+    if id == 12 { record(6); }
+    if id == 13 {
+      if source[6] != 0 { fail("Choose one crash to diagnose."); }
+      if prefix != 0 { source[20] = pos; skip[20] = prefix; facts = 1; }
+      while pos+1 < argc() {
+        if facts >= 4 { fail("Use --diagnose PID [PROCESS BINARY SIGNAL]."); }
+        pos = pos+1;
+        source[20+facts] = pos;
+        facts = facts+1;
+      }
+      if facts == 0 { fail("Use --diagnose PID [PROCESS BINARY SIGNAL]."); }
+    }
+    return 0;
+  }
+
+  proc present(n) {
+    if n > 0 { return 1; }
+    return 0;
+  }
+
+  proc validate() {
+    if mode != 0 && source[0] != 0 { fail("Choose either a sample scene or a store."); }
+    if threads > 0 && mode != 1 { fail("--thread requires --store"); }
+    route = launch_route(mode,present(source[2]),present(providers),present(facts+source[6]),slot);
+    if route == -1 || (reading != 0 && mode < 2) {
+      fail("Usage readings and recovery require --workspace or --new-workspace");
+    }
+    if route == -2 { fail("--delivery requires a writable workspace and --recovery"); }
+    if route == -3 { fail("Diagnosis requires --workspace"); }
+    if route == -4 { fail("--slot requires --recovery"); }
+    if review == 1 && source[14] == 0 { fail("--review-grok requires --delivery Grok=/absolute/path"); }
+    return 0;
+  }
+
+  # Slots 0 to 6 hold single values. Thread, delivery and crash inputs
+  # start at 8, 12 and 20. The final 160 slots hold 32 five-field reports.
+  proc field(k) {
+    if source[k] != 0 {
+      let n = arg(source[k],value);
+      write(1,value,skip[k],n-skip[k]);
+    }
+    byte(1,0);
+    return 0;
+  }
+
+  proc group(first,count) {
+    var i = 0;
+    while i < count { field(first+i); i = i+1; }
+    return 0;
+  }
+
+  proc plan() {
+    # A leading zero distinguishes a plan from printable help.
+    byte(1,0);
+    byte(1,route);
+    byte(1,slot);
+    byte(1,review);
+    byte(1,threads);
+    byte(1,providers);
+    byte(1,reports);
+    byte(1,facts);
+    if mode == 0 && source[0] == 0 { write(1,label,0,put(label,0,"split-black")); }
+    field(0);
+    field(1);
+    field(2);
+    field(4);
+    field(5);
+    field(6);
+    var i = 0;
+    while i < threads {
+      number(1,pane[i]);
+      byte(1,0);
+      i = i+1;
+    }
+    var k = 12;
+    while k < 16 {
+      if source[k] != 0 { field(k); }
+      k = k+1;
+    }
+    group(32,5*reports);
+    group(20,facts);
+    return 0;
+  }
+
+  proc main() {
+    pos = 1;
+    var positional = 0;
+    while pos < argc() {
+      let n = arg(pos,value);
+      if positional == 1 || n == 0 || value[0] != 45 { scene(n); }
+      else {
+        if is(value,n,"--") { positional = 1; }
+        else {
+          if is(value,n,"-h") { return help(); }
+          let id = identify(n);
+          if id == 14 {
+            if prefix != 0 { fail("--help takes no value."); }
+            return help();
+          }
+          parse(id);
+        }
+      }
+      pos = pos+1;
+    }
+    validate();
+    return plan();
+  }
+}

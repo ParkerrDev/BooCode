@@ -1,0 +1,52 @@
+  proc rewind_open(r) {
+    let last = rewind_last(r);
+    if last < 0 || im_ticket > 0 { return workspace_reply(put(out, 0, "unavailable")); }
+    op = putnum(out, put(out, 0, "rewind "), r+1);
+    let version = msg_col(put(name, 0, "version"));
+    var i = last-1;
+    while i <= last {
+      op = putnum(out, put(out, op, " "), history_id[i]);
+      op = putnum(out, put(out, op, " "), int_cell(st_messages, history_row[i], version));
+      i = i + 1;
+    }
+    i = 0;
+    while i < tb_rows[st_panes] {
+      op = putnum(out, put(out, op, " "), pane_thread(i));
+      i = i + 1;
+    }
+    return workspace_reply(op);
+  }
+
+  proc rewind_target(n) {
+    op = putnum(out, n, rewind_value(put(name, 0, "thread")));
+    op = putnum(out, put(out, op, " "), rewind_value(put(name, 0, "branch")));
+    op = putnum(out, put(out, op, " "), rewind_value(put(name, 0, "prompt")));
+    return workspace_reply(putnum(out, put(out, op, " "), rewind_value(put(name, 0, "revision"))));
+  }
+
+  proc rewind_action(key) {
+    if rewind_pending < 0 { return workspace_reply(put(out, 0, "back")); }
+    if key == 74 && rewind_pending == 1 {
+      rewind_pending = 0;
+      return rewind_target(put(out, 0, "confirm-rewind "));
+    }
+    rewind_pending = 0;
+    if key == 71 { return rewind_target(put(out, 0, "review ")); }
+    if key == 15 { rewind_pending = -1; return workspace_reply(put(out, 0, "back")); }
+    if key == 0 {
+      let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+      if hit >= 0 && nrole[hit] == 1 {
+        if workspace_key(hit, put(name, 0, "rewind-cancel")) == 1 {
+          rewind_pending = -1;
+          return workspace_reply(put(out, 0, "back"));
+        }
+        if workspace_key(hit, put(name, 0, "rewind-confirm")) == 1 {
+          rewind_pending = 1;
+          return rewind_target(put(out, 0, "confirm-rewind "));
+        }
+        if workspace_key(hit, put(name, 0, "rewind-prev")) == 1 { return workspace_reply(put(out, 0, "page 1")); }
+        if workspace_key(hit, put(name, 0, "rewind-next")) == 1 { return workspace_reply(put(out, 0, "page 2")); }
+      }
+    }
+    return workspace_reply(put(out, 0, "ignore"));
+  }

@@ -1,0 +1,6 @@
+61	"  First 🦀  \r\nnext line  "	assistant
+61	"cancel this"	stopped
+61	"  First 🦀  \r\nnext line  "	assistant
+64	"continue here"	assistant
+62	"fail here"	failed
+61	"interrupted"	stopped

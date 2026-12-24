@@ -1,0 +1,486 @@
+{"case":0,"in":["edit","idle","user","-","-","before","=  hello  \r\nworld ","","","0","Original"],"out":"=1 0 hello  "}
+{"case":1,"in":["edit","idle","user","-","-","before","=a\rb","","","0","Original"],"out":"=1 0 a\rb"}
+{"case":2,"in":["edit","idle","user","-","-","before","=a\r\r\nb","","","0","Original"],"out":"=1 0 a\r"}
+{"case":3,"in":["edit","idle","user","-","-","before","=a b","","","0","Original"],"out":"=1 0 a b"}
+{"case":4,"in":["edit","idle","user","-","-","before","= \n\r\n日　","","","0","Original"],"out":"=1 0 日"}
+{"case":5,"in":["edit","idle","user","-","-","before","=a  \nb  ","","","0","Original"],"out":"=1 0 a  "}
+{"case":6,"in":["edit","idle","user","-","-","before","=á","","","0","Original"],"out":"=1 0 á"}
+{"case":7,"in":["edit","idle","user","-","-","before","=a\t \r","","","0","Original"],"out":"=1 0 a"}
+{"case":8,"in":["edit","idle","user","-","-","before","=​","","","0","Original"],"out":"=1 0 ​"}
+{"case":9,"in":["edit","idle","user","0","-","before","=  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\nz","","","0","Original"],"out":"=1 0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"case":10,"in":["edit","idle","user","0","-","before","=  ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\r\nz","","","0","Original"],"out":"=1 0 ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}
+{"case":11,"in":["edit","idle","user","0","-","before","=  日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日\r\nz","","","0","Original"],"out":"=1 0 日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日"}
+{"case":12,"in":["edit","idle","user","0","-","before","=  🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀\r\nz","","","0","Original"],"out":"=1 0 🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀"}
+{"case":13,"in":["edit","idle","user","0","-","before","=  ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\r\nz","","","0","Original"],"out":"=1 0 éééééééééééééééééééééééééééééééééééé"}
+{"case":14,"in":["edit","idle","user","0","-","before","=  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\nz","","","0","Original"],"out":"=1 0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"case":15,"in":["edit","idle","user","0","-","before","=  éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\r\nz","","","0","Original"],"out":"=1 0 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}
+{"case":16,"in":["edit","idle","user","0","-","before","=  日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日\r\nz","","","0","Original"],"out":"=1 0 日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日"}
+{"case":17,"in":["edit","idle","user","0","-","before","=  🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀\r\nz","","","0","Original"],"out":"=1 0 🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀"}
+{"case":18,"in":["edit","idle","user","0","-","before","=  éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\r\nz","","","0","Original"],"out":"=1 0 éééééééééééééééééééééééééééééééééééé"}
+{"case":19,"in":["edit","idle","user","0","-","before","=  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\nz","","","0","Original"],"out":"=1 0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"case":20,"in":["edit","idle","user","0","-","before","=  ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\r\nz","","","0","Original"],"out":"=1 0 éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}
+{"case":21,"in":["edit","idle","user","0","-","before","=  日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日\r\nz","","","0","Original"],"out":"=1 0 日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日"}
+{"case":22,"in":["edit","idle","user","0","-","before","=  🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀\r\nz","","","0","Original"],"out":"=1 0 🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀"}
+{"case":23,"in":["edit","idle","user","0","-","before","=  ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\r\nz","","","0","Original"],"out":"=1 0 éééééééééééééééééééééééééééééééééééé"}
+{"case":24,"in":["edit","running","user","-","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":25,"in":["undo","running","user","-","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":26,"in":["redo","running","user","-","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":27,"in":["branch","running","user","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":28,"in":["branch","running","user","-","prior","old","=old","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":29,"in":["branch","running","user","-","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":30,"in":["retry","running","user","-","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":31,"in":["retry","running","user","-","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":32,"in":["edit","running","user","0","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":33,"in":["undo","running","user","0","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":34,"in":["redo","running","user","0","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":35,"in":["branch","running","user","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":36,"in":["branch","running","user","0","prior","old","=old","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":37,"in":["branch","running","user","0","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":38,"in":["retry","running","user","0","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":39,"in":["retry","running","user","0","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":40,"in":["edit","running","user","1","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":41,"in":["undo","running","user","1","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":42,"in":["redo","running","user","1","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":43,"in":["branch","running","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":44,"in":["branch","running","user","1","prior","old","=old","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":45,"in":["branch","running","user","1","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":46,"in":["retry","running","user","1","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":47,"in":["retry","running","user","1","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":48,"in":["edit","idle","user","-","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":49,"in":["undo","idle","user","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":50,"in":["redo","idle","user","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":51,"in":["branch","idle","user","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":52,"in":["branch","idle","user","-","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":53,"in":["branch","idle","user","-","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":54,"in":["retry","idle","user","-","prior","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":55,"in":["retry","idle","user","-","prior","old","=changed","","","0","Original"],"out":"=resend 1 Original\nchanged"}
+{"case":56,"in":["edit","idle","user","0","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":57,"in":["undo","idle","user","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":58,"in":["redo","idle","user","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":59,"in":["branch","idle","user","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":60,"in":["branch","idle","user","0","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":61,"in":["branch","idle","user","0","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":62,"in":["retry","idle","user","0","prior","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":63,"in":["retry","idle","user","0","prior","old","=changed","","","0","Original"],"out":"=resend 1 Original\nchanged"}
+{"case":64,"in":["edit","idle","user","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":65,"in":["undo","idle","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":66,"in":["redo","idle","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":67,"in":["branch","idle","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":68,"in":["branch","idle","user","1","prior","old","=old","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":69,"in":["branch","idle","user","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":70,"in":["retry","idle","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":71,"in":["retry","idle","user","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":72,"in":["edit","failed","user","-","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":73,"in":["undo","failed","user","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":74,"in":["redo","failed","user","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":75,"in":["branch","failed","user","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":76,"in":["branch","failed","user","-","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":77,"in":["branch","failed","user","-","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":78,"in":["retry","failed","user","-","prior","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":79,"in":["retry","failed","user","-","prior","old","=changed","","","0","Original"],"out":"=resend 1 Original\nchanged"}
+{"case":80,"in":["edit","failed","user","0","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":81,"in":["undo","failed","user","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":82,"in":["redo","failed","user","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":83,"in":["branch","failed","user","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":84,"in":["branch","failed","user","0","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":85,"in":["branch","failed","user","0","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":86,"in":["retry","failed","user","0","prior","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":87,"in":["retry","failed","user","0","prior","old","=changed","","","0","Original"],"out":"=resend 1 Original\nchanged"}
+{"case":88,"in":["edit","failed","user","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":89,"in":["undo","failed","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":90,"in":["redo","failed","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":91,"in":["branch","failed","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":92,"in":["branch","failed","user","1","prior","old","=old","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":93,"in":["branch","failed","user","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":94,"in":["retry","failed","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":95,"in":["retry","failed","user","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":96,"in":["edit","stopped","user","-","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":97,"in":["undo","stopped","user","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":98,"in":["redo","stopped","user","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":99,"in":["branch","stopped","user","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":100,"in":["branch","stopped","user","-","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":101,"in":["branch","stopped","user","-","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":102,"in":["retry","stopped","user","-","prior","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":103,"in":["retry","stopped","user","-","prior","old","=changed","","","0","Original"],"out":"=resend 1 Original\nchanged"}
+{"case":104,"in":["edit","stopped","user","0","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":105,"in":["undo","stopped","user","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":106,"in":["redo","stopped","user","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":107,"in":["branch","stopped","user","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":108,"in":["branch","stopped","user","0","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":109,"in":["branch","stopped","user","0","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":110,"in":["retry","stopped","user","0","prior","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":111,"in":["retry","stopped","user","0","prior","old","=changed","","","0","Original"],"out":"=resend 1 Original\nchanged"}
+{"case":112,"in":["edit","stopped","user","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":113,"in":["undo","stopped","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":114,"in":["redo","stopped","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":115,"in":["branch","stopped","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":116,"in":["branch","stopped","user","1","prior","old","=old","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":117,"in":["branch","stopped","user","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":118,"in":["retry","stopped","user","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":119,"in":["retry","stopped","user","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":120,"in":["undo","idle","user","0","-","old","-","earlier","","0","Original"],"out":"=1 1 earlier"}
+{"case":121,"in":["undo","idle","user","0","-","old","-","","later","0","Original"],"out":"=No further revisions"}
+{"case":122,"in":["redo","idle","user","0","-","old","-","earlier","","0","Original"],"out":"=No further revisions"}
+{"case":123,"in":["redo","idle","user","0","-","old","-","","later","0","Original"],"out":"=1 0 later"}
+{"case":124,"in":["edit","idle","user","0","-","old","=new","earlier","","0","Original"],"out":"=1 0 new"}
+{"case":125,"in":["edit","idle","user","0","-","old","=new","","later","0","Original"],"out":"=1 0 new"}
+{"case":126,"in":["edit","idle","user","0","-","old","=","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":127,"in":["edit","idle","user","0","-","old","=old","","","0","Original"],"out":"=Message is unchanged"}
+{"case":128,"in":["edit","idle","user","0","-","old","= ","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":129,"in":["edit","idle","user","0","-","old","=ab\u0000","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":130,"in":["edit","idle","user","0","-","old","= /brain\nrun","","","0","Original"],"out":"=1 0 /brain"}
+{"case":131,"in":["edit","idle","user","0","-","old","=/githubX","","","0","Original"],"out":"=1 0 /githubX"}
+{"case":132,"in":["edit","idle","user","0","-","old","=a\r\nb","","","0","Original"],"out":"=1 0 a"}
+{"case":133,"in":["branch","idle","user","0","-","old","=","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":134,"in":["branch","idle","user","0","-","old","=old","","","0","Original"],"out":"=branch 1 Original\n"}
+{"case":135,"in":["branch","idle","user","0","-","old","= ","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":136,"in":["branch","idle","user","0","-","old","=ab\u0000","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":137,"in":["branch","idle","user","0","-","old","= /brain\nrun","","","0","Original"],"out":"=branch 1 /brain\n"}
+{"case":138,"in":["branch","idle","user","0","-","old","=/githubX","","","0","Original"],"out":"=branch 1 /githubX\n"}
+{"case":139,"in":["branch","idle","user","0","-","old","=a\r\nb","","","0","Original"],"out":"=branch 1 a\n"}
+{"case":140,"in":["retry","idle","user","0","-","old","=","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":141,"in":["retry","idle","user","0","-","old","=old","","","0","Original"],"out":"=resend 0 Original\nold"}
+{"case":142,"in":["retry","idle","user","0","-","old","= ","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":143,"in":["retry","idle","user","0","-","old","=ab\u0000","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":144,"in":["retry","idle","user","0","-","old","= /brain\nrun","","","0","Original"],"out":"=Review local commands in the composer before running them again"}
+{"case":145,"in":["retry","idle","user","0","-","old","=/githubX","","","0","Original"],"out":"=resend 0 Original\n/githubX"}
+{"case":146,"in":["retry","idle","user","0","-","old","=a\r\nb","","","0","Original"],"out":"=resend 0 Original\na\r\nb"}
+{"case":147,"in":["retry","idle","user","0","-","old","-","","","0","Original"],"out":"=resend 0 Original\nold"}
+{"case":148,"in":["retry","idle","user","0","-","old","=old","","","0","Original"],"out":"=resend 0 Original\nold"}
+{"case":149,"in":["retry","idle","user","0","-","old","=other","","","0","Original"],"out":"=resend 0 Original\nother"}
+{"case":150,"in":["retry","idle","user","0","","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":151,"in":["retry","idle","user","0","","old","=old","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":152,"in":["retry","idle","user","0","","old","=other","","","0","Original"],"out":"=resend 1 Original\nother"}
+{"case":153,"in":["retry","idle","user","0"," 　","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":154,"in":["retry","idle","user","0"," 　","old","=old","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":155,"in":["retry","idle","user","0"," 　","old","=other","","","0","Original"],"out":"=resend 1 Original\nother"}
+{"case":156,"in":["retry","idle","user","0","/github go","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":157,"in":["retry","idle","user","0","/github go","old","=old","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":158,"in":["retry","idle","user","0","/github go","old","=other","","","0","Original"],"out":"=resend 1 Original\nother"}
+{"case":159,"in":["retry","idle","user","0","/brain","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":160,"in":["retry","idle","user","0","/brain","old","=old","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":161,"in":["retry","idle","user","0","/brain","old","=other","","","0","Original"],"out":"=resend 1 Original\nother"}
+{"case":162,"in":["retry","idle","user","0","a\u0000b","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":163,"in":["retry","idle","user","0","a\u0000b","old","=old","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":164,"in":["retry","idle","user","0","a\u0000b","old","=other","","","0","Original"],"out":"=resend 1 Original\nother"}
+{"case":165,"in":["retry","idle","user","0","ok","old","-","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":166,"in":["retry","idle","user","0","ok","old","=old","","","0","Original"],"out":"=resend 1 Original\nold"}
+{"case":167,"in":["retry","idle","user","0","ok","old","=other","","","0","Original"],"out":"=resend 1 Original\nother"}
+{"case":168,"in":["edit","running","assistant","-","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":169,"in":["undo","running","assistant","-","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":170,"in":["redo","running","assistant","-","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":171,"in":["branch","running","assistant","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":172,"in":["branch","running","assistant","-","prior","old","=old","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":173,"in":["branch","running","assistant","-","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":174,"in":["retry","running","assistant","-","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":175,"in":["retry","running","assistant","-","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":176,"in":["edit","running","assistant","0","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":177,"in":["undo","running","assistant","0","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":178,"in":["redo","running","assistant","0","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":179,"in":["branch","running","assistant","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":180,"in":["branch","running","assistant","0","prior","old","=old","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":181,"in":["branch","running","assistant","0","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":182,"in":["retry","running","assistant","0","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":183,"in":["retry","running","assistant","0","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":184,"in":["edit","running","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":185,"in":["undo","running","assistant","1","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":186,"in":["redo","running","assistant","1","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":187,"in":["branch","running","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":188,"in":["branch","running","assistant","1","prior","old","=old","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":189,"in":["branch","running","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":190,"in":["retry","running","assistant","1","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":191,"in":["retry","running","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":192,"in":["edit","idle","assistant","-","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":193,"in":["undo","idle","assistant","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":194,"in":["redo","idle","assistant","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":195,"in":["branch","idle","assistant","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":196,"in":["branch","idle","assistant","-","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":197,"in":["branch","idle","assistant","-","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":198,"in":["retry","idle","assistant","-","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":199,"in":["retry","idle","assistant","-","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":200,"in":["edit","idle","assistant","0","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":201,"in":["undo","idle","assistant","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":202,"in":["redo","idle","assistant","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":203,"in":["branch","idle","assistant","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":204,"in":["branch","idle","assistant","0","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":205,"in":["branch","idle","assistant","0","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":206,"in":["retry","idle","assistant","0","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":207,"in":["retry","idle","assistant","0","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":208,"in":["edit","idle","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":209,"in":["undo","idle","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":210,"in":["redo","idle","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":211,"in":["branch","idle","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":212,"in":["branch","idle","assistant","1","prior","old","=old","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":213,"in":["branch","idle","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":214,"in":["retry","idle","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":215,"in":["retry","idle","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":216,"in":["edit","failed","assistant","-","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":217,"in":["undo","failed","assistant","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":218,"in":["redo","failed","assistant","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":219,"in":["branch","failed","assistant","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":220,"in":["branch","failed","assistant","-","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":221,"in":["branch","failed","assistant","-","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":222,"in":["retry","failed","assistant","-","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":223,"in":["retry","failed","assistant","-","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":224,"in":["edit","failed","assistant","0","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":225,"in":["undo","failed","assistant","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":226,"in":["redo","failed","assistant","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":227,"in":["branch","failed","assistant","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":228,"in":["branch","failed","assistant","0","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":229,"in":["branch","failed","assistant","0","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":230,"in":["retry","failed","assistant","0","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":231,"in":["retry","failed","assistant","0","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":232,"in":["edit","failed","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":233,"in":["undo","failed","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":234,"in":["redo","failed","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":235,"in":["branch","failed","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":236,"in":["branch","failed","assistant","1","prior","old","=old","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":237,"in":["branch","failed","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":238,"in":["retry","failed","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":239,"in":["retry","failed","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":240,"in":["edit","stopped","assistant","-","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":241,"in":["undo","stopped","assistant","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":242,"in":["redo","stopped","assistant","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":243,"in":["branch","stopped","assistant","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":244,"in":["branch","stopped","assistant","-","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":245,"in":["branch","stopped","assistant","-","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":246,"in":["retry","stopped","assistant","-","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":247,"in":["retry","stopped","assistant","-","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":248,"in":["edit","stopped","assistant","0","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":249,"in":["undo","stopped","assistant","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":250,"in":["redo","stopped","assistant","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":251,"in":["branch","stopped","assistant","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":252,"in":["branch","stopped","assistant","0","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":253,"in":["branch","stopped","assistant","0","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":254,"in":["retry","stopped","assistant","0","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":255,"in":["retry","stopped","assistant","0","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":256,"in":["edit","stopped","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":257,"in":["undo","stopped","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":258,"in":["redo","stopped","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":259,"in":["branch","stopped","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":260,"in":["branch","stopped","assistant","1","prior","old","=old","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":261,"in":["branch","stopped","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":262,"in":["retry","stopped","assistant","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":263,"in":["retry","stopped","assistant","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":264,"in":["undo","idle","assistant","0","-","old","-","earlier","","0","Original"],"out":"=1 1 Original"}
+{"case":265,"in":["undo","idle","assistant","0","-","old","-","","later","0","Original"],"out":"=No further revisions"}
+{"case":266,"in":["redo","idle","assistant","0","-","old","-","earlier","","0","Original"],"out":"=No further revisions"}
+{"case":267,"in":["redo","idle","assistant","0","-","old","-","","later","0","Original"],"out":"=1 0 Original"}
+{"case":268,"in":["edit","idle","assistant","0","-","old","=new","earlier","","0","Original"],"out":"=1 0 Original"}
+{"case":269,"in":["edit","idle","assistant","0","-","old","=new","","later","0","Original"],"out":"=1 0 Original"}
+{"case":270,"in":["edit","idle","assistant","0","-","old","=","","","0","Original"],"out":"=Enter a reply up to 2 MiB without NUL characters"}
+{"case":271,"in":["edit","idle","assistant","0","-","old","=old","","","0","Original"],"out":"=Message is unchanged"}
+{"case":272,"in":["edit","idle","assistant","0","-","old","= ","","","0","Original"],"out":"=Enter a reply up to 2 MiB without NUL characters"}
+{"case":273,"in":["edit","idle","assistant","0","-","old","=ab\u0000","","","0","Original"],"out":"=Enter a reply up to 2 MiB without NUL characters"}
+{"case":274,"in":["edit","idle","assistant","0","-","old","= /brain\nrun","","","0","Original"],"out":"=1 0 Original"}
+{"case":275,"in":["edit","idle","assistant","0","-","old","=/githubX","","","0","Original"],"out":"=1 0 Original"}
+{"case":276,"in":["edit","idle","assistant","0","-","old","=a\r\nb","","","0","Original"],"out":"=1 0 Original"}
+{"case":277,"in":["branch","idle","assistant","0","-","old","=","","","0","Original"],"out":"=Enter a reply up to 2 MiB without NUL characters"}
+{"case":278,"in":["branch","idle","assistant","0","-","old","=old","","","0","Original"],"out":"=branch 1 Original\n"}
+{"case":279,"in":["branch","idle","assistant","0","-","old","= ","","","0","Original"],"out":"=Enter a reply up to 2 MiB without NUL characters"}
+{"case":280,"in":["branch","idle","assistant","0","-","old","=ab\u0000","","","0","Original"],"out":"=Enter a reply up to 2 MiB without NUL characters"}
+{"case":281,"in":["branch","idle","assistant","0","-","old","= /brain\nrun","","","0","Original"],"out":"=branch 1 Original\n"}
+{"case":282,"in":["branch","idle","assistant","0","-","old","=/githubX","","","0","Original"],"out":"=branch 1 Original\n"}
+{"case":283,"in":["branch","idle","assistant","0","-","old","=a\r\nb","","","0","Original"],"out":"=branch 1 Original\n"}
+{"case":284,"in":["retry","idle","assistant","0","-","old","=","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":285,"in":["retry","idle","assistant","0","-","old","=old","","","0","Original"],"out":"=This reply has no preceding prompt"}
+{"case":286,"in":["retry","idle","assistant","0","-","old","= ","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":287,"in":["retry","idle","assistant","0","-","old","=ab\u0000","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":288,"in":["retry","idle","assistant","0","-","old","= /brain\nrun","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":289,"in":["retry","idle","assistant","0","-","old","=/githubX","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":290,"in":["retry","idle","assistant","0","-","old","=a\r\nb","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":291,"in":["retry","idle","assistant","0","-","old","-","","","0","Original"],"out":"=This reply has no preceding prompt"}
+{"case":292,"in":["retry","idle","assistant","0","-","old","=old","","","0","Original"],"out":"=This reply has no preceding prompt"}
+{"case":293,"in":["retry","idle","assistant","0","-","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":294,"in":["retry","idle","assistant","0","","old","-","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":295,"in":["retry","idle","assistant","0","","old","=old","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":296,"in":["retry","idle","assistant","0","","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":297,"in":["retry","idle","assistant","0"," 　","old","-","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":298,"in":["retry","idle","assistant","0"," 　","old","=old","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":299,"in":["retry","idle","assistant","0"," 　","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":300,"in":["retry","idle","assistant","0","/github go","old","-","","","0","Original"],"out":"=Review local commands in the composer before running them again"}
+{"case":301,"in":["retry","idle","assistant","0","/github go","old","=old","","","0","Original"],"out":"=Review local commands in the composer before running them again"}
+{"case":302,"in":["retry","idle","assistant","0","/github go","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":303,"in":["retry","idle","assistant","0","/brain","old","-","","","0","Original"],"out":"=Review local commands in the composer before running them again"}
+{"case":304,"in":["retry","idle","assistant","0","/brain","old","=old","","","0","Original"],"out":"=Review local commands in the composer before running them again"}
+{"case":305,"in":["retry","idle","assistant","0","/brain","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":306,"in":["retry","idle","assistant","0","a\u0000b","old","-","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":307,"in":["retry","idle","assistant","0","a\u0000b","old","=old","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":308,"in":["retry","idle","assistant","0","a\u0000b","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":309,"in":["retry","idle","assistant","0","ok","old","-","","","0","Original"],"out":"=regenerate 0 Original\nok"}
+{"case":310,"in":["retry","idle","assistant","0","ok","old","=old","","","0","Original"],"out":"=regenerate 0 Original\nok"}
+{"case":311,"in":["retry","idle","assistant","0","ok","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":312,"in":["edit","running","error","-","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":313,"in":["undo","running","error","-","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":314,"in":["redo","running","error","-","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":315,"in":["branch","running","error","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":316,"in":["branch","running","error","-","prior","old","=old","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":317,"in":["branch","running","error","-","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":318,"in":["retry","running","error","-","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":319,"in":["retry","running","error","-","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":320,"in":["edit","running","error","0","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":321,"in":["undo","running","error","0","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":322,"in":["redo","running","error","0","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":323,"in":["branch","running","error","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":324,"in":["branch","running","error","0","prior","old","=old","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":325,"in":["branch","running","error","0","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":326,"in":["retry","running","error","0","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":327,"in":["retry","running","error","0","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":328,"in":["edit","running","error","1","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":329,"in":["undo","running","error","1","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":330,"in":["redo","running","error","1","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":331,"in":["branch","running","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":332,"in":["branch","running","error","1","prior","old","=old","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":333,"in":["branch","running","error","1","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":334,"in":["retry","running","error","1","prior","old","-","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":335,"in":["retry","running","error","1","prior","old","=changed","","","0","Original"],"out":"=Stop the agent before editing this conversation"}
+{"case":336,"in":["edit","idle","error","-","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":337,"in":["undo","idle","error","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":338,"in":["redo","idle","error","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":339,"in":["branch","idle","error","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":340,"in":["branch","idle","error","-","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":341,"in":["branch","idle","error","-","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":342,"in":["retry","idle","error","-","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":343,"in":["retry","idle","error","-","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":344,"in":["edit","idle","error","0","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":345,"in":["undo","idle","error","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":346,"in":["redo","idle","error","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":347,"in":["branch","idle","error","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":348,"in":["branch","idle","error","0","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":349,"in":["branch","idle","error","0","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":350,"in":["retry","idle","error","0","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":351,"in":["retry","idle","error","0","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":352,"in":["edit","idle","error","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":353,"in":["undo","idle","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":354,"in":["redo","idle","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":355,"in":["branch","idle","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":356,"in":["branch","idle","error","1","prior","old","=old","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":357,"in":["branch","idle","error","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":358,"in":["retry","idle","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":359,"in":["retry","idle","error","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":360,"in":["edit","failed","error","-","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":361,"in":["undo","failed","error","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":362,"in":["redo","failed","error","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":363,"in":["branch","failed","error","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":364,"in":["branch","failed","error","-","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":365,"in":["branch","failed","error","-","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":366,"in":["retry","failed","error","-","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":367,"in":["retry","failed","error","-","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":368,"in":["edit","failed","error","0","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":369,"in":["undo","failed","error","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":370,"in":["redo","failed","error","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":371,"in":["branch","failed","error","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":372,"in":["branch","failed","error","0","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":373,"in":["branch","failed","error","0","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":374,"in":["retry","failed","error","0","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":375,"in":["retry","failed","error","0","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":376,"in":["edit","failed","error","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":377,"in":["undo","failed","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":378,"in":["redo","failed","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":379,"in":["branch","failed","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":380,"in":["branch","failed","error","1","prior","old","=old","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":381,"in":["branch","failed","error","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":382,"in":["retry","failed","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":383,"in":["retry","failed","error","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":384,"in":["edit","stopped","error","-","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":385,"in":["undo","stopped","error","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":386,"in":["redo","stopped","error","-","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":387,"in":["branch","stopped","error","-","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":388,"in":["branch","stopped","error","-","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":389,"in":["branch","stopped","error","-","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":390,"in":["retry","stopped","error","-","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":391,"in":["retry","stopped","error","-","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":392,"in":["edit","stopped","error","0","prior","old","=changed","","","0","Original"],"out":"=1 0 Original"}
+{"case":393,"in":["undo","stopped","error","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":394,"in":["redo","stopped","error","0","prior","old","-","","","0","Original"],"out":"=No further revisions"}
+{"case":395,"in":["branch","stopped","error","0","prior","old","-","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":396,"in":["branch","stopped","error","0","prior","old","=old","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":397,"in":["branch","stopped","error","0","prior","old","=changed","","","0","Original"],"out":"=branch 2 Original\n"}
+{"case":398,"in":["retry","stopped","error","0","prior","old","-","","","0","Original"],"out":"=regenerate 0 Original\nprior"}
+{"case":399,"in":["retry","stopped","error","0","prior","old","=changed","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":400,"in":["edit","stopped","error","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":401,"in":["undo","stopped","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":402,"in":["redo","stopped","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":403,"in":["branch","stopped","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":404,"in":["branch","stopped","error","1","prior","old","=old","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":405,"in":["branch","stopped","error","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":406,"in":["retry","stopped","error","1","prior","old","-","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":407,"in":["retry","stopped","error","1","prior","old","=changed","","","0","Original"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":408,"in":["undo","idle","error","0","-","old","-","earlier","","0","Original"],"out":"=1 1 Original"}
+{"case":409,"in":["undo","idle","error","0","-","old","-","","later","0","Original"],"out":"=No further revisions"}
+{"case":410,"in":["redo","idle","error","0","-","old","-","earlier","","0","Original"],"out":"=No further revisions"}
+{"case":411,"in":["redo","idle","error","0","-","old","-","","later","0","Original"],"out":"=1 0 Original"}
+{"case":412,"in":["edit","idle","error","0","-","old","=new","earlier","","0","Original"],"out":"=1 0 Original"}
+{"case":413,"in":["edit","idle","error","0","-","old","=new","","later","0","Original"],"out":"=1 0 Original"}
+{"case":414,"in":["edit","idle","error","0","-","old","=","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":415,"in":["edit","idle","error","0","-","old","=old","","","0","Original"],"out":"=Message is unchanged"}
+{"case":416,"in":["edit","idle","error","0","-","old","= ","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":417,"in":["edit","idle","error","0","-","old","=ab\u0000","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":418,"in":["edit","idle","error","0","-","old","= /brain\nrun","","","0","Original"],"out":"=1 0 Original"}
+{"case":419,"in":["edit","idle","error","0","-","old","=/githubX","","","0","Original"],"out":"=1 0 Original"}
+{"case":420,"in":["edit","idle","error","0","-","old","=a\r\nb","","","0","Original"],"out":"=1 0 Original"}
+{"case":421,"in":["branch","idle","error","0","-","old","=","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":422,"in":["branch","idle","error","0","-","old","=old","","","0","Original"],"out":"=branch 1 Original\n"}
+{"case":423,"in":["branch","idle","error","0","-","old","= ","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":424,"in":["branch","idle","error","0","-","old","=ab\u0000","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":425,"in":["branch","idle","error","0","-","old","= /brain\nrun","","","0","Original"],"out":"=branch 1 Original\n"}
+{"case":426,"in":["branch","idle","error","0","-","old","=/githubX","","","0","Original"],"out":"=branch 1 Original\n"}
+{"case":427,"in":["branch","idle","error","0","-","old","=a\r\nb","","","0","Original"],"out":"=branch 1 Original\n"}
+{"case":428,"in":["retry","idle","error","0","-","old","=","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":429,"in":["retry","idle","error","0","-","old","=old","","","0","Original"],"out":"=This reply has no preceding prompt"}
+{"case":430,"in":["retry","idle","error","0","-","old","= ","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":431,"in":["retry","idle","error","0","-","old","=ab\u0000","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":432,"in":["retry","idle","error","0","-","old","= /brain\nrun","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":433,"in":["retry","idle","error","0","-","old","=/githubX","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":434,"in":["retry","idle","error","0","-","old","=a\r\nb","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":435,"in":["retry","idle","error","0","-","old","-","","","0","Original"],"out":"=This reply has no preceding prompt"}
+{"case":436,"in":["retry","idle","error","0","-","old","=old","","","0","Original"],"out":"=This reply has no preceding prompt"}
+{"case":437,"in":["retry","idle","error","0","-","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":438,"in":["retry","idle","error","0","","old","-","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":439,"in":["retry","idle","error","0","","old","=old","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":440,"in":["retry","idle","error","0","","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":441,"in":["retry","idle","error","0"," 　","old","-","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":442,"in":["retry","idle","error","0"," 　","old","=old","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":443,"in":["retry","idle","error","0"," 　","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":444,"in":["retry","idle","error","0","/github go","old","-","","","0","Original"],"out":"=Review local commands in the composer before running them again"}
+{"case":445,"in":["retry","idle","error","0","/github go","old","=old","","","0","Original"],"out":"=Review local commands in the composer before running them again"}
+{"case":446,"in":["retry","idle","error","0","/github go","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":447,"in":["retry","idle","error","0","/brain","old","-","","","0","Original"],"out":"=Review local commands in the composer before running them again"}
+{"case":448,"in":["retry","idle","error","0","/brain","old","=old","","","0","Original"],"out":"=Review local commands in the composer before running them again"}
+{"case":449,"in":["retry","idle","error","0","/brain","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":450,"in":["retry","idle","error","0","a\u0000b","old","-","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":451,"in":["retry","idle","error","0","a\u0000b","old","=old","","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":452,"in":["retry","idle","error","0","a\u0000b","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":453,"in":["retry","idle","error","0","ok","old","-","","","0","Original"],"out":"=regenerate 0 Original\nok"}
+{"case":454,"in":["retry","idle","error","0","ok","old","=old","","","0","Original"],"out":"=regenerate 0 Original\nok"}
+{"case":455,"in":["retry","idle","error","0","ok","old","=other","","","0","Original"],"out":"=Save the edited reply as a branch first"}
+{"case":456,"in":["branch","idle","user","0","-","old","=new","","","7","Kept"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":457,"in":["branch","idle","user","-","-","old","=new","","","7","Kept"],"out":"=branch 1 new\n"}
+{"case":458,"in":["branch","idle","user","7","-","old","=new","","","7","Kept"],"out":"=branch 1 new\n"}
+{"case":459,"in":["branch","idle","user","8","-","old","=new","","","7","Kept"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":460,"in":["branch","idle","user","-1","-","old","=new","","","7","Kept"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":461,"in":["edit","idle","user","0","-","old","=new","","","7","Kept"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":462,"in":["edit","idle","user","-","-","old","=new","","","7","Kept"],"out":"=8 0 new"}
+{"case":463,"in":["edit","idle","user","7","-","old","=new","","","7","Kept"],"out":"=8 0 new"}
+{"case":464,"in":["edit","idle","user","8","-","old","=new","","","7","Kept"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":465,"in":["edit","idle","user","-1","-","old","=new","","","7","Kept"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":466,"in":["retry","idle","user","0","-","old","=new","","","7","Kept"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":467,"in":["retry","idle","user","-","-","old","=new","","","7","Kept"],"out":"=resend 0 Kept\nnew"}
+{"case":468,"in":["retry","idle","user","7","-","old","=new","","","7","Kept"],"out":"=resend 0 Kept\nnew"}
+{"case":469,"in":["retry","idle","user","8","-","old","=new","","","7","Kept"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":470,"in":["retry","idle","user","-1","-","old","=new","","","7","Kept"],"out":"=Message changed on another client. Reopen it before saving"}
+{"case":471,"in":["edit","idle","user","0","-","before",{"bytes":131073,"head":"=🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀"},"","","0","Original"],"out":"=1 0 🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀"}
+{"case":472,"in":["edit","idle","user","0","-","before",{"bytes":131074,"head":"=🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀"},"","","0","Original"],"out":"=Enter between 1 and 131072 bytes of text without NUL characters"}
+{"case":473,"in":["edit","idle","assistant","0","-","before",{"bytes":2097153,"head":"=🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀"},"","","0","Original"],"out":"=1 0 Original"}
+{"case":474,"in":["edit","idle","assistant","0","-","before",{"bytes":2097154,"head":"=🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀"},"","","0","Original"],"out":"=Enter a reply up to 2 MiB without NUL characters"}
+{"case":475,"in":[{"hex":"65646974ff"},"idle","user","0","-","old","=new","","","0","old"],"out":"!"}
+{"case":476,"in":["edit",{"hex":"69646c65ff"},"user","0","-","old","=new","","","0","old"],"out":"!"}
+{"case":477,"in":["edit","idle",{"hex":"75736572ff"},"0","-","old","=new","","","0","old"],"out":"!"}
+{"case":478,"in":["edit","idle","user",{"hex":"30ff"},"-","old","=new","","","0","old"],"out":"!"}
+{"case":479,"in":["edit","idle","user","0",{"hex":"2dff"},"old","=new","","","0","old"],"out":"!"}
+{"case":480,"in":["edit","idle","user","0","-",{"hex":"6f6c64ff"},"=new","","","0","old"],"out":"!"}
+{"case":481,"in":["edit","idle","user","0","-","old",{"hex":"3d6e6577ff"},"","","0","old"],"out":"!"}
+{"case":482,"in":["edit","idle","user","0","-","old","=new",{"hex":"ff"},"","0","old"],"out":"!"}
+{"case":483,"in":["edit","idle","user","0","-","old","=new","",{"hex":"ff"},"0","old"],"out":"!"}
+{"case":484,"in":["edit","idle","user","0","-","old","=new","","",{"hex":"30ff"},"old"],"out":"!"}
+{"case":485,"in":["edit","idle","user","0","-","old","=new","","","0",{"hex":"6f6c64ff"}],"out":"!"}

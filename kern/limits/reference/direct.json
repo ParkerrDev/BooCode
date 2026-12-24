@@ -1,0 +1,15 @@
+{
+  "tierLabel": "prolite",
+  "limits": [
+    {"label":"5h","percent":0.325,"minutes":300,"resetsAt":"2030-01-01T03:10:00.123+01:00"},
+    {"label":"Weekly","percent":1.0,"minutes":10080,"resetsAt":"2030-01-05T19:00:00-05:00"},
+    {"label":"Expired","percent":1,"resetsAt":"2030-01-01T00:00:00Z"},
+    {"label":"Missing","minutes":33},
+    {"label":"Bad","percent":1.1},
+    {"percent":0,"minutes":0,"resetsAt":"not a date"},
+    {"label":"A \"quote\" and \\ slash","percent":4.25e-1,"minutes":525600},
+    {"label":"雪","percent":0.145,"minutes":525601,"resetsAt":"2032-02-29T00:00:00Z"},
+    {"label":"Ninth","percent":0.7}
+  ],
+  "resetCredits": {"available":0}
+}

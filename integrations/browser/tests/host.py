@@ -108,6 +108,59 @@ class Bundle(unittest.TestCase):
             self.assertNotEqual(failed.returncode, 0)
             self.assertFalse(self.socket.exists())
 
+    def test_waiting_agent_can_cancel_without_interrupting_the_tab(self):
+        def send(process, command):
+            process.stdin.write(json.dumps(dict(jsonrpc='2.0', **command)).encode() + b'\n')
+            process.stdin.flush()
+
+        def read(process):
+            self.assertTrue(select.select([process.stdout], [], [], 3)[0])
+            return json.loads(process.stdout.readline())
+
+        args = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=self.env, bufsize=0)
+        prefix = [self.run_tool, 'browser']
+        with subprocess.Popen([*prefix,self.origin], **args) as host, \
+             subprocess.Popen([*prefix,'mcp'], **args) as agent:
+            try:
+                self.assertIn('follow', command(host)['actions'])
+                params = dict(name='shared_tab',arguments=dict(action='follow',target='e'*32))
+                send(agent, dict(method='tools/call',id=7,params=params))
+                first = command(host)
+                self.assertEqual(first['action'], 'follow')
+                self.assertIn(b'awaiting review', self.invoke('browser','snapshot',check=False).stderr)
+                send(agent, dict(method='notifications/cancelled',params=dict(requestId='7')))
+                send(agent, dict(method='ping',id=8))
+                self.assertEqual(read(agent)['id'], 8)
+                send(agent, dict(method='notifications/cancelled',params=dict(requestId=7)))
+                self.assertEqual(command(host),dict(type='withdraw',id=first['id']))
+                send(agent, dict(method='tools/call',id=9,params=params))
+                second = command(host)
+                self.assertNotEqual(first['id'],second['id'])
+                for _ in range(6):
+                    host.stdin.write(frame(dict(type='review',id=first['id'],result=dict(status='opened'))))
+                host.stdin.write(frame(dict(type='review',id=second['id'],result=dict(status='denied'))))
+                host.stdin.flush()
+                self.assertEqual(command(host),dict(type='received',id=second['id']))
+                result = read(agent)
+                self.assertEqual(result['id'], 9)
+                self.assertEqual(json.loads(result['result']['content'][0]['text']), {'status':'denied'})
+                send(agent, dict(method='tools/call',id=10,params=params))
+                old = command(host)
+                host.stdin.write(frame(dict(id=old['id'],result=dict(untrustedPageContent={}))))
+                host.stdin.flush()
+                result = read(agent)['result']
+                self.assertTrue(result['isError'])
+                self.assertIn('reload', result['content'][0]['text'])
+                send(agent, dict(method='tools/call',id=11,params=params))
+                third = command(host)
+                agent.stdin.close()
+                self.assertEqual(command(host),dict(type='withdraw',id=third['id']))
+            finally:
+                host.stdin.close()
+                agent.stdin.close()
+                host.wait(timeout=5)
+                agent.wait(timeout=5)
+
     def test_replacement_at_socket_path_survives_disconnect(self):
         with subprocess.Popen([self.run_tool, "browser", self.origin], env=self.env,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE) as host:

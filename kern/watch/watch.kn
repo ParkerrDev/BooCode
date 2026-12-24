@@ -1,0 +1,561 @@
+# One invocation owns one watched turn. No caller-supplied turn ID,
+# launch mode, transcript, receipt or duration crosses this interface.
+task {
+  buf spec[16384];
+  buf field[4352];
+  buf profile[16];
+  buf harness[16];
+  buf key[32];
+  buf control[73];
+  buf packet[4220985];
+  buf stream[67108865];
+  words ids[4];
+  words fds[5];
+  var thread;
+  var limit;
+  var lean;
+  var name_n;
+  var count;
+  var sent;
+  var received;
+  var deadline;
+  var queued;
+  var reviewMs;
+  var lost;
+  buf relay[8280];
+  var relayUsed;
+  var relayEnd;
+  var relaySent;
+  var relayUntil;
+  var bound;
+  var hostReply;
+  var withFiles;
+  var pickedFiles;
+  var preview;
+  var timed;
+  var previewLimit;
+  words side[1];
+
+  proc clock_ms() {
+    try let now=monotonic() else { fail("watch: no monotonic clock"); }
+    return now/1000000;
+  }
+
+  proc number_arg(i) {
+    try let n=arg(i,field) else { fail("watch: missing number"); }
+    try let v=parse64(field,0,n) else { fail("watch: invalid number"); }
+    return v;
+  }
+
+  proc path_arg(i) {
+    try let n=arg(i,field) else { fail("watch: invalid path"); }
+    if n<2 || n>4095 || field[0]!=47 || utf8(field,0,n)!=n { fail("watch: expected absolute path"); }
+    return n;
+  }
+
+  proc end(at) {
+    spec[at]=0;
+    return at+1;
+  }
+
+  proc add_path(at,i) {
+    let n=path_arg(i);
+    copybytes(spec,at,field,0,n);
+    return end(at+n);
+  }
+
+  proc program() {
+    let n=add_path(0,1)-1;
+    if spec[n-1]==47 { return n; }
+    return put(spec,n,"/");
+  }
+
+  proc store_args() {
+    let at=end(put(spec,program(),"store"));
+    return add_path(at,2);
+  }
+
+  proc add_harness(at) {
+    copybytes(spec,at,harness,0,name_n);
+    return end(at+name_n);
+  }
+
+  proc release(i) {
+    if fds[i]>=0 {
+      try close(fds[i]) else { return 1; }
+      fds[i]=-1;
+    }
+    return 0;
+  }
+
+  # Odd stages consume the packet buffer. Even stages consume the trace
+  # buffer. A full trace is drained through EOF but cannot be accepted.
+  proc feed(stage,n) {
+    var size=n-sent;
+    if size>4096 { size=4096; }
+    if stage%2==1 {
+      try write(fds[0],packet,sent,size) else { return 1; }
+    } else {
+      try write(fds[0],stream,sent,size) else { return 1; }
+    }
+    sent=sent+size;
+    return 0;
+  }
+
+  proc drain(stage) {
+    var got=0;
+    if stage%2==1 {
+      if received==len(stream) {
+        try let x=read(fds[1],field,0,len(field)) else { return 1; }
+        if x==0 { return release(1); }
+        return 0;
+      }
+      try let n=read(fds[1],stream,received,len(stream)-received) else { return 1; }
+      got=n;
+    } else {
+      if received==len(packet) { return 1; }
+      try let n=read(fds[1],packet,received,len(packet)-received) else { return 1; }
+      got=n;
+    }
+    if got==0 { return release(1); }
+    received=received+got;
+    return 0;
+  }
+
+  include "review.kn"
+
+  proc wait_io(remaining,n) {
+    let writer=fds[0];
+    let reader=fds[3];
+    var mask=1;
+    var wait=remaining;
+    if sent==n && queued==0 { fds[0]=-1; }
+    if relayUntil!=0 {
+      mask=17;
+      fds[3]=-1;
+      let left=relayUntil-clock_ms();
+      if left<wait { wait=left; }
+      if wait<0 { wait=0; }
+    }
+    try let ready=waitfds(fds,5,mask,wait) else {
+      fds[0]=writer;
+      fds[3]=reader;
+      return -1;
+    }
+    fds[0]=writer;
+    fds[3]=reader;
+    if relayUntil!=0 && clock_ms()>=relayUntil {
+      disconnect();
+      return 0;
+    }
+    if ready==0 { return -1; }
+    return ready;
+  }
+
+  # Ordinary sends keep the one-byte stop protocol. Review sends relay
+  # bounded fragments to the runner's existing decision parser, in order.
+  proc control_input() {
+    var width=1;
+    if reviewMs!=0 { width=len(control); }
+    try let got=read(0,control,0,width) else { return 1; }
+    queued=got;
+    fds[2]=-1;
+    return 0;
+  }
+
+  proc control_output() {
+    try write(fds[0],control,0,queued) else {
+      if errno()!=32 { return 1; }
+      queued=0;
+      return 0;
+    }
+    queued=0;
+    if reviewMs!=0 { fds[2]=0; }
+    return 0;
+  }
+
+  proc pump(stage,n) {
+    if n==0 && release(0)!=0 { return 1; }
+    while fds[1]>=0 || sent<n || fds[3]>=0 || relayUntil!=0 {
+      let remaining=deadline-clock_ms();
+      if remaining<=0 { return 1; }
+      let ready=wait_io(remaining,n);
+      if ready<0 { return 1; }
+      if bit(ready,16)!=0 { sendSide(); }
+      if bit(ready,8)!=0 && readSide()!=0 { return 1; }
+      if bit(ready,4)!=0 && lost==0 && control_input()!=0 { return 1; }
+      if bit(ready,2)!=0 && drain(stage)!=0 { return 1; }
+      if bit(ready,1)!=0 {
+        if sent<n {
+          if feed(stage,n)!=0 { return 1; }
+        } else {
+          if queued!=0 && control_output()!=0 { return 1; }
+        }
+      }
+      if sent==n && (stage!=1 || (fds[2]<0 && queued==0)) && release(0)!=0 { return 1; }
+    }
+    return 0;
+  }
+
+  proc status(pid) {
+    try let code=reap(pid,0) else {
+      if errno()==11 { return -2; }
+      return -1;
+    }
+    return code;
+  }
+
+  proc wait_child(pid) {
+    var code=status(pid);
+    while code== -2 && clock_ms()<deadline {
+      try let delay=waitfds(fds,1,0,1) else { return -1; }
+      if delay!=0 { return -1; }
+      code=status(pid);
+    }
+    return code;
+  }
+
+  proc terminate(pid) {
+    try kill(0-pid,9) else {
+      if errno()==3 { return 0; }
+      return 1;
+    }
+    return 0;
+  }
+
+  # A separate group per bounded child. Only the trusted local tasks
+  # inherit stderr. None inherits the user's environment or store lock.
+  proc invoke(stage,size,n,ms) {
+    sent=0;
+    received=0;
+    queued=0;
+    deadline=clock_ms()+ms;
+    var mode=224;
+    if preview==1 && stage!=1 { mode=208; }
+    if reviewMs!=0 && stage==1 { mode=192; }
+    try let pid=spawn(spec,size,mode,ids) else { return -1; }
+    fds[0]=ids[1];
+    fds[1]=ids[2];
+    fds[2]=-1;
+    fds[3]=-1;
+    fds[4]=-1;
+    if stage==1 {
+      fds[2]=0;
+      if reviewMs!=0 {
+        fds[3]=ids[3];
+        fds[4]=1;
+        relayEnd=8;
+      }
+    }
+    let error=pump(stage,n);
+    let a=release(0);
+    let b=release(1);
+    let c=release(3);
+    relayUntil=0;
+    if error==0 && a==0 && b==0 && c==0 {
+      let code=wait_child(pid);
+      if code!= -2 { return code; }
+    }
+    if terminate(pid)!=0 { return -1; }
+    try let stopped=reap(pid,1) else { return -1; }
+    return 0-1-stopped;
+  }
+
+  # Only the explicitly reviewed bound route permits a file section.
+  # The store derives each basename and the runner checks type and size.
+  proc checkFiles(cursor,total_) {
+    if total_==0 { return 0; }
+    let n=path_arg(argc()-1);
+    if n>128 { return 1; }
+    var at=cursor;
+    var i=0;
+    while i<total_ {
+      if at+16>received { return 1; }
+      let name=load32(packet,at);
+      let mime=load32(packet,at+4);
+      let path_=load32(packet,at+8);
+      let bytes_=load32(packet,at+12);
+      if name<1 || name>255 || mime<1 || mime>32 || path_>160 || bytes_>16777216 { return 1; }
+      let file=at+16+name+mime;
+      let stem=put(field,putnum(field,put(field,n,"/file-"),i),".");
+      if file+path_>received || path_<stem+3 || path_>stem+4 ||
+         cmpbytes(packet,file,field,0,stem)!=0 || findbyte(packet,file+stem,path_-stem,47)!=file+path_ { return 1; }
+      at=file+path_;
+      i=i+1;
+    }
+    if at!=received { return 1; }
+    return 0;
+  }
+
+  proc thread_path() {
+    let dir_n=path_arg(2);
+    return put(field,putnum(field,put(field,dir_n,"/thread-"),thread),".lock");
+  }
+
+  # Only the store can create a missing thread lock. It checks the
+  # workspace under its own lock before publishing the empty file.
+  proc prepare_lock() {
+    let at=end(put(spec,store_args(),"watch-lock"));
+    let code=invoke(0,end(putnum(spec,at,thread)),0,15000);
+    if code==2 && received==0 { return -1; }
+    if code!=0 || received!=0 { fail("watch: cannot prepare thread lock"); }
+    let n=thread_path();
+    try let fd=create(field,n,0,384) else { fail("watch: cannot open thread lock"); }
+    return fd;
+  }
+
+  proc thread_file() {
+    let n=thread_path();
+    try let fd=create(field,n,0,384) else {
+      if errno()==2 { return prepare_lock(); }
+      fail("watch: cannot open thread lock");
+    }
+    return fd;
+  }
+
+  proc start(n) {
+    var at=store_args();
+    if withFiles==1 {
+      if pickedFiles==1 { at=end(put(spec,at,"watch-picked")); }
+      else { at=end(put(spec,at,"watch-files")); }
+    }
+    else {
+      if bound==1 { at=end(put(spec,at,"watch-release")); }
+      else { at=end(put(spec,at,"watch-start")); }
+    }
+    let next=end(putnum(spec,at,thread));
+    copybytes(spec,next,profile,0,name_n);
+    var arg_end=end(next+name_n);
+    if withFiles==1 { arg_end=add_path(arg_end,argc()-1); }
+    let code=invoke(0,arg_end,n,15000);
+    if code==2 && received==0 { return 2; }
+    if code!=0 || received<78 { return 1; }
+    # The turn is copied into the announcement, preview and finish argv.
+    var digit=0;
+    while digit<32 {
+      let b=packet[digit];
+      if !(b>=48 && b<=57) && !(b>=97 && b<=102) { return 1; }
+      digit=digit+1;
+    }
+    copybytes(key,0,packet,0,32);
+    lean=load32(packet,36);
+    let version=load32(packet,32);
+    if lean>1 || bitcast_i64(load64(packet,40))!=thread { return 1; }
+    let prompt=load32(packet,68);
+    if prompt<1 || prompt>131072 || received<76+prompt { return 1; }
+    let roots=load32(packet,48);
+    if is(harness,name_n,"opencode") && (lean!=0 || roots!=1) { return 1; }
+    let file_count=load32(packet,52);
+    # Only the private selection reader may explicitly confirm no files.
+    # Keep the provider launch format unchanged after this check.
+    if version==2 && pickedFiles==1 && file_count==0 { store32(packet,32,1); }
+    else {
+      if version!=1 || file_count<withFiles || file_count>100*withFiles { return 1; }
+    }
+    if roots<1 || roots>32 || load32(packet,56)!=0 ||
+       load32(packet,60)!=0 || load32(packet,64)!=0 { return 1; }
+    var cursor=72+prompt;
+    var i=0;
+    while i<roots {
+      if cursor+4>received { return 1; }
+      let size=load32(packet,cursor);
+      if size<1 || size>4095 || cursor+4+size>received { return 1; }
+      cursor=cursor+4+size;
+      i=i+1;
+    }
+    if (file_count==0 && cursor!=received) || checkFiles(cursor,file_count)!=0 { return 1; }
+    count=received-32;
+    copybytes(packet,0,packet,32,count);
+    return 0;
+  }
+
+  proc announce() {
+    let at=putnum(field,put(field,0,"started "),thread);
+    field[at]=32;
+    copybytes(field,at+1,key,0,32);
+    let size=putnum(field,put(field,at+33," "),lean);
+    field[size]=10;
+    try write(1,field,0,size+1) else { return 1; }
+    return 0;
+  }
+
+  # One private pipe per bound launch. Bind it to the committed turn
+  # before handing its writer to the runner. Never wait for a reader.
+  proc beginPreview() {
+    side[0]=2;
+    try let ready=waitfds(side,1,1,0) else { return 0; }
+    if ready!=1 { return 0; }
+    let at=put(field,0,"P3P1");
+    if timed==1 { field[3]=50; }
+    if previewLimit==2097152 { field[3]=51; }
+    copybytes(field,at,key,0,32);
+    try write(2,field,0,at+32) else { return 0; }
+    return 1;
+  }
+
+  proc run() {
+    let at=add_harness(end(put(spec,program(),"provider")));
+    let next=add_path(at,5);
+    var size=end(putnum(spec,next,limit));
+    if preview==1 { preview=beginPreview(); }
+    if preview==0 { timed=0; previewLimit=65536; }
+    if reviewMs!=0 { size=reviewArgs(size); }
+    else {
+      if timed==1 {
+        if previewLimit==2097152 { size=end(put(spec,size,"--desktop")); }
+        else { size=end(put(spec,size,"--activity")); }
+      }
+      else { if preview==1 { size=end(put(spec,size,"--preview")); } }
+    }
+    return invoke(1,size,count,limit+10000);
+  }
+
+  proc reduce(code) {
+    if (code!=0 && code!=1 && code!=130 && code!=124) || received<1 || received==len(stream) { return 1; }
+    let at=add_harness(end(put(spec,program(),"receipt")));
+    var next=at;
+    if lean==1 { next=put(spec,at,"lean"); } else { next=put(spec,at,"default"); }
+    var size=end(putnum(spec,end(next),code));
+    if timed==1 { size=end(put(spec,size,"timed")); }
+    if invoke(2,size,received,15000)!=0 || received<56 || received==len(packet) { return 1; }
+    return 0;
+  }
+
+  # Accept exactly the store's one committed row for this launch.
+  proc completion() {
+    let header=put(field,0,"thread turn reply status");
+    field[header]=10;
+    let t=putnum(field,header+1,thread);
+    field[t]=32;
+    field[t+1]=34;
+    copybytes(field,t+2,key,0,32);
+    field[t+34]=34;
+    field[t+35]=32;
+    let first=t+36;
+    if received<=first || cmpbytes(stream,0,field,0,first)!=0 || stream[first]==48 { return 0; }
+    let stop=findbyte(stream,first,received-first,32);
+    if stop<=first || stop+4>received || stop-first>19 { return 0; }
+    try let reply=parse64(stream,first,stop-first) else { return 0; }
+    if reply<1 || putnum(field,0,reply)!=stop-first || cmpbytes(stream,first,field,0,stop-first)!=0 {
+      return 0;
+    }
+    if stream[stop+1]!=34 || stream[received-2]!=34 || stream[received-1]!=10 { return 0; }
+    let size=received-stop-4;
+    copybytes(field,0,stream,stop+2,size);
+    if is(field,size,"idle") { return 1; }
+    if is(field,size,"failed") { return 2; }
+    if is(field,size,"stopped") { return 3; }
+    return 0;
+  }
+
+  proc finish(error,ms) {
+    var at=store_args();
+    if error==0 { at=end(put(spec,at,"finish-receipt")); }
+    else { at=end(put(spec,at,"finish")); }
+    at=end(putnum(spec,at,thread));
+    copybytes(spec,at,key,0,32);
+    at=end(at+32);
+    var n=received;
+    if error==0 {
+      at=end(putnum(spec,end(putnum(spec,at,ms)),lean));
+    } else {
+      if error==2 {
+        at=end(put(spec,at,"stopped"));
+        n=0;
+      } else {
+        at=end(put(spec,at,"failed"));
+        n=put(packet,0,"Provider exited without a valid reply receipt");
+      }
+      at=end(putnum(spec,at,ms));
+    }
+    if invoke(3,at,n,15000)!=0 || received==0 || received>1024 { return 1; }
+    if lost==1 { return 1; }
+    let completedKind=completion();
+    if completedKind==0 { return 1; }
+    if hostReply==1 {
+      let magic=put(stream,0,"P3D1");
+      store64(stream,magic,u64(thread));
+      copybytes(stream,12,key,0,32);
+      stream[44]=completedKind;
+      received=45;
+    }
+    if reviewMs!=0 {
+      side[0]=1;
+      try let ready=waitfds(side,1,1,1000) else { return 1; }
+      if ready!=1 { return 1; }
+    }
+    try write(1,stream,0,received) else { return 1; }
+    return 0;
+  }
+
+  proc select_harness(n) {
+    if is(profile,n,"Claude") { return put(harness,0,"claude"); }
+    if is(profile,n,"Codex") { return put(harness,0,"codex"); }
+    if is(profile,n,"Grok") { return put(harness,0,"grok"); }
+    if is(profile,n,"OpenCode") { return put(harness,0,"opencode"); }
+    fail("watch: unsupported provider");
+  }
+
+  proc main() {
+    previewLimit=65536;
+    if argc()<7 || argc()>12 { fail("usage: watch BIN_DIR STORE_DIR THREAD PROVIDER EXECUTABLE TIMEOUT_MS [bound [preview|activity|desktop] [review MS]]"); }
+    if argc()>7 {
+      let option=arg(7,field);
+      if is(field,option,"host") || is(field,option,"host-files") || is(field,option,"host-picked") {
+        hostReply=1;
+      }
+      if is(field,option,"bound-files") || is(field,option,"host-files") { withFiles=1; }
+      if is(field,option,"bound-picked") || is(field,option,"host-picked") { withFiles=1; pickedFiles=1; }
+      if withFiles==0 && hostReply==0 && !is(field,option,"bound") { fail("watch: unknown mode"); }
+      let opts=argc()-withFiles;
+      if opts<8 || opts>11 { fail("watch: invalid bound options"); }
+      bound=1;
+      if opts==9 || opts==11 {
+        let channel=arg(8,field);
+        if is(field,channel,"activity") { timed=1; }
+        if is(field,channel,"desktop") { timed=1; previewLimit=2097152; }
+        if timed==0 && !is(field,channel,"preview") { fail("watch: unknown channel"); }
+        preview=1;
+      }
+      if opts>=10 {
+        let mode=arg(8+preview,field);
+        if !is(field,mode,"review") { fail("watch: unknown review mode"); }
+        reviewMs=number_arg(9+preview);
+        if reviewMs<1 || reviewMs>120000 { fail("watch: invalid review wait"); }
+      }
+    }
+    thread=number_arg(3);
+    limit=number_arg(6);
+    if thread<=0 || limit<=0 || limit>3600000 || path_arg(5)<2 { fail("watch: invalid launch"); }
+    name_n=arg(4,profile);
+    if reviewMs!=0 && !is(profile,name_n,"Grok") { fail("watch: review requires Grok"); }
+    name_n=select_harness(name_n);
+    var size=0;
+    while size<4 {
+      let got=read(0,control,size,4-size);
+      if got==0 { fail("watch: missing prompt size"); }
+      size=size+got;
+    }
+    let n=load32(control,0);
+    if n<=280*bound || n>131072+280*bound { fail("watch: invalid prompt size"); }
+    size=0;
+    while size<n {
+      let got=read(0,stream,size,n-size);
+      if got==0 { fail("watch: truncated prompt"); }
+      size=size+got;
+    }
+    let fd=thread_file();
+    if fd<0 { return 2; }
+    try lock(fd,6) else { fail("Thread already has a running agent"); }
+    let accepted=start(n);
+    if accepted==2 { return 2; }
+    if accepted!=0 { fail("watch: start not confirmed, check the store before retrying"); }
+    if announce()!=0 { return finish(2,0); }
+    let started=clock_ms();
+    let outcome=run();
+    let elapsed=clock_ms()-started;
+    let error=reduce(outcome);
+    if finish(error,elapsed)!=0 { fail("watch: finish not confirmed, check the saved turn"); }
+    return 0;
+  }
+}

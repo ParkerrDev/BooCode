@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+cd "$here/../.."
+. kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+work=$(mktemp -d "$TMPDIR/p3-statistics.XXXXXXXX")
+trap 'rm -r "$work"' EXIT
+oracle=()
+if [[ $# == 1 && $1 == --rust ]]; then
+  export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$work/target}"
+  cargo build --offline --locked -p omarchycode --example statistics_reference --example store_import
+  python3 -B "$here/freeze.py" "$CARGO_TARGET_DIR/debug/examples" "$work"
+  oracle=("$CARGO_TARGET_DIR/debug/examples/statistics_reference")
+  diff -ru "$here/reference" "$work/reference"
+  python3 -B "$here/share_reference.py" "$work"
+elif (( $# )); then
+  echo "usage: kern/statistics/check [--rust]" >&2
+  exit 64
+fi
+python3 -B "$here/build.py" "$work/store"
+STORE_TMP="$work" python3 -B kern/store/compare.py "$work/store" kern/store/reference
+python3 -B "$here/compare.py" "$work/store" "$KERN_TREE" "${oracle[@]}"

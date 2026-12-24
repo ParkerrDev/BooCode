@@ -1,0 +1,10 @@
+preview 19:I'll read the file.
+preview 2:
+
+
+tool 1 Running 15:Read sample.txt 0:
+tool 1 Failed 15:Read sample.txt 0:
+preview 5:exact
+preview 6: reply
+confirmed 11:exact reply
+idle

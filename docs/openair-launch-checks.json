@@ -1,0 +1,109 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "worktree": "Local master with host-prepared OpenAir launch and OpenAir field declarations.",
+  "conditions": "Disposable local profiles and plugin libraries on each computer. Calls through production check-plugin use a temporary copy. No paired plugin calls. No permission or active library settings changed.",
+  "runner_cases": {
+    "linux": 26,
+    "mac": 26
+  },
+  "race_command": "python3 tests/openair_launch.py ~/.local/bin/p3code",
+  "method": "Each observation times starting two local CLI adapter processes and receiving both results, including process and thread pool overhead. Excludes preparation and waiting for the final provider response. Commands run against a local cat fixture. Inspect the thread after completion to require exactly one user message. These are contention checks, not paired network timings.",
+  "races": {
+    "linux": {
+      "races_ms": [
+        5.429,
+        6.537,
+        7.066,
+        6.266,
+        6.245,
+        7.016,
+        6.26,
+        6.62,
+        6.58,
+        6.007
+      ],
+      "single_deliveries": 10,
+      "median_ms": 6.4015
+    },
+    "mac": {
+      "races_ms": [
+        10.939,
+        9.761,
+        9.505,
+        9.358,
+        9.139,
+        9.014,
+        9.144,
+        9.488,
+        9.325,
+        9.389
+      ],
+      "single_deliveries": 10,
+      "median_ms": 9.3735
+    }
+  },
+  "sha256": {
+    "sources": {
+      "src/main.rs": "70ebbfd6d94cc4424b5f16e215e677ef9db772d1648dc263dca106c566ac2ef2",
+      "src/openair.rs": "239c0427a46c6a9126e5b21e9f1e52334338100e0edbfc4cb3cf06be8843de09",
+      "src/openair/launch.rs": "62c036c9793ee437273e14a87ef2741e0ffd41b2f2acd634d3878663f6a0545f",
+      "src/run.rs": "89908ec5e3501a0dbf044585f92d548da8ce88160b16b9f32d74a37473cb9e5c",
+      "src/turn.rs": "b694a2ed8f8537ee3b8f5daf5a4c6465bf5cad4c59a007dc0a464d1fd79aa995",
+      "openair/adapter/activity": "0a76d53a01ebd07a4033e7f2cb6c846b199e95eb38175f56d8c7cb2e1ff62d46",
+      "openair/adapter/openair-plugin.json": "36e5baac6d50bb897a9f97e014d1e813d7be4cc511d08a619e61846521e21a06",
+      "openair/adapter/SKILL.md": "496fed87be8520d6d29c467bb777e3d3987116ef455ce4f863ecedcd2626547a",
+      "bin/apple-stage": "8f04bb9f7425a5087ae463d858e62ab14446ab768befa99a5f12ae9b99a56425",
+      "bin/check-openair": "64c65c929a5580a08061c029fad84de5d4655e3be07ef7ef6e5f66fa2cc40c1c",
+      "tests/openair_launch.py": "ab9ed796c6d30775d6078f7df05774a1c279281436c5c872235442c1d367d82a",
+      "tests/shell.sh": "1060f432ddaaf7822a546d5f5bc255ceea6f50df23a26438ba04c9a0f6498011",
+      "website/docs.html": "80e16ae3b6df5d80162036214cf943833a2b8f2f3a801b3cb192a0c947073bcc"
+    },
+    "installed_linux": "25e706e6fb277f4e860d322c5095cc6b1a0d34e7f57c1fc46e380dcd50a3bc2c",
+    "installed_mac": "6787ca21eb436a8cf954c772d3efdd415216e6f43e213adfe0e670fd4fcf02aa"
+  },
+  "paired": "Dry run of activity was refused by OpenAir plugin policy for mac. Live OpenAir invocation, approval and reconnect remain open.",
+  "workspace": "bin/test passed, 327 workspace and 24 integration tests, 26 Bend laws with 10 rejected mutations. Isolated website verification passed.",
+  "desktop_sync_recheck": {
+    "mac": {
+      "omarchycode": "6787ca21eb436a8cf954c772d3efdd415216e6f43e213adfe0e670fd4fcf02aa",
+      "omarchycode-remote": "a29d6878d6ea0ee183ed8b57670608f281336b337365821c341bb56dae48f2d6"
+    },
+    "primary": {
+      "samples_ms": [
+        50.199,
+        52.359,
+        61.67,
+        54.307,
+        64.04,
+        66.24,
+        69.9,
+        71.056,
+        75.17,
+        81.169
+      ],
+      "median_ms": 65.14
+    },
+    "recovery_ms": 200.711,
+    "fallback": {
+      "samples_ms": [
+        65.045,
+        60.002,
+        61.121,
+        63.805,
+        66.782,
+        61.967,
+        77.377,
+        60.087,
+        74.913,
+        72.677
+      ],
+      "median_ms": 64.425
+    },
+    "return_ms": 57.056,
+    "linux": {
+      "omarchycode": "25e706e6fb277f4e860d322c5095cc6b1a0d34e7f57c1fc46e380dcd50a3bc2c",
+      "omarchycode-remote": "77d57b226f8544e4b73b2628ab171a186f4f02246fc679f721638456cb44fde3"
+    }
+  }
+}

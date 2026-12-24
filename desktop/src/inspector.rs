@@ -9,6 +9,8 @@ impl Studio {
     pub fn toggle_inspector(&mut self) {
         self.display.inspector = !self.display.inspector;
         if self.display.inspector {
+            self.display.activity.0 = false;
+            self.extend.leave_side();
             self.review = None;
             self.inspect();
         }
@@ -30,11 +32,13 @@ impl Studio {
         })
     }
 
-    pub fn inspector_view(&self) -> El {
+    pub fn inspector_view(&self, frame: crate::frame::Frame) -> El {
         let c = self.data.colors;
-        let title = row()
+        let title = frame
+            .band(row())
             .center_y()
-            .h(48.)
+            .pr(frame.trailing)
+            .h(crate::frame::HEIGHT)
             .child(text("Workspace").font(TITLE).color(c.text).grow(1.))
             .child(small(
                 "inspect-side",
@@ -51,12 +55,14 @@ impl Studio {
             c,
             Action::Show(Panel::Changes),
         ));
-        col()
-            .w(265.)
-            .h_full()
-            .px(8.)
-            .child(title)
-            .child(scroll("workspace-info").child(sheet))
+        row().h_full().child(self.edge(true)).child(
+            col()
+                .w(self.splits.inspector() - 5.)
+                .h_full()
+                .px(8.)
+                .child(title)
+                .child(scroll("workspace-info").child(sheet)),
+        )
     }
 
     fn inspector_sheet(&self) -> El {
@@ -66,7 +72,7 @@ impl Studio {
             .w(244.)
             .padding(12.)
             .gap(4.)
-            .radius(15.)
+            .radius(c.soft(15.))
             .fill(c.rail)
             .border(1., c.line.alpha(0.65))
             .child(

@@ -1,0 +1,17 @@
+{
+  "executable": "phoenix",
+  "crops": [[620, 444, 733, 459], [734, 446, 744, 456]],
+  "setup": [
+    [
+      ["wait", 7],
+      ["click", 1110, 663], ["wait", 1],
+      ["click", 1110, 701], ["wait", 1],
+      ["click", 932, 621], ["wait", 1.5],
+      ["click", 890, 561], ["wait", 1],
+      ["click", 597, 264], ["wait", 1],
+      ["key", "ctrl+a"],
+      ["type", "/project"], ["wait", 0.7],
+      ["key", "Return"], ["wait", 2.5]
+    ]
+  ]
+}

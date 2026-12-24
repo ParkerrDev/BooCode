@@ -1,0 +1,5 @@
+# Only fields needed for a read-only status and limits request.
+layout QuotaPart { start: i64, length: i64, kind: u8 }
+layout QuotaReply { id: QuotaPart, method: QuotaPart, result: QuotaPart, error: QuotaPart, present: u64 }
+layout QuotaUser { type: QuotaPart }
+layout QuotaStatus { account: QuotaPart, present: u64 }

@@ -1,0 +1,146 @@
+  # A Reply is a private, ordinary TextEdit insertion. It has no
+  # citation metadata. Capture a click only on a writable workspace.
+  proc reply_row(id) {
+    if id <= 0 || find_table(put(name, 0, "activation")) < 0 { return -1; }
+    let c = msg_col(put(name, 0, "id"));
+    var i = 0;
+    var found = -1;
+    while i < tb_rows[st_messages] {
+      if int_cell(st_messages, i, c) == id {
+        if found >= 0 { return -1; }
+        found = i;
+      }
+      i = i + 1;
+    }
+    if found < 0 || role_is(found, 1) == 0 { return -1; }
+    return found;
+  }
+
+  proc reply_matches(slot_, thread, id, version) {
+    if slot_ < 1 || slot_ > tb_rows[st_panes] || thread <= 0 ||
+       pane_thread(slot_ - 1) != thread || version < 0 { return -1; }
+    let i = reply_row(id);
+    if i < 0 || int_cell(st_messages, i, msg_col(put(name, 0, "thread"))) != thread ||
+       int_cell(st_messages, i, msg_col(put(name, 0, "version"))) != version { return -1; }
+    return i;
+  }
+
+  proc reply_number(index) {
+    let n = arg(index, path);
+    try let value = parse64(path, 0, n) else { fail("invalid reply target"); }
+    return value;
+  }
+
+  # A fresh desktop-view checks the slot, thread, role, id and version.
+  # Compare the original bytes, including everything past the quote limit.
+  # Only the result may leave the fresh workspace reader.
+  proc reply_check() {
+    let i = reply_matches(reply_number(3), reply_number(4), reply_number(5), reply_number(6));
+    if i < 0 { fail("The response changed. Reopen the conversation."); }
+    let c = msg_col(put(name, 0, "body"));
+    let s = text_s(st_messages, i, c);
+    let n = text_n(st_messages, i, c);
+    if reply_start(s, s+n) == s+n { fail("empty response"); }
+    var pos = 0;
+    while pos < n {
+      var chunk = n - pos;
+      if chunk > 16384 { chunk = 16384; }
+      let got = read(0, out, 0, chunk);
+      if got == 0 || cmpbytes(out, 0, ar, s+pos, got) != 0 {
+        fail("The response changed. Reopen the conversation.");
+      }
+      pos = pos + got;
+    }
+    if read(0, out, 0, 1) != 0 { fail("The response changed. Reopen the conversation."); }
+    write(1, out, 0, put(out, 0, "match"));
+    return 0;
+  }
+
+  # An outstanding pick lives only until the next frame or pick.
+  # Keep the full signed message identity in the task, outside u32 packets.
+  proc reply_pick(x, y) {
+    reply_pending = 0;
+    let hit = pick(f32(x), f32(y));
+    if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "pass")); }
+    let id = workspace_id(hit, put(name, 0, "reply-"));
+    let i = reply_row(id);
+    if i < 0 { return workspace_reply(put(out, 0, "pass")); }
+    let thread = int_cell(st_messages, i, msg_col(put(name, 0, "thread")));
+    let version = int_cell(st_messages, i, msg_col(put(name, 0, "version")));
+    let slot_ = pane_by_id(thread) + 1;
+    if thread <= 0 || slot_ <= 0 || version < 0 || reply_serial >= 4294967295 {
+      return workspace_reply(put(out, 0, "stale"));
+    }
+    reply_serial = reply_serial + 1;
+    reply_pending = reply_serial;
+    reply_slot = slot_;
+    reply_thread = thread;
+    reply_id = id;
+    reply_version = version;
+    op = putnum(out, put(out, 0, "reply "), reply_pending);
+    op = putnum(out, put(out, op, " "), slot_);
+    op = putnum(out, put(out, op, " "), thread);
+    op = putnum(out, put(out, op, " "), id);
+    op = putnum(out, put(out, op, " "), version);
+    return workspace_reply(putnum(out, put(out, op, " "), i+19));
+  }
+
+  proc reply_end(at) {
+    reply_quote[at] = 10;
+    reply_quote[at+1] = 10;
+    return at+2;
+  }
+
+  # Studio::respond counts Unicode scalars after str::trim. Keep a
+  # possible whitespace tail only when more nonwhite text follows it.
+  proc reply_prefix(s, end) {
+    var p = reply_start(s, end);
+    if p == end { return 0; }
+    var n = put(reply_quote, 0, "> ");
+    var trimmed = n;
+    var count = 0;
+    while p < end {
+      let next = decode(p);
+      if count < 600 {
+        copybytes(reply_quote, n, ar, p, next - p);
+        n = n + next - p;
+        if cp == 10 { n = put(reply_quote, n, "> "); }
+        if !is_white_space(cp) { trimmed = n; }
+        count = count + 1;
+      } else {
+        if !is_white_space(cp) {
+          return reply_end(put(reply_quote, n, "…"));
+        }
+      }
+      p = next;
+    }
+    return reply_end(trimmed);
+  }
+
+  proc reply_apply(ticket, x, y) {
+    editor_warning = 5;
+    if ticket == 0 || ticket != reply_pending || x != 0 || y != 0 { return 0; }
+    let i = reply_matches(reply_slot, reply_thread, reply_id, reply_version);
+    if i < 0 { return 0; }
+    let c = msg_col(put(name, 0, "body"));
+    let s = text_s(st_messages, i, c);
+    let n = reply_prefix(s, s + text_n(st_messages, i, c));
+    if n == 0 { return 0; }
+    let r = reply_slot - 1;
+    let next = cb[draft_cell(r)] + n;
+    if next > 131072 || fits_edit(r, next) == 0 || base_ap + next + 65536 > len(rf) {
+      editor_warning = 6;
+      return 0;
+    }
+    editor_warning = 0;
+    ca[cell_at(st_window, 0, column(st_window, put(name, 0, "pane")))] = pane_number(r);
+    # Record Rune's selection at insertion time. Redo lands immediately
+    # after the quote. Only the initial click moves to the draft end.
+    anchors[r] = 0;
+    carets[r] = 0;
+    copybytes(ar, base_ap, reply_quote, 0, n);
+    replace_draft(r, 11, base_ap, n, 0);
+    anchors[r] = next;
+    carets[r] = next;
+    return 1;
+  }

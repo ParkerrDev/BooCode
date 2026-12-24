@@ -1,0 +1,163 @@
+  proc be(at) {
+    return ((zone[at]*256+zone[at+1])*256+zone[at+2])*256+zone[at+3];
+  }
+
+  proc signedBe(at) {
+    let x=be(at);
+    if x>=2147483648 { return x-4294967296; }
+    return x;
+  }
+
+  # Skip the compatibility block on TZif v2 and later. Reject leap clocks.
+  proc blockEnd(at,width) {
+    if at+44>zoneSize || cmpbytes(zone,at,query,0,put(query,0,"TZif"))!=0 {
+      fail("statistics: invalid time zone");
+    }
+    let count=be(at+32);
+    let types=be(at+36);
+    let end=at+44+be(at+20)+be(at+24)+(width+1)*count+types*6+be(at+40);
+    if be(at+28)!=0 || count>len(zoneChanges) || types<1 || types>256 || end>zoneSize {
+      fail("statistics: unsupported time zone");
+    }
+    return end;
+  }
+
+  proc zoneData() {
+    var header=0;
+    var width=4;
+    let skip=blockEnd(0,width);
+    if zone[4]!=0 {
+      if zone[4]<50 || zone[4]>52 { fail("statistics: unknown time zone version"); }
+      header=skip;
+      width=8;
+    }
+    let end=blockEnd(header,width);
+    transitions=be(header+32);
+    let types=be(header+36);
+    let start=header+44;
+    let indices=start+width*transitions;
+    let records=indices+transitions;
+    offsets[0]=signedBe(records);
+    var i=0;
+    while i<transitions {
+      let at=start+i*width;
+      var stamp=signedBe(at);
+      if width==8 { stamp=stamp*4294967296+be(at+4); }
+      let kind=zone[indices+i];
+      if kind>=types || (i>0 && zoneChanges[i-1]>=stamp) { fail("statistics: invalid transition"); }
+      zoneChanges[i]=stamp;
+      offsets[i+1]=signedBe(records+6*kind);
+      i=i+1;
+    }
+    # Do not silently reuse the final offset when only a future POSIX rule remains.
+    if countbyte(zone,end,zoneSize-end,44)>0 && (i==0 || zoneChanges[i-1]<now) {
+      fail("statistics: time zone needs a future rule");
+    }
+    return 0;
+  }
+
+  proc readZone(index_) {
+    var n=put(query,0,"/etc/localtime");
+    if argc()==index_+1 {
+      try let size=arg(index_,want) else { return 64; }
+      if size<1 || size>128 || want[0]==47 || want[size-1]==47 { return 64; }
+      if is(want,size,"UTC") { return 0; }
+      var i=0;
+      while i<size {
+        let b=want[i];
+        if !((b>=65 && b<=90) || (b>=97 && b<=122) || (b>=48 && b<=57) ||
+             b==47 || b==95 || b==43 || b==45) { return 64; }
+        i=i+1;
+      }
+      n=put(query,0,"/usr/share/zoneinfo/");
+      copybytes(query,n,want,0,size);
+      n=n+size;
+    }
+    try let fd=open(query,n) else { fail("statistics: cannot read time zone"); }
+    var more=1;
+    while more==1 && zoneSize<len(zone) {
+      let got=read(fd,zone,zoneSize,len(zone)-zoneSize);
+      if got==0 { more=0; }
+      zoneSize=zoneSize+got;
+    }
+    close(fd);
+    if zoneSize==len(zone) { fail("statistics: time zone too large"); }
+    return zoneData();
+  }
+
+  proc localTime(stamp) {
+    var lo=0;
+    var hi=transitions;
+    while lo<hi {
+      let mid=(lo+hi)/2;
+      if zoneChanges[mid]<=stamp { lo=mid+1; } else { hi=mid; }
+    }
+    let offset=offsets[lo];
+    if offset< -86400 || offset>86400 { fail("statistics: invalid time zone offset"); }
+    return stamp+offset;
+  }
+
+  proc calendar(view) {
+    if argc()<5+view || argc()>6+view { return 64; }
+    try let n=arg(3,want) else { return 64; }
+    interval=86400;
+    if view==1 {
+      if is(want,n,"24") { periods=24; }
+      if is(want,n,"7") { periods=7; }
+      if is(want,n,"30") { periods=30; }
+      if is(want,n,"90") { periods=90; }
+    } else {
+      if is(want,n,"day") { periods=24; }
+      if is(want,n,"week") { periods=7; }
+      if is(want,n,"month") { periods=30; }
+      if is(want,n,"quarter") { periods=90; }
+    }
+    if periods==24 { interval=3600; }
+    try let width=arg(4+view,query) else { return 64; }
+    try let stamp=parse64(query,0,width) else { return 64; }
+    if periods==0 || stamp<0 || stamp>=2145916800 { return 64; }
+    now=stamp;
+    if readZone(5+view)!=0 { return 64; }
+    # Floor to a civil boundary, including the part of 1969 west of the epoch.
+    oldest=((localTime(now)+86400)/interval-periods+1)*interval-86400;
+    # Match SQLite's initial guess and three UTC corrections at an ambiguous or skipped hour.
+    since=oldest;
+    var i=0;
+    while i<3 { since=since+(oldest-localTime(since)); i=i+1; }
+    return 0;
+  }
+
+  proc twoDigits(v) {
+    emit(48+v/10);
+    return emit(48+v%10);
+  }
+
+  proc leapYear(year) {
+    if year%4==0 { return 1; }
+    return 0;
+  }
+
+  proc periodLabel(index) {
+    let stamp=oldest+interval*index;
+    # The supported interval spans 1969..2038. Its sole century is a leap year.
+    var days=(stamp+31536000)/86400;
+    var year=1969;
+    while days>=365+leapYear(year) {
+      days=days-365-leapYear(year);
+      year=year+1;
+    }
+    let n=put(query,0,"312831303130313130313031");
+    var m=0;
+    var done=0;
+    while m<n && done==0 {
+      var width=(query[m]-48)*10+query[m+1]-48;
+      if m==2 { width=width+leapYear(year); }
+      if days<width { done=1; } else { days=days-width; m=m+2; }
+    }
+    room(32);
+    emit(34); emit_int(year); emit(45); twoDigits(m/2+1); emit(45); twoDigits(days+1);
+    if interval==3600 {
+      emit(32); twoDigits((stamp+31536000)%86400/3600); emit(58); twoDigits(0);
+    }
+    return emit(34);
+  }

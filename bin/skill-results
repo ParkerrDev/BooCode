@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Score each saved model answer against the held-out project conventions."""
+import json
+import math
+from pathlib import Path
+import runpy
+import statistics
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT/'docs'
+checks = runpy.run_path(str(ROOT/'bin/request-results'))
+require, digest, aligned = (checks[key] for key in ('require', 'digest', 'aligned'))
+PATHS = ('plain', 'written', 'learned')
+
+
+def timing(value):
+    require(type(value) in (int, float) and math.isfinite(value) and value > 0, 'Invalid skill timing')
+
+
+def usage(row):
+    for key in ('input_tokens', 'output_tokens'):
+        require(type(row[key]) is int and row[key] > 0, 'Missing skill token counts')
+
+
+def answer(row, expected):
+    timing(row['ms'])
+    usage(row)
+    exact = row['text'] == expected
+    require(isinstance(row['text'], str) and row['correct'] is exact, 'Different skill score')
+    return exact
+
+
+def review(phase, previous, model, expected):
+    if phase['initial'] is not None:
+        require(not answer(phase['initial'], expected), 'Unneeded teaching correction')
+    require(answer(phase['teaching'], expected), 'Incorrect teaching example')
+    for key in ('propose_ms', 'save_ms'):
+        timing(phase[key])
+    rule = phase['proposal']
+    usage(rule)
+    require(rule['model'] == model and rule['calls'] in (1, 2), 'Different model or attempt count')
+    require(rule['previous'] == previous, 'Wrong project skill baseline')
+    skill = phase['skill']
+    require(skill['name'] == rule['name'] and skill['content'] == rule['content'] and
+            skill['content'].strip() and skill['revision'] > 0, 'Different approved project skill')
+    if previous:
+        require(skill['name'] == previous['name'] and skill['revision'] > previous['revision'] and
+                skill['content'] != previous['content'], 'Missing skill revision')
+    return skill
+
+
+def validate(run, suite, model):
+    name, question, conventions, cases = suite
+    require(run['project'] == name, 'Different skill test project')
+    previous = None
+    for n, (_, phase) in enumerate(aligned(conventions, run['phases'])):
+        previous = review(phase, previous, model, cases[n][n+1])
+        for trial, case in aligned(phase['trials'], cases[2:]):
+            expected = case[n+1]
+            require(trial['input'] == question+case[0] and trial['expected'] == expected,
+                    'Different skill test case')
+            timing(trial['insert_ms'])
+            for key in PATHS:
+                row = trial[key]
+                answer(row, expected)
+                timing(row['total_ms'])
+                minimum = row['ms'] + (trial['insert_ms'] if key == 'learned' else 0)
+                require(row['total_ms']+.002 >= minimum, 'Missing skill time')
+    require(run['restored'] == run['phases'][0]['skill'], 'Skill rollback changed')
+    return answer(run['rollback'], cases[2][1])
+
+
+def times(values):
+    return f'{statistics.median(values):.2f} / {sorted(values)[math.ceil(len(values)*.95)-1]:.2f}'
+
+
+def summary(label, rows, duration):
+    tokens = [sum(r[k] for r in rows) for k in ('input_tokens','output_tokens')]
+    print(f'{label:12}   {tokens[0]:6} / {tokens[1]:5}   {times(duration)}')
+
+
+def compare(release, path, build, sha):
+    require(digest(path) == sha, 'Skill measurements changed')
+    data = json.loads(path.read_bytes())
+    require(data['binary'] == build['omarchycode'] and data['engine'] == build['pbraincode-engine'],
+            'Different skill binaries')
+    for name in ('skill_transfer', 'action_learning', 'action_naming', 'naming_model'):
+        source = f'tests/{name}.py'
+        require(digest(ROOT/source) == release['inputs'][source], 'Skill test changed at '+source)
+    sys.path.insert(0, str(ROOT/'tests'))
+    try:
+        suites = runpy.run_path(str(ROOT/'tests/skill_transfer.py'))['SUITES']
+    finally:
+        sys.path.pop(0)
+    runs = data['runs']
+    restored = sum(validate(run, suite, data['model']) for run, suite in aligned(runs, suites))
+    phases = [p for run in runs for p in run['phases']]
+    trials = [t for p in phases for t in p['trials']]
+    corrections = sum(p['initial'] is not None for p in phases)
+    calls = sum(p['proposal']['calls'] for p in phases)
+    print('\nProject skills on three fresh projects. Two profiles, one local model.', data['model'])
+    print('Exact matches       Plain   Written   Learned')
+    for project, values in [(r['project'], [t for p in r['phases'] for t in p['trials']])
+                            for r in runs]+[('Total', trials)]:
+        print(f'{project:14}', *(f'{sum(t[k]["correct"] for t in values):6}/{len(values)}' for k in PATHS))
+    print(f'Teaching corrections {corrections}/{len(phases)}, proposal calls {calls}, '
+          f'correct after restoring the first revision {restored}/{len(runs)}')
+    print('               Tokens in / out    Median / p95 ms, including CLI startup')
+    for key in PATHS:
+        summary(key, [t[key] for t in trials], [t[key]['total_ms'] for t in trials])
+    teachers = [a for p in phases for a in (p['initial'], p['teaching']) if a]
+    summary('Teaching', teachers, [a['ms'] for a in teachers])
+    summary('Proposals', [p['proposal'] for p in phases], [p['propose_ms'] for p in phases])
+    print('Save ms', times([p['save_ms'] for p in phases]), '   Insert ms',
+          times([t['insert_ms'] for t in trials]))
+
+
+def paired(release):
+    path = DOCS/'paired-skills.json'
+    require(digest(path) == release['paired_skills'], 'Paired skill results changed')
+    for name in ('tests/paired_skills.py', 'tests/project_skills.py', 'bin/check-knowledge'):
+        require(digest(ROOT/name) == release['inputs'][name], 'Paired skill test changed at '+name)
+    runs = json.loads(path.read_bytes())
+    require(set(runs) == {'linux', 'mac'}, 'Missing skill peer')
+    for host, trial in runs.items():
+        files = release['release_files'][host]
+        require(trial['binary'] == {k:files[k] for k in ('omarchycode','pbraincode-engine')},
+                'Different skill peer build')
+        result = trial['received']
+        require(type(result['revision']) is int and result['revision'] > 0 and
+                result['duplicate'] is True and result['conflict_preserved'] is True and
+                result['sent'] is False and result['inferred'] is False, 'Failed skill transfer')
+    print('Both installed clients staged a skill, kept the approved text on conflict and prepared a draft.')
+
+
+def check_revision(prior, release, filename='skill-revision.json'):
+    path = DOCS/filename
+    source = ROOT/'website/skill-transfer-fourth.json'
+    data = json.loads(path.read_bytes())
+    original = json.loads(source.read_bytes())
+    require(data['source'] == digest(source) == prior['transfer'] and
+            data['model'] == original['model'], 'Different revision example')
+    suite = next(s for s in original['runs'] if s['project'] == 'durations')
+    first, later = [p['skill'] for p in suite['phases']]
+    require(later['content'].startswith(first['content'] + ' '), 'Missing previous rule')
+    scores = []
+    for label, record, calls in [('before',prior,1), ('release',release,2)]:
+        case = data[label]
+        require(case['binary'] == record['release_files']['linux']['omarchycode'] and
+                case['calls'] == calls and case['restored'] is True, 'Wrong revision build or retry')
+        require(case['approved']['name'] == later['name'] and
+                (case['approved']['content'] == later['content']) == (calls == 1),
+                'Wrong revision proposal')
+        correct = 0
+        for actual, trial in aligned(case['replies'], suite['phases'][1]['trials']):
+            require(actual['prompt'] == trial['input'] and actual['expected'] == trial['expected'],
+                    'Changed revision question')
+            correct += actual['answer'] == actual['expected']
+        require(correct == case['correct'] and len(case['replies']) == 3,
+                'Wrong revision total')
+        scores.append(correct)
+    require(digest(path) == release['revision_replay'] and
+            digest(ROOT/'tests/skill_revision.py') == release['inputs']['tests/skill_revision.py'],
+            'Revision replay changed')
+    print(f'Replayed duration revision on Omarchy. Prior {scores[0]}/3, revised {scores[1]}/3.')
+
+
+def update_samples(release):
+    previous = DOCS/'browser-release-checks.json'
+    inputs = release['inputs']
+    require(digest(previous) == inputs['docs/'+previous.name], 'Different previous skill release')
+    before = json.loads(previous.read_bytes())
+    builds = {'before': before['release_files']['linux'], 'release': release['release_files']['linux']}
+    require(builds['before']['omarchycode'] != builds['release']['omarchycode'] and
+            builds['before']['pbraincode-engine'] == builds['release']['pbraincode-engine'],
+            'Need two CLI builds with the same skill engine')
+    suites = {}
+    sys.path.insert(0, str(ROOT/'tests'))
+    try:
+        for name in ('skill_transfer', 'skill_changes', 'skill_compare'):
+            source = f'tests/{name}.py'
+            require(digest(ROOT/source) == inputs[source], 'Changed skill workload '+source)
+            module = runpy.run_path(str(ROOT/source))
+            if name != 'skill_compare':
+                suites[name] = module['SUITES']
+    finally:
+        sys.path.pop(0)
+    path = 'website/skill-comparison.json'
+    samples = json.loads((ROOT/path).read_bytes())
+    model = samples[0]['skill_transfer']['model']
+    require(isinstance(model, str) and model, 'Missing comparison model')
+    for stage, pair in aligned(('before', 'release', 'release', 'before'), samples):
+        require(stage == pair['stage'] and set(pair) == {'stage', *suites}, 'Wrong skill test order')
+        for name, cases in suites.items():
+            data = pair[name]
+            require(data['model'] == model and data['binary'] == builds[stage]['omarchycode'] and
+                    data['engine'] == builds[stage]['pbraincode-engine'], 'Wrong skill comparison build')
+            for run, suite in aligned(data['runs'], cases):
+                validate(run, suite, model)
+    require(digest(ROOT/path) == inputs[path], 'Changed skill comparison observations')
+    return samples
+
+
+def metrics(samples, stage, suite=None):
+    runs = [run for pair in samples if pair['stage'] == stage
+            for key in ('skill_transfer', 'skill_changes') if suite in (None, key)
+            for run in pair[key]['runs']]
+    phases = [phase for run in runs for phase in run['phases']]
+    trials = [trial for phase in phases for trial in phase['trials']]
+    return dict(exact=[sum(t[key]['correct'] for t in trials) for key in PATHS],
+                count=len(trials), restored=sum(run['rollback']['correct'] for run in runs),
+                projects=len(runs), phases=phases, trials=trials)
+
+
+def comparison(release):
+    samples = update_samples(release)
+    print('\nProject skills before and after the output instructions. Two runs in opposite orders.')
+    print('Exact matches       Plain   Written   Learned   Restored')
+    for stage in ('before', 'release'):
+        for suite, label in [('skill_transfer', 'Full'), ('skill_changes', 'Partial'), (None, 'All')]:
+            data = metrics(samples, stage, suite)
+            print(f'{stage:7} {label:7}', *(f'{s:4}/{data["count"]}' for s in data['exact']),
+                  f'{data["restored"]:5}/{data["projects"]}')
+        phases, trials = data['phases'], data['trials']
+        print('               Tokens in / out    Median / p95 ms, including CLI startup')
+        for key in PATHS:
+            summary(key, [t[key] for t in trials], [t[key]['total_ms'] for t in trials])
+        summary('Proposals', [p['proposal'] for p in phases], [p['propose_ms'] for p in phases])
+
+
+def report():
+    paired(json.loads((DOCS/'installed-checks.json').read_text()))
+    release = json.loads((DOCS/'phone-agent-release/installed-checks.json').read_text())
+    first = release['first_transfer']
+    print('Before the terminal draft display fix')
+    compare(release, ROOT/'website/skill-transfer-first.json', first, first['sha256'])
+    previous = json.loads((DOCS/'skill-release-checks.json').read_bytes())
+    print('Project skill release')
+    compare(previous, ROOT/'website/skill-transfer.json', previous['release_files']['linux'],
+            previous['transfer'])
+    third = json.loads((DOCS/'effort-release-checks.json').read_bytes())
+    print('Desktop effort release')
+    compare(third, ROOT/'website/skill-transfer-third.json', third['release_files']['linux'],
+            third['transfer'])
+    fourth = json.loads((DOCS/'catalog-release-checks.json').read_bytes())
+    print('OpenCode catalog release')
+    compare(fourth, ROOT/'website/skill-transfer-fourth.json', fourth['release_files']['linux'],
+            fourth['transfer'])
+    fifth = json.loads((DOCS/'revision-release-checks.json').read_bytes())
+    check_revision(fourth, fifth)
+    print('Project skill revision release')
+    compare(fifth, ROOT/'website/skill-transfer-fifth.json', fifth['release_files']['linux'],
+            fifth['transfer'])
+    print('Skill output release')
+    check_revision(fourth, release, 'skill-output-replay.json')
+    comparison(release)
+
+
+if __name__ == '__main__':
+    report()

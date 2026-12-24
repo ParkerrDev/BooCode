@@ -1,0 +1,222 @@
+  proc draft_cell(r) {
+    return cell_at(st_panes, r, column(st_panes, put(name, 0, "draft")));
+  }
+
+  proc reset_column(r) {
+    visual_side[r] = 0;
+    visual_goal[r] = -1;
+    return 0;
+  }
+
+  proc trim_shadow(r, n) {
+    let base = r * (len(edit_shadow) / 4);
+    var i = n;
+    while i < edit_length[r] {
+      edit_shadow[base+i] = 0;
+      i = i + 1;
+    }
+    edit_length[r] = n;
+    return 0;
+  }
+
+  proc clear_edits(r) {
+    reset_column(r);
+    trim_shadow(r, 0);
+    edit_count[r] = 0;
+    edit_cursor[r] = 0;
+    edit_run[r] = 0;
+    change_at[r * 129] = r * 1052160;
+    return 0;
+  }
+
+  proc remember_edit(r, n) {
+    trim_shadow(r, n);
+    copybytes(edit_shadow, r * (len(edit_shadow) / 4), gb_text, 0, n);
+    return 0;
+  }
+
+  # Like Rune history_current, reject replacements outside the splice.
+  proc validate_edits(r, n) {
+    if edit_count[r] == 0 { return 0; }
+    if n != edit_length[r] ||
+       cmpbytes(edit_shadow, r * (len(edit_shadow) / 4), gb_text, 0, n) != 0 {
+      return clear_edits(r);
+    }
+    return 0;
+  }
+
+  # A change stores start, removed and inserted lengths, old length,
+  # directed selection before, collapsed caret after, then both spans.
+  # Apply to the Unicode scratch buffer. A moved selection is fine,
+  # but a different document cannot consume an old undo or redo step.
+  proc patch_edit(at, size_, redo) {
+    let start = load32(changes, at);
+    let removed = load32(changes, at + 4);
+    let added = load32(changes, at + 8);
+    let old = load32(changes, at + 12);
+    var expected = old;
+    var drop_ = removed;
+    var take = added;
+    var check = at + 28;
+    var source = check + removed;
+    if redo == 0 {
+      expected = old - removed + added;
+      drop_ = added;
+      take = removed;
+      source = check;
+      check = source + removed;
+    }
+    if size_ != expected || start + drop_ > size_ ||
+       cmpbytes(gb_text, start, changes, check, drop_) != 0 { return -1; }
+    let next = size_ - drop_ + take;
+    if next > len(gb_text) { return -1; }
+    copybytes(gb_text, start + take, gb_text, start + drop_, size_ - start - drop_);
+    copybytes(gb_text, start, changes, source, take);
+    return next;
+  }
+
+  # Another editor or a streamed message may have consumed space
+  # since the step was saved. Leave the cursor in place until it fits.
+  proc fits_edit(r, size_) {
+    if live_base == 0 { return 1; }
+    var used = size_;
+    var i = 0;
+    while i < tb_rows[st_panes] {
+      if i != r { used = used + cb[draft_cell(i)]; }
+      i = i + 1;
+    }
+    let bc = msg_col(put(name, 0, "body"));
+    i = 0;
+    while i < tb_rows[st_messages] {
+      let cell = cell_at(st_messages, i, bc);
+      if ca[cell] >= live_base { used = used + cb[cell]; }
+      i = i + 1;
+    }
+    if used > len(drafts) || base_ap + size_ > len(rf) { return 0; }
+    return 1;
+  }
+
+  proc recall_edit(r, redo) {
+    reset_column(r);
+    edit_run[r] = 0;
+    if edit_count[r] == 0 { return 0; }
+    let cell = draft_cell(r);
+    let n = cb[cell];
+    copybytes(gb_text, 0, ar, ca[cell], n);
+    validate_edits(r, n);
+    if edit_count[r] == 0 { return 0; }
+    let i = edit_cursor[r] + redo - 1;
+    if i < 0 || i >= edit_count[r] { return 0; }
+    let at = change_at[r * 129 + i];
+    let next = patch_edit(at, n, redo);
+    if next < 0 { return clear_edits(r); }
+    if fits_edit(r, next) == 0 { return 0; }
+    if base_ap + next > len(rf) { fail("draft exceeds arena"); }
+    remember_edit(r, next);
+    copybytes(ar, base_ap, gb_text, 0, next);
+    ca[cell] = base_ap;
+    cb[cell] = next;
+    base_ap = base_ap + next;
+    anchors[r] = load32(changes, at + 16 + 8 * redo);
+    carets[r] = load32(changes, at + 20 + 4 * redo);
+    edit_cursor[r] = i + redo;
+    return 0;
+  }
+
+  # Discard redo and only as many oldest steps as necessary. The
+  # current draft and any replacement both fit in the text arena.
+  proc reserve_edit(r, bytes_) {
+    let first = r * 129;
+    let base = change_at[first];
+    let count = edit_cursor[r];
+    let end = change_at[first + count];
+    var skip_ = 0;
+    if bytes_ > 1048576 { fail("editor change exceeds budget"); }
+    while count - skip_ >= 128 ||
+          end - change_at[first + skip_] - (count - skip_) * 28 + bytes_ > 1048576 {
+      skip_ = skip_ + 1;
+    }
+    if skip_ > 0 {
+      let retained = change_at[first + skip_];
+      copybytes(changes, base, changes, retained, end - retained);
+      var i = 1;
+      while i <= count - skip_ {
+        change_at[first+i] = change_at[first+skip_+i] - retained + base;
+        i = i + 1;
+      }
+    }
+    let next = count - skip_ + 1;
+    let at = change_at[first + next - 1];
+    change_at[first + next] = at + 28 + bytes_;
+    edit_count[r] = next;
+    edit_cursor[r] = next;
+    return at;
+  }
+
+  # Keep common ends out of the byte budget, cutting only at scalar
+  # boundaries. gb_text is the document at the start of the run.
+  proc store_edit(r, old, size_, anchor, focus, next, prefix, suffix) {
+    var p = prefix;
+    while p < old - suffix && p < size_ - suffix && gb_text[p] == ar[base_ap+p] {
+      p = p + 1;
+    }
+    while p > 0 && p < old && gb_text[p] >= 128 && gb_text[p] < 192 { p = p - 1; }
+    var tail = suffix;
+    while tail < old - p && tail < size_ - p &&
+          gb_text[old-tail-1] == ar[base_ap+size_-tail-1] {
+      tail = tail + 1;
+    }
+    while tail > 0 && gb_text[old-tail] >= 128 && gb_text[old-tail] < 192 { tail = tail - 1; }
+    let removed = old - p - tail;
+    let added = size_ - p - tail;
+    let at = reserve_edit(r, removed + added);
+    store32(changes, at, p);
+    store32(changes, at+4, removed);
+    store32(changes, at+8, added);
+    store32(changes, at+12, old);
+    store32(changes, at+16, anchor);
+    store32(changes, at+20, focus);
+    store32(changes, at+24, next);
+    copybytes(changes, at+28, gb_text, p, removed);
+    copybytes(changes, at+28+removed, ar, base_ap+p, added);
+    trim_shadow(r, size_);
+    copybytes(edit_shadow, r * (len(edit_shadow) / 4), ar, base_ap+0, size_);
+    return 0;
+  }
+
+  # Rune's plain TextEdit has three run states. Paste and the app's
+  # programmatic newline stand alone. Typing joins either open run.
+  # Delete and Backspace join only another deletion.
+  proc record_edit(r, kind, start, removed, added, next) {
+    let cell = draft_cell(r);
+    let s = ca[cell];
+    let n = cb[cell];
+    if kind == 0 { edit_run[r] = 0; }
+    copybytes(gb_text, 0, ar, s, n);
+    validate_edits(r, n);
+    if removed == added && cmpbytes(ar, s+start, ar, base_ap+start, added) == 0 {
+      return 0;
+    }
+    var a = anchors[r];
+    var b = carets[r];
+    var old = n;
+    var prefix = start;
+    var suffix = n - start - removed;
+    if edit_run[r] > 0 && (kind == 1 || edit_run[r] == 2) &&
+       a == b && edit_cursor[r] > 0 && edit_cursor[r] == edit_count[r] {
+      let at = change_at[r * 129 + edit_cursor[r] - 1];
+      if load32(changes, at+24) == b {
+        old = patch_edit(at, n, 0);
+        if old < 0 { fail("stale typing run"); }
+        a = load32(changes, at+16);
+        b = load32(changes, at+20);
+        let p = load32(changes, at);
+        if p < prefix { prefix = p; }
+        let tail = n - p - load32(changes, at+8);
+        if tail < suffix { suffix = tail; }
+        edit_cursor[r] = edit_cursor[r] - 1;
+      }
+    }
+    edit_run[r] = kind;
+    return store_edit(r, old, n - removed + added, a, b, next, prefix, suffix);
+  }

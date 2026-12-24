@@ -151,10 +151,12 @@ impl Progress {
                     .bytes
                     .saturating_add(i64::try_from(s.len()).unwrap_or(i64::MAX));
             }
-            Output::Tool { .. } => self.tools = self.tools.saturating_add(1),
+            Output::Tool(tool) if tool.state != crate::ToolState::Running => {
+                self.tools = self.tools.saturating_add(1);
+            }
             _ => return,
         }
-        if !matches!(event, Output::Tool { .. })
+        if !matches!(event, Output::Tool(_))
             && self
                 .last
                 .is_some_and(|t| t.elapsed() < Duration::from_millis(250))
@@ -163,7 +165,7 @@ impl Progress {
         }
         self.last = Some(Instant::now());
         // Losing a progress sample to a busy writer must never repeat provider work.
-        let _saved=watch.db.execute(
+        let _saved=watch.change(
             "INSERT INTO child_progress(turn,output_bytes,tools) VALUES(?,?,?)
              ON CONFLICT(turn) DO UPDATE SET output_bytes=excluded.output_bytes,tools=excluded.tools",
             params![watch.turn,self.bytes,self.tools]);

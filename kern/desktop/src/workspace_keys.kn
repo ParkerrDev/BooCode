@@ -1,0 +1,30 @@
+  # The renderer owns hit testing, focus, unsent drafts and pane identity.
+  # Only a desktop-view snapshot carries an activation and message versions.
+  proc pane_by_id(id) {
+    return row_of(st_panes, column(st_panes, put(name, 0, "thread")), id);
+  }
+
+  proc workspace_key(hit, length_) {
+    return same(nkey_s[hit], nkey_n[hit], length_);
+  }
+
+  proc workspace_id(hit, length_) {
+    let size_ = nkey_n[hit] - length_;
+    let at = nkey_s[hit];
+    if size_ <= 0 || cmpbytes(ar, at, name, 0, length_) != 0 { return 0; }
+    try let id = parse64(ar, at + length_, size_) else { return 0; }
+    return id;
+  }
+
+  proc workspace_reply(end) {
+    out[end] = 10;
+    op = end + 1;
+    return flush();
+  }
+
+  proc workspace_focus(row_) {
+    if row_ < 0 || row_ >= tb_rows[st_panes] {
+      return workspace_reply(put(out, 0, "missing"));
+    }
+    return workspace_reply(putnum(out, put(out, 0, "focus "), row_ + 1));
+  }

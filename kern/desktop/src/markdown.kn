@@ -1,0 +1,236 @@
+  # The part of rune-kit's Markdown the messages use, written here until
+  # Rune's toolkit has one: paragraphs with **strong** and `code` runs, and
+  # fenced code blocks, spaced by collapsed margins (paragraph 0 above, 12
+  # below; code 12 above, 24 below). Any other syntax shows as plain text.
+
+  # find::formatted: whether prose renders ar[s, s+n) as markdown at all.
+  proc formatted(s, n) {
+    if n > 65536 {
+      return 0;
+    }
+    var p = s;
+    while p < s + n {
+      let c = ar[p];
+      if c == 42 || c == 35 || c == 96 || c == 91 || c == 95 || c == 126 || c == 62 || c == 45 || c == 124 {
+        return 1;
+      }
+      p = p + 1;
+    }
+    return 0;
+  }
+
+  # Whether the line at p (ending at e) opens or closes a code fence.
+  proc fence(p, e) {
+    if e - p >= 3 && ar[p] == 96 && ar[p + 1] == 96 && ar[p + 2] == 96 {
+      return 1;
+    }
+    return 0;
+  }
+
+  proc blank_line(p, e) {
+    var q = p;
+    while q < e {
+      if ar[q] != 32 && ar[q] != 9 && ar[q] != 10 && ar[q] != 13 {
+        return 0;
+      }
+      q = q + 1;
+    }
+    return 1;
+  }
+
+  # Appends ar[s, s+n) to the arena in face f.
+  proc rich_copy(s, n, f) {
+    if ap + n > len(rf) {
+      fail("the text arena is full");
+    }
+    copybytes(ar, ap, ar, s, n);
+    var i = 0;
+    while i < n {
+      rf[ap + i] = f;
+      i = i + 1;
+    }
+    ap = ap + n;
+    return 0;
+  }
+
+  # The two narrow no-break spaces (U+202F) rune-kit sets each side of
+  # inline code.
+  proc code_pad() {
+    if ap + 6 > len(rf) {
+      fail("the text arena is full");
+    }
+    var i = 0;
+    while i < 2 {
+      ar[ap] = 226;
+      ar[ap + 1] = 128;
+      ar[ap + 2] = 175;
+      rf[ap] = 15;
+      rf[ap + 1] = 15;
+      rf[ap + 2] = 15;
+      ap = ap + 3;
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # The inline runs of a paragraph's source ar[s, e) as display text at ap:
+  # strong runs in face 7, code in face 8 between pads, line breaks as
+  # spaces, the rest in the body face.
+  proc inline_runs(s, e) {
+    var strong = 0;
+    var p = s;
+    while p < e {
+      let c = ar[p];
+      var done = 0;
+      if c == 42 && p + 1 < e && ar[p + 1] == 42 {
+        strong = 1 - strong;
+        p = p + 2;
+        done = 1;
+      }
+      if done == 0 && c == 96 {
+        let shut = findbyte(ar, p + 1, e - p - 1, 96);
+        if shut < e {
+          code_pad();
+          rich_copy(p + 1, shut - p - 1, 8);
+          code_pad();
+          p = shut + 1;
+          done = 1;
+        }
+      }
+      if done == 0 && c == 10 {
+        let at = ap;
+        ap = put(ar, ap, " ");
+        rf[at] = 1;
+        p = p + 1;
+        done = 1;
+      }
+      if done == 0 {
+        rich_copy(p, 1, 1 + strong * 6);
+        p = p + 1;
+      }
+    }
+    return 0;
+  }
+
+  # A block keyed b<i>, spaced from the one before by the larger of its
+  # top margin and that one's bottom margin; returns its bottom margin.
+  proc block_key(i, top, prev) {
+    keyed(cur, putnum(ar, put(ar, ap, "b"), i));
+    if i > 0 {
+      nmt[cur] = fmax(f32(top), f32(prev));
+    }
+    return 0;
+  }
+
+  # A paragraph block from source ar[s, e).
+  proc paragraph(i, s, e, prev) {
+    node(2);
+    block_key(i, 0, prev);
+    let at = ap;
+    inline_runs(s, e);
+    ntext_s[cur] = at;
+    ntext_n[cur] = ap - at;
+    nface[cur] = -1;
+    nline[cur] = f32(22);
+    nwrap[cur] = 1;
+    nhit[cur] = 1;
+    up();
+    return 12;
+  }
+
+  # A fenced code block (role code) holding source ar[s, e). Its 0.5
+  # border takes room inside the 12.5 padding: 13 a side.
+  proc code_block(i, s, e, prev) {
+    col();
+    nrole[cur] = 7;
+    block_key(i, 12, prev);
+    full_w(cur);
+    pad(cur, 13, 13, 13, 13);
+    var n = e - s;
+    if n > 0 && ar[e - 1] == 10 {
+      n = n - 1;
+    }
+    text_at(6, s, n);
+    full_w(made);
+    nwrap[made] = 1;
+    nhit[made] = 1;
+    up();
+    return 24;
+  }
+
+  # The markdown document of ar[s, s+n): a column of blocks.
+  # Count the same blocks before writing any of them. The document
+  # column replaces the plain label reserved by build_tree.
+  proc document(s, n, emit_) {
+    var used = 0;
+    if emit_ == 1 { col(); full_w(cur); }
+    let end = s + n;
+    var i = 0;
+    var prev = 0;
+    var para = -1;
+    var code = -1;
+    var p = s;
+    while p < end {
+      let e = findbyte(ar, p, end - p, 10);
+      let next = e + 1;
+      if code >= 0 {
+        if fence(p, e) == 1 {
+          used = used + 2;
+          if emit_ == 1 { prev = code_block(i, code, p, prev); }
+          i = i + 1;
+          code = -1;
+        }
+      } else {
+        if fence(p, e) == 1 || blank_line(p, e) == 1 {
+          if para >= 0 {
+            used = used + 1;
+            if emit_ == 1 { prev = paragraph(i, para, p - 1, prev); }
+            i = i + 1;
+            para = -1;
+          }
+          if fence(p, e) == 1 {
+            code = next;
+          }
+        } else {
+          if para < 0 {
+            para = p;
+          }
+        }
+      }
+      p = next;
+    }
+    if para >= 0 {
+      used = used + 1;
+      if emit_ == 1 { prev = paragraph(i, para, end, prev); }
+    }
+    if code >= 0 && code <= end {
+      used = used + 2;
+      if emit_ == 1 { prev = code_block(i, code, end, prev); }
+    }
+    if emit_ == 1 { up(); }
+    return used;
+  }
+
+  proc prose_body(s,n) {
+    if formatted(s,n) == 1 {
+      if prose_plan > 0 { prose_plan = 2; }
+      else {
+        # Two backticks can expand to twelve bytes of inline padding.
+        # Each block key fits within the sixteen bytes reserved per node.
+        var needed = n;
+        if findbyte(ar,s,n,96) < s+n { needed = 6*n; }
+        let used = document(s,n,0);
+        if markdown_room(prose_nodes,used,prose_bytes,needed) >= 0 {
+          let saved = ap;
+          if document(s,n,1) != used { fail("inconsistent Markdown block count"); }
+          prose_nodes = prose_nodes - used;
+          prose_bytes = prose_bytes - (ap-saved);
+          return 0;
+        }
+      }
+    }
+    text_at(3,s,n);
+    nwrap[made] = 1;
+    nhit[made] = 1;
+    return 0;
+  }

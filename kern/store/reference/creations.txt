@@ -1,0 +1,15 @@
+thread 1 Codex	61	ok
+thread 2 Claude	62	ok
+thread 9999 Codex		FOREIGN KEY constraint failed
+thread 1 Missing		No enabled profile named Missing
+thread 1 codex		No enabled profile named codex
+thread 1 ChatGPT		No enabled profile named ChatGPT
+thread 2 Claude 2		Parent must belong to this project
+thread 1 Claude 9999		Parent must belong to this project
+thread 9999 Codex 2		Parent must belong to this project
+thread 1 Brainshell 11	63	ok
+thread 1 OpenCode 1	64	ok
+thread 1 Claude 5	65	ok
+thread 1 Codex 7	66	ok
+thread 1 Claude 63	67	ok
+thread 2 Codex 3	68	ok

@@ -7,7 +7,14 @@ version = "0.1.0"
 workspace = true
 
 [dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+hyper = { version = "1", features = ["server","http1"] }
+hyper-util = { version = "0.1", features = ["service","tokio"] }
+base64 = "0.22"
 blake3 = "1"
+nix = { version = "0.31", features = ["net"] }
+thiserror = "2"
 rusqlite = { version = "0.41", features = ["bundled"] }
 qrcode = { version = "0.13", default-features = false, features = ["svg"] }
 omarchycode = { path = ".." }

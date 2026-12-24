@@ -1,0 +1,356 @@
+  # A KTB1 snapshot contains only restartable state. No timer, queue
+  # authorization, selection, gate or running flag crosses the boundary.
+  proc valid_hex(off,n) {
+    var i=off;
+    while i<off+n {
+      let b=arena[i];
+      if (b<48 || b>57) && (b<97 || b>102) { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc intern(off,n) {
+    if n==0 { return 0; }
+    if n!=64 || valid_hex(off,n)==0 { return -1; }
+    var i=1;
+    while i<=digest_count {
+      if cmpbytes(digests,64*i,arena,off,64)==0 { return i; }
+      i=i+1;
+    }
+    if i>4096 { return -1; }
+    copybytes(digests,64*i,arena,off,64);
+    digest_count=i;
+    return i;
+  }
+
+  proc cell(c,r) { return col_cells[c]+r; }
+  proc value(c,r) { return cv[cell(c,r)]; }
+  proc cell_n(c,r) { return cl[cell(c,r)]; }
+
+  proc reset_table() {
+    arena_used=0;
+    cells_used=0;
+    cols_used=0;
+    tabs_used=0;
+    return 0;
+  }
+
+  proc schema_check(create_table) {
+    let n=put(schema,0,"format workspace client window serial pane thread kind position route predecessor ticket follow waiting text");
+    if create_table==1 {
+      reset_table();
+      tab_width[0]=15;
+      tab_first[0]=0;
+      tabs_used=1;
+      cols_used=15;
+      cells_used=15*45;
+    } else {
+      if tab_width[0]!=15 || tab_rows[0]<1 || tab_rows[0]>45 { fail("send: snapshot dimensions"); }
+    }
+    var start_name=0;
+    var c=0;
+    while c<15 {
+      let end=findbyte(schema,start_name,n-start_name,32);
+      var tag=1;
+      if c==1 || c==2 || (c>=9 && c<=11) || c==14 { tag=2; }
+      if create_table==1 {
+        col_cells[c]=45*c;
+        col_name[c]=arena_used;
+        col_name_n[c]=end-start_name;
+        copybytes(arena,arena_used,schema,start_name,end-start_name);
+        arena_used=arena_used+end-start_name;
+        col_tag[c]=tag;
+      } else {
+        if col_tag[c]!=tag || col_name_n[c]!=end-start_name ||
+           cmpbytes(arena,col_name[c],schema,start_name,end-start_name)!=0 {
+          fail("send: snapshot schema");
+        }
+        var r=0;
+        while r<tab_rows[0] {
+          if cell_n(c,r)<0 { fail("send: missing cell"); }
+          r=r+1;
+        }
+      }
+      start_name=end+1;
+      c=c+1;
+    }
+    return 0;
+  }
+
+  proc num(c,r,x) {
+    let a=cell(c,r);
+    cv[a]=x;
+    cl[a]=0;
+    return 0;
+  }
+
+  proc string_cell(c,r,n) {
+    let a=cell(c,r);
+    cv[a]=arena_used;
+    cl[a]=n;
+    arena_used=arena_used+n;
+    return 0;
+  }
+
+  proc identity_cell(c,r,id) {
+    var n=0;
+    if id!=0 { n=64; }
+    copybytes(arena,arena_used,digests,id*64,n);
+    return string_cell(c,r,n);
+  }
+
+  # kind 0 header, 1 draft, 2 released without receipt, 3 paused queue.
+  proc save_row(s,i,kind,index,src,bound) {
+    let r=row_count;
+    row_count=r+1;
+    num(0,r,1+bound_mode);
+    copybytes(arena,arena_used,workspace_id,0,32);
+    string_cell(1,r,32);
+    copybytes(arena,arena_used,client_name,0,client_n);
+    string_cell(2,r,client_n);
+    num(3,r,window);
+    num(4,r,serial);
+    num(5,r,s);
+    num(6,r,identity[i]);
+    num(7,r,kind);
+    num(8,r,index);
+    # Only a bound terminal follow-up extends its route cell. Keep bare
+    # routes byte compatible. Older readers refuse the longer field.
+    if bound==1 && attachment_n[src]>0 {
+      let at=arena_used;
+      copybytes(arena,at,digests,destination[src]*64,64);
+      copybytes(arena,at+64,attachment_id,src*64,64);
+      let files_n=attachment_n[src];
+      arena[at+128]=48+files_n/100;
+      arena[at+129]=48+(files_n/10)%10;
+      arena[at+130]=48+files_n%10;
+      string_cell(9,r,131);
+    } else { identity_cell(9,r,destination[src]*bound); }
+    identity_cell(10,r,previous[src]*bound);
+    var n=0;
+    var follow=0;
+    var waiting=0;
+    if kind==2 {
+      n=32;
+      follow=following[i];
+      copybytes(arena,arena_used,tickets,i*32,32);
+    }
+    if kind==3 && phase[i]==4 && awaiting[src]==token[i] { waiting=1; }
+    string_cell(11,r,n);
+    num(12,r,follow);
+    num(13,r,waiting);
+    var text_n=0;
+    if kind!=0 { text_n=length[src]; }
+    copybytes(arena,arena_used,body,offset(src),text_n);
+    return string_cell(14,r,text_n);
+  }
+
+  proc save_pane(s,i) {
+    let b=(i-1)*12;
+    var draft=b;
+    var head=0;
+    if terminal==0 && phase[i]>0 && phase[i]<4 {
+      if following[i]==1 || length[b]!=0 { head=1; }
+      else { draft=b+1; }
+    }
+    save_row(s,i,1,0,draft,0);
+    if phase[i]==4 { save_row(s,i,2,token[i],b+1,1); }
+    if head==1 { save_row(s,i,3,1,b+1,following[i]); }
+    var j=0;
+    while j<count[i] {
+      save_row(s,i,3,j+1+head,b+2+j,1);
+      j=j+1;
+    }
+    return 0;
+  }
+
+  # A writer outside the slot protocol must not silently replace live data.
+  proc unchanged() {
+    copybytes(path,0,own_path,0,file_n);
+    if safe(file_n)==0 {
+      if committed_n!=0 { fail("send: checkpoint disappeared"); }
+      return 0;
+    }
+    if committed_n==0 || metadata[4]!=committed_n { fail("send: checkpoint changed"); }
+    let fd=open(path,file_n);
+    var off=0;
+    while off<committed_n {
+      let got=read(fd,arena,0,committed_n-off);
+      if got==0 || cmpbytes(arena,0,committed,off,got)!=0 { fail("send: checkpoint changed"); }
+      off=off+got;
+    }
+    close(fd);
+    return 0;
+  }
+
+  proc checkpoint() {
+    unchanged();
+    schema_check(1);
+    row_count=0;
+    save_row(0,0,0,0,0,0);
+    var s=1;
+    while s<=4 {
+      if identity[slot[s]]!=0 { save_pane(s,slot[s]); }
+      s=s+1;
+    }
+    tab_rows[0]=row_count;
+    let start_image=encode_table(0);
+    let n=arena_used-start_image;
+    publish(start_image,n);
+    copybytes(committed,0,arena,start_image,n);
+    committed_n=n;
+    return 0;
+  }
+
+  proc scope_check(w,mode) {
+    var expected=put(literal,0,"desktop");
+    if mode==1 { expected=put(literal,0,"terminal"); }
+    schema_check(0);
+    var r=0;
+    while r<tab_rows[0] {
+      if value(0,r)!=value(0,0) || (value(0,r)!=1 && value(0,r)!=2) || cell_n(1,r)!=32 || cmpbytes(arena,value(1,r),workspace_id,0,32)!=0 ||
+         value(3,r)!=w || value(4,r)!=value(4,0) || value(4,r)<1 {
+        fail("send: wrong snapshot scope");
+      }
+      if cell_n(2,r)!=expected || cmpbytes(arena,value(2,r),literal,0,expected)!=0 {
+        fail("send: wrong snapshot client");
+      }
+      r=r+1;
+    }
+    var c=5;
+    while c<=14 {
+      if cell_n(c,0)!=0 || ((c<=8 || c==12 || c==13) && value(c,0)!=0) { fail("send: invalid header"); }
+      c=c+1;
+    }
+    return 0;
+  }
+
+  proc load_text(r,dst,kind) {
+    let n=cell_n(14,r);
+    if n>262145 { fail("send: draft too large"); }
+    copybytes(body,offset(dst),arena,value(14,r),n);
+    length[dst]=n;
+    if kind!=1 && (classify(dst)==0 || classify(dst)==2) { fail("send: invalid queued text"); }
+    var route_n=cell_n(9,r);
+    if route_n==131 {
+      let at=value(9,r)+64;
+      if terminal!=1 || bound_mode!=1 || value(0,r)!=2 || kind==1 ||
+         (kind==2 && value(12,r)!=1) || valid_hex(at,64)==0 {
+        fail("send: invalid attachment binding");
+      }
+      var total_=0;
+      var i=64;
+      while i<67 {
+        if arena[at+i]<48 || arena[at+i]>57 { fail("send: invalid file count"); }
+        total_=total_*10+arena[at+i]-48;
+        i=i+1;
+      }
+      if total_<1 || total_>100 { fail("send: invalid file count"); }
+      i=0;
+      while i<dst {
+        if attachment_n[i]>0 && cmpbytes(attachment_id,i*64,arena,at,64)==0 {
+          fail("send: repeated attachment binding");
+        }
+        i=i+1;
+      }
+      attachment_n[dst]=total_;
+      copybytes(attachment_id,dst*64,arena,at,64);
+      route_n=64;
+    }
+    let dest=intern(value(9,r),route_n);
+    let pred=intern(value(10,r),cell_n(10,r));
+    if dest<0 || pred<0 || (dest==0 && pred!=0) || (kind==1 && dest!=0) || (kind==2 && dest==0) {
+      fail("send: invalid saved target");
+    }
+    destination[dst]=dest;
+    previous[dst]=pred;
+    return 0;
+  }
+
+  proc load_job(r,s,b) {
+    # A legacy handoff may have used an entirely different transaction
+    # owner. Its absence from this ledger is never evidence of rejection.
+    if value(0,r)!=1+bound_mode { fail("send: wrong release protocol"); }
+    let t=value(8,r);
+    if t<=0 || t>serial || count[s]!=0 || phase[s]!=0 || cell_n(11,r)!=32 ||
+       valid_hex(value(11,r),32)==0 || value(12,r)<0 || value(12,r)>1 || value(13,r)!=0 {
+      fail("send: invalid release");
+    }
+    var j=1;
+    while j<s {
+      if token[j]==t || (phase[j]==4 && cmpbytes(tickets,32*j,arena,value(11,r),32)==0) {
+        fail("send: duplicate release");
+      }
+      j=j+1;
+    }
+    token[s]=t;
+    phase[s]=4;
+    unresolved[s]=1;
+    following[s]=value(12,r);
+    copybytes(tickets,32*s,arena,value(11,r),32);
+    return load_text(r,b+1,2);
+  }
+
+  proc load_entry(r,s,b) {
+    if value(7,r)==2 { return load_job(r,s,b); }
+    if value(7,r)!=3 || value(8,r)!=count[s]+1 || cell_n(11,r)!=0 || value(12,r)!=0 ||
+       count[s]>=9 || (count[s]>=8 && phase[s]==4) { fail("send: invalid queue"); }
+    let dst=b+2+count[s];
+    load_text(r,dst,3);
+    if value(13,r)==1 && phase[s]==4 && destination[dst]!=0 { awaiting[dst]=token[s]; }
+    else { if value(13,r)!=0 { fail("send: invalid awaiting flag"); } }
+    count[s]=count[s]+1;
+    return 0;
+  }
+
+  proc restore_panes() {
+    serial=value(4,0);
+    var r=1;
+    var last=0;
+    while r<tab_rows[0] {
+      let s=value(5,r);
+      let id=value(6,r);
+      if s<=last || s>4 || id<1 || value(7,r)!=1 || value(8,r)!=0 ||
+         cell_n(11,r)!=0 || value(12,r)!=0 || value(13,r)!=0 { fail("send: invalid pane"); }
+      var j=1;
+      while j<s {
+        if identity[j]==id { fail("send: duplicate thread"); }
+        j=j+1;
+      }
+      last=s;
+      identity[s]=id;
+      let b=(s-1)*12;
+      load_text(r,b,1);
+      r=r+1;
+      var unbound=0;
+      while r<tab_rows[0] && value(5,r)==s {
+        if value(6,r)!=id { fail("send: mixed thread"); }
+        load_entry(r,s,b);
+        if value(7,r)==3 && cell_n(9,r)==0 { unbound=1; }
+        r=r+1;
+      }
+      if terminal==0 && count[s]>8 && unbound==0 { fail("send: no recovery item"); }
+    }
+    var i=1;
+    while i<=4 {
+      if identity[i]!=0 {
+        version[i]=next_id();
+        draft_version[i]=next_id();
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc restart() {
+    copybytes(own_path,0,path,0,file_n);
+    if safe(file_n)==0 { return 0; }
+    if metadata[4]>16777216 { fail("send: oversized snapshot"); }
+    reset_table();
+    if load(file_n)!=0 { fail("send: snapshot read"); }
+    committed_n=arena_used;
+    copybytes(committed,0,arena,0,committed_n);
+    scope_check(window,terminal);
+    return restore_panes();
+  }

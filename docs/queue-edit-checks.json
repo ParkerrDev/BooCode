@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-13",
+  "scope": "Editing a queued message on desktop, terminal and iPhone while preserving a separate draft.",
+  "inputs": {
+    "bin/request-results": "17eef748ea7a57f23a2ab1da636039225504342c52e5ac26611af9bea27f0af9",
+    "bin/check-phone": "90f77da0c4050b1177feacb60ee8eafa4266b7faa753877504e7835216d442e2",
+    "tests/terminal.py": "d8ce4ef1bfcaedd55e243ea7565d114c48812da775c91ab79b027b63d43680d0",
+    "desktop/src/main.rs": "16dad831032bff3f60fcdc816ddbaeba6706ef3fa4303c5e1c6f92391b7ab652",
+    "desktop/src/view.rs": "4c752e15e9d1e7052bf2c609777e2b5f7389d7850a5f958200bd5bfdc872f0b2",
+    "desktop/src/outbox.rs": "1c7cf69aeaeb371671ba5259a6fff82a5e78f87654bd676825e16f8c04e5f766",
+    "desktop/src/outbox/edit.rs": "608710182c153b119de6cf365c091b274b9260382d4cd73e0f99795ae2a9725b",
+    "desktop/src/outbox/tests.rs": "914883f9035bb6729efec3b79afe220b3a41d9270e446555b18dde1ef03d77ec",
+    "desktop/src/worker.rs": "6c294655f545acf1d7e7f84014517bbb679e8bdbd2b9914597d57fdafd03edc0",
+    "desktop/src/panels.rs": "c34d387f9e23cbccadd0da67a09fa21a2220a35f3051371c17e4c4df4d8d4636",
+    "src/tui.rs": "2313fd0fbc40655bd239d5d7b5af2169cfec5d7e5543169cb146e4b0d878d63b",
+    "src/tui/outbox.rs": "12c7fc53fcbf299432bfdeefec3b84c01ba58e89fd9cf9e0cf7134fe50b689be",
+    "src/tui/picker.rs": "8f4a4d6eec3381c73e7b3cf3d2baede4ef04e2a50c7733ec08744fc2ec6ff505",
+    "src/tui/picker/list.rs": "a1cb58a25c7d07100ee225d5966e4ae53d95594570818454318b499226057ce1",
+    "remote/phone/src/main.rs": "525c4b2828fbb85c1519d7a0494106641f69ef098842e2684818c13a34c97282",
+    "remote/phone/src/view.rs": "b038c9ed04d113aed3ecc6b656d1534d347b7d7ed0e6e0d104fd26ee4c016694",
+    "remote/phone/src/outbox.rs": "6c056895773429faeb3fea25a3aed77e145c0e9c894a179338edbc2b91b7c66e",
+    "remote/phone/src/files.rs": "c315138f664a8675670cafe30590b436b0d7858ff7ee3f2c927fed3999a47dc7",
+    "remote/phone/src/unsend.rs": "37dcb2aa8315fa7d4e1092809f8b6e6c6d6fc3f9cff52f78d96467df9cbe354d",
+    "remote/phone/src/tests.rs": "bec4fbbaabe98f90fe78a6ca68fc02144417b7fa7fdd69ac30f07176265b266f",
+    "desktop/src/tests.rs": "8597294453094e616b43830a997e976d6acece41888cabca3a35981e586e2915"
+  },
+  "release_files": {
+    "linux": {
+      "omarchycode": "79b9328782d7777d5e88443b38f420ebbb7f8024d9ecfe92eb2e5d859fa2d17a",
+      "omarchycode-desktop": "c58236b88c680e639f9f6e826c2e53612b9a5a2f6fd2cfcbb54f304d832e1365",
+      "omarchycode-remote": "1f6338521462e5b47991515290065521662b2a27aeb43008161cfede2f625f19",
+      "pbraincode-engine": "3062c59edfd1081104691a933ecc43e0c7315b26976b26917845be6b31f1a772"
+    },
+    "mac": {
+      "omarchycode": "b812cd0b4f1283f4a3e4da69233270f7480921ac999400a0441b4a87d2cf6f1a",
+      "omarchycode-desktop": "10699f094e508d0b10efa363f65ae493ea703971222243a8200f9173e64572b6",
+      "omarchycode-remote": "a2c5d4f331ebbe4a44a288cf462afdac9ccefff696c0ac1bcdbe8746b7268006",
+      "pbraincode-engine": "7a160ed116d882b253f38cf649b12eed46cc2c23de7896e964e52abe7d073c9d"
+    }
+  },
+  "unsigned_iphone": "d4072e4a77817b4d1a2da1e24d4dfc6fbf4f711f7debcc10372d3113c2963988",
+  "commands": [
+    "cargo test --locked -p omarchycode-desktop outbox::tests",
+    "cargo test --locked -p omarchycode-phone",
+    "cargo test --locked -p omarchycode --bin omarchycode late_stop",
+    "bin/check-phone --queue-only",
+    "python3 -Bu tests/terminal.py target/release/omarchycode --queue-only",
+    "python3 -Bu tests/terminal.py target/release/omarchycode --queue-files",
+    "bin/test",
+    "bin/request-results --installed",
+    "bin/goal --benchmarks",
+    "bin/check-phone",
+    "bin/check-phone --files-only",
+    "bin/bench-rewind ~/.local/bin/p3code",
+    "bin/check-agents target/release/omarchycode --desktop --history",
+    "cargo test --locked -p omarchycode --lib organize::tests -- --include-ignored --test-threads=1",
+    "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis",
+    "bin/check-phone --rewind-only",
+    "bin/paired-rewind --measure PREVIOUS CURRENT",
+    "bin/paired-rewind"
+  ],
+  "timings": {
+    "bin/bench-rewind": "d554d2f435c22cd5130975576a86d4d74e8a898b968a0d4227f75d755aa5a90b",
+    "docs/queue-rewind.json": "88ab0df3404fc198a2447e927050760e6787e9cc8c652d8032b99e81ad1d3c5e",
+    "docs/queue-rewind-busy.json": "1bfa232543cb6e2c7c41ab2d748a0709e093b5be0954b4aca548199507ae0e16",
+    "docs/paired-rewind.json": "53b9e86c015b45f26fbb9e33e8b18b26bc17ca82a44abc1178bde5b6bbb869f9"
+  },
+  "bin/test": {
+    "rust_passed": 377,
+    "ignored": 4,
+    "ignored_passed_separately": 4,
+    "bend": 2
+  },
+  "desktop_renders": {
+    "linux": 45,
+    "mac": 45
+  },
+  "devices": {
+    "simulator": "iOS 27.2 on iPhone 18 Pro Max",
+    "hardware": "iPhone 14 Pro Max remains paired. Xcode reported no available tunnel. No physical install or touch verification for this release."
+  }
+}

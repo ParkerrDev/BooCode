@@ -1,0 +1,381 @@
+# Build indexes over the current replayed image, using one-based links.
+
+  proc require_text(a) {
+    if cl[a]<0 { fail("terminal: missing text"); }
+    return cl[a];
+  }
+
+  proc index_view() {
+    if tab_rows[thread_table]>len(latest) || tab_rows[messages]>len(prior) || tab_rows[files]>len(next_file) {
+      fail("terminal: oversized view");
+    }
+    var i=0;
+    while i<tab_rows[thread_table] {
+      latest[i]=0; pull[i]=0;
+      if integer_at(thread_table,0,i)<1 { fail("terminal: invalid thread"); }
+      i=i+1;
+    }
+    i=0;
+    while i<tab_rows[messages] {
+      file_head[i].row=0;
+      let r=lookup(thread_table,integer_at(messages,1,i));
+      if r>=0 {
+        if integer_at(messages,0,i)<1 { fail("terminal: invalid message"); }
+        prior[i]=latest[r];
+        latest[r]=i+1;
+      }
+      i=i+1;
+    }
+    i=tab_rows[files]-1;
+    while i>=0 {
+      let r=lookup(messages,integer_at(files,1,i));
+      if r>=0 {
+        next_file[i].row=file_head[r].row;
+        file_head[r].row=i+1;
+      }
+      i=i-1;
+    }
+    let links=side(put(want,0,"github_links"));
+    keyed(links,need_int(links,put(want,0,"rowid")));
+    let owner=need_int(links,put(want,0,"thread"));
+    let url=need_text(links,put(want,0,"url"));
+    i=0;
+    while i<tab_rows[links] {
+      let a=col_cells[url]+i;
+      if cl[a]>=0 && pull_like(cv[a],cl[a])==1 {
+        let r=lookup(thread_table,cv[col_cells[owner]+i]);
+        if r>=0 { pull[r]=a+1; }
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc open_thread(id) {
+    var p=0;
+    while p<pane_count {
+      if ids[p]==id { active=p; return 0; }
+      p=p+1;
+    }
+    if pane_count>=4 { notice=1; return 0; }
+    let row=lookup(thread_table,id);
+    if row<0 { fail("terminal: unknown thread"); }
+    ids[p]=id;
+    recover(p,row);
+    anchor[p]=-1; before[p]=0; older[p]=0; depth[p]=0;
+    active=p; pane_count=p+1; zoom=0;
+    return 0;
+  }
+
+  proc restore(layout_id) {
+    if args_end>first_id {
+      var i=first_id;
+      while i<args_end {
+        let id=number_arg(i);
+        open_thread(id);
+        if pane_count!=i-first_id+1 { fail("terminal: duplicate thread"); }
+        i=i+1;
+      }
+    } else {
+      var i=0;
+      while i<tab_rows[layout_id] {
+        open_thread(integer_at(layout_id,1,i));
+        i=i+1;
+      }
+      if pane_count==0 && tab_rows[thread_table]>0 { open_thread(integer_at(thread_table,0,tab_rows[thread_table]-1)); }
+    }
+    return 0;
+  }
+
+  # Only an unedited tip copied by a provider handoff can suggest a
+  # source. Ordinary branches and later turns never borrow another draft.
+  proc handoff_source(p,r,branches,moves) {
+    if parents[p]!=0 || latest[r]==0 || branches<0 || moves<0 { return 0; }
+    let id=ids[p];
+    let b=lookup(branches,id);
+    if b<0 || label_eq(cell(branches,5,b),put(want,0,"branch"))==0 { return 0; }
+    let origin=integer_at(branches,2,b);
+    let from=lookup(thread_table,origin);
+    if origin==id || from<0 || parent_id(from)!=0 || projects[p]!=integer_at(thread_table,1,from) { return 0; }
+    if label_eq(cell(thread_table,5,r),put(want,0,"idle"))==0 ||
+       label_eq(cell(thread_table,5,from),put(want,0,"idle"))==0 { return 0; }
+    let old=integer_at(branches,3,b);
+    let row=lookup(messages,old);
+    if row<0 || latest[from]!=row+1 { return 0; }
+    let prior_version=lookup(rw_versions,old);
+    var version=0;
+    if prior_version>=0 { version=integer_at(rw_versions,1,prior_version); }
+    if version!=integer_at(branches,4,b) { return 0; }
+    let copied=latest[r]-1;
+    let tip=integer_at(messages,0,copied);
+    let transfer=lookup(moves,tip);
+    if transfer<0 || lookup(rw_versions,tip)>=0 || same_text(cell(moves,1,transfer),cell(moves,2,transfer))==1 ||
+       same_text(cell(moves,1,transfer),cell(thread_table,4,from))==0 ||
+       same_text(cell(moves,2,transfer),cell(thread_table,4,r))==0 { return 0; }
+    let prefix_n=putnum(want,put(want,0,"fork:"),id);
+    let n=putnum(want,put(want,prefix_n,":"),old);
+    if label_eq(cell(messages,4,copied),n)==0 || same_text(cell(messages,2,copied),cell(messages,2,row))==0 ||
+       same_text(cell(messages,3,copied),cell(messages,3,row))==0 { return 0; }
+    return origin;
+  }
+
+  proc handoff_version(table_,id) {
+    if table_<0 { return 0; }
+    let r=lookup(table_,id);
+    if r<0 { return 0; }
+    let v=integer_at(table_,1,r);
+    if v<0 { fail("terminal: invalid handoff revision"); }
+    return v;
+  }
+
+  # Match choice_revision. Error edits advance only their message version.
+  proc handoff_context(context,id) {
+    var v=handoff_version(context,id);
+    let t=lookup(thread_table,id);
+    if t<0 { fail("terminal: missing handoff thread"); }
+    var cursor_=latest[t];
+    while cursor_>0 {
+      let row=cursor_-1;
+      if label_eq(cell(messages,2,row),put(want,0,"error"))==1 {
+        let extra=handoff_version(rw_versions,integer_at(messages,0,row));
+        if extra>9223372036854775807-v { fail("terminal: invalid handoff revision"); }
+        v=v+extra;
+      }
+      cursor_=prior[row];
+    }
+    return v;
+  }
+
+  # A second window can retarget a handoff and restore its old label
+  # between review and confirmation. Bind both sides under the view lock.
+  proc handoff_review(p,mode,choices,contexts) {
+    let source=copy_origin[p];
+    let a=handoff_version(choices,source);
+    let b=handoff_context(contexts,source);
+    let c=handoff_version(choices,ids[p]);
+    let d=handoff_context(contexts,ids[p]);
+    if mode==2 {
+      if a!=reviewed_source || b!=reviewed_context || c!=reviewed_choice || d!=reviewed_target { return 0; }
+    } else {
+      reviewed_source=a; reviewed_context=b; reviewed_choice=c; reviewed_target=d;
+    }
+    return 1;
+  }
+
+  proc release_view() {
+    if view_fd>=0 { close(view_fd); view_fd= -1; }
+    return 0;
+  }
+
+  # Keep the catalog first, just after the transaction log. Other tables
+  # append their bytes, columns and cells beyond that prefix. Reuse its
+  # decoded rows only after comparing both entire files under read_lock.
+  proc same_catalog_file(n,start,end) {
+    try let fd=open(path,n) else { return 0; }
+    var at=start;
+    while at<end {
+      let got=read(fd,catalog_fold,0,len(catalog_fold));
+      if got==0 || got>end-at || cmpbytes(arena,at,catalog_fold,0,got)!=0 {
+        close(fd);
+        return 0;
+      }
+      at=at+got;
+    }
+    let more=read(fd,catalog_fold,0,1);
+    close(fd);
+    if more!=0 { return 0; }
+    return 1;
+  }
+
+  proc snapshot_prefix() {
+    if picking!=3 { catalog_end=0; }
+    # Identity verification borrows scratch space. Keep the prefix intact.
+    arena_used=catalog_end;
+    if editing==1 && startup!=2 {
+      if regular(put(path,dir_n,"/sync-id"))==0 { fail("terminal: missing workspace identity"); }
+      verify_workspace();
+    }
+    if catalog_end>0 && same_catalog_file(put(path,dir_n,"/log.ktl"),0,catalog_log)==1 &&
+       same_catalog_file(put(path,dir_n,"/prompts.ktb"),catalog_log,catalog_end)==1 {
+      cols_used=catalog_columns; cells_used=catalog_cells; tabs_used=catalog_tables;
+      ops_used=catalog_ops; ocells_used=catalog_values;
+      return 0;
+    }
+    arena_used=0; cols_used=0; cells_used=0; tabs_used=0;
+    ops_used=0; ocells_used=0;
+    format_assert(log_load());
+    format_assert(format_changes(0));
+    if picking==3 {
+      catalog_log=arena_used;
+      catalog_rows=catalog_table();
+      catalog_end=arena_used;
+      catalog_columns=cols_used; catalog_cells=cells_used; catalog_tables=tabs_used;
+      catalog_ops=ops_used; catalog_values=ocells_used;
+    }
+    return 0;
+  }
+
+# @retry@
+
+  # Readers share the workspace lock. Only the first editor needs an
+  # exclusive reservation to publish a missing sync-id. Recheck presence
+  # under the lock so racing first opens both use the winning identity.
+  proc lock_view() {
+    view_fd=-1;
+    if format_file(put(path,dir_n,"/lock"))==0 {
+      catalog_end=0;
+      arena_used=0; ops_used=0; ocells_used=0;
+      format_tables(1);
+    }
+    if startup==2 && format_file(put(path,dir_n,"/sync-id"))==0 {
+      lock_exclusive();
+      start_writes=1;
+    } else { lock_shared(); }
+    return format_assert(format_scan(1,0));
+  }
+
+  # The session reservation and retry check share the snapshot lock.
+  proc start_editor() {
+    if tab_rows[thread_table]<1 { fail("store: no threads for recovery"); }
+    let n=put(path,dir_n,"/sync-id");
+    let start=arena_used;
+    workspace_identity(n,start);
+    var i=0;
+    while i<16 {
+      let b=arena[start+i];
+      workspace[2*i]=digits[b/16];
+      workspace[2*i+1]=digits[b%16];
+      i=i+1;
+    }
+    arena_used=start;
+    copybytes(query,0,workspace,0,32);
+    query[32]=10;
+    write(1,query,0,33);
+    if local_slot==1 { start_slot(); }
+    try let now_=monotonic() else { fail("terminal: cannot time session startup"); }
+    slot_deadline=now_+5000000000;
+    session_reply();
+    slot_deadline=0;
+    startup=0;
+    return 0;
+  }
+
+  # Mode 2 holds the shared workspace lock through the private checkpoint.
+  proc snapshot(initial) {
+    lock_view();
+    snapshot_prefix();
+    thread_table=write_threads();
+    messages=write_messages();
+    let message_end=arena_used;
+    let message_cells=cells_used;
+    let message_cols=cols_used;
+    let message_tabs=tabs_used;
+    files=typed_layout(attachment_index(put(want,0,"attachments"),1),put(query,0,"id message source name mime bytes content"),35,64);
+    let saved=panes_table();
+    check_panes(saved,thread_table);
+    if rw_args>0 { rw_versions=reply_versions(); }
+    if picking==4 {
+      let versions=layout(side(put(want,0,"context_versions")),put(query,0,"thread version"),3);
+      fork_context=handoff_version(versions,ids[active]);
+      fork_saved=tab_rows[saved]; fork_moved=0;
+      if fork_saved!=pane_count { fork_moved=1; }
+      var slot_=0;
+      while slot_<4 {
+        fork_order[slot_]=0;
+        if slot_<fork_saved {
+          fork_order[slot_]=integer_at(saved,1,slot_);
+          if slot_>=pane_count || fork_order[slot_]!=ids[slot_] { fork_moved=1; }
+        }
+        slot_=slot_+1;
+      }
+      revision_undo=layout(side(put(want,0,"revisions")),put(query,0,"id message body"),3);
+      revision_redo=layout(side(put(want,0,"redo_edits")),put(query,0,"id message body"),3);
+    }
+    firsts=reply_measurements();
+    index_view();
+    if file_check==1 {
+      let receipts=profile_image(put(want,0,"retry_receipts"),put(query,0,"thread provider tip receipt"),5);
+      file_receipt=arch_pending(receipts,messages,ids[active]);
+      if file_receipt>=0 && (lookup(thread_table,ids[active])<0 || same_text(cell(receipts,1,lookup(receipts,ids[active])),
+         cell(thread_table,4,lookup(thread_table,ids[active])))==0 ||
+         arch_verify(files,messages,ids[active],file_receipt)==0) { file_receipt= -2; }
+    }
+    if sending==1 { check_live(); }
+    if saved_opened==1 {
+      # Saved tools needs only messages and their owners. Its close
+      # action reloads the conversation before any pane is painted.
+      arena_used=message_end; cells_used=message_cells;
+      cols_used=message_cols; tabs_used=message_tabs;
+      saved_index();
+    }
+    if launch_opened==1 { launch_snapshot(); }
+    view_moves= -1;
+    view_branches= -1;
+    let probe=rw_args>0 && rw_ack==0 && (initial==1 || provider_panel==3);
+    if probe || (rw_args>0 && picking==1) {
+      view_moves=profile_image(put(want,0,"provider_transfers"),put(query,0,"message sender recipient"),1);
+      if view_moves>=0 && tab_rows[view_moves]>0 {
+        view_branches=profile_image(put(want,0,"conversation_branches"),put(query,0,"thread root origin message version action"),31);
+      }
+    }
+    var choices= -1;
+    var contexts= -1;
+    if probe && provider_panel==3 && view_branches>=0 && sizes[active]==0 && lookup(view_branches,ids[active])>=0 {
+      choices=profile_image(put(want,0,"provider_choices"),put(query,0,"thread version"),3);
+      contexts=profile_image(put(want,0,"context_versions"),put(query,0,"thread version"),3);
+    }
+    # Only acknowledge a complete first snapshot. The host may enter raw
+    # mode and allocate private recovery as soon as it sees this greeting.
+    if startup==1 {
+      let n=put(query,0,"view");
+      query[n]=10;
+      write(1,query,0,n+1);
+      startup=0;
+    }
+    if startup==2 { start_editor(); }
+    if initial!=2 && retry_gate!=1 { release_view(); }
+    if initial==1 || pane_count==0 { restore(saved); }
+    var p=0;
+    while p<pane_count {
+      let r=lookup(thread_table,ids[p]);
+      if r<0 { fail("terminal: open thread disappeared"); }
+      if editing==1 && (projects[p]!=integer_at(thread_table,1,r) || parents[p]!=parent_id(r)) {
+        fail("terminal: editor identity changed");
+      }
+      if probe && (initial==1 || p==active) {
+        branch_origin[p]=handoff_source(p,r,view_branches,view_moves);
+        copy_origin[p]=0;
+        if sizes[p]==0 { copy_origin[p]=branch_origin[p]; }
+        if provider_panel==3 && copy_origin[p]>0 && handoff_review(p,initial,choices,contexts)==0 {
+          copy_origin[p]=0;
+        }
+        if initial!=2 && opening_panes==0 && copy_origin[p]>0 && source_available(p)==0 {
+          copy_origin[p]=0;
+        }
+      }
+      p=p+1;
+    }
+    if opening_panes==1 { open_editors(); }
+    if retry_gate==1 {
+      retry_resolve(initial);
+      release_view();
+    }
+    return 0;
+  }
+
+  proc close_pane() {
+    if pane_count<=1 { quitting=1; return 0; }
+    var i=active;
+    while i+1<pane_count {
+      shift_editor(i);
+      ids[i]=ids[i+1]; anchor[i]=anchor[i+1]; before[i]=before[i+1];
+      older[i]=older[i+1]; depth[i]=depth[i+1];
+      var j=0;
+      while j<depth[i] { newer[i*256+j]=newer[(i+1)*256+j]; j=j+1; }
+      i=i+1;
+    }
+    pane_count=pane_count-1;
+    clear_edits(pane_count);
+    if active>0 { active=active-1; }
+    return 0;
+  }

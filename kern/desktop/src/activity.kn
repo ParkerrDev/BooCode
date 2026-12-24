@@ -1,0 +1,232 @@
+  proc saved_init() {
+    saved_work_table = find_table(put(name, 0, "saved_work"));
+    if saved_work_table >= 0 {
+      let t = saved_work_table;
+      var last = 0;
+      var i = 0;
+      while i < tb_rows[t] {
+        let id = int_cell(t, i, column(t, put(name, 0, "message")));
+        let total = int_cell(t, i, column(t, put(name, 0, "tools")));
+        let issues = int_cell(t, i, column(t, put(name, 0, "issues")));
+        let ms = int_cell(t, i, column(t, put(name, 0, "elapsed")));
+        let turn = column(t, put(name, 0, "turn"));
+        if id <= last || total < 0 || total > 4294967295 || issues < 0 || issues > total ||
+           ms < 0 || ms > 4294967295 || (total == 0 && ms < 2000) ||
+           int_cell(t, i, column(t, put(name, 0, "record"))) <= 0 ||
+           text_n(t, i, turn) != 32 { fail("invalid saved work"); }
+        var j = text_s(t, i, turn);
+        while j < text_s(t, i, turn) + 32 {
+          let b = ar[j];
+          if !(b >= 48 && b <= 57) && !(b >= 65 && b <= 70) && !(b >= 97 && b <= 102) {
+            fail("invalid saved turn key");
+          }
+          j = j + 1;
+        }
+        last = id;
+        i = i + 1;
+      }
+    }
+    return 0;
+  }
+
+  # The optional sparse table is ordered by message, independently of the
+  # pane order. Fetch the labels only when the user expands a reply.
+  proc saved_for(id) {
+    let t = saved_work_table;
+    if t < 0 { return -1; }
+    let c = column(t, put(name, 0, "message"));
+    var lo = 0;
+    var hi = tb_rows[t];
+    while lo < hi {
+      let mid = (lo + hi) / 2;
+      if int_cell(t, mid, c) < id { lo = mid + 1; } else { hi = mid; }
+    }
+    if lo >= tb_rows[t] || int_cell(t, lo, c) != id { return -1; }
+    return lo;
+  }
+
+  proc saved_number(i, end) {
+    return int_cell(saved_work_table, i, column(saved_work_table, end));
+  }
+
+  proc work_time(at, seconds) {
+    if seconds < 60 { return put(ar, putnum(ar, at, seconds), "s"); }
+    var end = at;
+    var tail = seconds % 60;
+    if seconds < 3600 {
+      end = put(ar, putnum(ar, at, seconds / 60), "m ");
+    } else {
+      end = put(ar, putnum(ar, at, seconds / 3600), "h ");
+      tail = seconds / 60 % 60;
+    }
+    if tail < 10 { end = put(ar, end, "0"); }
+    end = putnum(ar, end, tail);
+    if seconds < 3600 { return put(ar, end, "s"); }
+    return put(ar, end, "m");
+  }
+
+  proc work_duration(ms) {
+    if ms == 0 { return put(ar, ap, "<1 ms"); }
+    if ms < 1000 { return put(ar, putnum(ar, ap, ms), " ms"); }
+    if ms >= 60000 { return work_time(ap, ms / 1000); }
+    let end = put(ar, putnum(ar, ap, ms / 1000), ".");
+    return put(ar, putnum(ar, end, ms % 1000 / 100), "s");
+  }
+
+  proc work_count(total, issues) {
+    var end = put(ar, putnum(ar, ap, total), " tool call");
+    if total != 1 { end = put(ar, end, "s"); }
+    if issues > 0 {
+      end = put(ar, putnum(ar, put(ar, end, " · "), issues), " issue");
+      if issues != 1 { end = put(ar, end, "s"); }
+    }
+    return end;
+  }
+
+  proc work_fit(style, end) {
+    text(style, end);
+    npr[made] = f32(5);
+    truncate(made);
+    min_w0(made);
+    return shrink(made);
+  }
+
+  proc call_status(state_) {
+    if state_ == 1 { return put(ar, ap, "Running"); }
+    if state_ == 2 { return put(ar, ap, "Completed"); }
+    if state_ == 3 { return put(ar, ap, "Failed"); }
+    if state_ == 4 { return put(ar, ap, "Declined"); }
+    return put(ar, ap, "Interrupted");
+  }
+
+  proc call_key(r) {
+    if r >= 4 { return put(ar, ap, "live-"); }
+    return ap;
+  }
+
+  proc tool_slot(r, number_) {
+    return 4 * len(calls_input) + (r * 64 + (number_-1) % 64) * 2072;
+  }
+
+  proc call_line(r, id, at, i) {
+    let state_ = load32(calls_data, at+4);
+    let ms = bitcast_i64(load64(calls_data, at+8));
+    let title = load32(calls_data, at+16);
+    let detail = load32(calls_data, at+20);
+    row();
+    let key = put(ar, putnum(ar, put(ar, call_key(r), "call-"), id), "-");
+    keyed(cur, putnum(ar, key, i));
+    full_w(cur);
+    center_y(cur);
+    height(cur, 26);
+    gap(cur, 8);
+    copybytes(ar, ap, calls_data, at+24, title);
+    var end = ap + title;
+    if detail > 0 {
+      end = put(ar, end, "  ");
+      copybytes(ar, end, calls_data, at+24+title, detail);
+      end = end + detail;
+    }
+    work_fit(1, end);
+    width(made, 0);
+    grow(made);
+    if ms >= 0 { work_fit(0, work_duration(ms)); }
+    if state_ == 2 { work_fit(0, call_status(state_)); }
+    else { work_fit(2, call_status(state_)); }
+    width(made, 83);
+    return up();
+  }
+
+  proc call_paging(r, id, start, stop, count) {
+    row();
+    center_y(cur);
+    full_w(cur);
+    gap(cur, 6);
+    if start > 0 {
+      button(putnum(ar, put(ar, call_key(r), "older-tools-"), id));
+      height(cur, 24);
+      padx(cur, 4);
+      text(1, put(ar, ap, "Older"));
+      up();
+    }
+    let range_ = putnum(ar, put(ar, putnum(ar, ap, start+1), " to "), stop);
+    work_fit(0, putnum(ar, put(ar, range_, " of "), count));
+    grow(made);
+    if stop < count {
+      button(putnum(ar, put(ar, call_key(r), "newer-tools-"), id));
+      height(cur, 24);
+      padx(cur, 4);
+      text(1, put(ar, ap, "Newer"));
+      up();
+    }
+    return up();
+  }
+
+  proc call_list(r, id, total) {
+    let start = calls_start[r];
+    let count = calls_count[r];
+    var stop = start + 4;
+    if stop > count { stop = count; }
+    col();
+    keyed(cur, putnum(ar, put(ar, call_key(r), "calls-"), id));
+    full_w(cur);
+    min_w0(cur);
+    nclip[cur] = 1;
+    paint_kind[cur] = 8;
+    pad(cur, 10, 6, 10, 6);
+    gap(cur, 2);
+    if total > 64 { work_fit(0, put(ar, ap, "Latest 64 calls")); }
+    if count == 0 { work_fit(0, put(ar, ap, "No saved tool details")); }
+    var at = r * len(calls_input) + 80;
+    var i = 0;
+    while i < stop {
+      if r >= 4 { at = tool_slot(r-4, total-count+i+1); }
+      if i >= start { call_line(r, id, at, i); }
+      at = at + 24 + load32(calls_data, at+16) + load32(calls_data, at+20);
+      i = i + 1;
+    }
+    if count > 4 { call_paging(r, id, start, stop, count); }
+    return up();
+  }
+
+  proc tool_button(r, id, total, issues) {
+    button(putnum(ar, put(ar, call_key(r), "tools-"), id));
+    height(cur, 26);
+    min_w0(cur);
+    shrink(cur);
+    padx(cur, 4);
+    gap(cur, 5);
+    if calls_open[r] == id { text(1, put(ar, ap, "⌄")); }
+    else { text(1, put(ar, ap, "›")); }
+    work_fit(1, work_count(total, issues));
+    return up();
+  }
+
+  proc saved_header(row_, id) {
+    let i = saved_for(id);
+    if i < 0 { return 0; }
+    let owner = int_cell(st_messages, row_, column(st_messages, put(name, 0, "thread")));
+    let r = row_of(st_panes, column(st_panes, put(name, 0, "thread")), owner);
+    if r < 0 { return 0; }
+    let body = column(st_messages, put(name, 0, "body"));
+    if live_base > 0 && text_s(st_messages, row_, body) >= live_base { return 0; }
+    let total = saved_number(i, put(name, 0, "tools"));
+    let issues = saved_number(i, put(name, 0, "issues"));
+    let duration = saved_number(i, put(name, 0, "elapsed")) / 1000;
+    if tl_w[r] > f32(0) && tl_w[r] < f32(370) {
+      col();
+      gap(cur, 2);
+    } else {
+      row();
+      center_y(cur);
+      gap(cur, 5);
+    }
+    keyed(cur, putnum(ar, put(ar, ap, "work-"), id));
+    full_w(cur);
+    if total > 0 { tool_button(r, id, total, issues); }
+    if duration == 0 { work_fit(0, put(ar, ap, "Less than a second")); }
+    else { work_fit(0, work_time(put(ar, ap, "Worked for "), duration)); }
+    up();
+    if calls_open[r] == id { call_list(r, id, total); }
+    return 0;
+  }

@@ -29,7 +29,9 @@
     credentials active after the phone forgot them.
   - A device should only release its own grant. Desktop sync profiles
     persist across restarts and keep their independent revocation model.
-  - A phone session lasts at most 24 hours. Check expiry on every request
+  - A phone session lasted at most 24 hours when this was written. Since
+    December 23, 2026 a phone stays paired until it is away for 90 days or
+    removed. Check expiry on every request
     and reclaim expired slots before counting the 64-device limit.
 
 ## Verification

@@ -1,0 +1,511 @@
+  # One decoded providers_file value. Field lengths count bytes, so
+  # argument boundaries survive spaces, quotes, empty strings and lines.
+  proc expect_byte(b) {
+    if scan_at>=scan_end || arena[scan_at]!=b { fail("Invalid provider record"); }
+    scan_at=scan_at+1;
+    return 0;
+  }
+
+  proc take_piece() {
+    let s=scan_at;
+    while scan_at<scan_end && arena[scan_at]>=48 && arena[scan_at]<=57 {
+      scan_at=scan_at+1;
+    }
+    if s==scan_at || scan_at-s>7 { fail("Invalid provider length"); }
+    try let n=parse64(arena,s,scan_at-s) else { fail("Invalid provider length"); }
+    expect_byte(58);
+    if n>scan_end-scan_at || utf8(arena,scan_at,n)!=scan_at+n { fail("Invalid provider text"); }
+    scan_at=scan_at+n;
+    return n;
+  }
+
+  proc take_field(r,i) {
+    if i>0 { expect_byte(32); }
+    if i>=5 && scan_at<scan_end && arena[scan_at]==45 {
+      scan_at=scan_at+1;
+      return meta_field(r,i,0,-1);
+    }
+    let n=take_piece();
+    return meta_field(r,i,scan_at-n,n);
+  }
+
+  proc take_profile(r) {
+    if r>=64 { fail("Use 1 to 64 providers"); }
+    take_field(r,0);
+    take_field(r,2);
+    expect_byte(32);
+    expect_byte(91);
+    pfirst[r]=r*64;
+    var j=0;
+    while scan_at<scan_end && arena[scan_at]!=93 {
+      if j>=64 { fail("Check the provider command and arguments"); }
+      if j>0 { expect_byte(32); }
+      let n=take_piece();
+      astart[r*64+j]=scan_at-n;
+      alen[r*64+j]=n;
+      j=j+1;
+    }
+    pcount[r]=j;
+    expect_byte(93);
+    take_field(r,5);
+    take_field(r,8);
+    take_field(r,11);
+    return expect_byte(10);
+  }
+
+  proc take_list(version) {
+    definitions=0;
+    while scan_at<scan_end {
+      take_profile(definitions);
+      versions_meta[definitions]=version;
+      definitions=definitions+1;
+    }
+    return 0;
+  }
+
+  proc defaults() {
+    if builtins()!=1 { fail("Missing built-in providers"); }
+    if out_n>len(arena)-arena_used { fail("store: input exceeds memory"); }
+    scan_at=arena_used;
+    copybytes(arena,scan_at,out,0,out_n);
+    arena_used=arena_used+out_n;
+    scan_end=arena_used;
+    out_n=0;
+    return take_list(0);
+  }
+
+  # Size of escaped string contents in Rust's pretty configuration.
+  # No configuration document is constructed or stored.
+  proc escaped_size(s,n) {
+    var total=n;
+    var i=s;
+    while i<s+n {
+      let b=arena[i];
+      if b==34 || b==92 || b==8 || b==9 || b==10 || b==12 || b==13 {
+        total=total+1;
+      } else {
+        if b<32 { total=total+5; }
+      }
+      i=i+1;
+    }
+    return total;
+  }
+
+  proc validate_profiles() {
+    out_n=0;
+    if profiles_ok(definitions)==0 {
+      write(2,out,0,out_n);
+      warn("");
+      return 2;
+    }
+    # Four list delimiters, 99 bytes per empty object including the two
+    # null paths, two between objects. Each nonempty array adds indentation.
+    var size=2;
+    var r=0;
+    while r<definitions {
+      load_profile(r);
+      size=size+101+escaped_size(pf[0],pf[1])+escaped_size(pf[2],pf[3]);
+      if pf[7]==1 { size=size-2+escaped_size(pf[5],pf[6]); }
+      if pf[10]==1 { size=size-2+escaped_size(pf[8],pf[9]); }
+      if pf[13]==1 { size=size+25+escaped_size(pf[11],pf[12]); }
+      if pcount[r]>0 { size=size+4; }
+      var i=pfirst[r];
+      while i<pfirst[r]+pcount[r] {
+        size=size+10+escaped_size(astart[i],alen[i]);
+        i=i+1;
+      }
+      if size>1048576 { fail("Profiles exceed 1 MiB"); }
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc named_profile(n) {
+    var r=0;
+    while r<definitions {
+      let at=14*r;
+      if metadata[at+1]==n && cmpbytes(arena,metadata[at],source_key,0,n)==0 { return r; }
+      r=r+1;
+    }
+    return -1;
+  }
+
+  proc disabled_at(r) {
+    return hidden_row(metadata[14*r],metadata[14*r+1]);
+  }
+
+  proc codex_command(at,n) {
+    return profile_same(at,at+n,put(lit,0,"codex"));
+  }
+
+  proc profile_mode() {
+    let end=pf[2]+pf[3];
+    if profile_same(pf[2],end,put(lit,0,"claude"))==1 { return 1; }
+    if codex_command(pf[2],pf[3])==1 { return 2; }
+    return 0;
+  }
+
+  proc list_profiles(picker,only) {
+    load_modes(mode_table());
+    out_n=put(out,0,"id version name command enabled supported lean");
+    emit(10);
+    var r=0;
+    while r<definitions {
+      var enabled=1;
+      if disabled_at(r)>=0 { enabled=0; }
+      if (only<0 || r==only) && (picker==0 || enabled==1) {
+        load_profile(r);
+        let key=profile_mode();
+        emit_int(r+1); emit(32); emit_int(versions_meta[r]); emit(32);
+        emit_text(pf[0],pf[1]); emit(32); emit_text(pf[2],pf[3]); emit(32);
+        emit_int(enabled); emit(32);
+        if key==0 { emit(48); } else { emit(49); }
+        emit(32); emit_int(mode_value[key]); emit(10);
+      }
+      r=r+1;
+    }
+    return flush();
+  }
+
+  proc resolve_profile(r) {
+    if disabled_at(r)>=0 { fail("Provider is hidden"); }
+    try let n=arg(5,source_key) else { fail("Invalid harness"); }
+    if !is(source_key,n,"codex") && !is(source_key,n,"claude") && !is(source_key,n,"grok") &&
+       !is(source_key,n,"opencode") && !is(source_key,n,"bs") && !is(source_key,n,"tasto") {
+      fail("Unsupported harness");
+    }
+    load_profile(r);
+    if pf[3]!=n || cmpbytes(arena,pf[2],source_key,0,n)!=0 { fail("Provider harness changed"); }
+    return list_profiles(1,r);
+  }
+
+  # Stage only empty schemas before the first transaction. Defaults stay
+  # effective until a complete frame installs every profile and argument.
+  proc install_schema(directory,n,columns,width) {
+    let start=arena_used;
+    arena_used=put(arena,start,"KTB1");
+    tx_byte(width);
+    tx_byte(0);
+    var i=0;
+    while i<columns {
+      let end=findbyte(query,i,columns-i,32);
+      tx_byte(end-i);
+      copybytes(arena,arena_used,query,i,end-i);
+      arena_used=arena_used+end-i;
+      tx_byte(0);
+      i=end+1;
+    }
+    store32(arena,arena_used,i64(crc(start,arena_used-start)));
+    arena_used=arena_used+4;
+    return install(directory,n,start,arena_used-start);
+  }
+
+  proc ensure_schemas() {
+    if profile_count>0 { return 0; }
+    let directory=open(path,dir_n);
+    if profile_rows>=0 {
+      # A retry can see the second rename before its directory sync.
+      # The existing log may already contain unrelated transactions.
+      try sync(directory) else { fail("store: cannot sync provider schemas"); }
+      close(directory);
+      return 0;
+    }
+    if profile_args<0 {
+      install_schema(directory,put(path,dir_n,"/provider_args.ktb"),put(query,0,"id value"),2);
+    }
+    install_schema(directory,put(path,dir_n,"/provider_profiles.ktb"),
+                   put(query,0,"id version name command argc home usage_file usage_account"),8);
+    close(directory);
+    return 0;
+  }
+
+  proc put_profile(r,home_only) {
+    load_profile(r);
+    tx_row(put(want,0,"provider_profiles"),8,r+1);
+    tx_integer(versions_meta[r]);
+    tx_text(pf[0],pf[1]);
+    tx_text(pf[2],pf[3]);
+    tx_integer(pcount[r]);
+    tx_text(pf[5],pf[6]);
+    tx_text(pf[8],pf[9]);
+    tx_text(pf[11],pf[12]);
+    if home_only==1 { return 0; }
+    var j=0;
+    while j<pcount[r] {
+      let a=64*r+j;
+      tx_row(put(want,0,"provider_args"),2,a+1);
+      tx_text(astart[a],alen[a]);
+      j=j+1;
+    }
+    if r<profile_count {
+      let old=integer_at(profile_rows,4,r);
+      while j<old {
+        tx_row(put(want,0,"provider_args"),0,64*r+j+1);
+        j=j+1;
+      }
+    }
+    return 0;
+  }
+
+  proc change_visibility(r,show,hidden) {
+    if show==1 { return tx_row(put(want,0,"disabled"),0,integer_at(hidden_profiles,0,hidden)); }
+    if tab_rows[hidden_profiles]>=4096 { fail("Too many hidden providers"); }
+    tx_row(put(want,0,"disabled"),2,next_key(hidden_profiles));
+    return tx_text(metadata[14*r],metadata[14*r+1]);
+  }
+
+  proc check_hide(r) {
+    var i=0;
+    while i<definitions {
+      if i!=r && disabled_at(i)<0 { return 0; }
+      i=i+1;
+    }
+    fail("Leave at least one provider enabled");
+  }
+
+  proc save_profiles(r,visibility,home_only) {
+    var hidden=-1;
+    if visibility>=0 {
+      hidden=disabled_at(r);
+      if visibility==0 { check_hide(r); }
+      if (visibility==1 && hidden<0) || (visibility==0 && hidden>=0) { return 0; }
+    }
+    if r>=0 {
+      if versions_meta[r]==9223372036854775807 { fail("Provider version exhausted"); }
+      versions_meta[r]=versions_meta[r]+1;
+    }
+    tx_begin();
+    if visibility>=0 { change_visibility(r,visibility,hidden); }
+    if profile_count==0 {
+      var i=0;
+      while i<definitions {
+        put_profile(i,0);
+        i=i+1;
+      }
+    } else { put_profile(r,home_only); }
+    let start=tx_finish();
+    let size=arena_used-start;
+    tx_frame(start,size,1);
+    ensure_schemas();
+    return publish_frame(start,size);
+  }
+
+  proc profile_input(n) {
+    if n>1048581 { fail("Profiles exceed 1 MiB"); }
+    scan_at=0;
+    scan_end=n;
+    if n>=5 && load32(arena,0)==n-4 { scan_at=4; }
+    expect_byte(61);
+    return 0;
+  }
+
+  proc load_definitions() {
+    profile_tables();
+    if profile_count==0 { defaults(); } else { saved_profiles(); }
+    return validate_profiles();
+  }
+
+  # Use the original ordinal even when other commands lie between rows.
+  proc codex_links() {
+    out_n=put(out,0,"table codex_links {"); emit(10);
+    out_n=put(out,out_n,"id version name enabled home"); emit(10);
+    var r=0;
+    while r<definitions {
+      load_profile(r);
+      if profile_mode()==2 {
+        emit_int(r+1); emit(32); emit_int(versions_meta[r]); emit(32);
+        emit_text(pf[0],pf[1]); emit(32);
+        if disabled_at(r)<0 { emit(49); } else { emit(48); }
+        emit(32);
+        if pf[7]==0 { emit(126); } else { emit_text(pf[5],pf[6]); }
+        emit(10);
+      }
+      r=r+1;
+    }
+    emit(125); emit(10);
+    return flush();
+  }
+
+  # An imported home can belong to several profiles. Exclude every
+  # occurrence from pooled usage, even when one profile is hidden.
+  # Limits page states: 0 unlinked, 1 ready to read, 8 unavailable after a change.
+  proc usage_state(row) {
+    if metadata[14*row+7]==0 { return 0; }
+    let at=metadata[14*row+5];
+    let n=metadata[14*row+6];
+    var i=0;
+    while i<definitions {
+      let base=14*i;
+      if i!=row && metadata[base+7]==1 && metadata[base+6]==n &&
+         codex_command(metadata[base+2],metadata[base+3])==1 &&
+         cmpbytes(arena,at,arena,metadata[base+5],n)==0 { return 8; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # One JSON line for the private reader, then the public page table.
+  # Keep both projections under the same shared lock.
+  proc limits_profiles() {
+    emit(91);
+    var first=1;
+    var r=0;
+    while r<definitions {
+      load_profile(r);
+      if profile_mode()==2 {
+        if first==0 { emit(44); }
+        first=0;
+        emit(91); emit_int(r+1); emit(44); emit_int(versions_meta[r]); emit(44);
+        emit_text(pf[0],pf[1]); emit(44);
+        if disabled_at(r)<0 { emit(49); } else { emit(48); }
+        emit(44);
+        if pf[7]==0 { room(4); out_n=put(out,out_n,"null"); } else { emit_text(pf[5],pf[6]); }
+        emit(44); emit_int(usage_state(r));
+        emit(93);
+      }
+      r=r+1;
+    }
+    emit(93); emit(10); flush();
+    return list_profiles(0,-1);
+  }
+
+  # The caller authorizes and canonicalizes. Never open a supplied path.
+  proc codex_home_input() {
+    let end=read_up_to(0,4100);
+    if end<6 || end>=4100 || load32(arena,0)!=end-4 || arena[4]!=47 ||
+       arena[end-1]==47 || utf8(arena,4,end-4)!=end {
+      fail("Expected a length-prefixed absolute Codex home");
+    }
+    var at=5;
+    while at<end {
+      let stop=findbyte(arena,at,end-at,47);
+      if stop==at || stop-at>255 || (arena[at]==46 && (stop-at==1 ||
+         (stop-at==2 && arena[at+1]==46))) { fail("Invalid Codex home component"); }
+      while at<stop {
+        if control(cp(at))==1 { fail("Invalid Codex home character"); }
+        at=at+clen(at);
+      }
+      at=stop+1;
+    }
+    return end-4;
+  }
+
+  # Rust Path equality also skips redundant separators and single dots
+  # in older saved definitions. Do not follow symlinks or resolve parents.
+  proc codex_bound(n) {
+    let end=pf[5]+pf[6];
+    var at=pf[5];
+    var next=4;
+    while at<end {
+      let stop=findbyte(arena,at,end-at,47);
+      if stop>at && (stop-at!=1 || arena[at]!=46) {
+        let width=stop-at;
+        if next+1+width>4+n || arena[next]!=47 ||
+           cmpbytes(arena,at,arena,next+1,width)!=0 { return 0; }
+        next=next+1+width;
+      }
+      at=stop+1;
+    }
+    if next==4+n { return 1; }
+    return 0;
+  }
+
+  proc codex_change(row,n) {
+    load_profile(row);
+    if profile_mode()!=2 { fail("Choose a Codex profile"); }
+    if n>=0 {
+      var i=0;
+      while i<definitions {
+        load_profile(i);
+        if i!=row && profile_mode()==2 && pf[7]==1 && codex_bound(n)==1 {
+          fail("Codex home already linked to another profile");
+        }
+        i=i+1;
+      }
+      load_profile(row);
+    }
+    if pf[6]==n && (n<0 || cmpbytes(arena,pf[5],arena,4,n)==0) { return 0; }
+    if pf[10]==1 || pf[13]==1 { fail("Review external usage settings before changing the Codex home"); }
+    meta_field(row,5,4,n);
+    if validate_profiles()!=0 { return 2; }
+    return save_profiles(row,-1,1);
+  }
+
+  # 1 list, 2 picker, 3 export, 4 resolve, 5 import, 6 add, 7 update,
+  # 8 hide, 9 show, 10 get, 11 codex-links, 12 link-codex, 13 unlink-codex,
+  # 14 limits-profiles.
+  proc metadata_cmd(kind) {
+    var n=0;
+    if kind>=5 && kind<=7 { n=read_up_to(0,1048582); }
+    if kind==12 { n=codex_home_input(); }
+    if kind==13 { n=-1; }
+    if (kind>=5 && kind<=9) || kind==12 || kind==13 { begin_write(); check_log_tail(); }
+    else { read_lock(); log_load(); }
+    if kind==11 || kind==14 { check_log_tail(); }
+    if load_definitions()!=0 { return 2; }
+    if kind==11 { return codex_links(); }
+    if kind==14 { return limits_profiles(); }
+    if kind==1 || kind==2 { return list_profiles(kind-1,-1); }
+    if kind==3 {
+      emit(61);
+      render(0,definitions);
+      return flush();
+    }
+    if kind==5 || kind==6 {
+      profile_input(n);
+      var r=-1;
+      if kind==5 {
+        if profile_count>0 { fail("Provider profiles already exist"); }
+        take_list(1);
+      } else {
+        r=definitions;
+        take_profile(r);
+        if scan_at!=scan_end { fail("Expected one profile"); }
+        definitions=definitions+1;
+      }
+      if validate_profiles()!=0 { return 2; }
+      return save_profiles(r,-1,0);
+    }
+    try let size=arg(3,source_key) else { fail("Unknown provider"); }
+    let row=named_profile(size);
+    if row<0 { fail("Unknown provider"); }
+    if versions_meta[row]!=number_arg(4) {
+      fail("Provider changed. Reopen settings to see the latest values.");
+    }
+    if kind>=12 { return codex_change(row,n); }
+    if kind==4 { return resolve_profile(row); }
+    if kind==10 {
+      emit(61);
+      render(row,row+1);
+      return flush();
+    }
+    if kind>=8 { return save_profiles(row,kind-8,0); }
+    profile_input(n);
+    take_profile(row);
+    if scan_at!=scan_end { fail("Expected one profile"); }
+    if named_profile(size)!=row { fail("Create a separate profile to change its name"); }
+    if validate_profiles()!=0 { return 2; }
+    return save_profiles(row,-1,0);
+  }
+
+  proc profile_operation(k) {
+    if argc()==3 {
+      if is(want,k,"limits-profiles") { return 14; }
+      if is(want,k,"codex-links") { return 11; }
+      if is(want,k,"list") { return 1; }
+      if is(want,k,"picker") { return 2; }
+      if is(want,k,"export") { return 3; }
+      if is(want,k,"import") { return 5; }
+      if is(want,k,"add") { return 6; }
+    }
+    if argc()==5 {
+      if is(want,k,"link-codex") { return 12; }
+      if is(want,k,"unlink-codex") { return 13; }
+      if is(want,k,"get") { return 10; }
+      if is(want,k,"update") { return 7; }
+      if is(want,k,"hide") { return 8; }
+      if is(want,k,"show") { return 9; }
+    }
+    if argc()==6 && is(want,k,"resolve") { return 4; }
+    return 0;
+  }

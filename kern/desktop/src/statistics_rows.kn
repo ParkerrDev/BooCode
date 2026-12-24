@@ -1,0 +1,227 @@
+  # Limit displayed names by Unicode scalar count, suppressing controls.
+  proc usage_name(t, i, n) {
+    let c = column(t, n);
+    if is_null(t, i, c) == 1 { return put(ar, ap, "Unknown model"); }
+    var p = text_s(t, i, c);
+    let stop = p + text_n(t, i, c);
+    var end = ap;
+    var count = 0;
+    while p < stop && count < 64 {
+      let next = decode(p);
+      if cp < 32 || (cp >= 127 && cp < 160) || cp == 8232 || cp == 8233 {
+        end = put(ar, end, " ");
+      } else { end = copy_at(end, p, next - p); }
+      p = next;
+      count = count + 1;
+    }
+    if p < stop { end = put(ar, end, "…"); }
+    return end;
+  }
+
+  proc usage_identity(t, i) {
+    col();
+    grow(cur);
+    shrink(cur);
+    min_w0(cur);
+    if t == usage_periods {
+      usage_period(i);
+    } else {
+      if t == usage_models {
+        usage_text(2, usage_name(t, i, put(name, 0, "model")));
+        truncate(made);
+        usage_text(0, usage_name(t, i, put(name, 0, "provider")));
+      } else { usage_text(2, usage_name(t, i, put(name, 0, "provider"))); }
+    }
+    truncate(made);
+    return up();
+  }
+
+  proc usage_cell(w, style, end) {
+    row();
+    width(cur, w);
+    njust[cur] = 2;
+    # The largest supported token sum has 19 digits before the partial marker.
+    if style == 6 && (end - ap) * 8 + 1 > w {
+      usage_text(7, end);
+      width(made, 7 * ntext_n[made] + 1);
+    } else { usage_text(style, end); }
+    return up();
+  }
+
+  # Produce tenths of a percent without scaling a 19-digit total by 1000.
+  # Each unsigned remainder is below 4 * 262144 * 10^12, so ten times
+  # that remainder still fits in u64. Guard endpoints before rounding.
+  proc usage_share(part, whole) {
+    if part < 0 || whole <= 0 { return ap; }
+    if part > whole || whole > 1048576000000000000 { fail("invalid usage share"); }
+    if part == 0 { return put(ar, ap, "0.0%"); }
+    if part == whole { return put(ar, ap, "100.0%"); }
+    let divisor = u64(whole);
+    var rest = u64(part);
+    var tenths = 0;
+    var i = 0;
+    while i < 3 {
+      rest = rest * 10u;
+      tenths = tenths * 10 + i64(rest / divisor);
+      rest = rest % divisor;
+      i = i + 1;
+    }
+    if tenths == 0 { return put(ar, ap, "<0.1%"); }
+    if tenths == 999 && rest > 0u { return put(ar, ap, ">99.9%"); }
+    if rest * 2u > divisor || (rest * 2u == divisor && tenths % 2 == 1) {
+      tenths = tenths + 1;
+    }
+    let decimal = put(ar, putnum(ar, ap, tenths / 10), ".");
+    return put(ar, putnum(ar, decimal, tenths % 10), "%");
+  }
+
+  proc usage_columns(t, w, shareWidth) {
+    usage_line(30);
+    if t == usage_periods { usage_text(0, put(ar, ap, "Local time")); }
+    if t == usage_providers { usage_text(0, put(ar, ap, "Provider")); }
+    if t == usage_models { usage_text(0, put(ar, ap, "Model / provider")); }
+    leaf(0);
+    grow(made);
+    if t != usage_periods { usage_cell(64, 0, put(ar, ap, "Replies")); }
+    if t == usage_providers { usage_cell(w, 0, put(ar, ap, "Processed tokens")); }
+    else { usage_cell(w, 0, put(ar, ap, "Tokens")); }
+    if shareWidth > 0 { usage_cell(shareWidth, 0, put(ar, ap, "Token share")); }
+    usage_cell(w, 0, put(ar, ap, "Reported cost"));
+    if shareWidth > 0 { usage_cell(shareWidth, 0, put(ar, ap, "Cost share")); }
+    return up();
+  }
+
+  # Providers use the full snapshot totals. Empty slots keep both
+  # amounts aligned when only one of the two shares is defined.
+  proc usage_metric(t, w, shareWidth, end, value, fieldLen) {
+    if t != usage_providers { return usage_cell(w, 6, end); }
+    var space = shareWidth;
+    if space == 0 {
+      col();
+      width(cur, w);
+      space = w;
+    }
+    usage_cell(w, 6, end);
+    let finish = usage_share(value, usage_total(fieldLen));
+    if finish == ap {
+      leaf(0);
+      size(made, space, 15);
+    } else { usage_cell(space, 0, finish); }
+    if shareWidth == 0 { up(); }
+    return 0;
+  }
+
+  proc usage_entry(t, i, w, h, shareWidth) {
+    usage_line(h);
+    if t != usage_periods {
+      usage_text(0, putnum(ar, ap, i + 1));
+      width(made, 32);
+    }
+    usage_identity(t, i);
+    if t == usage_periods && usage_value(t, i, put(name, 0, "rows")) == 0 {
+      usage_cell(w * 2, 0, put(ar, ap, "No activity"));
+      return up();
+    }
+    if t != usage_periods {
+      usage_cell(64, 6, putnum(ar, ap, usage_value(t, i, put(name, 0, "replies"))));
+    }
+    let tokens = usage_value(t, i, put(name, 0, "tokens"));
+    let cost = usage_value(t, i, put(name, 0, "cost"));
+    var tokenEnd = usage_number(ap, tokens, 0);
+    if t == usage_providers && tokens >= 0 && usage_value(t, i, put(name, 0, "unreported")) > 0 {
+      tokenEnd = put(ar, tokenEnd, "*");
+    }
+    usage_metric(t, w, shareWidth, tokenEnd, tokens, put(name, 0, "tokens"));
+    var costEnd = usage_number(ap, cost, 1);
+    if t != usage_periods && cost >= 0 && usage_value(t, i, put(name, 0, "unpriced")) > 0 {
+      costEnd = put(ar, costEnd, "*");
+    }
+    usage_metric(t, w, shareWidth, costEnd, cost, put(name, 0, "cost"));
+    return up();
+  }
+
+  proc usage_pager(t, stop) {
+    usage_line(38);
+    if usage_start > 0 {
+      button(put(ar, ap, "usage-prev"));
+      usage_label(put(ar, ap, "Previous"));
+    }
+    leaf(0);
+    grow(made);
+    var end = putnum(ar, ap, usage_start + 1);
+    end = putnum(ar, put(ar, end, " to "), stop);
+    usage_text(0, putnum(ar, put(ar, end, " of "), tb_rows[t]));
+    leaf(0);
+    grow(made);
+    if stop < tb_rows[t] {
+      button(put(ar, ap, "usage-next"));
+      usage_label(put(ar, ap, "Next"));
+    }
+    return up();
+  }
+
+  proc usage_rows(t, w, h) {
+    if tb_rows[t] == 0 { return usage_text(1, put(ar, ap, "No model reported tokens in this range.")); }
+    var cellWidth = 120;
+    if usage_total(put(name, 0, "tokens")) >= 10000000000000 ||
+       usage_total(put(name, 0, "cost")) >= 100000000000 { cellWidth = 146; }
+    if w >= 620 { cellWidth = 176; }
+    var step = 32;
+    var shareWidth = 0;
+    if t == usage_providers {
+      if w >= 720 { shareWidth = 88; }
+      else { step = 44; }
+    }
+    if t == usage_models { step = 44; }
+    usage_size = (h - 206) / step;
+    if t == usage_periods {
+      var chart = 44;
+      if h >= 540 { chart = 74; }
+      usage_size = (h - 226 - chart) / step;
+      usage_chart(chart);
+    }
+    if usage_size < 1 { usage_size = 1; }
+    if usage_size > 32 { usage_size = 32; }
+    usage_start = usage_start / usage_size * usage_size;
+    if usage_start >= tb_rows[t] { usage_start = 0; }
+    usage_columns(t, cellWidth, shareWidth);
+    var j = usage_start;
+    while j < tb_rows[t] && j < usage_start + usage_size {
+      var i = j;
+      if t == usage_periods { i = tb_rows[t] - 1 - j; }
+      usage_entry(t, i, cellWidth, step, shareWidth);
+      j = j + 1;
+    }
+    if t != usage_periods {
+      usage_line(24);
+      usage_text(0, put(ar, ap, "* Partial total. Some reports are missing."));
+      up();
+    }
+    if tb_rows[t] > usage_size { usage_pager(t, j); }
+    return 0;
+  }
+
+  proc usage_view() {
+    let w = win(put(name, 0, "width")) / 1000;
+    let h = win(put(name, 0, "height")) / 1000;
+    var margin = 16;
+    if w > 912 { margin = (w - 880) / 2; }
+    let inner = w - 2 * margin;
+    col();
+    keyed(cur, put(ar, ap, "usage"));
+    full_w(cur);
+    full_h(cur);
+    pad(cur, margin, 14, margin, 10);
+    usage_header();
+    leaf(0);
+    height(made, 10);
+    if usage_total(put(name, 0, "replies")) == 0 {
+      usage_text(1, put(ar, ap, "No replies in this range."));
+    } else {
+      if usage_tab == 0 { usage_overview(inner, h); }
+      if usage_tab == 1 { usage_rows(usage_providers, inner, h); }
+      if usage_tab == 2 { usage_rows(usage_models, inner, h); }
+      if usage_tab == 3 { usage_rows(usage_periods, inner, h); }
+    }
+    return up();
+  }

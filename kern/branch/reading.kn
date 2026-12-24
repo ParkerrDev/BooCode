@@ -1,0 +1,137 @@
+  # Depth starts at zero for the visible message. Inspect a single
+  # earlier version without popping either stack or touching the log.
+  proc revision_read(thread,id,version,depth,bound) {
+    if thread<=0 || id<=0 || version<0 || depth<0 { fail("Invalid revision request."); }
+    let m=write_messages();
+    let r=lookup(m,id);
+    if r<0 || integer_at(m,1,r)!=thread { fail("Message no longer in this pane."); }
+    let versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+    check_version(versions,id,version);
+    let revs=layout(side(put(want,0,"revisions")),put(query,0,"id message body"),3);
+    let redo=layout(side(put(want,0,"redo_edits")),put(query,0,"id message body"),3);
+    var body=cell(m,3,r);
+    var older=0;
+    var i=tab_rows[revs];
+    while i>0 {
+      i=i-1;
+      if integer_at(revs,1,i)==id {
+        older=older+1;
+        if depth==older { body=cell(revs,2,i); }
+      }
+    }
+    if depth>older || cl[body]<0 { fail("Revision unavailable. Reopen the message."); }
+    if cl[body]>262144 { fail("This message exceeds the desktop editor limit of 256 KiB."); }
+    var newer=0;
+    i=tab_rows[redo];
+    while i>0 {
+      i=i-1;
+      if integer_at(redo,1,i)==id { newer=1; }
+    }
+    scene_mode=1;
+    out_n=put(out,0,"table revision {"); emit(10);
+    out_n=put(out,out_n,"role depth older redo body"); emit(10);
+    scene_text(m,2,r); emit(32);
+    emit_int(depth); emit(32);
+    emit_int(older); emit(32);
+    emit_int(newer); emit(32);
+    emit_text(cv[body],cl[body]); emit(10);
+    emit(125); emit(10);
+    if bound==1 {
+      out_n=put(out,out_n,"table revision_target {"); emit(10);
+      out_n=put(out,out_n,"binding"); emit(10); emit(34);
+      var field=4;
+      while field<argc() {
+        if field>4 { emit(32); }
+        emit_int(number_arg(field));
+        field=field+1;
+      }
+      emit(34); emit(10);
+      emit(125); emit(10);
+    }
+    return flush();
+  }
+
+  proc revision_page(bound) {
+    read_lock();
+    log_load();
+    if bound==0 {
+      return revision_read(number_arg(3),number_arg(4),number_arg(5),number_arg(6),0);
+    }
+    # Use the same slot, version and pane order as pane-change.
+    if argc()<9 || argc()>12 { fail("Invalid message selection."); }
+    let slot_=number_arg(4);
+    let active=number_arg(7);
+    let count=pane_expect(panes_table(),write_threads());
+    if slot_<1 || slot_>count || active<1 || active>count { fail("Invalid message selection."); }
+    return revision_read(picks[slot_-1],number_arg(5),number_arg(6),number_arg(3),1);
+  }
+
+  # Match SQLite lower() for the catalog without folding the original
+  # bytes. Registrations and project drafts never enter this query.
+  proc catalog_match(a) {
+    let n=cl[a];
+    if n<=0 || n>len(source_key) || query_n>n { return 0; }
+    let off=cv[a];
+    if findbyte(arena,off,n,0)<off+n || trimmed_start(off,off+n)==off+n { return 0; }
+    if query_n==0 { return 1; }
+    var j=0;
+    while j<n {
+      var b=arena[off+j];
+      if b>=65 && b<=90 { b=b+32; }
+      source_key[j]=b;
+      j=j+1;
+    }
+    if findbytes(source_key,0,n,query,0,query_n)<n { return 1; }
+    return 0;
+  }
+
+  # Each row has a stable, decreasing sequence. Bound the unescaped
+  # text so even a page of control characters fits the forms buffer.
+  proc catalog_page() {
+    let before=number_arg(3);
+    let size=read_up_to(0,513);
+    if before<0 || size>512 || utf8(arena,0,size)!=size || findbyte(arena,0,size,0)<size {
+      fail("Enter a search of up to 512 bytes without NUL characters.");
+    }
+    read_lock();
+    log_load();
+    let prompts=catalog_table();
+    query_n=size;
+    var q=0;
+    while q<size {
+      var b=arena[q];
+      if b>=65 && b<=90 { b=b+32; }
+      query[q]=b;
+      q=q+1;
+    }
+    scene_mode=1;
+    out_n=put(out,0,"table drafts {"); emit(10);
+    out_n=put(out,out_n,"seq body"); emit(10);
+    var i=tab_rows[prompts];
+    var more=0;
+    var used=0;
+    var count=0;
+    while i>0 && more==0 {
+      i=i-1;
+      let id=integer_at(prompts,0,i);
+      let a=cell(prompts,1,i);
+      if (before==0 || id<before) && catalog_match(a)==1 {
+        if id<=0 { fail("Invalid sent prompt ID."); }
+        if count>=16 || used+cl[a]>131072 {
+          more=1;
+        } else {
+          emit_int(id); emit(32); emit_text(cv[a],cl[a]); emit(10);
+          used=used+cl[a];
+          count=count+1;
+        }
+      }
+    }
+    emit(125); emit(10);
+    room(64);
+    out_n=put(out,out_n,"table sent {"); emit(10);
+    out_n=put(out,out_n,"older more query"); emit(10);
+    if before==0 { emit(48); } else { emit(49); }
+    emit(32); emit_int(more); emit(32); emit_text(0,size); emit(10);
+    emit(125); emit(10);
+    return flush();
+  }

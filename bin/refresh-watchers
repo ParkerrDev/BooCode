@@ -1,0 +1,7 @@
+#!/bin/sh
+# Installed as ~/.local/share/omarchycode/refresh-watchers. Installers run it
+# after replacing the CLI; the checks and the restart live in the CLI itself.
+set -eu
+cli="$HOME/.local/bin/omarchycode"
+[ -x "$cli" ] || exit 0
+exec "$cli" refresh-watchers

@@ -1,0 +1,38 @@
+  # One 1 MiB change budget plus 128 seven-word headers per live
+  # thread. Each partition has a sentinel offset after the last step.
+  buf changes[4208640];
+  words change_at[516];
+  words edit_count[4];
+  words edit_cursor[4];
+  words edit_run[4];
+  # One arena-sized draft per pane, excluded from handover.
+  buf edit_shadow[4194304];
+  words edit_length[4];
+  # Optional in-memory handover, never part of the recovery snapshot.
+  buf edit_wire[4208744];
+  var live_base;
+  var dictionary_loaded;
+  var editor_warning;
+  # Per live thread. A free column is -1, otherwise binary32 x bits.
+  words visual_side[4];
+  words visual_goal[4];
+  words column_width[4];
+  # Measured lines survive unrelated shaping in the shared text scratch.
+  buf visual_text[65536];
+  var visual_limit;
+  var visual_face;
+  # Only a pending click. After insertion the private draft owns the quote.
+  # Each scalar needs at most four bytes, even LF with a two-byte prefix.
+  buf reply_quote[2407];
+  var reply_serial;
+  var reply_pending;
+  var reply_slot;
+  var reply_thread;
+  var reply_id;
+  var reply_version;
+  var mixed_bank;
+  buf mixed_bytes[4096];
+  var mixed_size;
+  var mixed_width;
+  var mixed_status;
+  buf mixed_paint[262144];

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign verified release artifacts locally on the paired Mac. No repository or portal writes."""
+"""Sign verified release artifacts locally on the paired Mac. Developer portal access is opt-in with iphone-provision."""
 from datetime import datetime
 from pathlib import Path
 import argparse
@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 HOME = Path.home()
-APP = 'BooCode.app'
+APP = 'Tasto.app'
 PHONE = 'dev.parkerr.OmarchyCode.Rune'
 
 
@@ -53,7 +53,7 @@ def verify(app, bundle):
     require(plistlib.loads(info.read_bytes())['CFBundleIdentifier'] == bundle, 'Unexpected application ID')
 
 
-def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
+def mac(stage, signer, terminal_check=ROOT / 'terminal.py', *, smoke=False):
     run('tar', 'xzf', ROOT / 'desktop.tar.gz', '-C', stage)
     app = stage / APP
     content = app / 'Contents'
@@ -67,15 +67,19 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
     apps = HOME / 'Applications'
     apps.mkdir(exist_ok=True)
     dst = apps / APP
-    legacy = apps / 'OmarchyCode.app'
+    aliases = [apps / 'BooCode.app', apps / 'P3 Code.app']
+    for branded in aliases:
+        require(branded.is_symlink() or not branded.exists(), f'Existing {branded.name} is not an installer link')
+    aliases.extend([apps / 'pBrainCode.app', apps / 'OmarchyCode.app'])
     require(not dst.is_symlink(), 'Refusing to replace a symlink')
-    if legacy.is_symlink():
-        require(legacy.resolve() == dst.resolve() and dst.is_dir(), 'Unexpected legacy app link')
-    elif legacy.exists():
-        require(not dst.exists(), 'Found two app installations')
-    current = legacy if legacy.exists() and not legacy.is_symlink() else dst
-    command = HOME / '.local/bin/boocode'
-    commands = (command, command.with_name('omarchycode'))
+    installed = [path for path in [dst, *aliases] if path.exists() and not path.is_symlink()]
+    require(len(installed) <= 1, 'Found several app installations')
+    current = next(iter(installed), dst)
+    for alias in aliases:
+        if alias.is_symlink():
+            require(current.is_dir() and alias.resolve() == current.resolve(), 'Unexpected legacy app link')
+    command = HOME / '.local/bin/tasto'
+    commands = (command, command.with_name('boocode'), command.with_name('p3code'), command.with_name('pbraincode'), command.with_name('omarchycode'))
     exe = dst / 'Contents/MacOS/omarchycode'
     for link in commands:
         if link.is_symlink() or link.exists():
@@ -96,19 +100,21 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
         app.rename(dst)
         verify(dst, bundle)
         command.parent.mkdir(parents=True, exist_ok=True)
-        engine = exe.with_name('boocode-engine')
+        engine = exe.with_name('pbraincode-engine')
         run(engine, 'protocol')
-        links = [(legacy, dst), *[(link, exe) for link in commands]]
-        brain = command.with_name('actionshellengine')
+        links = [(alias, dst) for alias in aliases] + [(link, exe) for link in commands]
+        brain = command.with_name('pbrain')
         if not (brain.exists() or brain.is_symlink()):
             links.append((brain, engine))
         for link, target in links:
             if not link.is_symlink():
                 link.symlink_to(target)
                 added.append(link)
+        for link, target in links:
             require(link.resolve(strict=True) == target.resolve(strict=True), 'Unexpected installed link')
         print('Mac version', run(exe, '--version').decode().strip())
-        run('python3', terminal_check, exe)
+        terminal_args = ['--paint-only'] if smoke else []
+        run('python3', terminal_check, exe, *terminal_args)
         print('Mac PTY passed')
         for link in commands:
             require(b'browser' in run(link, 'tool', 'list'), 'CLI bundle lookup failed')
@@ -123,6 +129,7 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
         if old:
             old.rename(current)
         raise
+    link_skills(dst / tools.relative_to(app).parent / 'boocode/skill')
     print('Installed Mac app and CLI')
     if (Path('/Applications/Brave Browser.app')).exists():
         manifest = HOME / 'Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/dev.parkerr.omarchycode.json'
@@ -133,6 +140,15 @@ def mac(stage, signer, terminal_check=ROOT / 'terminal.py'):
         host = json.loads(manifest.read_bytes())
         require(Path(host['path']).is_file(), 'Browser host missing')
         print('Brave native host registered')
+
+
+def link_skills(source):
+    """The app's own skills, for each agent that has none of that name."""
+    for skill in sorted(source.glob('*/SKILL.md')):
+        for home in ('.claude/skills', '.codex/skills', '.agents/skills'):
+            link = HOME / home / skill.parent.name
+            if link.parent.is_dir() and not (link.exists() or link.is_symlink()):
+                link.symlink_to(skill.parent)
 
 
 def device():
@@ -146,7 +162,7 @@ def device():
     return phone['hardwareProperties']['udid']
 
 
-def provision(udid, signers):
+def provision(udid, signers, *, xcode_team=False):
     matches = []
     for folder in ['Library/Developer/Xcode/UserData/Provisioning Profiles', 'Library/MobileDevice/Provisioning Profiles']:
         for path in (HOME / folder).glob('*.mobileprovision'):
@@ -166,7 +182,11 @@ def provision(udid, signers):
     require(matches, 'No valid development profile covers this phone, app and signing identity')
     if any(m[0] for m in matches):
         matches = [m for m in matches if m[0]]
-    require(len({m[3] for m in matches}) == 1, 'Several development identities match this phone and app')
+    if xcode_team:
+        teams = {(m[4]['com.apple.developer.team-identifier'], m[4]['application-identifier'].partition('.')[0]) for m in matches}
+        require(len(teams) == 1, 'Several development teams match this phone and app')
+    else:
+        require(len({m[3] for m in matches}) == 1, 'Several development identities match this phone and app')
     _, expires, path, signer, ent = max(matches, key=lambda m: (m[1], m[2]))
     team = ent['com.apple.developer.team-identifier']
     prefix = ent['application-identifier'].partition('.')[0]
@@ -176,10 +196,10 @@ def provision(udid, signers):
 
 
 def xcode(stage, settings):
-    project = stage / 'BooCode.xcodeproj'
+    project = stage / 'Tasto.xcodeproj'
     project.mkdir()
     shutil.copyfile(ROOT / 'ios-release.pbxproj', project / 'project.pbxproj')
-    args = ['xcodebuild', '-quiet', '-project', project, '-scheme', 'BooCode',
+    args = ['xcodebuild', '-quiet', '-project', project, '-scheme', 'Tasto',
             '-configuration', 'Release', '-destination', 'generic/platform=iOS',
             '-derivedDataPath', stage / 'Build', *settings, 'build']
     import signal
@@ -213,20 +233,32 @@ def xcode(stage, settings):
     return app
 
 
-def iphone(stage, use_xcode):
+def confirm_signer(app, stage, embedded, allowed):
+    prefix = stage / 'certificate-'
+    run('codesign', '-d', f'--extract-certificates={prefix}', app)
+    fingerprint = hashlib.sha1((stage / 'certificate-0').read_bytes()).hexdigest().upper()
+    valid = {hashlib.sha1(cert).hexdigest().upper() for cert in embedded['DeveloperCertificates']}
+    require(fingerprint in valid and fingerprint in allowed, 'Unexpected iPhone development signature')
+
+
+def iphone(stage, use_xcode, update=False):
     udid = device()
-    signer, profile, ent = provision(udid, identities())
+    signer, profile, ent = provision(udid, identities(), xcode_team=use_xcode)
     run('ditto', '-x', '-k', ROOT / 'phone.ipa', stage)
     if use_xcode:
         team = ent['com.apple.developer.team-identifier']
-        app = xcode(stage, [f'DEVELOPMENT_TEAM={team}'])
+        settings = [f'DEVELOPMENT_TEAM={team}']
+        if update:
+            settings.extend(['-allowProvisioningUpdates', 'CODE_SIGN_STYLE=Automatic'])
+        app = xcode(stage, settings)
         embedded = plistlib.loads(run('security', 'cms', '-D', '-i', app / 'embedded.mobileprovision'))
         require(udid in embedded.get('ProvisionedDevices', [])
                 and embedded['ExpirationDate'] > datetime.utcnow()
                 and team in embedded['TeamIdentifier']
-                and signer in [hashlib.sha1(cert).hexdigest().upper() for cert in embedded['DeveloperCertificates']],
+                and embedded['Entitlements']['application-identifier'] in (ent['application-identifier'],team+'.*'),
                 'Xcode selected a profile outside this device and identity')
-        signed = plistlib.loads(run('codesign', '-d', '--entitlements', '-', app))
+        confirm_signer(app, stage, embedded, identities())
+        signed = plistlib.loads(run('codesign', '-d', '--entitlements', '-', '--xml', app))
         require(all(signed.get(k) == v for k, v in ent.items()), 'Unexpected signed entitlement')
     else:
         app = stage / 'Payload' / APP
@@ -246,8 +278,11 @@ def iphone(stage, use_xcode):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('platform', choices=('mac', 'mac-local', 'iphone', 'iphone-xcode', 'check-xcode'))
+    parser.add_argument('platform', choices=('mac', 'mac-local', 'iphone', 'iphone-xcode', 'iphone-provision', 'check-xcode'))
+    parser.add_argument('--smoke', action='store_true', help='Run the short terminal check during Mac installation')
     args = parser.parse_args()
+    if args.smoke and args.platform not in ('mac', 'mac-local'):
+        parser.error('--smoke applies only to Mac installation')
     os.umask(0o077)
     os.chdir(ROOT)
     run('shasum', '-a', '256', '-c', 'SHA256SUMS')
@@ -255,7 +290,7 @@ if __name__ == '__main__':
         if args.platform == 'check-xcode':
             run('ditto', '-x', '-k', ROOT / 'phone.ipa', tmp)
             xcode(Path(tmp), ['CODE_SIGNING_ALLOWED=NO'])
-        elif args.platform in ('iphone', 'iphone-xcode'):
-            iphone(Path(tmp), args.platform == 'iphone-xcode')
+        elif args.platform in ('iphone', 'iphone-xcode', 'iphone-provision'):
+            iphone(Path(tmp), args.platform != 'iphone', args.platform == 'iphone-provision')
         else:
-            mac(Path(tmp), '-' if args.platform == 'mac-local' else identity())
+            mac(Path(tmp), '-' if args.platform == 'mac-local' else identity(), smoke=args.smoke)

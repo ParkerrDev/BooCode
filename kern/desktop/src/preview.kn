@@ -1,0 +1,299 @@
+  # Live::apply joins text deltas before rendering. The private transport
+  # may split a scalar. Keep only a possible suffix of a valid UTF-8 string.
+  proc preview_complete(n) {
+    if findbyte(preview_utf, 0, n, 0) != n { return -1; }
+    var at = n - 1;
+    while at > 0 && at > n - 4 && preview_utf[at] >= 128 && preview_utf[at] < 192 {
+      at = at - 1;
+    }
+    let c = preview_utf[at];
+    var need = 1;
+    if c >= 194 && c < 224 { need = 2; }
+    if c >= 224 && c < 240 { need = 3; }
+    if c >= 240 && c <= 244 { need = 4; }
+    var end = n;
+    if n - at < need {
+      end = at;
+      if n - at > 1 {
+        let b = preview_utf[at+1];
+        if (c == 224 && b < 160) || (c == 237 && b >= 160) ||
+           (c == 240 && b < 144) || (c == 244 && b >= 144) { return -1; }
+      }
+    }
+    if utf8(preview_utf, 0, end) != end { return -1; }
+    return end;
+  }
+
+  # Validate a whole batch before changing the pane. Every ordinal retains
+  # its state even after the corresponding label leaves the 64-row ring.
+  proc check_tools(r, n) {
+    copybytes(tool_check, 0, tool_state, r*4096, 4096);
+    var total = tool_total[r];
+    var at = 48;
+    while at < n {
+      let seq = tool_event(at, n, total);
+      if seq == 0 { return 0; }
+      if seq > total { total = seq; }
+      let width_ = load32(preview_input, at+4);
+      at = at+8+width_;
+    }
+    return 1;
+  }
+
+  proc preview_tools(r, pos, n, expand) {
+    if pos != tool_bytes[r] || n <= 48 || pos+n-48 > 524288 ||
+       expand > 1 || (expand == 1 && pos != 0) || check_tools(r, n) == 0 { return 0; }
+    let slot_ = r+4;
+    let follow = calls_start[slot_]+4 >= calls_count[slot_];
+    copybytes(tool_state, r*4096, tool_check, 0, 4096);
+    var at = 48;
+    while at < n {
+      let width_ = load32(preview_input, at+4);
+      let seq = load32(preview_input, at+8);
+      if seq > tool_total[r] { tool_total[r] = seq; }
+      if load32(preview_input, at+12) >= 3 { tool_issues[r] = tool_issues[r]+1; }
+      if seq+64 > tool_total[r] {
+        copybytes(calls_data, tool_slot(r, seq), preview_input, at+8, width_);
+      }
+      at = at+8+width_;
+    }
+    tool_bytes[r] = pos+n-48;
+    calls_count[slot_] = tool_total[r];
+    if calls_count[slot_] > 64 { calls_count[slot_] = 64; }
+    if expand == 1 { calls_open[slot_] = pane_thread(r); }
+    if follow { calls_start[slot_] = ((calls_count[slot_]-1)/4)*4; }
+    return 1;
+  }
+
+  proc preview_retire(r) {
+    if preview_state[r] != 1 { return 0; }
+    preview_state[r] = 2;
+    calls_open[r+4] = 0;
+    calls_count[r+4] = 0;
+    tool_total[r] = 0;
+    tool_bytes[r] = 0;
+    tool_issues[r] = 0;
+    preview_size[r] = 0;
+    preview_good[r] = 0;
+    return 0;
+  }
+
+  proc preview_eligible(r, thread) {
+    if preview_state[r] != 0 || history_count[r] < 1 ||
+       (outbox_state[r] != 5 && outbox_state[r] != 10) ||
+       bitcast_i64(load64(preview_input, 8)) <= 0 { return 0; }
+    let row_ = thread_index(thread);
+    if row_ < 0 { return 0; }
+    let c = column(st_threads, put(name, 0, "status"));
+    if same(text_s(st_threads, row_, c), text_n(st_threads, row_, c), put(name, 0, "running")) == 0 ||
+       role_is(history_row[r * 2048 + history_count[r] - 1], 0) == 0 { return 0; }
+    var i = 16;
+    while i < 48 {
+      let b = preview_input[i];
+      if (b < 48 || b > 57) && (b < 97 || b > 102) { return 0; }
+      i = i + 1;
+    }
+    return 1;
+  }
+
+  proc preview_bind(r) {
+    copybytes(preview_key, r * 48, preview_input, 0, 48);
+    preview_limit[r] = 65536;
+    working_seconds[r] = -1;
+    preview_state[r] = 1;
+    return 0;
+  }
+
+  proc preview_append(r, offset, n) {
+    let used = preview_size[r];
+    if used != offset || used >= 65536 || n < 1 { return 0; }
+    let base = len(rf) + r * 2097152;
+    let prior = preview_good[r];
+    let carry = used - prior;
+    copybytes(preview_utf, 0, ar, base + prior, carry);
+    copybytes(preview_utf, carry, preview_input, 48, n);
+    let complete = preview_complete(carry + n);
+    if complete < 0 { return 0; }
+    var take = n;
+    if used + take > 65536 { take = 65536 - used; }
+    copybytes(ar, base + used, preview_input, 48, take);
+    preview_size[r] = used + take;
+    var end = prior + complete;
+    if end > 65536 {
+      end = 65536;
+      while end > prior && preview_utf[end - prior] >= 128 && preview_utf[end - prior] < 192 {
+        end = end - 1;
+      }
+    }
+    preview_good[r] = end;
+    if used + take == 65536 { return 2; }
+    return 1;
+  }
+
+  # Decoder deltas and replays are whole UTF-8 prefixes and complete
+  # activity records. Validate both cursors and text before committing
+  # tools. preview_tools checks its whole range before changing a pane.
+  proc preview_batch(r,n,expand) {
+    if n <= 60 || expand > 1 { return 0; }
+    let end = n-12;
+    let prior = load32(preview_input,end);
+    let pos = load32(preview_input,end+4);
+    let count = load32(preview_input,end+8);
+    let start = 48+count;
+    if prior != tool_bytes[r] || pos != preview_size[r] || pos != preview_good[r] ||
+       start > end || pos+end-start > 2097152 { return 0; }
+    let size_ = end-start;
+    if size_ > 0 && (utf8(preview_input,start,size_) != end ||
+       findbyte(preview_input,start,size_,0) != end) { return 0; }
+    if count > 0 {
+      var open_ = 0;
+      if prior == 0 { open_ = expand; }
+      if preview_tools(r,prior,start,open_) == 0 { return 0; }
+    }
+    preview_limit[r] = 2097152;
+    if size_ > 0 {
+      copybytes(ar,len(rf)+r*2097152+pos,preview_input,start,size_);
+      preview_size[r] = pos+size_;
+      preview_good[r] = pos+size_;
+    }
+    return 1;
+  }
+
+  # Check binding and clock before the transactional tool and text update.
+  # A malformed first replay must leave the pane eligible for its grant.
+  proc preview_update(r,thread,n,clock_,flags) {
+    var prior = 0;
+    if preview_state[r] == 1 { prior = working_seconds[r]+1; }
+    let action = preview_poll(preview_state[r],prior,awaiting_review[r],clock_,flags,n-48);
+    if action == 0 { return 0; }
+    if flags >= 4 {
+      if preview_eligible(r,thread) == 0 { return 0; }
+    } else {
+      if cmpbytes(preview_key,r*48,preview_input,0,48) != 0 { return 0; }
+    }
+    if action == 3 { return 3; }
+    if n > 48 && preview_batch(r,n,flags%2) == 0 { return 0; }
+    if flags >= 4 { preview_bind(r); }
+    preview_limit[r] = 2097152;
+    if clock_ > 0 {
+      working_seconds[r] = clock_-1;
+      awaiting_review[r] = flags/2%2;
+    }
+    return 1;
+  }
+
+  # Events 46, 47, 48, 84, 86, 106 and 107 carry the same exact 48-byte little-endian identity.
+  # The serialized worker checks durable acceptance before the bind.
+  proc preview_event(key) {
+    let n = load32(packet, 16);
+    let slot_ = load32(packet, 4);
+    let pos = load32(packet, 8);
+    if n < 48 || slot_ < 1 || slot_ > tb_rows[st_panes] || (key != 84 && key != 86 && key != 106 && key != 107 && load32(packet, 12) != 0) ||
+       find_table(put(name, 0, "activation")) < 0 ||
+       same(nkey_s[0], nkey_n[0], put(name, 0, "workspace")) == 0 { return 0; }
+    let r = slot_ - 1;
+    let thread = bitcast_i64(load64(preview_input, 0));
+    if thread <= 0 || pane_thread(r) != thread || pane_number(r) != slot_ { return 0; }
+    if key == 107 { return preview_update(r,thread,n,pos,load32(packet,12)); }
+    if key != 47 && key != 84 && key != 106 && (n != 48 || (key != 86 && pos != 0)) { return 0; }
+    if key == 46 {
+      if preview_eligible(r,thread) == 0 { return 0; }
+      preview_bind(r);
+      return 1;
+    }
+    if preview_state[r] != 1 || cmpbytes(preview_key, r * 48, preview_input, 0, 48) != 0 { return 0; }
+    if key == 106 {
+      if pos != 0 { return 0; }
+      return preview_batch(r,n,load32(packet,12));
+    }
+    if key == 86 {
+      if pos < working_seconds[r] || pos > 4294967 || load32(packet, 12) > 1 { return 0; }
+      working_seconds[r] = pos;
+      awaiting_review[r] = load32(packet, 12);
+      return 1;
+    }
+    if key == 48 { preview_retire(r); return 1; }
+    if key == 84 { return preview_tools(r, pos, n, load32(packet, 12)); }
+    return preview_append(r, pos, n - 48);
+  }
+
+  # Keep the ordinary message tools and selection targets off the live row.
+  # Bound Markdown expansion while a fence or paragraph is still arriving.
+  proc preview_prose(thread, s, n) {
+    col();
+    keyed(cur, putnum(ar, put(ar, ap, "live-reply-"), thread));
+    full_w(cur);
+    var lines = 1;
+    var i = s;
+    while i < s+n && lines <= 32 {
+      if ar[i] == 10 { lines = lines + 1; }
+      i = i + 1;
+    }
+    if n <= 4096 && lines <= 32 {
+      prose_body(s,n);
+      if nrole[made] == 2 { nhit[made] = 0; }
+    } else {
+      text_at(3, s, n);
+      nwrap[made] = 1;
+    }
+    return up();
+  }
+
+  proc working_label(r, n, room) {
+    if awaiting_review[r] == 1 { return put(ar, ap, "Waiting for approval"); }
+    if (n <= 65536 && n > room) || preview_size[r] == preview_limit[r] { return put(ar, ap, "Preview limit"); }
+    if working_seconds[r] < 0 { return put(ar, ap, "Working…"); }
+    return work_time(put(ar, ap, "Working for "), working_seconds[r]);
+  }
+
+  proc preview_block(r, thread, ps, pn) {
+    if preview_state[r] != 1 { return 0; }
+    col();
+    preview_node[r] = cur;
+    keyed(cur, putnum(ar, put(ar, ap, "running-"), thread));
+    full_w(cur);
+    nmaxw[cur] = f32(810);
+    gap(cur, 8);
+    row();
+    keyed(cur, putnum(ar, put(ar, ap, "working-"), thread));
+    full_w(cur);
+    center_y(cur);
+    gap(cur, 7);
+    provider_mark(ps, pn, 17);
+    text_at(2, ps, pn);
+    shrink(made);
+    min_w0(made);
+    truncate(made);
+    let n = preview_good[r];
+    let room = len(rf) - ap - 65536;
+    text(0, working_label(r, n, room));
+    shrink(made);
+    min_w0(made);
+    truncate(made);
+    let total = tool_total[r];
+    if total > 0 { tool_button(r+4, thread, total, tool_issues[r]); }
+    up();
+    if total > 0 {
+      if calls_open[r+4] == thread { call_list(r+4, thread, total); }
+      else {
+        var seq = total;
+        while seq > total-calls_count[r+4] && tool_state[r*4096+seq-1] != 1 { seq = seq-1; }
+        if seq > total-calls_count[r+4] { call_line(r+4, thread, tool_slot(r, seq), seq-1); }
+      }
+    }
+    let start = nodes;
+    let body = len(rf) + r * 2097152;
+    if n > 65536 {
+      preview_prose(thread, body, n);
+    } else {
+      if n > 0 && n <= len(rf)-ap-65536 {
+        let s = ap;
+        copybytes(ar, ap, ar, body, n);
+        ap = ap + n;
+        preview_prose(thread, s, n);
+      }
+    }
+    var i = start;
+    while i < nodes { nhit[i] = 0; i = i + 1; }
+    return up();
+  }

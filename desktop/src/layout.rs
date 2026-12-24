@@ -4,20 +4,30 @@ use rune::{TextEdit, Tx};
 #[derive(Clone, Copy)]
 pub enum PaneAction {
     Show(Panel),
+    Reply(i64, i64),
+    Fork(i64, i64),
     Zoom,
+    /// Room for a long prompt, or back.
+    Tall,
     InsertPath,
+    File(crate::files::Input),
     Send,
-    Stop,
+    Stop(std::thread::ThreadId),
 }
 
 pub const SLOTS: [u8; 4] = [1, 2, 3, 4];
 pub const DRAFT_LIMIT: usize = 64;
 
+#[derive(Default)]
 pub struct Pane {
     pub number: u8,
     pub target: Target,
     pub provider: String,
     pub draft: TextEdit,
+    pub files: Vec<omarchycode::DraftFile>,
+    pub quotes: Vec<crate::citations::Draft>,
+    pub organizer: bool,
+    pub queue: crate::outbox::Queue,
 }
 
 impl Pane {
@@ -27,7 +37,20 @@ impl Pane {
             target,
             provider,
             draft: TextEdit::default(),
+            files: Vec::new(),
+            quotes: Vec::new(),
+            organizer: false,
+            queue: crate::outbox::Queue::default(),
         }
+    }
+    pub fn organizing(&self) -> bool {
+        omarchycode::organize::triggered(&self.draft.text)
+    }
+    pub fn has_draft(&self) -> bool {
+        self.composing() || !self.queue.is_empty()
+    }
+    pub fn composing(&self) -> bool {
+        !self.draft.text.is_empty() || !self.files.is_empty() || !self.quotes.is_empty()
     }
     pub fn prompt(&self) -> String {
         format!("pane-{}/prompt", self.number)
@@ -52,9 +75,6 @@ impl Studio {
             self.others.get_mut(&number)
         }
     }
-    pub fn panes(&self) -> impl Iterator<Item = &Pane> {
-        SLOTS.into_iter().filter_map(|number| self.pane(number))
-    }
     pub fn space(&self) -> bool {
         self.vacancy().is_some()
     }
@@ -69,14 +89,21 @@ impl Studio {
         self.activate(number);
         match action {
             PaneAction::Show(panel) => self.show(panel, tx),
+            PaneAction::Reply(id, v) => self.respond(id, v, tx),
+            PaneAction::Fork(id, v) => self.write(crate::Change::Branch(id, v, None, false)),
             PaneAction::Zoom => self.zoom(tx),
+            PaneAction::Tall => self.toggle_tall(self.active.number, tx),
+            PaneAction::File(input) => self.file_action(input, tx),
             PaneAction::InsertPath => self.choose_path(tx),
             PaneAction::Send => self.submit(),
-            PaneAction::Stop => {
-                if let Some(job) = self.active.target.thread.and_then(|id| self.jobs.get(&id)) {
+            PaneAction::Stop(worker) => {
+                if let Some(job) = self.active.target.thread.and_then(|id| self.jobs.get(&id))
+                    && job.handle.thread().id() == worker
+                    && job.hold.is_none()
+                {
                     job.stop();
+                    self.focus_editor(tx);
                 }
-                self.focus_editor(tx);
             }
         }
     }
@@ -115,7 +142,7 @@ impl Studio {
                 if number == 1 {
                     self.active = pane;
                 } else {
-                    self.others.insert(number, pane);
+                    self.add_pane(pane);
                 }
             }
         }
@@ -163,7 +190,41 @@ impl Studio {
             ..Target::blank(self.active.target.project)
         };
         let pane = self.resume(number, target, provider);
-        self.others.insert(number, pane);
+        self.mount_split(pane, tx);
+    }
+
+    pub fn fresh_side_chat(&mut self, tx: &mut Tx) {
+        let Some(number) = self.vacancy() else { return };
+        let target = Target::blank(self.active.target.project);
+        self.mount_split(Pane::new(number, target, self.active.provider.clone()), tx);
+    }
+
+    /// Puts a thread in an empty pane, or in one that nobody asked to keep.
+    /// False when every other pane holds a draft.
+    pub fn place_thread(&mut self, target: Target, provider: String, keep: &[i64]) -> bool {
+        let idle = |p: &Pane| {
+            !p.has_draft()
+                && p.target.parent.is_none()
+                && p.target.thread.is_none_or(|id| !keep.contains(&id))
+        };
+        if self.active.target.thread.is_none() && idle(&self.active) {
+            let pane = self.resume(self.active.number, target, provider);
+            self.replace_pane(pane);
+            return true;
+        }
+        let spare = || self.others.values().find(|p| idle(p)).map(|p| p.number);
+        let Some(number) = self.vacancy().or_else(spare) else {
+            return false;
+        };
+        self.restore_held(number);
+        let pane = self.resume(number, target, provider);
+        self.add_pane(pane);
+        true
+    }
+
+    fn mount_split(&mut self, pane: Pane, tx: &mut Tx) {
+        let number = pane.number;
+        self.add_pane(pane);
         self.expanded = false;
         self.focus_pane(number, tx);
     }
@@ -171,17 +232,31 @@ impl Studio {
         SLOTS.into_iter().find(|n| self.pane(*n).is_none())
     }
 
+    pub fn launch_agent(&mut self, name: String) {
+        if name.is_empty() {
+            self.panel = Some(Panel::Settings);
+            self.section = crate::settings::Page::Providers;
+        } else if self.data.overview.providers.iter().any(|p| p.name == name) {
+            self.launch_draft(String::new());
+            if self.active.target.thread.is_none()
+                && !self.active.has_draft()
+                && self.active.target.parent.is_none()
+            {
+                self.active.provider = name;
+            }
+        } else {
+            self.note = Some("That provider is no longer enabled.".into());
+        }
+    }
+
     pub fn launch_draft(&mut self, initial: String) {
         if self.active.target.thread.is_some()
             || self.active.target.parent.is_some()
-            || !self.active.draft.text.is_empty()
+            || self.active.has_draft()
         {
             let target = Target::blank(self.active.target.project);
             if let Some(number) = self.vacancy() {
-                self.others.insert(
-                    number,
-                    Pane::new(number, target, self.data.default_provider()),
-                );
+                self.add_pane(Pane::new(number, target, self.data.default_provider()));
                 self.expanded = false;
                 self.activate(number);
             } else if self.active.target.thread.is_some() && self.drafts.len() < DRAFT_LIMIT {
@@ -204,16 +279,20 @@ impl Studio {
         if self.others.is_empty() || self.panel.is_some() {
             return;
         }
-        if self.pane(number).is_some_and(|p| !p.draft.text.is_empty()) {
+        self.restore_held(number);
+        if self.pane(number).is_some_and(Pane::has_draft) {
             self.note = Some("This pane has an unsent draft. Clear it or send it first.".into());
             return;
         }
-        if number == self.active.number {
-            if let Some((_, next)) = self.others.pop_first() {
-                self.active = next;
-            }
+        let closed = if number == self.active.number {
+            self.others
+                .pop_first()
+                .map(|(_, next)| std::mem::replace(&mut self.active, next))
         } else {
-            self.others.remove(&number);
+            self.others.remove(&number)
+        };
+        if let Some(pane) = closed {
+            self.discard_left(&pane);
         }
         self.expanded = false;
         self.persist();
@@ -231,10 +310,14 @@ impl Studio {
     }
 
     fn replace_pane(&mut self, next: Pane) {
+        self.restore_held(self.active.number);
         let mut old = std::mem::replace(&mut self.active, next);
-        if !old.draft.text.is_empty() {
+        if old.has_draft() {
+            old.queue.pause();
             old.draft.focused = false;
             self.drafts.push(old);
+        } else {
+            self.discard_left(&old);
         }
         self.track_threads();
         self.persist();
@@ -257,7 +340,8 @@ impl Studio {
         }
         if self.active.target != target {
             let slot = self.active.number;
-            if !self.active.draft.text.is_empty()
+            self.restore_held(slot);
+            if self.active.has_draft()
                 && self.drafts.len() >= DRAFT_LIMIT
                 && !self.drafts.iter().any(|p| p.matches(slot, target))
             {
@@ -308,8 +392,7 @@ impl Studio {
             self.select(target, tx);
             return;
         };
-        self.others
-            .insert(number, Pane::new(number, target, thread.provider));
+        self.add_pane(Pane::new(number, target, thread.provider));
         self.expanded = false;
         self.focus_pane(number, tx);
         self.track_threads();
@@ -328,17 +411,20 @@ impl Studio {
         }
         let draft = &self.active.draft.text;
         let gap = if draft.is_empty() { "" } else { "\n\n" };
-        let content = format!(
-            "{draft}{gap}Reply from {} (thread {})\n{}",
+        let addition = format!(
+            "{gap}Reply from {} (thread {})\n{}",
             reply.provider, reply.child, reply.text
         );
-        if content.len() > omarchycode::MAX_PROMPT_BYTES {
+        if draft.len().saturating_add(addition.len()) > omarchycode::MAX_PROMPT_BYTES {
             self.note = Some(
                 "The reply is too long to add to this draft. Copy a selection instead.".into(),
             );
             return;
         }
-        self.active.draft = TextEdit::new(content);
+        let end = self.active.draft.text.len();
+        self.active.draft.set_caret(end);
+        self.active.draft.insert(&addition);
+        self.draft_changed(tx);
         self.focus_editor(tx);
     }
 }

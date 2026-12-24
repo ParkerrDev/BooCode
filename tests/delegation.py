@@ -34,8 +34,8 @@ else:
 def exercise(app, root):
     project=root/'project'
     project.mkdir()
-    env=dict(HOME=str(root), PATH=str(root)+os.pathsep+os.environ['PATH'],
-             BOOCODE_HOME=str(root/'data'), ANTHROPIC_API_KEY='synthetic')
+    env=dict(OMARCHYCODE_KEEP='off', HOME=str(root), PATH=str(root)+os.pathsep+os.environ['PATH'],
+             PBRAINCODE_HOME=str(root/'data'), ANTHROPIC_API_KEY='synthetic')
     shell=root/'bs'
     shell.write_text(f'#!{sys.executable}\n'+SHELL)
     shell.chmod(0o700)

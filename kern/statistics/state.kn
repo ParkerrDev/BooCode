@@ -1,0 +1,31 @@
+  # The clock is an explicit Unix second. Zone offsets come from the system TZif.
+  buf zone[65537];
+  words zoneChanges[4096];
+  words offsets[4097];
+  var transitions;
+  var zoneSize;
+  var now;
+  var since;
+  var oldest;
+  var interval;
+  var periods;
+
+  var usageTable;
+  var contextTable;
+  var messageTable;
+  var matched;
+  words usageRow[262144];
+  words messageIndex[262144];
+  words threadId[262144];
+  words sortedRows[262144];
+  words scratch[262144];
+  words threadMark[262144];
+  words firstSum[2];
+  words firstCount[2];
+
+  # Index 0 is the overall total, 1..64 are providers, 65..320 are models.
+  buf totals: Totals[321];
+  buf points: Point[5760];
+  words ranking[321];
+  var providers;
+  var modelCount;

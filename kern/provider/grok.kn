@@ -1,0 +1,280 @@
+  # Only the stock watched profile uses Grok's three-call stdio protocol.
+  proc grokCall(id) {
+    events=0;
+    stage=id;
+    grokRequest[0].id=id;
+    grokRequest[0].jsonrpc.length=put(wire,0,"2.0");
+    grokRequest[0].method.start=8;
+    if id==1 {
+      grokRequest[0].method.length=put(wire,8,"initialize")-8;
+      grokRequest[0].params.present=7u;
+      grokRequest[0].params.protocolVersion=1;
+      grokRequest[0].params.clientCapabilities.kind=5;
+      grokRequest[0].params.clientCapabilities.start=32;
+      grokRequest[0].params.clientCapabilities.length=put(wire,32,"{}")-32;
+      grokRequest[0].params.clientInfo.name.start=40;
+      grokRequest[0].params.clientInfo.name.length=put(wire,40,"p3code")-40;
+      grokRequest[0].params.clientInfo.version.start=56;
+      grokRequest[0].params.clientInfo.version.length=put(wire,56,"0.1.0")-56;
+    }
+    if id==2 {
+      grokRequest[0].method.length=put(wire,8,"session/new")-8;
+      grokRequest[0].params.present=24u;
+      grokRequest[0].params.mcpServers.kind=6;
+      grokRequest[0].params.mcpServers.start=32;
+      grokRequest[0].params.mcpServers.length=put(wire,32,"[]")-32;
+      grokRequest[0].params.cwd.start=40;
+      grokRequest[0].params.cwd.length=roots[0].length;
+      copybytes(wire,40,fields,roots[0].start,roots[0].length);
+    }
+    if id==3 {
+      let k=promptItem();
+      if k<0 || k+threadLen+33>len(wire) { return 19; }
+      nested[k]=93;
+      grokRequest[0].jsonrpc.length=put(wire,0,"2.0");
+      grokRequest[0].method.length=put(wire,8,"session/prompt")-8;
+      grokRequest[0].params.present=96u;
+      grokRequest[0].params.sessionId.start=32;
+      grokRequest[0].params.sessionId.length=threadLen;
+      copybytes(wire,32,threadId,0,threadLen);
+      grokRequest[0].params.prompt.kind=6;
+      grokRequest[0].params.prompt.start=32+threadLen;
+      grokRequest[0].params.prompt.length=k+1;
+      copybytes(wire,32+threadLen,nested,0,k+1);
+    }
+    try let end=jsonwrite(input,pending,grokRequest,0,wire) else { return 19; }
+    return queued(end);
+  }
+
+  proc findChoice(count,width) {
+    var i=0;
+    while i<count && i<32 {
+      if same(grokOptions[i].kind.start,grokOptions[i].kind.length,width)==1 {
+        if grokOptions[i].optionId.length<1 || grokOptions[i].optionId.length>256 { return -1; }
+        return i;
+      }
+      i=i+1;
+    }
+    return -1;
+  }
+
+  proc uniqueChoice(index,count) {
+    if index<0 { return 1; }
+    let n=grokOptions[index].optionId.length;
+    var i=0;
+    while i<count && i<len(grokOptions) {
+      if i!=index && grokOptions[i].optionId.length==n &&
+         cmpbytes(text,grokOptions[index].optionId.start,text,grokOptions[i].optionId.start,n)==0 {
+        return 0;
+      }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc grokPermission() {
+    if boundary()!=0 { return 1; }
+    if bit(grokEvent[0].params.present,4u)==0u { return 32; }
+    if grokEvent[0].params.options.kind!=6 { return sendChoice(-1); }
+    let n=grokEvent[0].params.options.length;
+    if decodeMore(grokEvent[0].params.options.start,n)!=0 { return sendChoice(-1); }
+    try let count=json(grokOptions,text,cursor,nested,0,n) else { return sendChoice(-1); }
+    # Choose from the first 32, but check for ID aliases in the whole offer.
+    if count>len(grokOptions) { return sendChoice(-1); }
+    denyIndex=findChoice(count,put(lit,0,"reject_once"));
+    allowIndex=findChoice(count,put(lit,0,"allow_once"));
+    if uniqueChoice(denyIndex,count)==0 { return sendChoice(-1); }
+    if review[0].waitMs==0 || fds[3]<0 || allowIndex<0 ||
+       uniqueChoice(allowIndex,count)==0 || describeCall()==0 { return sendChoice(denyIndex); }
+    if boundReview==1 && findbyte(description,0,descLen,0)<descLen { return sendChoice(denyIndex); }
+    return ask();
+  }
+
+  proc grokReply(active) {
+    let n=grokEvent[0].id.length;
+    if n>len(wire)-320 { return 19; }
+    grokResponse[0].jsonrpc.length=put(wire,0,"2.0");
+    grokResponse[0].id.kind=grokEvent[0].id.kind;
+    grokResponse[0].id.start=320;
+    grokResponse[0].id.length=n;
+    if n>0 { copybytes(wire,320,text,grokEvent[0].id.start,n); }
+    if active==1 && same(grokEvent[0].method.start,grokEvent[0].method.length,
+                         put(lit,0,"session/request_permission"))==1 {
+      return grokPermission();
+    } else {
+      grokResponse[0].present=11u;
+      grokResponse[0].error.code=-32601;
+      grokResponse[0].error.message.start=8;
+      grokResponse[0].error.message.length=put(wire,8,"Unsupported request")-8;
+    }
+    return sendGrokResponse();
+  }
+
+  proc grokTool() {
+    let n=grokUpdate[0].toolCallId.length;
+    if n<=0 { return 33; }
+    var state=1;
+    let at=grokUpdate[0].status.start;
+    let width=grokUpdate[0].status.length;
+    if same(at,width,put(lit,0,"completed"))==1 { state=2; }
+    if same(at,width,put(lit,0,"failed"))==1 { state=3; }
+    detailLen=0;
+    if grokUpdate[0].title.length>0 {
+      titleLen=label(grokUpdate[0].title.start,grokUpdate[0].title.length);
+      copybytes(title,0,cleaned,0,titleLen);
+    } else {
+      titleLen=put(title,0,"Grok tool");
+    }
+    return activity(grokUpdate[0].toolCallId.start,n,state);
+  }
+
+  proc grokIncoming() {
+    var active=0;
+    if threadLen>0 && grokEvent[0].params.sessionId.length==threadLen &&
+       cmpbytes(text,grokEvent[0].params.sessionId.start,threadId,0,threadLen)==0 { active=1; }
+    if bit(grokEvent[0].present,1u)!=0u { return grokReply(active); }
+    if active==0 || same(grokEvent[0].method.start,grokEvent[0].method.length,
+                          put(lit,0,"session/update"))==0 { return 0; }
+    if bit(grokEvent[0].params.present,2u)==0u { return 0; }
+    if grokEvent[0].params.update.kind!=5 { return 33; }
+    let width=grokEvent[0].params.update.length;
+    if decodeMore(grokEvent[0].params.update.start,width)!=0 { return 19; }
+    if readUpdate(width)!=0 { return 19; }
+    let at=grokUpdate[0].sessionUpdate.start;
+    let n=grokUpdate[0].sessionUpdate.length;
+    if n<=0 { return 33; }
+    if same(at,n,put(lit,0,"tool_call"))==1 || same(at,n,put(lit,0,"tool_call_update"))==1 {
+      return grokTool();
+    }
+    if same(at,n,put(lit,0,"agent_message_chunk"))==0 ||
+       same(grokUpdate[0].content.type.start,grokUpdate[0].content.type.length,put(lit,0,"text"))==0 {
+      return 0;
+    }
+    let start=grokUpdate[0].content.text.start;
+    let k=grokUpdate[0].content.text.length;
+    if k<=0 { return preview(0,0); }
+    if k>len(answer)-emitted { return 34; }
+    copybytes(answer,size,text,start,k);
+    size=size+k;
+    return preview(start,k);
+  }
+
+  # Rust counts Unicode scalars. Only stop labels filter control characters.
+  proc grokMessage(at,n,limit,offset) {
+    var end=offset;
+    var chars=0;
+    var i=at;
+    while i<at+n && chars<limit {
+      let k=scalarWidth(i);
+      let c=scalar(i);
+      if limit!=80 || (c>=32 && (c<127 || c>=160)) {
+        copybytes(grokFailure,end,text,i,k);
+        end=end+k;
+        chars=chars+1;
+      }
+      i=i+k;
+    }
+    return end;
+  }
+
+  proc grokFinish() {
+    let n=grokResult[0].stopReason.length;
+    let at=grokResult[0].stopReason.start;
+    if n<=0 { return 33; }
+    if same(at,n,put(lit,0,"end_turn"))==0 {
+      let end=grokMessage(at,n,80,put(grokFailure,0,"Grok stopped early ("));
+      grokFailureLen=put(grokFailure,end,")");
+      return 29;
+    }
+    var failed=0;
+    var i=0;
+    while i<tools {
+      if history[i].state==1 { return 35; }
+      if history[i].state==3 { failed=1; }
+      i=i+1;
+    }
+    if blankReply()==0 {
+      finished=1;
+      return 0;
+    }
+    if failed==1 { return 36; }
+    if requested==1 { return 37; }
+    return 38;
+  }
+
+  proc grokFailureMessage() {
+    var end=put(grokFailure,0,"Grok ");
+    if stage==1 { end=put(grokFailure,end,"initialize"); }
+    if stage==2 { end=put(grokFailure,end,"session/new"); }
+    if stage==3 { end=put(grokFailure,end,"session/prompt"); }
+    end=put(grokFailure,end," · ");
+    if grokEvent[0].error.kind==5 && grokResult[0].message.length>0 {
+      grokFailureLen=grokMessage(grokResult[0].message.start,grokResult[0].message.length,400,end);
+    } else {
+      grokFailureLen=put(grokFailure,end,"Request failed");
+    }
+    return 29;
+  }
+
+  proc grok(at,n) {
+    try let count=json(grokEvent,text,cursor,line,at,n) else { return 11; }
+    var i=at;
+    while i<at+n && (line[i]==32 || line[i]==9 || line[i]==13) { i=i+1; }
+    if count!=1 || i==at+n || line[i]!=123 { return 39; }
+    if grokEvent[0].method.length>=0 { return grokIncoming(); }
+    if grokEvent[0].id.kind!=2 { return 39; }
+    try let id=parse64(text,grokEvent[0].id.start,grokEvent[0].id.length) else { return 39; }
+    if id!=stage { return 39; }
+    let errorPresent=bit(grokEvent[0].present,16u)!=0u;
+    var start=grokEvent[0].result.start;
+    var width=grokEvent[0].result.length;
+    if errorPresent {
+      if grokEvent[0].error.kind!=5 { return grokFailureMessage(); }
+      start=grokEvent[0].error.start;
+      width=grokEvent[0].error.length;
+    } else {
+      if bit(grokEvent[0].present,8u)==0u { return 40; }
+      if grokEvent[0].result.kind!=5 {
+        if stage==1 { return 41; }
+        return 33;
+      }
+    }
+    if decodeMore(start,width)!=0 { return 19; }
+    try let rowsRead=json(grokResult,text,cursor,nested,0,width) else { return 19; }
+    if rowsRead!=1 { return 33; }
+    if errorPresent { return grokFailureMessage(); }
+    if stage==1 {
+      if grokResult[0].protocolVersion!=1u { return 41; }
+      return grokCall(2);
+    }
+    if stage==2 {
+      threadLen=grokResult[0].sessionId.length;
+      if threadLen<=0 { return 33; }
+      if threadLen>len(threadId) { return 19; }
+      copybytes(threadId,0,text,grokResult[0].sessionId.start,threadLen);
+      return grokCall(3);
+    }
+    return grokFinish();
+  }
+
+  proc grokError(code) {
+    if code==29 {
+      write(1,lit,0,put(lit,0,"failed "));
+      write(1,grokFailure,0,grokFailureLen);
+      byte(1,10);
+    }
+    if code==30 { say("failed Grok exceeded the event limit"); }
+    if code==31 { say("failed Grok disconnected before finishing the turn"); }
+    if code==32 { say("failed Missing Grok permission details"); }
+    if code==33 { say("failed Missing field in Grok agent response"); }
+    if code==34 { say("failed Grok response exceeds 2 MiB"); }
+    if code==35 { say("failed Grok stopped with an unfinished tool. Check the work before retrying."); }
+    if code==36 { say("failed Grok stopped after a failed tool without a final reply. Check the work before retrying."); }
+    if code==37 { say("failed Grok stopped after a tool request without a final reply. Check the work before retrying."); }
+    if code==38 { say("failed Grok ended without a reply"); }
+    if code==39 { say("failed Unexpected Grok response"); }
+    if code==40 { say("failed Missing Grok response"); }
+    if code==42 { say("failed Invalid permission decision"); }
+    if code==41 { say("failed Incompatible Grok agent protocol"); }
+    return 1;
+  }

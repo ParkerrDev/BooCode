@@ -1,0 +1,80 @@
+  # The directory descriptor is the stable lock across record renames.
+  proc host_name(pending) {
+    dir_n=putnum(path,put(path,0,"/proc/self/fd/"),host_fd);
+    if pending==1 { return put(path,dir_n,"/draft-pin.pending"); }
+    return put(path,dir_n,"/draft-pin.ktb");
+  }
+
+  proc host_columns() {
+    return put(query,0,"left right epoch generation sent received scope checkpoint");
+  }
+
+  proc host_absent() {
+    if pair_safe(host_name(0),1)!=0 { fail("Existing draft pin. Choose a new private directory."); }
+    return 0;
+  }
+
+  # Check both names again before replacing the old pin. A failed or
+  # interrupted publication leaves a visible barrier for the next caller.
+  proc host_check_file(pending,start,size) {
+    let n=host_name(pending);
+    pair_safe(n,0);
+    if info[4]!=size { fail("Draft pin size changed."); }
+    let fd=open(path,n);
+    var at=0;
+    while at<size {
+      let got=read(fd,out,at,size-at);
+      if got==0 { fail("Incomplete draft pin."); }
+      at=at+got;
+    }
+    close(fd);
+    if cmpbytes(out,0,arena,start,size)!=0 { fail("Draft pin changed."); }
+    return 0;
+  }
+
+  proc host_fence() {
+    try sync(host_fd) else { fail("Cannot sync draft pin directory."); }
+    return 0;
+  }
+
+  # Each productive page advances one cursor by at least one.
+  proc host_position(gen,sent,got) {
+    if gen<0 || sent<0 || got<0 || gen-sent>got || (gen==0 && (sent>0 || got>0)) ||
+       (gen==1 && sent>0 && got>0) { fail("Invalid draft pin generation."); }
+    return 0;
+  }
+
+  proc host_stage(header,size) {
+    host_position(pair_generation,pair_cursor[0],pair_cursor[1]);
+    let digest=send_digest(header,size);
+    let t=pair_table(host_columns(),56,64,1);
+    pair_value(t,0,0,pair_id[0],32);
+    pair_value(t,1,0,pair_id[1],32);
+    pair_value(t,2,0,pair_epoch,32);
+    pair_value(t,3,0,pair_generation,0);
+    pair_value(t,4,0,pair_cursor[0],0);
+    pair_value(t,5,0,pair_cursor[1],0);
+    pair_value(t,6,0,0,pair_scope);
+    pair_value(t,7,0,digest,64);
+    host_next=encode_table(t);
+    host_next_n=arena_used-host_next;
+    let n=host_name(1);
+    try let fd=create(path,n,2,384) else { fail("Cannot create pending draft pin."); }
+    write(fd,arena,host_next,host_next_n);
+    try sync(fd) else { fail("Cannot sync pending draft pin."); }
+    try close(fd) else { fail("Cannot close pending draft pin."); }
+    host_check_file(1,host_next,host_next_n);
+    return host_fence();
+  }
+
+  proc host_publish() {
+    if host_mode==1 { host_absent(); }
+    else { host_check_file(0,host_prior,host_prior_n); }
+    host_check_file(1,host_next,host_next_n);
+    let n=host_name(1);
+    copybytes(staging,0,path,0,n);
+    let target_n=host_name(0);
+    try rename(staging,n,path,target_n) else { fail("Cannot publish draft pin."); }
+    host_fence();
+    return host_check_file(0,host_next,host_next_n);
+  }

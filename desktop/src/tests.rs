@@ -1,10 +1,44 @@
 use super::{
     Store, Studio,
-    check::{click, open},
+    check::{click, open, open_models},
 };
 use anyhow::{Context, Result};
 use rune::Runtime;
 use tempfile::TempDir;
+
+pub(crate) fn fixture(dir: &TempDir, panes: usize, n: i64) -> Result<Runtime<Studio>> {
+    drop(workspace(dir, panes)?);
+    let db = rusqlite::Connection::open(dir.path().join("state.db"))?;
+    db.create_scalar_function(
+        "reusable",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |_| Ok(true),
+    )?;
+    let tx = db.unchecked_transaction()?;
+    for thread in 1..=panes {
+        for i in 1..=n {
+            tx.execute(
+                "INSERT INTO messages(thread,role,body) VALUES(?1,'user',?2),(?1,'assistant',?3)",
+                rusqlite::params![
+                    i64::try_from(thread)?,
+                    format!("Prompt {i}"),
+                    format!("Reply {i}")
+                ],
+            )?;
+        }
+    }
+    tx.commit()?;
+    let mut rt = open(dir, (1420., 900.))?;
+    frames(&mut rt);
+    Ok(rt)
+}
+
+fn frames(rt: &mut Runtime<Studio>) {
+    for _ in 0..7 {
+        rt.frame(0.05);
+    }
+}
 
 pub(crate) fn workspace(dir: &TempDir, threads: usize) -> Result<Runtime<Studio>> {
     let profiles = r#"[{"name":"Echo","command":"cat","args":[]},{"name":"Count","command":"wc","args":["-w"]}]"#;
@@ -21,129 +55,6 @@ pub(crate) fn workspace(dir: &TempDir, threads: usize) -> Result<Runtime<Studio>
         .collect::<omarchycode::Result<Vec<_>>>()?;
     store.save_layout(&ids)?;
     open(dir, (1420., 900.))
-}
-
-#[test]
-fn delegated_draft_takes_keyboard_focus_without_overwriting_parent() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 1)?;
-    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-    rt.paste("Parent follow-up");
-    rt.frame(0.);
-    let parent = rt.state.active.target.thread;
-    click(&mut rt, "delegate")?;
-    click(&mut rt, "context-true")?;
-    click(&mut rt, "choose-Count")?;
-    settle_write(&mut rt)?;
-    rt.paste("Delegated draft");
-    rt.frame(0.);
-    let child = rt.state.active.target.thread.context("no child")?;
-    let store = Store::at(dir.path())?;
-    assert_eq!(store.thread_by_id(child)?.parent, parent);
-    assert!(
-        !store
-            .children(parent.context("parent")?, None)?
-            .first()
-            .context("child")?
-            .has_history
-    );
-    assert_eq!(rt.state.active.provider, "Count");
-    assert_eq!(rt.state.active.draft.text, "Delegated draft");
-    assert_eq!(
-        rt.state.pane(1).context("parent")?.draft.text,
-        "Parent follow-up"
-    );
-    rt.update(|s, _| s.submit());
-    pump_until(&mut rt, |s| {
-        s.jobs.is_empty()
-            && !s.pending.write
-            && s.data
-                .histories
-                .get(&child)
-                .is_some_and(|h| h.messages.len() == 2)
-    })?;
-    click(&mut rt, &format!("collect-{child}"))?;
-    settle_write(&mut rt)?;
-    assert_eq!(rt.state.active.target.thread, parent);
-    assert!(
-        rt.state
-            .active
-            .draft
-            .text
-            .starts_with("Parent follow-up\n\nReply from Count")
-    );
-    assert!(rt.state.active.draft.text.trim_end().ends_with('2'));
-    assert!(store.messages(parent.context("parent")?)?.is_empty());
-    Ok(())
-}
-
-#[test]
-fn pane_split_focus_maximize_and_restore_keep_individual_drafts() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 0)?;
-    for number in 1..=4 {
-        if number > 1 {
-            click(&mut rt, "split")?;
-        }
-        rt.paste(format!("agent {number}"));
-        rt.frame(0.);
-        rt.frame(0.);
-    }
-    click(&mut rt, "pane-2/maximize")?;
-    assert_eq!(rt.state.active.number, 2);
-    assert!(rt.state.expanded);
-    assert!(rt.find("pane-4/prompt").is_none());
-    click(&mut rt, "pane-2/maximize")?;
-    assert!(!rt.state.expanded);
-    for number in 1..=4 {
-        click(&mut rt, &format!("pane-{number}/prompt"))?;
-        assert_eq!(rt.state.active.draft.text, format!("agent {number}"));
-    }
-    click(&mut rt, "pane-1/close")?;
-    assert_eq!(rt.state.others.len(), 3);
-    assert!(
-        rt.state
-            .note
-            .as_deref()
-            .is_some_and(|s| s.contains("unsent"))
-    );
-    Ok(())
-}
-
-#[test]
-fn saved_layout_reopens_in_order_and_selecting_an_open_thread_only_focuses_it() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 4)?;
-    click(&mut rt, "thread-4")?;
-    rt.paste("Fourth draft");
-    rt.frame(0.);
-    click(&mut rt, "pane-4/maximize")?;
-    rt.update(Studio::quit);
-    drop(rt);
-    let mut reopened = open(&dir, (1420., 900.))?;
-    reopened.paste("!");
-    reopened.frame(0.);
-    assert_eq!(reopened.state.active.draft.text, "Fourth draft!");
-    assert!(reopened.find("pane-1/prompt").is_none());
-    click(&mut reopened, "pane-4/maximize")?;
-    assert_eq!(reopened.state.ids(), vec![1, 2, 3, 4]);
-    assert_eq!(Store::at(dir.path())?.prompts("")?, Vec::<String>::new());
-    Ok(())
-}
-
-#[test]
-fn reviewing_changes_keeps_the_pending_prompt_separate() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 1)?;
-    rt.paste("Check diagnostics");
-    rt.frame(0.);
-    click(&mut rt, "changes")?;
-    rt.paste("parallel");
-    rt.frame(0.);
-    assert_eq!(rt.state.field.text, "parallel");
-    click(&mut rt, "close-panel")?;
-    assert_eq!(rt.state.active.draft.text, "Check diagnostics");
-    Ok(())
 }
 
 fn drag(rt: &mut Runtime<Studio>, key: &str, dx: f32, dy: f32) -> Result<()> {
@@ -189,142 +100,6 @@ fn resizing_retains_slot_gaps_and_unsent_drafts_after_restart() -> Result<()> {
 }
 
 #[test]
-fn small_windows_and_concurrent_windows_keep_distinct_active_inputs() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut first = workspace(&dir, 4)?;
-    click(&mut first, "pane-3/prompt")?;
-    first.paste("Primary");
-    first.frame(0.);
-    let mut second = open(&dir, (540., 420.))?;
-    second.paste("Secondary");
-    second.frame(0.);
-    first.update(Studio::quit);
-    second.update(Studio::quit);
-    drop(first);
-    drop(second);
-    let mut first = open(&dir, (540., 420.))?;
-    let second = open(&dir, (540., 420.))?;
-    assert_eq!(first.state.active.draft.text, "Primary");
-    assert_eq!(second.state.active.draft.text, "Secondary");
-    assert!(first.find("pane-1/prompt").is_none());
-    click(&mut first, "tab-1")?;
-    first.paste("First");
-    first.frame(0.);
-    click(&mut first, "tab-3")?;
-    assert_eq!(first.state.active.draft.text, "Primary");
-    Ok(())
-}
-
-#[test]
-fn long_history_keeps_reader_offset_when_unmounted_and_reopened() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    drop(workspace(&dir, 1)?);
-    let store = Store::at(dir.path())?;
-    store.run(
-        1,
-        &"Line of conversation\n".repeat(125),
-        &std::sync::atomic::AtomicBool::new(false),
-        |_| {},
-    )?;
-    let mut rt = open(&dir, (1420., 900.))?;
-    let key = "thread-1/conversation";
-    let (x, y) = rt.find(key).context("transcript")?;
-    let (_, bottom) = rt.scroll_offset_f64(key).context("initial offset")?;
-    rt.wheel(x, y, 450.);
-    for _ in 0..12 {
-        rt.frame(0.05);
-    }
-    let (_, reading) = rt.scroll_offset_f64(key).context("reader offset")?;
-    assert!(
-        reading < bottom - 10. && reading > 0.,
-        "{reading} from {bottom}"
-    );
-    click(&mut rt, "prompts")?;
-    click(&mut rt, "close-panel")?;
-    let (_, returned) = rt.scroll_offset_f64(key).context("after closing catalog")?;
-    assert!((reading - returned).abs() < 2., "{reading} to {returned}");
-    rt.update(Studio::quit);
-    drop(rt);
-    let rt = open(&dir, (1420., 900.))?;
-    let (_, restarted) = rt.scroll_offset_f64(key).context("after launch")?;
-    assert!((restarted - reading).abs() < 2., "{reading} to {restarted}");
-    Ok(())
-}
-
-#[test]
-fn older_windows_preserve_the_draft_and_resume_after_a_restart() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    drop(workspace(&dir, 1)?);
-    let store = Store::at(dir.path())?;
-    let id = store.thread(1, "Count", None)?;
-    store.save_layout(&[id])?;
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    for n in 1..=129 {
-        store.run(id, &format!("Entry {n}"), &cancel, |_| {})?;
-    }
-    let start = || -> Result<Runtime<Studio>> {
-        let mut rt = open(&dir, (1024., 780.))?;
-        rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-        Ok(rt)
-    };
-    let page = |rt: &mut Runtime<Studio>, name: &str, first: i64| -> Result<()> {
-        let key = format!("{name}-{id}");
-        rt.update(|_, tx| tx.settle());
-        rt.frame(0.05);
-        click(rt, &key)?;
-        settle_write(rt)?;
-        let batch = rt.state.data.histories.get(&id).context("history")?;
-        assert_eq!(batch.messages.first().context("first")?.id, first, "{name}");
-        Ok(())
-    };
-    let mut rt = start()?;
-    rt.paste("Unsent");
-    rt.frame(0.);
-    assert!(rt.state.message_by_id(130).is_none());
-    page(&mut rt, "more", 3)?;
-    page(&mut rt, "more", 1)?;
-    assert!(rt.find(&format!("more-{id}")).is_none());
-    click(&mut rt, "edit-2")?;
-    rt.paste("Revised");
-    rt.frame(0.);
-    click(&mut rt, "save")?;
-    settle_write(&mut rt)?;
-    assert!(rt.state.message_by_id(2).context("second")?.edited);
-    rt.update(Studio::quit);
-    drop(rt);
-    let mut rt = start()?;
-    click(&mut rt, "undo-2")?;
-    settle_write(&mut rt)?;
-    assert_eq!(rt.state.message_by_id(2).context("undone")?.version, 2);
-    page(&mut rt, "newer", 3)?;
-    page(&mut rt, "latest", 131)?;
-    assert_eq!(rt.state.active.draft.text, "Unsent");
-    assert_eq!(store.messages(id)?.len(), 258);
-    Ok(())
-}
-
-#[test]
-fn keyboard_button_activation_targets_its_own_pane() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 2)?;
-    rt.update(|_, tx| tx.focus("pane-2/maximize", true));
-    rt.frame(0.);
-    rt.key(rune::KeyEvent {
-        key: rune::Key::Text(" ".into()),
-        mods: rune::Mods::NONE,
-    });
-    rt.frame(0.);
-    assert!(rt.find("pane-1/prompt").is_none());
-    rt.paste("Focused by keyboard");
-    rt.frame(0.);
-    assert_eq!(
-        rt.state.pane(2).context("second pane")?.draft.text,
-        "Focused by keyboard"
-    );
-    Ok(())
-}
-
-#[test]
 fn unreadable_session_is_not_overwritten_when_closing() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("desktop-1.json");
@@ -360,87 +135,6 @@ fn switching_threads_and_reopening_keeps_both_parked_and_new_drafts() -> Result<
     Ok(())
 }
 
-#[test]
-fn pane_background_click_routes_typing_to_that_pane() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 0)?;
-    click(&mut rt, "split")?;
-    click(&mut rt, "pane-1")?;
-    rt.paste("Left");
-    rt.frame(0.);
-    click(&mut rt, "pane-2")?;
-    rt.paste("Right");
-    rt.frame(0.);
-    assert_eq!(rt.state.pane(1).context("left")?.draft.text, "Left");
-    assert_eq!(rt.state.pane(2).context("right")?.draft.text, "Right");
-    Ok(())
-}
-
-#[test]
-fn model_selection_in_an_unsent_pane_preserves_the_draft() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = open(&dir, (1200., 780.))?;
-    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
-    rt.paste("Unsent question");
-    rt.frame(0.);
-    click(&mut rt, "models")?;
-    click(&mut rt, "name")?;
-    rt.paste("model-id-here");
-    rt.frame(0.);
-    click(&mut rt, "set-model")?;
-    for _ in 0..100 {
-        rt.update(|studio, tx| {
-            studio.poll(0., tx);
-        });
-        if !rt.state.pending.write {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    let id = rt.state.active.target.thread.context("thread")?;
-    let store = Store::at(dir.path())?;
-    assert_eq!(
-        store.thread_by_id(id)?.model.as_deref(),
-        Some("model-id-here")
-    );
-    assert!(store.messages(id)?.is_empty());
-    assert_eq!(rt.state.active.draft.text, "Unsent question");
-    Ok(())
-}
-
-#[test]
-fn choosing_a_second_folder_keeps_the_unsent_draft() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let store = Store::at(dir.path())?;
-    let folder = dir.path().canonicalize()?.to_string_lossy().into_owned();
-    store.add_root(1, &folder)?;
-    let mut rt = open(&dir, (1160., 780.))?;
-    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
-    rt.paste("Check both files");
-    rt.frame(0.);
-    click(&mut rt, "folder")?;
-    click(&mut rt, "scope-1")?;
-    for _ in 0..120 {
-        rt.update(|studio, tx| {
-            studio.poll(0., tx);
-        });
-        if rt.state.folder() == Some(folder.as_str()) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert_eq!(rt.state.working_folder(), Some(folder.as_str()));
-    let thread = rt
-        .state
-        .active
-        .target
-        .thread
-        .context("no active conversation")?;
-    assert!(store.messages(thread)?.is_empty());
-    assert_eq!(rt.state.active.draft.text, "Check both files");
-    Ok(())
-}
-
 fn settle_write(rt: &mut Runtime<Studio>) -> Result<()> {
     for _ in 0..200 {
         rt.update(|studio, tx| {
@@ -459,54 +153,10 @@ fn settle_write(rt: &mut Runtime<Studio>) -> Result<()> {
     anyhow::bail!("Workspace change timed out")
 }
 
-#[test]
-fn profile_form_tests_without_saving_then_edits_and_disables_the_same_profile() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 1)?;
-    let store = Store::at(dir.path())?;
-    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
-    click(&mut rt, "settings")?;
-    click(&mut rt, "add")?;
-    click(&mut rt, "name")?;
-    rt.paste("Local");
-    rt.frame(0.);
-    click(&mut rt, "field")?;
-    rt.paste("cat");
-    rt.frame(0.);
-    click(&mut rt, "test-profile")?;
-    settle_write(&mut rt)?;
-    assert!(
-        rt.state
-            .note
-            .as_deref()
-            .is_some_and(|s| s.contains("returned a reply"))
-    );
-    assert_eq!(store.configured()?.len(), 2);
-    click(&mut rt, "save")?;
-    settle_write(&mut rt)?;
-    click(&mut rt, "edit-Local")?;
-    assert_eq!(rt.state.field.text, "cat");
-    rt.update(|studio, tx| {
-        studio.field = rune::TextEdit::new("wc");
-        studio.editing = rune::TextEdit::new("-w");
-        tx.settle();
-    });
-    rt.frame(0.);
-    click(&mut rt, "save")?;
-    settle_write(&mut rt)?;
-    let edited = store.profiles()?.pop().context("Local")?;
-    assert_eq!(edited.command, "wc");
-    assert_eq!(edited.args, ["-w"]);
-    click(&mut rt, "toggle-Local")?;
-    settle_write(&mut rt)?;
-    assert!(!store.profiles()?.contains(&edited));
-    click(&mut rt, "toggle-Local")?;
-    settle_write(&mut rt)?;
-    assert!(store.profiles()?.contains(&edited));
-    Ok(())
-}
-
-fn pump_until(rt: &mut Runtime<Studio>, condition: impl Fn(&Studio) -> bool) -> Result<()> {
+pub(crate) fn pump_until(
+    rt: &mut Runtime<Studio>,
+    condition: impl Fn(&Studio) -> bool,
+) -> Result<()> {
     for _ in 0..900 {
         rt.update(|studio, tx| {
             studio.poll(0., tx);
@@ -523,6 +173,28 @@ fn pump_until(rt: &mut Runtime<Studio>, condition: impl Fn(&Studio) -> bool) -> 
     )
 }
 
+fn start_four_agents(rt: &mut Runtime<Studio>) -> Result<()> {
+    for n in 1..=4 {
+        click(rt, &format!("pane-{n}/prompt"))?;
+        if n == 2 {
+            rt.state.attach_files(vec!["/tmp/review.png".into()]);
+            pump_until(rt, |s| !s.pending.write)?;
+            assert_eq!(rt.state.active.files.len(), 1, "{:?}", rt.state.note);
+            std::fs::remove_file("/tmp/review.png")?;
+        }
+        rt.paste(format!("task-{n}"));
+        rt.frame(0.);
+        rt.try_click(&format!("pane-{n}/send"))?;
+        assert!(
+            rt.state.pending.write,
+            "{:?} {:?}",
+            rt.state.note, rt.state.active.draft.text
+        );
+        pump_until(rt, |s| s.jobs.contains_key(&n))?;
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "bin/check-agents --desktop supplies a private network and four isolated Codex profiles"]
 fn four_installed_agents_in_rune() -> Result<()> {
@@ -535,16 +207,11 @@ fn four_installed_agents_in_rune() -> Result<()> {
     store.save_layout(&[1, 2, 3, 4])?;
     let make = || live_runtime(&store);
     let mut rt = make();
-    for n in 1..=4 {
-        click(&mut rt, &format!("pane-{n}/prompt"))?;
-        rt.paste(format!("task-{n}"));
-        rt.frame(0.);
-        click(&mut rt, &format!("pane-{n}/send"))?;
-        pump_until(&mut rt, |s| s.jobs.contains_key(&n))?;
-    }
+    start_four_agents(&mut rt)?;
     pump_until(&mut rt, |s| {
         s.jobs.len() == 4 && Path::new("/tmp/all-active").is_file()
     })?;
+    running_tool(&mut rt)?;
     let position = if std::env::var_os("OC_TEST_HISTORY").is_some() {
         Some(older_while_running(&mut rt)?)
     } else {
@@ -567,6 +234,7 @@ fn four_installed_agents_in_rune() -> Result<()> {
     pump_until(&mut rt, |s| {
         s.jobs.is_empty() && s.pending.layout == super::RequestState::Idle
     })?;
+    saved_tool(&mut rt, &store)?;
     rt.update(Studio::quit);
     drop(rt);
     let mut rt = make();
@@ -579,48 +247,84 @@ fn four_installed_agents_in_rune() -> Result<()> {
         let (_, actual) = rt.scroll_offset_f64(&key).context("restored history")?;
         assert!((actual - position).abs() < 2., "{actual} from {position}");
     }
+    installed_organizer(&mut rt, &store)
+}
+
+fn running_tool(rt: &mut Runtime<Studio>) -> Result<()> {
+    use omarchycode::ToolState;
+    pump_until(rt, |s| {
+        s.jobs.get(&3).is_some_and(|j| {
+            j.live
+                .tools
+                .front()
+                .is_some_and(|t| t.state == ToolState::Running)
+        })
+    })?;
+    assert!(rt.find("active-tool-3").is_some());
+    assert!(rt.find("active-tool-2").is_none());
+    click(rt, "working-tools-3")?;
+    assert!(rt.find("live-tools-3-0").is_some());
+    std::fs::write("/project/checked", "")?;
+    pump_until(rt, |s| {
+        s.jobs.get(&3).is_some_and(|j| {
+            j.live
+                .tools
+                .front()
+                .is_some_and(|t| t.state != ToolState::Running)
+        })
+    })?;
+    let live = &rt.state.jobs.get(&3).context("third job")?.live;
+    assert_eq!(live.tools.len(), 1);
+    let call = live.tools.front().context("finished shell call")?;
+    assert_eq!(call.state, ToolState::Completed, "{call:?}");
+    assert!(call.elapsed_ms.is_some());
+    assert!(rt.find("live-tools-3-0").is_some());
+    assert!(rt.find("live-tools-3-1").is_none());
     Ok(())
 }
 
-#[test]
-fn browsing_revisions_preserves_the_edit_and_never_runs_another_turn() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    drop(workspace(&dir, 1)?);
-    let store = Store::at(dir.path())?;
-    store.run(
-        1,
-        "Original",
-        &std::sync::atomic::AtomicBool::new(false),
-        |_| {},
-    )?;
-    store.edit(2, "Second")?;
-    store.edit(2, "Third")?;
-    let mut rt = open(&dir, (1024., 780.))?;
-    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
-    click(&mut rt, "edit-2")?;
-    rt.paste("Draft");
+fn saved_tool(rt: &mut Runtime<Studio>, store: &Store) -> Result<()> {
+    let (page, _) = store.desktop_page(3, None)?;
+    let reply = page.last().context("third reply")?;
+    let work = reply.work.as_ref().context("third turn")?;
+    assert_eq!((work.tools, work.issues), (1, 0));
+    let calls = store.reply_tools(3, &work.turn)?;
+    let [tool] = calls.as_slice() else {
+        anyhow::bail!("Wrong persisted calls {calls:?}")
+    };
+    assert_eq!(tool.detail, "Exit 0");
+    assert!(!reply.body.contains("synthetic-private-result"));
+    pump_until(rt, |s| s.work.ready(reply.id))?;
+    assert!(rt.find(&format!("calls-{}-0", reply.id)).is_some());
+    click(rt, &format!("tools-{}", reply.id))?;
+    assert!(rt.find(&format!("calls-{}", reply.id)).is_none());
+    Ok(())
+}
+
+fn installed_organizer(rt: &mut Runtime<Studio>, store: &Store) -> Result<()> {
+    click(rt, "pane-1/prompt")?;
+    let start = std::time::Instant::now();
+    click(rt, "organize")?;
+    settle_write(rt)?;
+    rt.update(|_, tx| tx.settle());
     rt.frame(0.);
-    let draft = rt.state.editing.text.clone();
-    assert!(draft.contains("Draft"));
-    for (control, expected) in [
-        ("history", "Second"),
-        ("older", "Original"),
-        ("newer", "Second"),
-    ] {
-        click(&mut rt, control)?;
-        settle_write(&mut rt)?;
-        assert_eq!(
-            rt.state.history.as_ref().context("No revision")?.body,
-            expected
-        );
-        assert!(rt.find("save").is_none());
-    }
-    click(&mut rt, "return-edit")?;
-    assert_eq!(rt.state.editing.text, draft);
-    click(&mut rt, "save")?;
-    settle_write(&mut rt)?;
-    assert_eq!(store.revision(2, 3, 1)?.body, "Third");
-    assert_eq!(store.messages(1)?.len(), 2);
+    let elapsed = start.elapsed().as_micros();
+    assert!(rt.state.active.organizing(), "{:?}", rt.state.note);
+    assert_eq!(rt.presented_focus_key(), Some("pane-1/prompt"));
+    let id = rt.state.active.target.thread.context("organizer")?;
+    let t = store.thread_by_id(id)?;
+    assert_eq!(t.provider, "Profile1");
+    assert_eq!(t.model.as_deref(), Some("fixture-1"));
+    assert!(store.messages(id)?.is_empty() && rt.state.jobs.is_empty());
+    std::fs::write("/tmp/organize-us", elapsed.to_string())?;
+    click(rt, "pane-1/send")?;
+    pump_until(rt, |s| !s.pending.write && s.jobs.is_empty())?;
+    let reply = store.messages(id)?.pop().context("missing response")?;
+    assert!(reply.organization, "{:?} {}", rt.state.note, reply.body);
+    let plan = Store::open()?.organization_plan(id, reply.id)?;
+    assert_eq!(plan.len(), 4);
+    assert!(plan.iter().all(|p| p.group == "Workspace"));
+    assert!(store.groups()?.is_empty());
     Ok(())
 }
 
@@ -653,11 +357,11 @@ fn user_revisions_are_searchable_after_restart_and_insert_without_sending() -> R
     let mut rt = open(&dir, (1220., 780.))?;
     rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
     assert!(!rt.state.data.overview.prompts.contains(&saved));
-    click(&mut rt, "prompts")?;
+    click(&mut rt, "pane-1/prompts")?;
     rt.paste("northstar");
     rt.frame(0.);
-    click(&mut rt, "search")?;
-    settle_write(&mut rt)?;
+    pump_until(&mut rt, |s| s.matches.is_some())?;
+    rt.frame(0.);
     click(&mut rt, "reuse-0")?;
     assert_eq!(rt.state.active.draft.text, saved);
     assert_eq!(store.messages(1)?.len(), 2);
@@ -668,212 +372,7 @@ fn user_revisions_are_searchable_after_restart_and_insert_without_sending() -> R
     Ok(())
 }
 
-#[test]
-#[ignore = "bin/check-actionshell --desktop supplies the isolated model and project"]
-fn live_actionshell_in_rune() -> Result<()> {
-    use std::path::Path;
-    anyhow::ensure!(
-        std::env::current_exe()? == Path::new("/desktop-test")
-            && Path::new("/exercise.py").is_file(),
-        "Use bin/check-actionshell with --desktop"
-    );
-    let store = Store::open()?;
-    let analysis = std::env::var_os("OC_TEST_ANALYSIS").is_some();
-    let model = (!analysis).then_some("local/check");
-    let id = store.thread_with_model(1, "ActionShell", None, model)?;
-    store.save_layout(&[id])?;
-    let state = Studio::open(Ok(store.clone()), String::new());
-    let mut rt = Runtime::new(state, Studio::view, (1120., 780.), rune::Env::new(true, 1.));
-    rt.frame(0.);
-    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
-    settle_write(&mut rt)?;
-    if analysis {
-        select_live_variant(&mut rt, &store, id)?;
-    }
-    click(&mut rt, "pane-1/prompt")?;
-    rt.paste(
-        "Use your read tool on rune.txt in this directory. Reply only with the line in the file.",
-    );
-    rt.frame(0.);
-    click(&mut rt, "pane-1/send")?;
-    pump_until(&mut rt, |s| {
-        s.jobs
-            .get(&id)
-            .is_some_and(|job| job.output.contains("Tool read finished"))
-    })?;
-    pump_until(&mut rt, |s| {
-        s.jobs.is_empty()
-            && s.data
-                .histories
-                .get(&id)
-                .is_some_and(|page| page.messages.len() == 2)
-    })?;
-    let messages = store.messages(id)?;
-    let answer = messages.last().context("No reply")?;
-    assert!(
-        answer
-            .body
-            .contains(std::fs::read_to_string("rune.txt")?.trim())
-    );
-    assert!(!answer.body.contains('\x1b') && !answer.body.contains("Tool read"));
-    assert_eq!(
-        store
-            .activity(id, None)?
-            .first()
-            .and_then(|a| a.title.as_deref()),
-        Some("read")
-    );
-    deny_live_write(&mut rt, &store, id)
-}
-
-fn deny_live_write(rt: &mut Runtime<Studio>, store: &Store, id: i64) -> Result<()> {
-    settle_write(rt)?;
-    rt.rest();
-    rt.frame(0.);
-    anyhow::ensure!(!rt.state.busy(), "The old turn is still marked running");
-    click(rt, "pane-1/prompt")?;
-    rt.paste("Call the edit tool now to create rune-denied.txt containing hello. Make the tool call before replying. If declined, reply denied and stop.");
-    rt.frame(0.);
-    anyhow::ensure!(
-        rt.state.active.draft.text.contains("rune-denied"),
-        "Missing edit task"
-    );
-    click(rt, "pane-1/send")?;
-    anyhow::ensure!(rt.state.pending.write, "The second send did not dispatch");
-    pump_until(rt, |s| {
-        !s.pending.write && s.jobs.get(&id).is_none_or(|j| j.permission.is_some())
-    })
-    .with_context(|| {
-        format!(
-            "waiting for a write request. Last tool output {:?}",
-            rt.state.jobs.get(&id).map(|j| &j.output)
-        )
-    })?;
-    settle_write(rt)?;
-    rt.rest();
-    rt.frame(0.);
-    let request = store.permission(id)?.with_context(|| {
-        format!(
-            "no live permission. Last reply {:?}",
-            store.messages(id).ok().and_then(|mut rows| rows.pop())
-        )
-    })?;
-    assert!(request.what.contains("rune-denied.txt"));
-    click(rt, &format!("decision-{id}-false"))?;
-    anyhow::ensure!(
-        rt.state.pending.write,
-        "The permission button did not dispatch"
-    );
-    pump_until(rt, |s| {
-        s.jobs.is_empty()
-            || s.jobs
-                .get(&id)
-                .and_then(|j| j.permission.as_ref())
-                .is_some_and(|next| next.ticket != request.ticket)
-    })
-    .context("waiting for the declined turn")?;
-    anyhow::ensure!(
-        store.permission(id)?.is_none(),
-        "Received another permission request after the denial"
-    );
-    assert!(!std::path::Path::new("rune-denied.txt").exists());
-    assert!(store.decide(id, &request.ticket, true).is_err());
-    Ok(())
-}
-
-fn select_live_variant(rt: &mut Runtime<Studio>, store: &Store, id: i64) -> Result<()> {
-    click(rt, "models")?;
-    click(rt, "field")?;
-    rt.paste("Qwen4 35B A3B (Low)");
-    rt.frame(0.);
-    click(rt, "search")?;
-    pump_until(rt, |s| !s.pending.search)?;
-    let list = rt
-        .state
-        .models
-        .as_ref()
-        .with_context(|| format!("Missing live results. {:?}", rt.state.note))?;
-    assert!(list.warning.is_none());
-    let entry = list
-        .variants
-        .first()
-        .context("Missing low-effort variant")?;
-    assert_eq!(
-        entry.id.as_deref(),
-        Some("4151e667-9456-4c94-907f-2526f9dc88af")
-    );
-    assert_eq!(entry.name, "Qwen4 35B A3B (Low)");
-    assert!(entry.link.as_ref().context("mapping")?.saved().is_none());
-    click(rt, "variant-0")?;
-    assert_eq!(rt.state.variant, Some(0));
-    rt.paste("local/measured");
-    rt.frame(0.);
-    click(rt, "set-model")?;
-    settle_write(rt)?;
-    assert_eq!(
-        store.thread_by_id(id)?.model.as_deref(),
-        Some("local/measured")
-    );
-    assert!(store.messages(id)?.is_empty());
-    Ok(())
-}
-
-#[test]
-fn a_saved_variant_fills_the_model_field_and_never_runs_a_turn() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let store = Store::at(dir.path())?;
-    let variant = omarchycode::Variant {
-        id: Some("one".into()),
-        name: "Measured".into(),
-        url: "source".into(),
-        measurements: std::array::from_fn(|_| "n/a".into()),
-        link: None,
-    };
-    let list = omarchycode::Comparison {
-        variants: vec![variant],
-        retrieved: "yesterday".into(),
-        source: "source".into(),
-        version: "2".into(),
-        warning: Some("Offline".into()),
-    };
-    let mut rt = open(&dir, (1120., 740.))?;
-    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-    settle_write(&mut rt)?;
-    rt.paste("preserved");
-    rt.frame(0.);
-    for saved in [false, true] {
-        click(&mut rt, "models")?;
-        let choices = store.model_choices(&rt.state.active.provider, list.clone())?;
-        rt.update(move |s, tx| {
-            s.models = Some(choices);
-            tx.settle();
-        });
-        rt.frame(0.);
-        click(&mut rt, "variant-0")?;
-        if saved {
-            assert_eq!(rt.state.name.text, "my-model");
-            click(&mut rt, "variant-0")?;
-            assert!(rt.state.variant.is_none());
-        } else {
-            assert_eq!(rt.state.name.text, "");
-            rt.paste("my-model");
-            rt.frame(0.);
-            click(&mut rt, "set-model")?;
-            settle_write(&mut rt)?;
-            let id = rt.state.active.target.thread.context("pane")?;
-            assert_eq!(store.thread_by_id(id)?.model.as_deref(), Some("my-model"));
-            assert!(store.messages(id)?.is_empty());
-            assert_eq!(rt.state.active.draft.text, "preserved");
-            store.set_model(id, None)?;
-            rt.update(|s, _| s.refresh());
-            settle_write(&mut rt)?;
-        }
-    }
-    assert_eq!(rt.state.name.text, "");
-    Ok(())
-}
-
-fn live_runtime(store: &Store) -> Runtime<Studio> {
+pub(crate) fn live_runtime(store: &Store) -> Runtime<Studio> {
     let state = Studio::open(Ok(store.clone()), String::new());
     let mut rt = Runtime::new(state, Studio::view, (1420., 900.), rune::Env::new(true, 1.));
     rt.frame(0.);
@@ -882,8 +381,69 @@ fn live_runtime(store: &Store) -> Runtime<Studio> {
     rt
 }
 
+fn find_while_running(rt: &mut Runtime<Studio>, number: u16) -> Result<u128> {
+    let query = format!("prior-4-{number:04}");
+    let latest = rt.state.data.histories.get(&4).context("fourth page")?;
+    assert!(latest.before.is_none());
+    assert!(latest.messages.iter().all(|m| m.body != query));
+    click(rt, "pane-4/prompt")?;
+    click(rt, "find-in-thread")?;
+    let pasted = query.clone();
+    let start = std::time::Instant::now();
+    rt.paste(pasted);
+    rt.frame(0.);
+    assert_eq!(rt.presented_focus_key(), Some("thread-query"));
+    assert_eq!(rt.state.active.target.thread, Some(4));
+    let visible = |s: &Studio| {
+        s.data
+            .histories
+            .get(&4)
+            .and_then(|page| page.messages.iter().find(|m| m.body == query))
+            .is_some_and(|m| {
+                s.reading
+                    .get(&4)
+                    .is_some_and(|r| r.map.visible.contains(&m.id))
+            })
+    };
+    for _ in 0..480 {
+        rt.update(|s, tx| {
+            s.poll(0., tx);
+        });
+        rt.frame(0.016);
+        if visible(&rt.state) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(visible(&rt.state), "The selected hit never became visible");
+    let elapsed = start.elapsed().as_micros();
+    assert_eq!(rt.state.jobs.len(), 4);
+    assert_eq!(rt.presented_focus_key(), Some("thread-query"));
+    click(rt, "find-close")?;
+    click(rt, "latest-4")?;
+    settle_write(rt)?;
+    Ok(elapsed)
+}
+
+fn history_samples(rt: &mut Runtime<Studio>) -> Result<()> {
+    let warmup = find_while_running(rt, 11)?;
+    std::fs::write("/tmp/find-us", warmup.to_string())?;
+    if std::env::var_os("OC_HISTORY_SAMPLES").is_some() {
+        let mut samples = Vec::with_capacity(20);
+        for number in [
+            3607, 88, 1933, 1257, 2713, 683, 3950, 2375, 1609, 489, 3014, 148, 2044, 1363, 2549,
+            808, 3421, 1792, 970, 3237,
+        ] {
+            samples.push((number, find_while_running(rt, number)?));
+        }
+        std::fs::write("/tmp/history-us", serde_json::to_vec(&samples)?)?;
+    }
+    Ok(())
+}
+
 fn older_while_running(rt: &mut Runtime<Studio>) -> Result<(String, f64)> {
     settle_write(rt)?;
+    history_samples(rt)?;
     click(rt, "more-1")?;
     settle_write(rt)?;
     let first = rt.state.data.histories.get(&1).context("pane history")?;
@@ -933,7 +493,7 @@ fn project_knowledge_stays_in_its_pane_and_out_of_provider_context() -> Result<(
             .get(&1)
             .is_some_and(|r| r.contains("Nothing was sent"))
     })?;
-    assert!(rt.find("actionshellengine-1").is_some());
+    assert!(rt.find("pbrain-1").is_some());
     assert!(store.messages(1)?.is_empty());
     assert_eq!(store.prompts("private")?, Vec::<String>::new());
     assert_eq!(
@@ -967,6 +527,8 @@ fn rune_binds_the_account_id_and_tracks_the_selected_record() -> Result<()> {
     rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
     click(&mut rt, "settings")?;
     click(&mut rt, "edit-Count")?;
+    assert!(rt.find("usage").is_none(), "optional fields start folded");
+    click(&mut rt, "profile-more")?;
     click(&mut rt, "usage")?;
     rt.paste(file.to_str().context("usage file")?);
     rt.frame(0.);
@@ -991,6 +553,7 @@ fn rune_binds_the_account_id_and_tracks_the_selected_record() -> Result<()> {
         current(s).is_some_and(|line| line.contains("24% used"))
     })?;
     click(&mut rt, "edit-Count")?;
+    assert!(rt.find("usage").is_some(), "saved usage opens the fields");
     assert_eq!(
         rt.state.profile_from_form().usage_account.as_deref(),
         Some("b")
@@ -1009,6 +572,7 @@ fn crash_report_opens_unsent_repair_without_disturbing_active_draft() -> Result<
     rt.frame(0.);
     let thread = rt.state.active.target.thread.context("Missing thread")?;
     click(&mut rt, "inbox")?;
+    click(&mut rt, "notice-reports")?;
     settle_write(&mut rt)?;
     click(&mut rt, &format!("report-{id}"))?;
     click(&mut rt, "report-omarchy")?;
@@ -1023,9 +587,17 @@ fn crash_report_opens_unsent_repair_without_disturbing_active_draft() -> Result<
     );
     click(&mut rt, "report-back")?;
     click(&mut rt, "report-repair")?;
+    settle_write(&mut rt)?;
+    assert_eq!(
+        rt.state.panel, None,
+        "no window between the click and the draft"
+    );
     assert_eq!(rt.state.active.target.thread, None);
-    assert!(rt.state.active.draft.text.contains("SIGABRT"));
-    assert!(rt.state.active.draft.text.contains("PID 780"));
+    let draft = &rt.state.active.draft.text;
+    assert!(draft.starts_with("A process crashed on this Omarchy machine and I want to know why."));
+    assert!(draft.contains("  PID:      780\n"));
+    assert!(draft.contains("  signal:   SIGABRT\n"));
+    assert!(draft.contains("Use the omarchy-diagnose-crash skill"));
     assert!(!rt.state.active.draft.text.contains("/opt/private"));
     assert_eq!(
         rt.state.others.get(&1).context("Draft lost")?.draft.text,
@@ -1117,6 +689,7 @@ fn approve_fixture(root: &std::path::Path) -> Result<()> {
         .preview(Destination::Omarchy, "menu", "test")?;
     rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
     click(&mut rt, "inbox")?;
+    click(&mut rt, "notice-reports")?;
     settle_write(&mut rt)?;
     click(&mut rt, &format!("report-{id}"))?;
     click(&mut rt, "report-omarchy")?;
@@ -1161,294 +734,8 @@ fn lost_delivery(root: &std::path::Path, store: &Store) -> Result<()> {
     assert!(retry.approve(store).is_err());
     assert_eq!(
         std::fs::read_to_string(root.join("posts"))?,
-        "repos/omacom/omarchy/issues\nrepos/ParkerrDev/BooCode/issues\n"
+        "repos/omacom/omarchy/issues\nrepos/ParkerrDev/pBrainCode/issues\n"
     );
-    Ok(())
-}
-
-#[test]
-fn upstream_approval_is_explicit_and_covers_writing_and_pushing() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 1)?;
-    let store = Store::at(dir.path())?;
-    let seed = r#"import sqlite3,sys,json
-with sqlite3.connect(sys.argv[1]) as db:
-    assessment = dict(recommendation='adapt', change='fix', rationale='yes', risks='risk', plan='work', tests='verify')
-    db.execute("INSERT INTO upstream_reviews(repo,sha,title,state,analysis,sample) VALUES(?,?,?,'ready',?,'{}')",
-               ('herdrdev/herdr','a'*40,'Check edits',json.dumps(assessment)))"#;
-    let status = std::process::Command::new("python3")
-        .arg("-c")
-        .arg(seed)
-        .arg(dir.path().join("state.db"))
-        .status()?;
-    anyhow::ensure!(status.success(), "Cannot create review");
-    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-    click(&mut rt, "upstream")?;
-    settle_write(&mut rt)?;
-    click(&mut rt, "upstream-1")?;
-    rt.update(|s, _| s.submit());
-    assert!(
-        store
-            .run_port(|_| Err("Unexpected launch".into()))?
-            .is_none()
-    );
-    click(&mut rt, "review-port")?;
-    settle_write(&mut rt)?;
-    assert_eq!(store.run_port(|_| Ok("c".repeat(40)))?, Some(1));
-    assert!(
-        store
-            .run_port(|_| Err("Unexpected retry".into()))?
-            .is_none()
-    );
-    click(&mut rt, "reviews-refresh")?;
-    settle_write(&mut rt)?;
-    click(&mut rt, "upstream-1")?;
-    assert!(rt.find("review-port").is_none());
-    Ok(())
-}
-
-#[test]
-fn edit_branch_retry_and_return_keep_the_original_draft() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    drop(workspace(&dir, 1)?);
-    let store = Store::at(dir.path())?;
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    store.run(1, "Hello", &cancel, |_| {})?;
-    let mut rt = open(&dir, (1280., 780.))?;
-    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-    rt.paste("Draft");
-    rt.frame(0.);
-    click(&mut rt, "edit-2")?;
-    rt.paste(" alternate");
-    rt.frame(0.);
-    click(&mut rt, "fork")?;
-    settle_write(&mut rt)?;
-    assert_eq!(rt.state.active.target.thread, Some(2));
-    assert!(
-        store
-            .messages(2)?
-            .pop()
-            .context("reply")?
-            .body
-            .contains("alternate")
-    );
-    assert_eq!(store.messages(1)?.pop().context("original")?.body, "Hello");
-    click(&mut rt, "undo-4")?;
-    settle_write(&mut rt)?;
-    click(&mut rt, "redo-4")?;
-    settle_write(&mut rt)?;
-    assert!(
-        store
-            .messages(2)?
-            .pop()
-            .context("redo")?
-            .body
-            .contains("alternate")
-    );
-    click(&mut rt, "edit-4")?;
-    click(&mut rt, "resend")?;
-    pump_until(&mut rt, |s| {
-        s.active.target.thread == Some(3)
-            && s.jobs.is_empty()
-            && !s.pending.write
-            && s.data
-                .histories
-                .get(&3)
-                .is_some_and(|h| h.messages.len() == 2)
-    })?;
-    assert_eq!(
-        store.messages(3)?.pop().context("regenerated")?.body,
-        "Hello"
-    );
-    click(&mut rt, "tree-3")?;
-    settle_write(&mut rt)?;
-    click(&mut rt, "branch-1")?;
-    assert_eq!(rt.state.active.target.thread, Some(1));
-    assert_eq!(rt.state.active.draft.text, "Draft");
-    Ok(())
-}
-
-#[test]
-fn settings_search_restores_appearance_and_leaves_both_drafts_intact() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 2)?;
-    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-    for (key, draft) in [("pane-1/prompt", "First"), ("pane-2/prompt", "Second")] {
-        click(&mut rt, key)?;
-        rt.paste(draft);
-        rt.frame(0.);
-    }
-    click(&mut rt, "settings")?;
-    click(&mut rt, "settings-filter")?;
-    rt.paste("black");
-    rt.frame(0.);
-    assert!(rt.find("add").is_none());
-    click(&mut rt, "theme-black")?;
-    settle_write(&mut rt)?;
-    click(&mut rt, "large-body")?;
-    click(&mut rt, "wide-body")?;
-    click(&mut rt, "clear-filter-field")?;
-    click(&mut rt, "category-4")?;
-    click(&mut rt, "compact-rows")?;
-    click(&mut rt, "close-panel")?;
-    rt.state.save_workspace()?;
-    drop(rt);
-    let rt = open(&dir, (1420., 900.))?;
-    assert_eq!(rt.state.data.settings.theme, "black");
-    assert!(rt.state.display.chat.large && rt.state.display.compact);
-    assert!(rt.state.column_width() > 1420.);
-    assert_eq!(rt.state.active.number, 2);
-    assert_eq!(rt.state.active.draft.text, "Second");
-    assert_eq!(rt.state.pane(1).context("other pane")?.draft.text, "First");
-    Ok(())
-}
-
-#[test]
-fn recent_order_bypasses_saved_project_folds() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 1)?;
-    let target = rt.state.active.target;
-    let thread = format!("thread-{}", target.thread.context("active")?);
-    click(&mut rt, &format!("fold-{}", target.project))?;
-    assert!(rt.find(&thread).is_none());
-    click(&mut rt, "recent-order")?;
-    assert!(rt.find(&thread).is_some());
-    rt.state.save_workspace()?;
-    drop(rt);
-    let mut rt = open(&dir, (1420., 900.))?;
-    assert!(rt.find(&thread).is_some());
-    click(&mut rt, "project-order")?;
-    assert!(rt.find(&thread).is_none());
-    assert_eq!(rt.state.active.target, target);
-    Ok(())
-}
-
-#[test]
-fn narrow_settings_can_cancel_an_edit_and_select_a_default_for_new_threads() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    drop(workspace(&dir, 0)?);
-    let mut rt = open(&dir, (680., 640.))?;
-    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-    click(&mut rt, "settings-bar")?;
-    click(&mut rt, "edit-Count")?;
-    click(&mut rt, "field")?;
-    rt.paste(" changed");
-    rt.frame(0.);
-    click(&mut rt, "close-panel")?;
-    click(&mut rt, "default-Count")?;
-    settle_write(&mut rt)?;
-    click(&mut rt, "close-panel")?;
-    assert_eq!(rt.state.active.provider, "Count");
-    assert!(
-        rt.state
-            .data
-            .profiles
-            .iter()
-            .any(|p| p.name == "Count" && p.command == "wc")
-    );
-    click(&mut rt, "pane-1/providers")?;
-    click(&mut rt, "choose-Echo")?;
-    assert_eq!(rt.state.active.provider, "Echo");
-    assert_eq!(rt.state.data.settings.provider.as_deref(), Some("Count"));
-    Ok(())
-}
-
-#[test]
-fn command_send_keeps_plain_enter_in_the_draft() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 1)?;
-    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-    click(&mut rt, "settings")?;
-    click(&mut rt, "category-0")?;
-    click(&mut rt, "command-send")?;
-    click(&mut rt, "close-panel")?;
-    rt.paste("one");
-    rt.frame(0.);
-    rt.key(rune::KeyEvent {
-        key: rune::Key::Enter,
-        mods: rune::Mods::NONE,
-    });
-    rt.paste("two");
-    rt.frame(0.);
-    assert_eq!(rt.state.active.draft.text, "one\ntwo");
-    let id = rt.state.active.target.thread.context("active")?;
-    assert!(Store::at(dir.path())?.messages(id)?.is_empty());
-    rt.key(rune::KeyEvent {
-        key: rune::Key::Enter,
-        mods: rune::Mods::CMD,
-    });
-    rt.frame(0.);
-    pump_until(&mut rt, |s| {
-        s.data
-            .histories
-            .get(&id)
-            .is_some_and(|h| h.messages.len() == 2)
-    })?;
-    let store = Store::at(dir.path())?;
-    assert_eq!(
-        store.messages(id)?.first().context("prompt")?.body,
-        "one\ntwo"
-    );
-    Ok(())
-}
-
-#[test]
-fn recent_models_stay_with_their_account_and_apply_to_the_correct_draft() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let store = Store::at(dir.path())?;
-    let codex = store.thread(1, "Codex", None)?;
-    let claude = store.thread(1, "Claude", None)?;
-    store.set_model(codex, Some("model-for-codex"))?;
-    store.set_model(claude, Some("model-for-claude"))?;
-    let mut rt = open(&dir, (1420., 900.))?;
-    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-    rt.paste("First");
-    rt.frame(0.);
-    click(&mut rt, "split")?;
-    rt.paste("Second");
-    rt.frame(0.);
-    click(&mut rt, "pane-2/providers")?;
-    assert!(rt.find(&format!("model-{claude}")).is_none());
-    click(&mut rt, "picker-filter")?;
-    rt.paste("model-for");
-    rt.frame(0.);
-    assert!(rt.find("choose-Codex").is_none());
-    click(&mut rt, &format!("model-{codex}"))?;
-    settle_write(&mut rt)?;
-    let id = rt
-        .state
-        .active
-        .target
-        .thread
-        .context("second draft thread")?;
-    assert_ne!(id, codex);
-    assert_eq!(
-        store.thread_by_id(id)?.model.as_deref(),
-        Some("model-for-codex")
-    );
-    assert!(store.messages(id)?.is_empty());
-    assert_eq!(rt.state.active.draft.text, "Second");
-    assert_eq!(rt.state.pane(1).context("first")?.draft.text, "First");
-    Ok(())
-}
-
-#[test]
-fn disabling_the_default_keeps_theme_changes_available() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut rt = workspace(&dir, 0)?;
-    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
-    click(&mut rt, "settings")?;
-    click(&mut rt, "default-Count")?;
-    settle_write(&mut rt)?;
-    click(&mut rt, "toggle-Count")?;
-    settle_write(&mut rt)?;
-    assert_eq!(rt.state.active.provider, "Echo");
-    click(&mut rt, "category-1")?;
-    click(&mut rt, "theme-light")?;
-    settle_write(&mut rt)?;
-    let saved = Store::at(dir.path())?.settings()?;
-    assert_eq!(saved.theme, "light");
-    assert_eq!(saved.provider, None);
     Ok(())
 }
 
@@ -1477,4 +764,314 @@ fn workspace_details_ignore_a_late_result_from_another_folder() -> Result<()> {
     assert!(rt.find("inspector-term").is_some());
     assert_eq!(rt.state.active.draft.text, "Keep this draft");
     Ok(())
+}
+
+#[test]
+fn first_run_local_path_returns_to_the_original_draft() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(&dir, (540., 420.))?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("Draft");
+    rt.frame(0.);
+    assert_eq!(rt.state.active.draft.text, "Draft");
+    rt.update(|s, tx| {
+        s.show(super::Panel::Welcome, tx);
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(&mut rt, "account-Codex")?;
+    assert!(rt.find("device-code").is_some());
+    click(&mut rt, "accounts-back")?;
+    click(&mut rt, "skip-setup")?;
+    assert!(rt.state.panel.is_none());
+    assert_eq!(rt.state.active.draft.text, "Draft");
+    // Interrupt the app before the normal quit handler gets a chance to save.
+    assert!(dir.path().join("desktop-1.json").is_file());
+    drop(rt);
+    let reopened = open(&dir, (540., 420.))?;
+    assert_eq!(reopened.state.active.draft.text, "Draft");
+    assert!(reopened.state.data.overview.threads.is_empty());
+    Ok(())
+}
+
+#[test]
+fn action_inspection_ignores_stale_revisions_and_other_projects() -> Result<()> {
+    use super::actions::Response;
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 0)?;
+    rt.update(|s, _| {
+        s.library.inspection = Some((7, None));
+        s.action_result(Response::Evidence(1, 7, "previous project".into()));
+        s.action_result(Response::Evidence(0, 6, "other revision".into()));
+        assert_eq!(s.library.inspection, Some((7, None)));
+        s.action_result(Response::Evidence(0, 7, "current".into()));
+        assert_eq!(s.library.inspection, Some((7, Some("current".into()))));
+        s.inspect_evidence(7);
+        assert!(s.library.inspection.is_none());
+    });
+    Ok(())
+}
+
+#[test]
+fn unreadable_import_preferences_do_not_block_session_recovery() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("Still writing");
+    rt.frame(0.);
+    assert_eq!(rt.state.active.draft.text, "Still writing");
+    rt.state.save_workspace()?;
+    drop(rt);
+    let status = std::process::Command::new("python3")
+        .arg("-c")
+        .arg("import sys,sqlite3;db=sqlite3.connect(sys.argv[1]);db.execute(\"INSERT INTO t3_configuration VALUES(1,'invalid','{}')\");db.commit()")
+        .arg(dir.path().join("state.db")).status()?;
+    assert!(status.success());
+    let restored = open(&dir, (1040., 790.))?;
+    assert_eq!(restored.state.active.draft.text, "Still writing");
+    assert!(restored.state.session.is_some());
+    Ok(())
+}
+
+#[test]
+fn picking_the_current_offline_model_retains_saved_effort() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    let id = store.configure_model(
+        omarchycode::Target::blank(1),
+        "Claude",
+        Some("offline-check"),
+        Some("high"),
+    )?;
+    store.save_layout(&[id])?;
+    let mut rt = open(&dir, (1040., 790.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    open_models(&mut rt, 1)?;
+    rt.paste("offline-check");
+    rt.frame(0.);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
+        mods: rune::Mods::NONE,
+    });
+    rt.frame(0.);
+    settle_write(&mut rt)?;
+    assert!(rt.state.panel.is_none());
+    assert_eq!(store.thread_by_id(id)?.effort.as_deref(), Some("high"));
+    Ok(())
+}
+
+#[test]
+fn paired_preference_updates_preserve_drafts_and_resist_stale_refreshes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    settle_write(&mut rt)?;
+    click(&mut rt, "pane-1/prompt")?;
+    rt.paste("Private window draft");
+    rt.frame(0.);
+    let stale = rt.state.data.clone();
+    let store = Store::at(dir.path())?;
+    let mut peer = store.interface()?;
+    peer.value.chat.large = true;
+    peer.value
+        .models
+        .favorites
+        .insert(("Claude".into(), "offline".into()));
+    store.save_interface(peer.revision, &peer.value)?;
+    pump_until(&mut rt, |s| s.display.chat.large)?;
+    assert!(
+        rt.state
+            .prefs
+            .favorites
+            .contains(&("Claude".into(), "offline".into()))
+    );
+    rt.update(|s, tx| s.loaded(Ok(Box::new(stale)), tx));
+    assert!(rt.state.display.chat.large);
+    assert_eq!(rt.state.active.draft.text, "Private window draft");
+    assert_eq!(store.prompts("")?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn device_access_can_be_reviewed_cancelled_and_revoked_individually() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path())?;
+    omarchycode_remote::devices(&store)?;
+    let db = rusqlite::Connection::open(dir.path().join("pairing.db"))?;
+    db.execute("INSERT INTO devices(issuer,digest,scope,workspace) VALUES('a','1','sync','test'),('b','2','view','test')",[])?;
+    let mut rt = workspace(&dir, 1)?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "settings")?;
+    click(&mut rt, "category-access")?;
+    pump_until(&mut rt, |s| s.devices.ready())?;
+    click(&mut rt, "revoke-2")?;
+    click(&mut rt, "keep-2")?;
+    assert_eq!(omarchycode_remote::devices(&store)?.len(), 2);
+    click(&mut rt, "revoke-1")?;
+    click(&mut rt, "disconnect-1")?;
+    pump_until(&mut rt, |s| s.devices.ready())?;
+    let rows = omarchycode_remote::devices(&store)?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.first().context("grant")?.0, 2);
+    assert!(rt.find("revoke-1").is_none());
+    assert!(rt.find("revoke-2").is_some());
+    Ok(())
+}
+
+#[test]
+fn quote_and_fork_a_saved_response_while_the_next_turn_runs() -> Result<()> {
+    use std::{
+        sync::{atomic::AtomicBool, mpsc},
+        time::Duration,
+    };
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 1)?);
+    let store = Store::at(dir.path())?;
+    store.run(1, "First\nAnswer", &AtomicBool::new(false), |_| {})?;
+    let (notify, started) = mpsc::channel();
+    let (release, paused) = mpsc::channel();
+    let worker = store.clone();
+    let job = std::thread::spawn(move || {
+        worker.run_notified(
+            1,
+            "Follow-up",
+            &AtomicBool::new(false),
+            (
+                move |turn| {
+                    let _sent = notify.send(turn);
+                    let _wait = paused.recv_timeout(Duration::from_secs(15));
+                },
+                |_| {},
+            ),
+        )
+    });
+    let turn = started.recv_timeout(Duration::from_secs(5))?;
+    let mut rt = open(&dir, (1280., 780.))?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("My question");
+    rt.frame(0.);
+    assert!(rt.find("edit-2").is_none());
+    assert!(store.branch(2, Some(0), Some("edit"), false).is_err());
+    assert!(store.branch(2, Some(0), None, true).is_err());
+    assert!(store.branch(2, Some(1), None, false).is_err());
+    click(&mut rt, "reply-2")?;
+    assert_eq!(
+        rt.state.active.draft.text,
+        "> First\n> Answer\n\nMy question"
+    );
+    click(&mut rt, "fork-2")?;
+    settle_write(&mut rt)?;
+    assert_eq!(rt.state.active.target.thread, Some(2));
+    assert_eq!(store.messages(2)?.len(), 2);
+    assert_eq!(store.inspect(1)?.turn, Some(turn));
+    release.send(())?;
+    job.join()
+        .map_err(|_| anyhow::anyhow!("Provider interrupted"))??;
+    assert_eq!(store.messages(1)?.len(), 4);
+    assert_eq!(store.messages(2)?.len(), 2);
+    assert!(
+        rt.state
+            .pane(1)
+            .context("original")?
+            .draft
+            .text
+            .ends_with("My question")
+    );
+    Ok(())
+}
+
+#[test]
+fn undo_send_never_commits_a_turn_and_rewind_never_resends() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let store = Store::at(dir.path())?;
+    rt.update(|s, _| s.setup(std::sync::Arc::new(|| {})));
+    rt.paste("wrong thread");
+    rt.frame(0.);
+    click(&mut rt, "pane-1/send")?;
+    pump_until(&mut rt, |s| s.jobs.contains_key(&1))?;
+    click(&mut rt, "undo-send-1")?;
+    assert_eq!(rt.state.active.draft.text, "wrong thread");
+    assert!(rt.state.jobs.is_empty());
+    assert!(store.messages(1)?.is_empty() && store.prompts("wrong thread")?.is_empty());
+    click(&mut rt, "pane-1/send")?;
+    pump_until(&mut rt, |s| s.jobs.contains_key(&1))?;
+    click(&mut rt, "now-1")?;
+    pump_until(&mut rt, |s| {
+        s.jobs.is_empty()
+            && s.data
+                .histories
+                .get(&1)
+                .is_some_and(|h| h.messages.len() == 2)
+    })?;
+    click(&mut rt, "rewind-1")?;
+    settle_write(&mut rt)?;
+    let destination = rt.state.active.target.thread.context("clean thread")?;
+    assert_ne!(destination, 1);
+    assert!(store.messages(destination)?.is_empty() && rt.state.jobs.is_empty());
+    assert_eq!(store.messages(1)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn profile_form_tests_without_saving_then_edits_and_disables_the_same_profile() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = workspace(&dir, 1)?;
+    let store = Store::at(dir.path())?;
+    rt.update(|studio, _| studio.setup(std::sync::Arc::new(|| {})));
+    click(&mut rt, "settings")?;
+    click(&mut rt, "add")?;
+    click(&mut rt, "name")?;
+    rt.paste("Local");
+    rt.frame(0.);
+    click(&mut rt, "field")?;
+    rt.paste("cat");
+    rt.frame(0.);
+    click(&mut rt, "test-profile")?;
+    settle_write(&mut rt)?;
+    assert!(
+        rt.state
+            .note
+            .as_deref()
+            .is_some_and(|s| s.contains("returned a reply"))
+    );
+    assert_eq!(store.configured()?.len(), 2);
+    click(&mut rt, "save")?;
+    settle_write(&mut rt)?;
+    click(&mut rt, "edit-Local")?;
+    assert_eq!(rt.state.field.text, "cat");
+    rt.update(|studio, tx| {
+        studio.field = rune::TextEdit::new("wc");
+        studio.editing = rune::TextEdit::new("-w");
+        tx.settle();
+    });
+    rt.frame(0.);
+    click(&mut rt, "save")?;
+    settle_write(&mut rt)?;
+    let edited = store.profiles()?.pop().context("Local")?;
+    assert_eq!(edited.command, "wc");
+    assert_eq!(edited.args, ["-w"]);
+    click(&mut rt, "toggle-Local")?;
+    settle_write(&mut rt)?;
+    assert!(!store.profiles()?.contains(&edited));
+    click(&mut rt, "toggle-Local")?;
+    settle_write(&mut rt)?;
+    assert!(store.profiles()?.contains(&edited));
+    Ok(())
+}
+
+#[test]
+fn a_plan_names_its_creating_turn_apart_from_a_later_reporting_turn() {
+    use crate::branches::turn_caption;
+    assert_eq!(
+        turn_caption(Some(1), Some(3)).as_deref(),
+        Some("Turn 1, updated in turn 3")
+    );
+    assert_eq!(turn_caption(Some(2), Some(2)).as_deref(), Some("Turn 2"));
+    assert_eq!(turn_caption(Some(2), None).as_deref(), Some("Turn 2"));
+    assert_eq!(
+        turn_caption(None, Some(4)).as_deref(),
+        Some("Updated in turn 4")
+    );
+    assert_eq!(turn_caption(None, None), None);
 }

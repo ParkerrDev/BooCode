@@ -1,0 +1,276 @@
+  # Append-only ticket decisions share the store log and compactor.
+  # A small synced record remembers how many decisions may have escaped
+  # on a pipe. A lost log or an older table must not prove absence.
+  var send_bound;
+  var send_workspace;
+  var send_rows;
+  var send_header;
+  var send_binding;
+  var send_pred_n;
+  buf send_wire[280];
+
+  proc send_columns() {
+    return put(query,0,"id ticket workspace client window thread token route predecessor binding prompt body turn");
+  }
+
+  proc send_initialize(directory,n) {
+    let stop=send_columns();
+    let start=arena_used;
+    arena_used=put(arena,start,"KTB1");
+    tx_byte(13);
+    tx_byte(0);
+    var i=0;
+    while i<stop {
+      let end=findbyte(query,i,stop-i,32);
+      tx_byte(end-i);
+      copybytes(arena,arena_used,query,i,end-i);
+      arena_used=arena_used+end-i;
+      tx_byte(0);
+      i=end+1;
+    }
+    store32(arena,arena_used,i64(crc(start,arena_used-start)));
+    arena_used=arena_used+4;
+    return install(directory,n,start,arena_used-start);
+  }
+
+  proc send_mark(rows) {
+    let start=arena_used;
+    let end=put(arena,start,"SND1");
+    copybytes(arena,end,arena,send_workspace,32);
+    store64(arena,end+32,u64(rows));
+    store32(arena,end+40,i64(crc(start,44)));
+    arena_used=start+48;
+    let directory=open(path,dir_n);
+    install(directory,put(path,dir_n,"/send-count"),start,48);
+    close(directory);
+    return 0;
+  }
+
+  proc send_read_fixed(n,expected) {
+    if regular(n)!=1 || info[4]!=expected { fail("send: missing or invalid store identity"); }
+    let fd=open(path,n);
+    let start=arena_used;
+    if read_up_to(fd,expected)!=expected { fail("send: short identity read"); }
+    close(fd);
+    return start;
+  }
+
+  proc send_identity() {
+    if log_valid!=log_size || (log_size>0 && log_size<4) { fail("send: uncertain log tail"); }
+    let ws=send_read_fixed(put(path,dir_n,"/sync-id"),16);
+    send_workspace=arena_used;
+    var i=0;
+    while i<16 {
+      arena[send_workspace+i*2]=hex(arena[ws+i]/16);
+      arena[send_workspace+i*2+1]=hex(arena[ws+i]%16);
+      i=i+1;
+    }
+    arena_used=send_workspace+32;
+    return 0;
+  }
+
+  # Mode 2 only checks existing evidence under a shared lock.
+  proc send_workspace_ledger(init) {
+    let marked=regular(put(path,dir_n,"/send-count"));
+    let n=put(path,dir_n,"/send_tickets.ktb");
+    if regular(n)==0 {
+      if init!=1 || marked==1 { fail("send: missing ticket history"); }
+      let directory=open(path,dir_n);
+      send_initialize(directory,n);
+      close(directory);
+    }
+    let t=layout(side(put(want,0,"send_tickets")),send_columns(),1145);
+    send_rows=tab_rows[t];
+    let gn=put(path,dir_n,"/log.ktl");
+    if log_size==0 {
+      if init!=1 || marked==1 || send_rows!=0 { fail("send: missing log"); }
+      let directory=open(path,dir_n);
+      arena_used=put(arena,arena_used,"KTL1");
+      install(directory,gn,arena_used-4,4);
+      close(directory);
+    } else {
+      if regular(gn)!=1 { fail("send: unsafe log"); }
+      # A previous process might have died between write and sync.
+      let fd=open(path,gn);
+      try sync(fd) else { fail("send: cannot sync decision log"); }
+      close(fd);
+    }
+    var floor=0;
+    if marked==1 {
+      let start=send_read_fixed(put(path,dir_n,"/send-count"),48);
+      let magic=put(head,0,"SND1");
+      floor=bitcast_i64(load64(arena,start+36));
+      if cmpbytes(arena,start,head,0,magic)!=0 || floor<0 || floor>send_rows ||
+         cmpbytes(arena,start+4,arena,send_workspace,32)!=0 ||
+         i64(crc(start,44))!=load32(arena,start+44) { fail("send: uncertain history"); }
+    } else {
+      if init==0 || send_rows!=0 { fail("send: missing decision count"); }
+    }
+    if init==2 && (marked==0 || send_rows!=floor) { fail("send: unconfirmed decision count"); }
+    if marked==0 || send_rows>floor { send_mark(send_rows); }
+    return t;
+  }
+
+  proc send_ledger(init) {
+    send_identity();
+    return send_workspace_ledger(init);
+  }
+
+  proc send_hex(off,n) {
+    var i=0;
+    while i<n {
+      let b=arena[off+i];
+      if (b<48 || b>57) && (b<97 || b>102) { fail("send: expected lowercase hex"); }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc send_prefix(mode) {
+    var i=0;
+    while i<280 {
+      let got=read(0,send_wire,i,280-i);
+      if got==0 { fail("send: incomplete packet"); }
+      i=i+got;
+    }
+    if send_wire[64]!=1 || send_wire[65]!=mode { fail("send: wrong packet type"); }
+    return 0;
+  }
+
+  proc send_packet(thread,n) {
+    let h=arena_used;
+    send_header=h;
+    copybytes(arena,h,send_wire,64,216);
+    copybytes(arena,h+216,arena,0,n);
+    arena_used=h+216+n;
+    if arena[h+2]>1 || arena[h+3]<1 || arena[h+3]>16 || load32(arena,h+4)!=n ||
+       thread<1 || bitcast_i64(load64(arena,h+8))!=thread || bitcast_i64(load64(arena,h+16))<1 ||
+       cmpbytes(arena,h+24,arena,send_workspace,32)!=0 { fail("send: wrong scope"); }
+    send_hex(h+56,96);
+    if arena[h+152]!=0 {
+      send_pred_n=64;
+      send_hex(h+152,64);
+    } else {
+      var i=152;
+      while i<216 {
+        if arena[h+i]!=0 { fail("send: invalid predecessor"); }
+        i=i+1;
+      }
+    }
+    let digest=send_digest(h,216+n);
+    if cmpbytes(arena,digest,send_wire,0,64)!=0 { fail("send: altered packet"); }
+    send_binding=digest;
+    if arena[h+1]==1 {
+      arena[h+1]=2;
+      send_binding=send_digest(h,216+n);
+    }
+    return 0;
+  }
+
+  proc send_equals(a,off,n) {
+    if cl[a]!=n || cmpbytes(arena,cv[a],arena,off,n)!=0 { fail("send: ticket conflict"); }
+    return 0;
+  }
+
+  proc send_lookup(t,thread,n) {
+    send_packet(thread,n);
+    let h=send_header;
+    var r=0;
+    var found=-1;
+    while r<tab_rows[t] {
+      let ticket=cell(t,1,r);
+      if integer_at(t,0,r)!=r+1 || cl[ticket]!=32 { fail("send: broken ticket sequence"); }
+      send_hex(cv[ticket],32);
+      if cmpbytes(arena,cv[ticket],arena,h+56,32)==0 {
+        if found>=0 || integer_at(t,3,r)!=arena[h+2] || integer_at(t,4,r)!=arena[h+3] ||
+           integer_at(t,5,r)!=thread || integer_at(t,6,r)!=bitcast_i64(load64(arena,h+16)) {
+          fail("send: ticket conflict");
+        }
+        send_equals(cell(t,2,r),send_workspace,32);
+        send_equals(cell(t,7,r),h+88,64);
+        send_equals(cell(t,8,r),h+152,send_pred_n);
+        send_equals(cell(t,9,r),send_binding,64);
+        found=r;
+      }
+      r=r+1;
+    }
+    return found;
+  }
+
+  proc send_decide(prompt,n,key,key_n) {
+    let h=send_header;
+    tx_row(put(want,0,"send_tickets"),13,send_rows+1);
+    tx_text(h+56,32);
+    tx_text(send_workspace,32);
+    tx_integer(arena[h+2]);
+    tx_integer(arena[h+3]);
+    tx_integer(bitcast_i64(load64(arena,h+8)));
+    tx_integer(bitcast_i64(load64(arena,h+16)));
+    tx_text(h+88,64);
+    tx_text(h+152,send_pred_n);
+    tx_text(send_binding,64);
+    tx_integer(prompt);
+    tx_text(0,n);
+    return tx_text(key,key_n);
+  }
+
+  proc send_proof(key,key_n) {
+    let start=arena_used;
+    copybytes(arena,start,arena,send_binding,64);
+    var i=0;
+    while i<32 { arena[start+64+i]=0; i=i+1; }
+    if key_n==32 { copybytes(arena,start+64,arena,key,32); }
+    arena_used=start+96;
+    let checksum=send_digest(start,96);
+    write(1,arena,checksum-96,160);
+    return 0;
+  }
+
+  proc send_turn(t,thread,r,n) {
+    let prompt=integer_at(t,10,r);
+    let key=cell(t,12,r);
+    if prompt<1 || cl[key]!=32 { fail("send: incomplete acceptance"); }
+    send_hex(cv[key],32);
+    send_equals(cell(t,11,r),0,n);
+    let work=work_table();
+    let w=turn_find(work,cv[key]);
+    if w<0 || integer_at(work,2,w)!=thread || integer_at(work,3,w)!=prompt {
+      fail("send: missing turn evidence");
+    }
+    let m=write_messages();
+    let msg=lookup(m,prompt);
+    if msg<0 || integer_at(m,1,msg)!=thread || matches(cell(m,2,msg),put(want,0,"user"))==0 {
+      fail("send: missing prompt evidence");
+    }
+    return cv[key];
+  }
+
+  proc send_resolve(thread) {
+    var got=0;
+    while got<4 {
+      let more=read(0,head,got,4-got);
+      if more==0 { fail("send: missing query size"); }
+      got=got+more;
+    }
+    let expected=load32(head,0);
+    send_prefix(2);
+    let n=read_up_to(0,131073);
+    if expected!=280+n { fail("send: wrong query size"); }
+    turn_prompt(n);
+    begin_write();
+    let t=send_ledger(0);
+    let r=send_lookup(t,thread,n);
+    if r<0 {
+      # Seal absence while holding the same lock as acceptance. Never
+      # publish private unsent text or allow a late start on this ticket.
+      tx_begin();
+      send_decide(0,0,0,0);
+      tx_commit();
+      send_mark(send_rows+1);
+      return send_proof(0,0);
+    }
+    let prompt=integer_at(t,10,r);
+    let key=cell(t,12,r);
+    if prompt==0 && cl[key]==0 && cl[cell(t,11,r)]==0 { return send_proof(0,0); }
+    return send_proof(send_turn(t,thread,r,n),32);
+  }

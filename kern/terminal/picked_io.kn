@@ -1,0 +1,97 @@
+  # The file list belongs to the locked editor slot, even while its pane
+  # is closed. A missing, replaced or unreadable review cannot become a
+  # text release. The host handles descriptor identity and atomic rename.
+  proc picked_present(p) {
+    if rw_args==0 { return 0; }
+    try let base=arg(rw_args+1,picked_path) else { return 1; }
+    if base>4000 { return 1; }
+    picked_path[base]=47;
+    copybytes(picked_path,base+1,workspace,0,32);
+    let at=putnum(picked_path,put(picked_path,base+33,".terminal."),slot_id);
+    let end=put(picked_path,putnum(picked_path,put(picked_path,at,".files."),ids[p]),".ktb");
+    try meta(picked_path,end,0,info) else {
+      if errno()==2 { return 0; }
+      return 1;
+    }
+    return 1;
+  }
+
+  proc picked_read(n) {
+    var i=0;
+    while i<n {
+      let got=read(0,picked_reply,i,n-i);
+      if got==0 { fail("terminal: incomplete file response"); }
+      i=i+got;
+    }
+    return 0;
+  }
+
+  proc picked_response() {
+    picked_read(4);
+    let total_=load32(picked_reply,0);
+    if total_==0 { return 0; }
+    if total_>len(picked_reply) || total_<76 { fail("terminal: invalid file list length"); }
+    picked_read(total_);
+    let count=load32(picked_reply,0);
+    if count>100 || load32(picked_reply,4)!=total_ || load32(picked_reply,8)>1 {
+      fail("terminal: invalid file response");
+    }
+    var i=0;
+    var at=76;
+    while i<count {
+      if at+12>total_ { fail("terminal: incomplete file row"); }
+      let a=load32(picked_reply,at);
+      let b=load32(picked_reply,at+4);
+      if a<1 || a>255 || b<1 || b>32 || at+12+a+b>total_ ||
+         utf8(picked_reply,at+12,a)!=at+12+a || utf8(picked_reply,at+12+a,b)!=at+12+a+b {
+        fail("terminal: invalid file row");
+      }
+      picked_rows[i]=at;
+      i=i+1; at=at+12+a+b;
+    }
+    picked_bound=0;
+    picked_skip=0;
+    if at+196==total_ {
+      picked_bound=at; picked_skip=at+96;
+      i=picked_skip;
+      while i<total_ {
+        if picked_reply[i]!=48 && picked_reply[i]!=49 { fail("terminal: invalid retry choice"); }
+        i=i+1;
+      }
+      if findbyte(picked_reply,picked_skip,100,49)==total_ { fail("terminal: empty exclusions"); }
+    } else {
+      if count>0 && at+96==total_ { picked_bound=at; }
+      else { if at!=total_ { fail("terminal: extra file data"); } }
+    }
+    copybytes(picked_data,0,picked_reply,0,total_);
+    picked_count=count;
+    return 1;
+  }
+
+  proc picked_omit(i) {
+    if picked_skip>0 && picked_data[picked_skip+i]==49 { return 1; }
+    return 0;
+  }
+
+  proc picked_kept(n) {
+    var i=0;
+    var count=0;
+    while i<n {
+      if picked_omit(i)==0 { count=count+1; }
+      i=i+1;
+    }
+    return count;
+  }
+
+  proc picked_query(n,drop) {
+    store32(frame,0,4294967294);
+    store32(frame,4,n);
+    store32(frame,8,slot_id);
+    store32(frame,12,drop);
+    store64(frame,16,u64(ids[active]));
+    store64(frame,24,u64(projects[active]));
+    copybytes(frame,32,picked_data,12,64);
+    write(1,frame,0,96);
+    if n>0 { write(1,picked_input,0,n); }
+    return picked_response();
+  }

@@ -1,0 +1,207 @@
+  # This renderer has no editor. Keep the workspace parked while reviewing
+  # an immutable set of choices, including the profile and thread versions.
+  proc picker_value(n) {
+    return int_cell(picker_table, 0, column(picker_table, n));
+  }
+
+  proc picker_count(n) {
+    let t = transfer_preview;
+    if t < 0 || tb_rows[t] != 1 { fail("missing transfer preview"); }
+    return int_cell(t, 0, column(t, n));
+  }
+
+  proc candidate_value(r, n) {
+    return int_cell(candidates, r, column(candidates, n));
+  }
+
+  proc candidate_name(r) {
+    let a = cell_at(candidates, r, column(candidates, put(name, 0, "name")));
+    if ck[a] != 1 || cb[a] < 1 || cb[a] > 48 { fail("invalid provider name"); }
+    return a;
+  }
+
+  proc picker_launch(r, at) {
+    if candidate_value(r, put(name, 0, "lean")) == 1 { return put(ar, at, "P3 Code lean"); }
+    return put(ar, at, "Harness default");
+  }
+
+  proc picker_option(r) {
+    let a = candidate_name(r);
+    button(putnum(ar, put(ar, ap, "picker-option-"), r + 1));
+    paint_kind[cur] = 2;
+    full_w(cur);
+    height(cur, 36);
+    let mode = candidate_value(r, put(name, 0, "mode"));
+    let mark = ap;
+    if mode == 4 { ap = put(ar, ap, "OpenCode"); }
+    else { if mode == 1 { ap = put(ar, ap, "Claude"); } else { ap = put(ar, ap, "Codex"); } }
+    let mark_n = ap - mark;
+    provider_mark(mark, mark_n, 18);
+    text_at(2, ca[a], cb[a]);
+    truncate(made);
+    min_w0(made);
+    shrink(made);
+    grow(made);
+    if candidate_value(r, put(name, 0, "preset")) == 0 {
+      let at = copy_at(ap, mark, mark_n);
+      usage_text(0, put(ar, at, " · Save only"));
+    } else { usage_text(0, picker_launch(r, ap)); }
+    return up();
+  }
+
+  proc picker_note(style, end) {
+    text(style, end);
+    full_w(made);
+    nwrap[made] = 1;
+    return 0;
+  }
+
+  proc picker_items(at, count, kind) {
+    var end = putnum(ar, at, count);
+    if kind == 1 { end = put(ar, end, " message"); }
+    if kind == 2 { end = put(ar, end, " file"); }
+    if kind == 3 { end = put(ar, end, " byte"); }
+    if count != 1 { end = put(ar, end, "s"); }
+    return end;
+  }
+
+  proc picker_summary(preset) {
+    let rows_ = picker_count(put(name, 0, "messages"));
+    let files_ = picker_count(put(name, 0, "files"));
+    let shared_rows = picker_count(put(name, 0, "shared"));
+    let bytes_ = picker_count(put(name, 0, "bytes"));
+    if rows_ < 1 || files_ < 0 || shared_rows < 0 || shared_rows > 32 || shared_rows > rows_ ||
+       bytes_ < 0 || bytes_ > 98304 { fail("invalid transfer preview"); }
+    let branch = picker_items(put(ar, ap, "Branch · "), rows_, 1);
+    picker_note(1, picker_items(put(ar, branch, " · "), files_, 2));
+    var label = put(ar, ap, "Next send · ");
+    if preset == 0 { label = put(ar, ap, "Text context · "); }
+    let count = picker_items(label, shared_rows, 1);
+    let amount = picker_items(put(ar, count, " · "), bytes_, 3);
+    return picker_note(1, put(ar, amount, " · 0 files"));
+  }
+
+  proc picker_review(r, action) {
+    let a = candidate_name(r);
+    let returning = candidate_value(r, put(name, 0, "returning"));
+    var at = put(ar, ap, "Use ");
+    if returning == 1 { at = put(ar, ap, "Return to "); }
+    else { if action > 1 { at = put(ar, ap, "Hand off to "); } }
+    at = copy_at(at, ca[a], cb[a]);
+    if action == 2 { at = put(ar, at, " on a new branch"); }
+    picker_note(5, at);
+    let preset = candidate_value(r, put(name, 0, "preset"));
+    if action == 1 { picker_note(1, put(ar, ap, "Your draft stays in this pane.")); }
+    if action == 2 { picker_note(0, put(ar, ap, "The original stays in your history.")); }
+    if returning == 1 { picker_note(0, put(ar, ap, "Cancel the pending handoff and keep this branch.")); }
+    if action > 1 { picker_summary(preset); }
+    if preset == 0 { picker_note(0, put(ar, ap, "Custom profile. Sending is unavailable.")); }
+    else { picker_note(0, picker_launch(r, ap)); }
+    usage_line(36);
+    gap(cur, 8);
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "picker-cancel"));
+    paint_kind[cur] = 1;
+    usage_text(1, put(ar, ap, "Cancel"));
+    up();
+    button(put(ar, ap, "picker-confirm"));
+    if action > 1 && returning == 0 { usage_label(put(ar, ap, "Hand off")); }
+    else { usage_label(put(ar, ap, "Done")); }
+    return up();
+  }
+
+  proc picker_origin() {
+    if private_handoff < 0 { return 0; }
+    if tb_rows[private_handoff] != 1 { fail("invalid handoff record"); }
+    let origin = int_cell(private_handoff, 0, column(private_handoff, put(name, 0, "origin")));
+    if origin <= 0 || picker_value(put(name, 0, "action")) != 3 { fail("invalid handoff source"); }
+    return origin;
+  }
+
+  proc picker_view() {
+    let w = win(put(name, 0, "width")) / 1000;
+    let h = win(put(name, 0, "height")) / 1000;
+    var margin = 12;
+    if w > 544 { margin = (w - 520) / 2; }
+    if tb_rows[picker_table] != 1 || candidates < 0 || tb_rows[candidates] > 64 {
+      fail("invalid provider list");
+    }
+    let action = picker_value(put(name, 0, "action"));
+    col();
+    keyed(cur, put(ar, ap, "provider-picker"));
+    full_w(cur);
+    full_h(cur);
+    pad(cur, margin, 10, margin, 10);
+    gap(cur, 6);
+    if picker_choice > 0 {
+      if h >= 320 {
+        pad(cur, margin, (h - 224) / 2, margin, 10);
+        gap(cur, 12);
+      }
+      picker_review(picker_choice - 1, action);
+      return up();
+    }
+    usage_line(36);
+    gap(cur, 6);
+    usage_text(5, put(ar, ap, "Provider"));
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "picker-reload"));
+    usage_label(put(ar, ap, "Reload"));
+    button(put(ar, ap, "picker-back"));
+    usage_label(put(ar, ap, "Back"));
+    up();
+    let c = column(picker_table, put(name, 0, "provider"));
+    let at = put(ar, ap, "Current · ");
+    text(1, copy_at(at, text_s(picker_table, 0, c), text_n(picker_table, 0, c)));
+    full_w(made);
+    truncate(made);
+    let origin = picker_origin();
+    var occupied = 136;
+    if origin > 0 {
+      occupied = occupied + 42;
+      button(put(ar, ap, "picker-copy"));
+      full_w(cur);
+      height(cur, 36);
+      paint_kind[cur] = 2;
+      usage_text(2, putnum(ar, put(ar, ap, "Copy private draft from thread "), origin));
+      truncate(made);
+      min_w0(made);
+      up();
+    }
+    let count = tb_rows[candidates];
+    if action == 0 || count == 0 {
+      if action == 0 { picker_note(1, put(ar, ap, "Choose an idle local thread to change its provider.")); }
+      else { picker_note(1, put(ar, ap, "No other supported providers are enabled.")); }
+      return up();
+    }
+    picker_size = (h - occupied) / 42;
+    if picker_size < 1 { picker_size = 1; }
+    if picker_size > 12 { picker_size = 12; }
+    var r = picker_start;
+    while r < count && r < picker_start + picker_size {
+      picker_option(r);
+      r = r + 1;
+    }
+    if picker_start > 0 || r < count {
+      usage_line(36);
+      if picker_start > 0 {
+        button(put(ar, ap, "picker-prev"));
+        usage_label(put(ar, ap, "Previous"));
+      }
+      leaf(0);
+      grow(made);
+      let first = putnum(ar, ap, picker_start + 1);
+      let last = putnum(ar, put(ar, first, " to "), r);
+      usage_text(0, putnum(ar, put(ar, last, " of "), count));
+      leaf(0);
+      grow(made);
+      if r < count {
+        button(put(ar, ap, "picker-next"));
+        usage_label(put(ar, ap, "Next"));
+      }
+      up();
+    }
+    return up();
+  }

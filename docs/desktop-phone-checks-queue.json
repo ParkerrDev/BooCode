@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "worktree": "Local changes on master with queued follow-ups and Action menus",
+  "t3_tag_0.1.16": "64fe9a63cd58b36bf61ef950796c1a2f7fcfcbff",
+  "t3_reference": "34977e48f58b62ed91ab4f84d443b9cd4bf0ebe0",
+  "bin/test": {
+    "rust_passed": 305,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "separate_runs": {
+    "cargo test -p omarchycode --lib -- --ignored --test-threads=1": 2,
+    "bin/check-agents target/release/omarchycode --desktop --history": 1,
+    "bin/check-brainshell target/release/omarchycode --desktop": 1
+  },
+  "desktop_renders": {
+    "Linux Vulkan": 45,
+    "Mac Metal": 45
+  },
+  "migration_rehearsal": [
+    {
+      "attachments": 75,
+      "configurations": 4,
+      "events": 143068,
+      "imported": 19538,
+      "incomplete": 0,
+      "models": 839,
+      "unavailable": 0,
+      "work": 821,
+      "worktrees": 407
+    },
+    {
+      "attachments": 75,
+      "configurations": 0,
+      "events": 0,
+      "imported": 0,
+      "incomplete": 0,
+      "models": 0,
+      "unavailable": 0,
+      "work": 0,
+      "worktrees": 407
+    }
+  ],
+  "sha256": {
+    "installed_linux": {
+      "omarchycode": "e3adc152ae32154b6687e5f37955abdc544db45c345074748b81bc2e3f6f8ae2",
+      "omarchycode-desktop": "51afa6ec03d15af8123c72d054758a0bed391745c53386e9e4c9320a7f553084",
+      "omarchycode-remote": "133336538cfae27e04d94d70d8082df348cd3aa9213713c52269b0cc55fb50e4"
+    },
+    "arm64_mac_package_before_signing": "f5d294f831fb465608f4d880f3550b757aedab6d250de43d2e390ce38c0fcc46",
+    "arm64_iphone_package_before_signing": "aa05f1f6f428db69d1999926168ffbac29323ec6a572b80d0d02d287d4ddd095"
+  }
+}

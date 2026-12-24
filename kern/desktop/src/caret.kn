@@ -1,0 +1,373 @@
+  proc pane_field(pane) {
+    var i = nodes;
+    while i > 0 {
+      i = i - 1;
+      if nrole[i] == 5 && focus_pane[i] == pane { return i; }
+    }
+    return -1;
+  }
+
+  # Inverse of pointer_byte for the active plain field. The caller owns
+  # scroll and supplies a directed range in the last frame's source bytes.
+  proc active_field() {
+    return pane_field(win(put(name, 0, "pane")));
+  }
+
+  # Check the two endpoints together, starting with complete prefix
+  # context. A scalar boundary inside a joined sequence is insufficient.
+  proc field_range(n, a, b) {
+    var p = 0;
+    while p < a { p = gb_scan(p, n, 18, 1); }
+    if p != a { return 0; }
+    while p < b { p = gb_scan(p, n, 18, 1); }
+    if p != b { return 0; }
+    return 1;
+  }
+
+  # Parley rounds the ascender and descender separately before dividing
+  # line leading. Rune highlights a newline with a quarter of their raw sum.
+  proc field_metrics(f) {
+    set_style(f);
+    let scale = face_pixels(f) / f32(font_metrics[0].units);
+    let up_ = f32(font_metrics[0].ascent) * scale;
+    let down_ = f32(-font_metrics[0].descent) * scale;
+    newline_width = (up_ + down_) / f32(4);
+    let half = f64(1) / f64(2);
+    let asc = i64(floor64(f64(up_) + half));
+    let desc = i64(floor64(f64(down_) + half));
+    field_baseline = (field_step / 64 + asc - desc) / 2 * 64;
+    return 0;
+  }
+
+  proc source_byte(s, at) {
+    if at == 0 { return 0; }
+    return atoms[at-1].stop - s;
+  }
+
+  proc field_x(s, n, first, stop, at): f32 {
+    var i = first;
+    var p = source_byte(s, first);
+    var x = f32(0);
+    while i < stop && p < at {
+      if atoms[i].kind == 2 { return x; }
+      let next = wrap_stop(s, n, i);
+      let end = source_byte(s, next);
+      let advance = group_advance(i, next);
+      if at < end {
+        let step = grapheme_step(p, end, advance);
+        while p < at {
+          p = gb_scan(p, end, 18, 1);
+          x = x + step;
+        }
+        return x;
+      }
+      x = x + advance;
+      p = end;
+      i = next;
+    }
+    return x;
+  }
+
+  proc metric(value) {
+    tab();
+    op = putnum(out, op, value);
+    return 0;
+  }
+
+  proc field_rect(x, y, w, h) {
+    metric(x);
+    metric(y);
+    metric(w);
+    return metric(h);
+  }
+
+  proc clipped_rect(x, y, w, h) {
+    let left = greater(x, field_left);
+    let top = greater(y, field_top);
+    let right = lesser(x+w, field_right);
+    let bottom = lesser(y+h, field_bottom);
+    if left >= right || top >= bottom { return field_rect(0, 0, 0, 0); }
+    return field_rect(left, top, right-left, bottom-top);
+  }
+
+  # Query 36 uses the current selection's affinity. An independent
+  # probe and the desktop pin's vertical motion both use downstream.
+  proc locate_focus(hit, focus, limit, side) {
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    prior_first = -1;
+    focus_first = 0;
+    var line = 0;
+    var stop = next_break(s, n, 0, limit, 1);
+    while stop > 0 && source_byte(s, stop) <= focus {
+      if side == 1 && source_byte(s, stop) == focus && atoms[stop-1].kind != 2 {
+        focus_stop = stop;
+        return line;
+      }
+      prior_first = focus_first;
+      focus_first = stop;
+      line = line + 1;
+      stop = next_break(s, n, focus_first, limit, 1);
+    }
+    focus_stop = stop;
+    if stop == 0 { focus_stop = atom_count; }
+    return line;
+  }
+
+  proc focus_header(hit, focus, line, visible, total, reveal_y) {
+    let x = snap(field_x(ntext_s[hit], ntext_n[hit], focus_first, focus_stop, focus));
+    let y = field_origin + line * field_step;
+    op = putnum(out, op, visible);
+    metric(total / field_step);
+    metric(total);
+    metric(field_view);
+    metric(field_scroll);
+    metric(reveal_y);
+    metric(line);
+    # Rune's default logical stroke is 1.5 points before rasterization.
+    field_rect(x, y, 96, field_step);
+    clipped_rect(x, y, 96, field_step);
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  # Reuse the visible selection intervals for preedit. Clip before
+  # taking the lower one or two points, including partially visible rows.
+  proc im_line(x, y, w, h, weight) {
+    var inset = 0;
+    if w > 256 { inset = 64; }
+    let left = greater(x+inset,field_left);
+    let right = lesser(x+w-inset,field_right);
+    let bottom = lesser(y+h,field_bottom);
+    let top = greater(greater(y,field_top),y+h-weight);
+    if left >= right || top >= bottom { return 0; }
+    if im_used < 0 || im_used+16 > len(im_lines) { im_used = -1; return 0; }
+    store32(im_lines,im_used,left);
+    store32(im_lines,im_used+4,top);
+    store32(im_lines,im_used+8,right-left);
+    store32(im_lines,im_used+12,bottom-top);
+    im_used = im_used+16;
+    return 0;
+  }
+
+  proc im_emit() {
+    if im_used < 0 {
+      store32(im_lines,0,4294967295);
+      write(1,im_lines,0,4);
+      return 0;
+    }
+    store32(im_lines,0,(im_used-4)/16);
+    write(1,im_lines,0,im_used);
+    return 0;
+  }
+
+  proc field_span(hit, first, stop, top, advance: f32, a, b, weight) {
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    let end = source_byte(s,stop);
+    if a >= b || a >= end || b <= source_byte(s,first) {
+      if weight == 0 { return field_rect(0,0,0,0); }
+      return 0;
+    }
+    let left = field_x(s,n,first,stop,a);
+    var right = field_x(s,n,first,stop,b);
+    if b >= end && stop > first && atoms[stop-1].kind == 2 {
+      right = advance + newline_width;
+    }
+    if weight > 0 { return im_line(snap(left),top,snap(right-left),field_step,weight); }
+    return clipped_rect(snap(left),top,snap(right-left),field_step);
+  }
+
+  proc mixed_mark(a,b,weight) {
+    if a >= b || mixed_boundary(a) == 0 || mixed_boundary(b) == 0 { return 0; }
+    let count = bh_select(a,b);
+    var i = 0;
+    while i < count {
+      let x = snap(bh_px(bh_boxes[i].x0));
+      let y = snap(bh_px(bh_boxes[i].y0));
+      let w = snap(bh_px(bh_boxes[i].x1))-x;
+      let h = snap(bh_px(bh_boxes[i].y1))-y;
+      im_line(x,field_origin+y,w,h,weight);
+      i = i+1;
+    }
+    return 0;
+  }
+
+  proc field_line(hit, line, first, stop, a, b) {
+    let s = ntext_s[hit];
+    let start = source_byte(s, first);
+    let end = source_byte(s, stop);
+    let top = field_origin + line * field_step;
+    let advance = group_advance(first, stop);
+    let limit = nfw[hit] - npl[hit] - npr[hit];
+    let width_ = measured_width(first, measured_stop(first, stop), stop, limit);
+    if op > len(out) - 320 { flush(); }
+    op = putnum(out, op, line);
+    metric(start);
+    metric(end);
+    metric(top);
+    metric(top + field_baseline);
+    metric(field_step);
+    metric(snap(advance));
+    metric(snap(width_));
+    field_span(hit,first,stop,top,advance,a,b,0);
+    if im_n > 0 && load32(packet,0) == 95 {
+      var p = 0;
+      while p < 12*im_count && im_used >= 0 && top < field_bottom && top+field_step > field_top {
+        field_span(hit,first,stop,top,advance,im_lo[load32(im_parts,p)],
+                   im_hi[load32(im_parts,p+4)],64+64*load32(im_parts,p+8));
+        p = p+12;
+      }
+    }
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  proc field_geometry(hit, offset_y, anchor, focus, managed) {
+    if field_frame(hit, offset_y) == 0 || mixed_field(hit) == 1 { return 0; }
+    let s = ntext_s[hit];
+    let n = ntext_n[hit];
+    let a = lesser(anchor, focus);
+    let b = greater(anchor, focus);
+    if b > n || field_shape(hit) == 0 || field_range(n, a, b) == 0 { return 0; }
+    field_metrics(nface[hit]);
+    let total = snap(nch[hit]);
+    let limit = wrap_limit(nfw[hit] - npl[hit] - npr[hit]);
+    let r = active_row();
+    var side = 0;
+    if im_n == 0 && anchor == anchors[r] && focus == carets[r] { side = visual_side[r]; }
+    let row_ = locate_focus(hit, focus, limit, side);
+    let reveal_y = viewport_move(field_scroll,field_origin+row_*field_step,field_step,field_view,total);
+    if managed == 1 { viewport_apply(hit,reveal_y,1); }
+    let from_ = greater(0, field_top - field_origin) / field_step;
+    let line_end_ = lesser(total / field_step, (field_bottom - field_origin + field_step-1) / field_step);
+    if line_end_ <= from_ { return 0; }
+    focus_header(hit, focus, row_, line_end_-from_, total, reveal_y);
+    var first = 0;
+    var line = 0;
+    while line < line_end_ {
+      var stop = next_break(s, n, first, limit, 1);
+      if stop == 0 { stop = atom_count; }
+      if line >= from_ { field_line(hit, line, first, stop, a, b); }
+      first = stop;
+      line = line + 1;
+    }
+    return 1;
+  }
+
+  proc caret_query(key) {
+    let hit = active_field();
+    var offset_ = load32(packet,4);
+    var managed = 0;
+    im_used = 4;
+    if (key == 88 || key == 95) && hit >= 0 {
+      managed = 1;
+      offset_ = prompt_scroll[viewport_slot(hit)];
+    }
+    if field_geometry(hit, offset_, load32(packet, 8), load32(packet, 12), managed) == 0 {
+      op = put(out, op, "-1");
+      out[op] = 10;
+      op = op + 1;
+      return flush();
+    }
+    flush();
+    if key == 95 { im_emit(); }
+    return 0;
+  }
+
+  # Emit only visible glyphs. All positions are relative to the field
+  # before scroll. The painter uses the two exact faces by index.
+  proc mixed_ink() {
+    var rw_idx = 0;
+    var count = 0;
+    while rw_idx < bh_count {
+      let top = field_origin+snap(bh_px(bh_lines[rw_idx].y0));
+      let bottom = field_origin+snap(bh_px(bh_lines[rw_idx].y1));
+      if top < field_bottom && bottom > field_top {
+        let baseline = bh_px(rw_rows[rw_idx].baseline);
+        var j = rw_rows[rw_idx].first;
+        while j < rw_rows[rw_idx].last {
+          let atom = rw_order[j].atom;
+          var pen = bh_px(rw_order[j].x);
+          var k = rw_order[j].glyph;
+          let end = k+rt_clusters[atom].count;
+          while k < end {
+            let x = pen+bh_px(rt_glyphs[k].x);
+            let y = baseline+bh_px(rt_glyphs[k].y);
+            store32(mixed_paint,count*16,rt_clusters[atom].face);
+            store32(mixed_paint,count*16+4,rt_glyphs[k].glyph);
+            store32(mixed_paint,count*16+8,i64(to_bits(x)));
+            store32(mixed_paint,count*16+12,i64(to_bits(y)));
+            pen = pen+bh_px(rt_glyphs[k].width);
+            count = count+1;
+            k = k+1;
+          }
+          j = j+1;
+        }
+      }
+      rw_idx = rw_idx+1;
+    }
+    return count;
+  }
+
+  proc mixed_query_frame(key) {
+    var hit = active_field();
+    var a = load32(packet,8);
+    var b = load32(packet,12);
+    if key == 82 || key == 90 {
+      if a < 1 || a > 4 || b != 0 { return workspace_reply(put(out,0,"-1")); }
+      hit = pane_field(a);
+      a = 0;
+      b = 0;
+    }
+    var offset_ = load32(packet,4);
+    if key >= 89 && hit >= 0 { offset_ = prompt_scroll[viewport_slot(hit)]; }
+    if field_frame(hit,offset_) == 0 || mixed_field(hit) == 0 ||
+       mixed_boundary(a) == 0 || mixed_boundary(b) == 0 {
+      return workspace_reply(put(out,0,"-1"));
+    }
+    let r = active_row();
+    var side = 0;
+    if im_n == 0 && a == anchors[r] && b == carets[r] { side = visual_side[r]; }
+    bh_caret(b,side,f32(0));
+    let x = snap(bh_px(bh_result[0].x0));
+    let y = field_origin+snap(bh_px(bh_result[0].y0));
+    let h = field_origin+snap(bh_px(bh_result[0].y1))-y;
+    let total = snap(nch[hit]);
+    let reveal_y = viewport_move(field_scroll,y,h,field_view,total);
+    let before_ = field_scroll;
+    if key == 89 || key == 96 { viewport_apply(hit,reveal_y,1); }
+    if key == 90 { viewport_apply(hit,reveal_y,0); }
+    let count = mixed_ink();
+    let boxes = bh_select(a,b);
+    op = putnum(out,0,count);
+    metric(boxes);
+    metric(total);
+    metric(field_view);
+    metric(field_scroll);
+    if key == 82 || key == 90 { metric(field_scroll); } else { metric(reveal_y); }
+    metric(field_origin);
+    # A right-aligned first caret can sit exactly at the right edge.
+    # Keep the stroke inside the field without shifting its logical x.
+    let stroke = lesser(x,snap(nfw[hit])-96);
+    if key == 82 || key == 90 { field_rect(0,0,0,0); } else { clipped_rect(stroke,y+before_-field_scroll,96,h); }
+    out[op] = 10;
+    op = op+1;
+    flush();
+    if count > 0 { write(1,mixed_paint,0,count*16); }
+    if boxes > 0 { write(1,bh_boxes,0,boxes*HitBox.size); }
+    if key == 96 {
+      im_used = 4;
+      if im_n > 0 {
+        var p = 0;
+        while p < 12*im_count && im_used >= 0 {
+          mixed_mark(im_lo[load32(im_parts,p)],im_hi[load32(im_parts,p+4)],64+64*load32(im_parts,p+8));
+          p = p+12;
+        }
+      }
+      im_emit();
+    }
+    return 0;
+  }

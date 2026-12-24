@@ -1,0 +1,40 @@
+{
+ "rewind": null,
+ "running": false,
+ "succeeded": true,
+ "delivery": null,
+ "stopping": false,
+ "turn": null,
+ "older": null,
+ "messages": [
+  {
+   "id": 1,
+   "role": "user",
+   "body": "Tighten the settings page. The rows feel too tall and I never read the descriptions.",
+   "edited": false,
+   "version": 1
+  },
+  {
+   "id": 2,
+   "role": "assistant",
+   "body": "The rows are **49 points** now and every description is gone.\n\n- Three groups: computer, appearance, forget\n- Values sit on the right in gray\n\n```rust\nlet row = 49.;\nlist.child(group);\n```\n\nThe whole page fits without scrolling. See `settings.rs`.",
+   "edited": false,
+   "version": 1
+  },
+  {
+   "id": 3,
+   "role": "user",
+   "body": "Good. Now the chat.",
+   "edited": true,
+   "can_redo": false,
+   "version": 3
+  },
+  {
+   "id": 4,
+   "role": "assistant",
+   "body": "Your words are in bubbles on the right and replies use the full width, as T3 Code does it.",
+   "edited": false,
+   "version": 1
+  }
+ ]
+}

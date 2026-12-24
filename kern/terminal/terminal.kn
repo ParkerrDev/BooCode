@@ -1,0 +1,553 @@
+# Offline reader. Only the host owns terminal modes and the resize signal.
+include "text/case.kn"
+include "text/props/white_space.kn"
+include "rune/grapheme/properties.kn"
+include "rune/grapheme/rules.kn"
+layout TextEdge { offset:i32 }
+# One-based links through at most 1048576 rows. Zero terminates a list.
+layout FileLink { row:i32 }
+layout ClusterWidth { cells:i32 }
+# @width@
+task {
+# @archive_fields@
+# @format_fields@
+  var dir_n;
+  buf query[1024];
+  buf head[16];
+  var view_fd;
+  # A managed launch reports format errors before the adapter enters
+  # terminal mode. Existing direct readers still use the frame protocol.
+  var startup;
+  var args_end;
+  var start_writes;
+  var slot_deadline;
+  var local_slot;
+  var slot_number;
+  words slot_fds[4];
+  words slot_wait[1];
+  buf staging[4352];
+  var editing;
+  var sending;
+  var file_check;
+  var file_receipt;
+  buf file_token[96];
+  buf picked_data[32768];
+  buf picked_reply[32768];
+  words picked_rows[100];
+  buf picked_input[4096];
+  buf picked_path[4352];
+  var picked_n;
+  var picked_count;
+  var picked_bound;
+  var picked_saved;
+  var picked_skip;
+  var picked_choices;
+  var picked_cursor;
+  var picked_reveal;
+  var picked_index;
+  var picked_drop;
+  var picked_notice;
+  var picked_review;
+  var picked_follow;
+  var provider_n;
+  buf provider_name[16];
+  words delivery[4];
+  words job_key[4];
+  words job_phase[4];
+  words remains[4];
+  var refresh_needed;
+  var result_n;
+  words queue_n[4];
+  words queue_files[4];
+  words queue_version[4];
+  words queue_index[4];
+  words queue_run[4];
+  words following[4];
+  words preview_n[4];
+  buf preview[524288];
+  words live_thread[4];
+  words live_token[4];
+  words live_prompt[4];
+  words live_size[4];
+  buf live_proof[384];
+  buf live_text[262144];
+  buf preview_input[65632];
+  words live_position[4];
+  words live_bytes[4];
+  words live_frames[4];
+  words live_full[4];
+  words tool_total[4];
+  words tool_bytes[4];
+  buf tool_state[16384];
+  buf tool_check[4096];
+  buf calls_input[2048];
+  buf tool_line[1056];
+
+  # The store retains up to 64 labels, each with two 1024-byte fields.
+  words picks[64];
+  buf source_key[64];
+  buf out[132608];
+  var out_n;
+# @mode_fields@
+  words info[10];
+  var firsts;
+  var captions;
+  words caption_offset[128];
+  words caption_end[128];
+  words caption_message[128];
+  words visible_reply[4];
+  buf provider_view[4736];
+  words copy_origin[4];
+  words branch_origin[4];
+  words cleared_origin[4];
+  var view_branches;
+  var view_moves;
+  var reviewed_source;
+  var reviewed_context;
+  var reviewed_choice;
+  var reviewed_target;
+  var slot_changed;
+  # One detached editor after the four private pane slices.
+  var retry_gate;
+  var retry_dest;
+  var retry_allowed;
+  var retry_copy;
+  var retry_size;
+  var retry_project;
+  var retry_origin;
+  var retry_message;
+  var retry_version;
+  var retry_revision;
+  buf retry_token[32];
+  buf retry_text[131072];
+  var fork_mode;
+  var fork_user;
+  var fork_context;
+  var fork_thread;
+  var fork_size;
+  var fork_saved;
+  var fork_moved;
+  words fork_order[4];
+  buf fork_stamp[64];
+  var revision_mode;
+  var revision_notice;
+  var revision_w;
+  var revision_h;
+  var revision_undo;
+  var revision_redo;
+  var revision_depth;
+  var revision_n;
+  var revision_forward;
+  var revision_top;
+  var revision_limit;
+  var revision_page;
+  var revision_next;
+  words revision_starts[8192];
+  buf revision_flags[1048576];
+  # One project page, including up to 16 complete 128 KiB drafts.
+  buf shelf_data[2102100];
+  words shelf_rows[16];
+  var shelf_count;
+  var shelf_index;
+  var shelf_undo;
+  var shelf_more;
+  var shelf_mode;
+  var shelf_confirm;
+  var shelf_private;
+  var shelf_dirty;
+  var shelf_changes;
+  var shelf_from;
+  var shelf_cut;
+  var shelf_added;
+  var shelf_notice;
+  var shelf_valid;
+  var shelf_width;
+  var shelf_height;
+  var catalog_rows;
+  var catalog_log;
+  var catalog_end;
+  var catalog_columns;
+  var catalog_cells;
+  var catalog_tables;
+  var catalog_ops;
+  var catalog_values;
+  var catalog_w;
+  var catalog_h;
+  var catalog_error;
+  var catalog_detail;
+  var catalog_top;
+  buf catalog_fold[131072];
+  var provider_panel;
+  var provider_size;
+  var provider_count_;
+  var provider_pick;
+  var provider_effect;
+  var provider_width;
+  var provider_height;
+  var provider_dest;
+  var launch_opened;
+  var launch_focus;
+  var launch_key;
+  var launch_count;
+  var launch_index;
+  var launch_pending;
+  var launch_notice;
+  var launch_w;
+  var launch_h;
+  var launch_profile;
+  var launch_version;
+  var saved_opened;
+  # Overview and first requests, then 90 periods, 64 providers and
+  # 256 models. Validate in the other bank before replacing the view.
+  buf usage_text[917504];
+  words usage_value[5232];
+  words usage_size[5232];
+  var usage_stage;
+  var usage_base;
+  var usage_pos;
+  var usage_end;
+  var usage_days;
+  var usage_tab;
+  var usage_top;
+  var usage_peak;
+  var usage_providers;
+  var usage_models;
+  var usage_error;
+  buf form_fields[131208];
+  buf form_plan[350000];
+  var form_init;
+  var form_created;
+  var form_name;
+  var form_paths;
+  var form_follow;
+  var form_problem;
+  var form_field;
+  var form_size;
+  var saved_turns;
+  var saved_problems;
+  var saved_hash;
+  var saved_events;
+  var saved_details;
+  words saved_rows[1048576];
+  var saved_count;
+  var saved_selected;
+  var saved_top;
+  var saved_reply;
+  var saved_total;
+  var saved_elapsed;
+  var saved_issues;
+  var saved_visible;
+
+  var reviews;
+  words offer_n[4];
+  words offer_left[4];
+  buf offers[33280];
+  buf offer_input[8320];
+  var reviewing;
+  var review_width;
+  var review_height;
+  var review_top;
+  var review_end;
+  var review_total;
+  var review_armed;
+  var review_choice;
+  var review_paste;
+
+  var rw_args;
+  var rw_versions;
+  var rw_slot;
+  var rw_status;
+  var rw_branch;
+  var rw_prompt;
+  var rw_bytes;
+  var rw_proof;
+  var rw_size;
+  var rw_end;
+  var rw_ack;
+  var rw_top;
+  words rw_parts[4];
+  words rw_fds[4];
+  words rw_wait[1];
+  buf rw_spec[16384];
+  buf rw_path[4096];
+  buf rw_result[922000];
+
+  var queue_edit;
+  var edit_version;
+  var edit_index;
+  var inspect_list;
+  var parked_n;
+  var parked_mark;
+  var parked_caret;
+  buf parked[131072];
+  var shadow_n;
+  buf shadow[131072];
+  var first_id;
+  var slot_id;
+  var opening_panes;
+  var revision;
+  var tx;
+  var rx;
+  buf workspace[32];
+  buf wire[384];
+  var wire_n;
+  var reply_n;
+  var token_at;
+  var dirty;
+  var blocked;
+  words projects[4];
+  words parents[4];
+  words sizes[5];
+  words marks[5];
+  words carets[5];
+  # Four 128 KiB private drafts and a 2 MiB saved message editor.
+  # Rune receives the absolute start and end of just one slice.
+  buf gb_text[2621440];
+  words edge_count[5];
+  buf edges: TextEdge[2621440];
+  buf advances_by_cluster: ClusterWidth[2097152];
+  buf inserted[2097152];
+  buf reply_quote[2407];
+# @undo_fields@
+  buf undo_text[131072];
+  var undo_pane;
+  var undo_mark;
+  var undo_caret;
+  var undo_old;
+  var undo_kind;
+  var undo_start;
+  var undo_tail;
+  var insert_n;
+  var wrapped_pane;
+  var wrapped_width;
+  var draft_height;
+  var draft_top;
+  var caret_row;
+  var draft_count;
+  buf breaks: TextEdge[2097154];
+
+  var thread_table;
+  var messages;
+  var files;
+  var pane_count;
+  var active;
+  var zoom;
+  var split_columns;
+  var split_rows;
+  var screen_w;
+  var screen_h;
+  var picking;
+  var prefix;
+  var selection;
+  var matches_n;
+  var notice;
+  var quitting;
+  var escape;
+  var late_escape;
+  var warned;
+  var paste;
+  var filter_dirty;
+  var needle_n;
+  buf needle[512];
+  words matches[4100];
+  words ids[4];
+  words anchor[4];
+  words before[4];
+  words older[4];
+  words depth[4];
+  words newer[1024];
+  words px[5];
+  words py[5];
+  words pw[5];
+  words ph[5];
+  buf packet[4108];
+  buf frame[4194304];
+  var used;
+  buf page_text[4194304];
+  var page_n;
+
+  words latest[1048576];
+  words prior[1048576];
+  buf file_head: FileLink[1048576];
+  buf next_file: FileLink[1048576];
+  words pull[1048576];
+  var step_n;
+  words thresholds[1280];
+  words advances[1280];
+  words pattern[1024];
+  words fallback[1024];
+  var pattern_n;
+  var matched;
+  words batch[128];
+  buf starts: TextEdge[4194306];
+  var rows_n;
+  var first_line;
+  var bottom;
+  buf digits[16];
+  var span_start;
+  var span_size;
+  buf sequence[32];
+  var seq_n;
+  var paste_n;
+  buf paste_end[6];
+  buf pending[4];
+  var pending_n;
+  include "forms/native/log.kn"
+  include "forms/native/keys.kn"
+# @readers@
+# @opening@
+# @scanner@
+# @clusters@
+# @undo@
+# @private@
+# @tool_event@
+# @live@
+  proc emit(b) {
+    if out_n>=len(out) { fail("terminal: too many saved tool bytes"); }
+    out[out_n]=b; out_n=out_n+1;
+    return 0;
+  }
+# @call_reader@
+# @firsts@
+# @saved_index@
+# @archive@
+# @identity@
+# @view@
+# @picked_io@
+# @delivery@
+# @queue@
+# @text@
+# @editor@
+# @history@
+# @review@
+# @picked_ui@
+# @files@
+# @rewind_io@
+# @rewind@
+# @saved_view@
+# @launch@
+# @provider_io@
+# @providers@
+# @catalog@
+# @revision_io@
+# @fork_io@
+# @revision@
+# @retry_ui@
+# @shelf_io@
+# @shelf@
+# @usage_io@
+# @usage@
+# @project_io@
+# @project@
+# @screen@
+# @keys@
+
+  proc service_jobs() {
+    if sending==0 { return 0; }
+    geometry();
+    var p=0;
+    while p<pane_count {
+      if delivery[p]==1 && blocked==0 {
+        if quitting==1 { stop_job(p); }
+        else {
+          var visible=0;
+          if too_small()==0 && picking==0 && queue_edit==0 && reviewing==0 && pw[p]>0 && escape==0 { visible=1; }
+          tick_job(p,visible);
+        }
+      }
+      else {
+        if quitting==0 && delivery[p]>=2 && delivery[p]<=4 { poll_job(p); }
+      }
+      p=p+1;
+    }
+    if review_choice>0 { refresh_needed=1; }
+    if refresh_needed==1 && picking==0 && blocked==0 {
+      snapshot(0);
+      refresh_needed=0;
+    }
+    return answer_review();
+  }
+
+  proc receive(start,n) {
+    var i=start;
+    while i<start+n {
+      let got=read(0,packet,i,start+n-i);
+      if got==0 {
+        if i==0 { return 0; }
+        fail("terminal: incomplete event");
+      }
+      i=i+got;
+    }
+    return 1;
+  }
+
+  proc main() {
+    args_end=argc();
+    if args_end<2 || args_end>14 { fail("terminal: choose a store and up to four threads"); }
+    try let n=arg(1,path) else { fail("terminal: invalid store"); }
+    if n==0 || n>4095 { fail("terminal: invalid store"); }
+    dir_n=n;
+    if args_end==3 && is(query,arg(2,query),"--check-format") { return check_format(); }
+    split_columns=50;
+    split_rows=50;
+    paste_end[0]=27;
+    let stop_n=put(paste_end,1,"[201~");
+    let digit_n=put(digits,0,"0123456789abcdef");
+    if stop_n!=6 || digit_n!=16 { fail("terminal: invalid constants"); }
+    init_width();
+    crc_init();
+    if args_end==3 && is(query,arg(2,query),"--new-workspace") {
+      form_open(1);
+    } else {
+      session_args();
+      snapshot(1);
+    }
+    var first_frame=1;
+    while receive(0,12)==1 {
+      screen_w=load32(packet,0);
+      screen_h=load32(packet,4);
+      let events=load32(packet,8);
+      if screen_w>65535 || screen_h>65535 || events>4097 { fail("terminal: invalid event"); }
+      if screen_w>512 { screen_w=512; }
+      if screen_h>256 { screen_h=256; }
+      if events<=4096 && receive(12,events)!=1 { fail("terminal: missing input"); }
+      if first_frame==1 && retry_gate==0 {
+        var p=0;
+        while p<pane_count { inspect_job(p); p=p+1; }
+        first_frame=0;
+      }
+      if form_event(events)==0 && shelf_event(events)==0 && picked_event(events)==0 && file_event(events)==0 && retry_event(events)==0 && provider_event(events)==0 && launch_event(events)==0 && rewind_event(events)==0 &&
+         review_event(events)==0 && catalog_event(events)==0 && revision_event(events)==0 {
+        if events==4097 { timeout_escape(); }
+        else {
+          var i=12;
+          while i<12+events && quitting==0 { input_byte(packet[i]); i=i+1; }
+        }
+      }
+      if picking<0 { picking=0; }
+      if rw_slot<0 { rw_slot=0; }
+      if provider_panel<0 { provider_panel=0; }
+      if launch_opened<0 {
+        launch_opened=0;
+        if provider_panel==4 { providers_read(1); }
+      }
+      if picking==1 && filter_dirty==1 { search(); }
+      if picking==3 && filter_dirty==1 { catalog_filter(); }
+      if picking==4 && filter_dirty==1 { revision_filter(); }
+      undo_flush();
+      shelf_backup();
+      preserve();
+      if retry_gate==0 { service_jobs(); }
+      warned=blocked;
+      used=8;
+      if quitting==0 { paint(); }
+      store32(frame,0,used-8);
+      store32(frame,4,escape%2+busy_panes()*4);
+      if form_created==1 { store32(frame,4,2); }
+      write(1,frame,0,used);
+      if quitting==1 { finish_slot(); return 0; }
+    }
+    finish_slot();
+    return 0;
+  }
+}

@@ -1,0 +1,10 @@
+idle|assistant|final|8|6|~|~
+1|completed|read|π.txt
+2|failed|shell|Exit 3
+3|completed|bash|Exit 0
+4|declined|write|a.rs
+5|interrupted|edit|
+6|failed|custom call|
+7|failed|search|
+8|interrupted|pending|
+opencode||~|~|~|~|~|~

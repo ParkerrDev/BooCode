@@ -1,0 +1,340 @@
+  # The project page owns a separate renderer. Its editor never enters
+  # private recovery or changes the original pane before insertion.
+  proc shelf_label(end) {
+    paint_kind[cur] = 2;
+    text(2, end);
+    return up();
+  }
+
+  proc shelf_preview(i) {
+    let c = column(shelf_rows, put(name, 0, "body"));
+    let s = text_s(shelf_rows, i, c);
+    let end = s + text_n(shelf_rows, i, c);
+    var at = s;
+    var count = 0;
+    let start = ap;
+    if sent_table < 0 && int_cell(shelf_rows, i, column(shelf_rows, put(name, 0, "parallel"))) == 1 {
+      ap = put(ar, ap, "Parallel edit · ");
+    }
+    while at < end && count < 150 {
+      let next = decode(at);
+      if ar[at] < 32 {
+        ar[ap] = 32;
+        ap = ap + 1;
+      } else { ap = copy_at(ap, at, next - at); }
+      at = next;
+      count = count + 1;
+    }
+    if at < end { ap = put(ar, ap, "…"); }
+    text_at(1, start, ap - start);
+    shrink(made);
+    min_w0(made);
+    return truncate(made);
+  }
+
+  proc shelf_item(i) {
+    row();
+    keyed(cur, putnum(ar, put(ar, ap, "draft-row-"), i));
+    center_y(cur);
+    paint_kind[cur] = 2;
+    height(cur, 48);
+    full_w(cur);
+    padx(cur, 6);
+    gap(cur, 4);
+    button(putnum(ar, put(ar, ap, "draft-"), i));
+    height(cur, 44);
+    grow(cur);
+    min_w0(cur);
+    shrink(cur);
+    draw_icon(17);
+    shelf_preview(i);
+    up();
+    if sent_table >= 0 { return up(); }
+    small(putnum(ar, put(ar, ap, "edit-draft-"), i));
+    small(putnum(ar, put(ar, ap, "remove-draft-"), i));
+    return up();
+  }
+
+  proc page_editor() {
+    col();
+    paint_kind[cur] = 2;
+    grow(cur);
+    if sent_table < 0 && search_table < 0 { full_w(cur); } else { min_w0(cur); }
+    shrink(cur);
+    min_h0(cur);
+    pad(cur, 14, 8, 14, 8);
+    truncate(cur);
+    node(5);
+    keyed(cur, put(ar, ap, "pane-1/prompt"));
+    focus_pane[cur] = 1;
+    full_w(cur);
+    full_h(cur);
+    nface[cur] = 1;
+    nline[cur] = f32(22);
+    nwrap[cur] = 1;
+    let c = column(st_panes, put(name, 0, "draft"));
+    ntext_s[cur] = text_s(st_panes, 0, c);
+    ntext_n[cur] = text_n(st_panes, 0, c);
+    up();
+    return up();
+  }
+
+  proc shelf_editor() {
+    text(8, put(ar, ap, "Edit saved draft"));
+    text(1, put(ar, ap, "Save a copy to keep both versions."));
+    page_editor();
+    row();
+    full_w(cur);
+    gap(cur, 8);
+    button(put(ar, ap, "draft-cancel"));
+    shelf_label(put(ar, ap, "Cancel"));
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "draft-copy"));
+    shelf_label(put(ar, ap, "Save a copy"));
+    button(put(ar, ap, "draft-commit"));
+    shelf_label(put(ar, ap, "Save changes"));
+    return up();
+  }
+
+  proc shelf_header() {
+    row();
+    full_w(cur);
+    center_y(cur);
+    gap(cur, 12);
+    text(8, put(ar, ap, "Project drafts"));
+    let t = find_table(put(name, 0, "shelf"));
+    let title = column(t, put(name, 0, "title"));
+    text_at(0, text_s(t, 0, title), text_n(t, 0, title));
+    shrink(made);
+    min_w0(made);
+    truncate(made);
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "sent-prompts"));
+    shelf_label(put(ar, ap, "Sent prompts"));
+    small(put(ar, ap, "close"));
+    up();
+    row();
+    full_w(cur);
+    gap(cur, 8);
+    center_y(cur);
+    if tb_rows[shelf_undo] > 0 {
+      if int_cell(shelf_undo, 0, column(shelf_undo, put(name, 0, "edit"))) == 1 {
+        text(1, put(ar, ap, "Draft edited"));
+      } else { text(1, put(ar, ap, "Draft removed")); }
+      leaf(0);
+      grow(made);
+      button(put(ar, ap, "draft-undo"));
+      shelf_label(put(ar, ap, "Undo"));
+      button(put(ar, ap, "draft-forget"));
+      shelf_label(put(ar, ap, "Forget"));
+    } else {
+      text(1, put(ar, ap, "Choose a draft to insert it in the current prompt."));
+      shrink(made);
+      truncate(made);
+    }
+    return up();
+  }
+
+  proc sent_header() {
+    row();
+    full_w(cur);
+    center_y(cur);
+    gap(cur, 12);
+    text(8, put(ar, ap, "Sent prompts"));
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "show-drafts"));
+    shelf_label(put(ar, ap, "Project drafts"));
+    small(put(ar, ap, "close"));
+    up();
+    row();
+    full_w(cur);
+    center_y(cur);
+    height(cur, 40);
+    gap(cur, 8);
+    page_editor();
+    button(put(ar, ap, "sent-search"));
+    shelf_label(put(ar, ap, "Search"));
+    up();
+    let q = column(sent_table, put(name, 0, "query"));
+    let c = column(st_panes, put(name, 0, "draft"));
+    let n = text_n(st_panes, 0, c);
+    if n != text_n(sent_table, 0, q) ||
+       cmpbytes(ar, text_s(st_panes, 0, c), ar, text_s(sent_table, 0, q), n) != 0 {
+      text(1, put(ar, ap, "Press Enter to search all sent prompts."));
+      return 0;
+    }
+    if tb_rows[shelf_rows] == 0 {
+      if n == 0 { text(1, put(ar, ap, "Sent prompts will appear here.")); }
+      else { text(1, put(ar, ap, "No matches. Try a shorter phrase.")); }
+    } else {
+      text(1, put(ar, ap, "Choose a prompt to insert it in your draft."));
+    }
+    return 1;
+  }
+
+  proc shelf_view() {
+    let w = win(put(name, 0, "width")) / 1000;
+    let h = win(put(name, 0, "height")) / 1000;
+    var margin = 18;
+    if w > 796 { margin = (w - 760) / 2; }
+    col();
+    if sent_table < 0 { keyed(cur, put(ar, ap, "project-drafts")); }
+    else { keyed(cur, put(ar, ap, "sent")); }
+    full_w(cur);
+    full_h(cur);
+    gap(cur, 10);
+    pad(cur, margin, 22, margin, 20);
+    shelf_cursor = 0;
+    shelf_shown = 0;
+    if shelf_edit > 0 {
+      shelf_editor();
+      return up();
+    }
+    let size_ = tb_rows[shelf_rows];
+    var fixed = 182;
+    var t = sent_table;
+    if sent_table >= 0 {
+      if sent_header() == 0 { return up(); }
+      fixed = 220;
+    } else {
+      t = find_table(put(name, 0, "shelf"));
+      shelf_header();
+      if size_ == 0 { text(2, put(ar, ap, "No saved drafts on this page.")); }
+    }
+    var count = 0;
+    while count < size_ && (count == 0 || fixed + (count + 1) * 58 <= h) {
+      shelf_item(count);
+      count = count + 1;
+    }
+    shelf_shown = count;
+    if count > 0 && (count < size_ || int_cell(t, 0, column(t, put(name, 0, "more"))) == 1) {
+      shelf_cursor = int_cell(shelf_rows, count - 1, column(shelf_rows, put(name, 0, "seq")));
+    }
+    row();
+    full_w(cur);
+    gap(cur, 8);
+    if int_cell(t, 0, column(t, put(name, 0, "older"))) == 1 {
+      button(put(ar, ap, "draft-newest"));
+      shelf_label(put(ar, ap, "Newest"));
+    }
+    leaf(0);
+    grow(made);
+    if shelf_cursor > 0 {
+      button(put(ar, ap, "draft-older"));
+      if sent_table < 0 { shelf_label(put(ar, ap, "Older drafts")); }
+      else { shelf_label(put(ar, ap, "Older prompts")); }
+    }
+    up();
+    return up();
+  }
+
+  proc revision_header(total) {
+    row();
+    center_y(cur);
+    full_w(cur);
+    gap(cur, 8);
+    if revision_depth > 0 {
+      let at = putnum(ar, put(ar, ap, "Earlier version "), revision_depth);
+      text(8, putnum(ar, put(ar, at, " of "), total));
+    } else {
+      let c = column(revision_table, put(name, 0, "role"));
+      let s = text_s(revision_table, 0, c);
+      let n = text_n(revision_table, 0, c);
+      if same(s, n, put(name, 0, "user")) == 1 { text(8, put(ar, ap, "Edit prompt")); }
+      if same(s, n, put(name, 0, "assistant")) == 1 { text(8, put(ar, ap, "Edit reply")); }
+      if same(s, n, put(name, 0, "error")) == 1 { text(8, put(ar, ap, "Edit error")); }
+    }
+    leaf(0);
+    grow(made);
+    if revision_depth > 1 {
+      button(put(ar, ap, "revision-newer"));
+      shelf_label(put(ar, ap, "Newer"));
+    }
+    if total > revision_depth {
+      button(put(ar, ap, "revision-older"));
+      shelf_label(put(ar, ap, "Older"));
+    }
+    return up();
+  }
+
+  proc revision_view() {
+    let w = win(put(name, 0, "width")) / 1000;
+    var margin = 18;
+    if w > 796 { margin = (w - 760) / 2; }
+    let total = int_cell(revision_table, 0, column(revision_table, put(name, 0, "older")));
+    col();
+    keyed(cur, put(ar, ap, "revision"));
+    full_w(cur);
+    full_h(cur);
+    gap(cur, 12);
+    pad(cur, margin, 22, margin, 20);
+    revision_header(total);
+    if revision_depth > 0 {
+      text(1, put(ar, ap, "Read only. Your edit is still open."));
+      page_editor();
+      button(put(ar, ap, "revision-back"));
+      shelf_label(put(ar, ap, "Back to edit"));
+      return up();
+    }
+    text(1, put(ar, ap, "Saving changes this message without sending it."));
+    page_editor();
+    if total > 0 || int_cell(revision_table, 0, column(revision_table, put(name, 0, "redo"))) == 1 {
+      row();
+      full_w(cur);
+      gap(cur, 8);
+      if total > 0 {
+        button(put(ar, ap, "revision-undo"));
+        shelf_label(put(ar, ap, "Undo saved edit"));
+      }
+      if int_cell(revision_table, 0, column(revision_table, put(name, 0, "redo"))) == 1 {
+        button(put(ar, ap, "revision-redo"));
+        shelf_label(put(ar, ap, "Redo saved edit"));
+      }
+      up();
+    }
+    row();
+    full_w(cur);
+    gap(cur, 8);
+    button(put(ar, ap, "revision-back"));
+    shelf_label(put(ar, ap, "Cancel"));
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "revision-fork"));
+    shelf_label(put(ar, ap, "Save on branch"));
+    button(put(ar, ap, "revision-save"));
+    shelf_label(put(ar, ap, "Save edit"));
+    up();
+    return up();
+  }
+
+  proc follow_editor() {
+    let w = win(put(name, 0, "width")) / 1000;
+    var margin = 18;
+    if w > 796 { margin = (w - 760) / 2; }
+    let slot_ = int_cell(follow_table, 0, column(follow_table, put(name, 0, "slot")));
+    let position = int_cell(follow_table, 0, column(follow_table, put(name, 0, "position")));
+    col();
+    keyed(cur, put(ar, ap, "queued-edit"));
+    full_w(cur);
+    full_h(cur);
+    gap(cur, 12);
+    pad(cur, margin, 22, margin, 20);
+    text(8, putnum(ar, put(ar, ap, "Edit queued prompt "), position));
+    let end = putnum(ar, put(ar, ap, "Pane "), slot_);
+    text(1, put(ar, end, " · The queue stays paused until you resume it."));
+    page_editor();
+    row();
+    full_w(cur);
+    gap(cur, 8);
+    button(put(ar, ap, "draft-cancel"));
+    shelf_label(put(ar, ap, "Cancel"));
+    leaf(0);
+    grow(made);
+    button(put(ar, ap, "draft-commit"));
+    shelf_label(put(ar, ap, "Save changes"));
+    up();
+    return up();
+  }

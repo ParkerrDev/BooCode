@@ -1,0 +1,12 @@
+law text(o,n,u,f,t) =
+  (main(o,n,u,f,t) == 1) ==
+  (o == u && 0 <= u <= 2097152 && 1 <= n <= 4088 &&
+   n <= 2097152-u && 0 <= f < 2097152 && 0 <= t <= 8192)
+
+law activity(o,n,u,f,t) =
+  (main(o,n,u,f,t) == 2) ==
+  (o == 2097152 && 24 <= n <= 2072 &&
+   0 <= u <= 2097152 && 0 <= f <= 2097152 && 0 <= t < 8192)
+
+law bounded(o,n,u,f,t) = 0 <= main(o,n,u,f,t) <= 2
+never compact_marker(n,u,f,t) = main(65536,n,u,f,t) == 2

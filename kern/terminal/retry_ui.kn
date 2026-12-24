@@ -1,0 +1,71 @@
+  # Keep unrelated drafts and provider controls out of a disputed
+  # recovery. Require two distinct key events to copy or discard.
+  proc retry_key(code) {
+    if code==17 { quitting=1; return 0; }
+    retry_gate=2;
+    if screen_w<56 || screen_h<9 { return 0; }
+    if code==326 && review_total>0 {
+      review_top=review_total-screen_h+6;
+      if review_top<0 { review_top=0; }
+      return 0;
+    }
+    return review_scroll(code,screen_h-6);
+  }
+
+  proc retry_event(n) {
+    if retry_gate<2 { return 0; }
+    if n!=1 || screen_w!=review_width || screen_h!=review_height ||
+       screen_w<56 || screen_h<9 || escape!=0 || paste!=0 || pending_n!=0 {
+      retry_gate=2;
+      return 0;
+    }
+    if packet[12]==4 && review_end>0 && review_end==review_total {
+      retry_gate=3; return 1;
+    }
+    if packet[12]==11 { retry_gate=4; return 1; }
+    if packet[12]==13 && retry_gate==4 {
+      retry_finish(2);
+      picking=0; notice=42;
+      return 1;
+    }
+    if packet[12]==13 && retry_gate==3 {
+      retry_finish(0);
+      picking=0; notice=41;
+      return 1;
+    }
+    retry_gate=2;
+    return 0;
+  }
+
+  proc retry_screen() {
+    if screen_w==0 || screen_h==0 { return 0; }
+    if review_width!=screen_w || review_height!=screen_h {
+      retry_gate=2; review_top=0; review_end=0;
+      review_width=screen_w; review_height=screen_h;
+    }
+    move_to(0,0,1);
+    if screen_w<56 || screen_h<9 {
+      return clipped(0,put(page_text,0,"Retry kept. Resize to 56x9 or ^Q quit"),screen_w-1);
+    }
+    used=put(frame,used,"Private retry kept separately");
+    move_to(0,1,2);
+    page_n=putnum(page_text,put(page_text,0,"Could not verify branch "),retry_dest);
+    clipped(0,page_n,screen_w-1);
+    move_to(0,2,0);
+    used=put(frame,used,"No message sent. ^K keeps a private text file.");
+    move_to(0,3,2);
+    used=put(frame,used,"^Q keeps it for the next open of this slot.");
+    copybytes(page_text,len(page_text)-retry_size,retry_text,0,retry_size);
+    review_lines(retry_size);
+    review_rows(4);
+    if retry_gate==4 {
+      used=put(frame,used,"Enter save private file   Esc cancel   ^Q quit");
+      return 0;
+    }
+    if retry_gate==3 { used=put(frame,used,"Enter discard retry   Esc cancel   ^Q quit"); }
+    else {
+      if review_end==review_total { used=put(frame,used,"^K keep file   ^D discard private retry   ^Q quit"); }
+      else { used=put(frame,used,"PgDn or End to review the rest   ^Q quit"); }
+    }
+    return 0;
+  }

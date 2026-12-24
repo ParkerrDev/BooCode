@@ -1,5 +1,11 @@
 # Measurements on strixy
 
+P3 Code was previously named Tasto, pBrainCode and OmarchyCode. The logs retain the names used during testing.
+
+For the December 12 comparison with T3 Code 0.1.16, see
+[desktop input on Omarchy](desktop-input.md). It times the first typed
+prompt in a prepared local project.
+
 On December 11, 2026, the release terminal build reached the first identifiable
 content in a median 8.00 ms. T1 Code 0.0.24 reached its marker in 186.51 ms.
 Both ran locally on Linux on an Intel Core i9-14900HX.
@@ -49,9 +55,9 @@ two CPU ticks in ten seconds at 100 ticks per second, about 0.2% of one
 core. These are single observations with different content. No competing
 desktop was measured.
 
-To repeat the new observation, use an empty `BOOCODE_HOME` with
+To repeat the new observation, use an empty `TASTO_HOME` with
 `[{"name":"Echo","command":"/usr/bin/cat","args":[]}]` in `providers.json`.
-Launch `boocode-desktop` on a private agent desk, System theme, at
+Launch `tasto-desktop` on a private agent desk, System theme, at
 1580 by 980. Open four panes with Ctrl+T, submitting one short Markdown
 prompt in each. Verify four completed replies. Wait two seconds, read
 the process user and system tick counts from `/proc/PID/stat` ten seconds
@@ -149,14 +155,16 @@ limits on interpretation apply.
 | Sum of resident memory, KiB | 10326 / 10408 | 244476 / 245648 |
 | Idle CPU, percent of one core | below resolution | 1.982 / 2.972 |
 
-## Published BooCode under host load
+<a id="published-pbraincode-under-host-load"></a>
+
+## Published Tasto under host load
 
 The installed Linux executable from `3399fda` also shipped in `4a7beff`.
 Its SHA-256 matched the benchmark input,
 `3aa334b8d03988002cc52c74295ca074c3e9e13ef39477785d3bb7d5b3805708`.
 The first attempt on December 11 stopped when the T1 command palette
 missed the deadline. Repeat the full schedule with the prepared directory
-from above and keep the [complete log](boocode-terminal-loaded.jsonl).
+from above and keep the [complete log](pbraincode-terminal-loaded.jsonl).
 
 ```sh
 bin/bench-terminal --interactive --resources --runs 30 --keep-failures "$bench"
@@ -170,7 +178,7 @@ The final line maps each array of successful samples to trial numbers.
 Failures, including warmups, have individual records and the runner
 exits with status 1 if any trial fails.
 
-BooCode completed all 30 measured searches. Its median was 36.03 ms,
+pBrainCode completed all 30 measured searches. Its median was 36.03 ms,
 p95 220.42 ms and population standard deviation 75.51 ms. T1 Code 0.0.24
 missed both warmups and 14 measured searches. Seven missed the branch
 marker and seven missed the palette. Comparing only the remaining 16

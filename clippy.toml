@@ -12,3 +12,4 @@ too-many-arguments-threshold = 5
 
 # Optional: align MSRV-sensitive lints to your minimum supported Rust version.
 # msrv = "1.74"
+doc-valid-idents = ["BooCode", "ChatGPT", "OpenAI", "ActionShell", "1Password", ".."]

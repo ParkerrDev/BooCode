@@ -1,0 +1,119 @@
+  # view.rs: the workspace row with the sidebar and the main column of the
+  # toolbar over the tiles, and frame.rs: the window edge pinned over
+  # everything.
+
+  proc workspace() {
+    if rewind_table >= 0 { return rewind_view(); }
+    if follow_table >= 0 { return follow_editor(); }
+    if search_table >= 0 { return search_view(); }
+    if picker_table >= 0 { return picker_view(); }
+    if reports_table >= 0 { return reports_view(); }
+    if limit_clock >= 0 { return limits_view(); }
+    if harness_table >= 0 { return harness_view(); }
+    if usage_table >= 0 { return usage_view(); }
+    if revision_table >= 0 { return revision_view(); }
+    if shelf_rows >= 0 { return shelf_view(); }
+    let width_ = win_points(put(name, 0, "width"));
+    row();
+    keyed(cur, put(ar, ap, "workspace"));
+    full_w(cur);
+    full_h(cur);
+    var rail = 0;
+    var available = width_;
+    let setup = win(put(name, 0, "welcome"));
+    if setup == 0 && win(put(name, 0, "sidebar")) == 1 && width_ >= f32(900) {
+      rail = 1;
+      available = width_ - win_points(put(name, 0, "rail"));
+      sidebar(win_points(put(name, 0, "rail")));
+    }
+    col();
+    keyed(cur, put(ar, ap, "main"));
+    grow(cur);
+    shrink(cur);
+    min_w0(cur);
+    full_h(cur);
+    if setup == 1 {
+      onboarding();
+    } else {
+      toolbar(width_, rail);
+      if find_table(put(name, 0, "activation")) >= 0 { usage_button(made, width_); }
+      tiles(available);
+    }
+    up();
+    leaf(0);
+    keyed(made, put(ar, ap, "window-edge"));
+    npin[made] = 1;
+    return up();
+  }
+
+  proc build_tree() {
+    cur = -1;
+    nodes = 0;
+    ap = base_ap;
+    # Reserve the projected prompt before laying out variable length history.
+    if im_n > 0 {
+      copybytes(ar, ap, im_display, 0, im_size);
+      ap = ap + im_size;
+    }
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      tl_node[r] = -1;
+      r = r + 1;
+    }
+    let local = find_table(put(name, 0, "local_project"));
+    if local >= 0 { project_view(local); } else { workspace(); }
+    return 0;
+  }
+
+  # Reserve the complete workspace before expanding Markdown. No shaping
+  # or layout runs on the provisional tree. Keep detached measurement
+  # space and the same 64 KiB reserve used to admit a live reply.
+  proc build() {
+    prose_plan = 1;
+    build_tree();
+    if prose_plan == 2 {
+      prose_nodes = len(np) - nodes - 128;
+      prose_bytes = len(rf) - ap - 65536;
+      prose_plan = 0;
+      build_tree();
+    }
+    prose_plan = 0;
+    return lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
+  }
+
+  proc refresh() {
+    var slot_ = 0;
+    while slot_ < tb_rows[st_panes] {
+      tl_w[slot_] = f32(0);
+      slot_ = slot_ + 1;
+    }
+    build();
+    var r = 0;
+    var again = 0;
+    while r < tb_rows[st_panes] {
+      if tl_node[r] >= 0 {
+        tl_w[r] = nfw[tl_node[r]];
+        tl_h[r] = nfh[tl_node[r]];
+        if history_count[r] > 32 {
+          history_window(r);
+        } else {
+          observe(r);
+        }
+        again = 1;
+      }
+      r = r + 1;
+    }
+    if again == 1 {
+      build();
+      var redraw = 0;
+      r = 0;
+      while r < tb_rows[st_panes] {
+        if tl_node[r] >= 0 && history_count[r] > 32 {
+          redraw = redraw + reconcile_history(r);
+        }
+        r = r + 1;
+      }
+      if redraw > 0 { build(); }
+    }
+    return 0;
+  }

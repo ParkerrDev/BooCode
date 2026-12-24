@@ -1,0 +1,153 @@
+# The compact-black sample, theme black, frozen from the Rust desktop by
+# desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.
+
+table boxes {
+  n path key role x y w h opacity text
+  0 "workspace" "workspace" "group" 0 0 680000 640000 1000 ~
+  1 "workspace/main" "main" "group" 0 0 680000 640000 1000 ~
+  2 "workspace/main/toolbar" "toolbar" "group" 0 0 680000 52000 1000 ~
+  3 "workspace/main/toolbar/sidebar" "sidebar" "button" 14000 10000 32000 32000 1000 ~
+  4 "workspace/main/toolbar/sidebar/#0" ~ "icon" 21500 17500 17000 17000 1000 ~
+  5 "workspace/main/toolbar/folder" "folder" "button" 50000 9000 81203 34000 1000 ~
+  6 "workspace/main/toolbar/folder/#0" ~ "group" 59000 16000 20000 20000 1000 ~
+  7 "workspace/main/toolbar/folder/#0/#0" ~ "text" 61781 19875 14438 12250 1000 "HA"
+  8 "workspace/main/toolbar/folder/#1" ~ "text" 87000 17250 35203 17500 1000 "Harbor"
+  9 "workspace/main/toolbar/#2" ~ "text" 135203 17250 5047 17500 1000 "/"
+  10 "workspace/main/toolbar/#3" ~ "text" 144250 17250 153828 17500 1000 "Restore the last workspace"
+  11 "workspace/main/toolbar/tree-1" "tree-1" "button" 302078 10000 32000 32000 1000 ~
+  12 "workspace/main/toolbar/tree-1/#0" ~ "icon" 309578 17500 17000 17000 1000 ~
+  13 "workspace/main/toolbar/#5" ~ "group" 338078 26000 0 0 1000 ~
+  14 "workspace/main/toolbar/new-bar" "new-bar" "button" 342078 10000 32000 32000 1000 ~
+  15 "workspace/main/toolbar/new-bar/#0" ~ "icon" 349578 17500 17000 17000 1000 ~
+  16 "workspace/main/toolbar/settings-bar" "settings-bar" "button" 378078 10000 32000 32000 1000 ~
+  17 "workspace/main/toolbar/settings-bar/#0" ~ "icon" 385578 17500 17000 17000 1000 ~
+  18 "workspace/main/toolbar/find-in-thread" "find-in-thread" "button" 414078 10000 32000 32000 1000 ~
+  19 "workspace/main/toolbar/find-in-thread/#0" ~ "icon" 421578 17500 17000 17000 1000 ~
+  20 "workspace/main/toolbar/delegate" "delegate" "button" 450078 10000 32000 32000 1000 ~
+  21 "workspace/main/toolbar/delegate/#0" ~ "icon" 457578 17500 17000 17000 1000 ~
+  22 "workspace/main/toolbar/changes" "changes" "button" 486078 10000 32000 32000 1000 ~
+  23 "workspace/main/toolbar/changes/#0" ~ "icon" 493578 17500 17000 17000 1000 ~
+  24 "workspace/main/toolbar/github" "github" "button" 522078 10000 32000 32000 1000 ~
+  25 "workspace/main/toolbar/github/#0" ~ "icon" 529578 17500 17000 17000 1000 ~
+  26 "workspace/main/toolbar/reload" "reload" "button" 558078 10000 32000 32000 1000 ~
+  27 "workspace/main/toolbar/reload/#0" ~ "icon" 565578 17500 17000 17000 1000 ~
+  28 "workspace/main/toolbar/split" "split" "button" 594078 9000 71922 34000 1000 ~
+  29 "workspace/main/toolbar/split/#0" ~ "icon" 603078 17500 17000 17000 1000 ~
+  30 "workspace/main/toolbar/split/#1" ~ "text" 628078 17250 28922 17500 1000 "Split"
+  31 "workspace/main/tiles" "tiles" "group" 0 52000 680000 588000 1000 ~
+  32 "workspace/main/tiles/row-0" "row-0" "group" 10000 61000 660000 570000 1000 ~
+  33 "workspace/main/tiles/row-0/pane-1" "pane-1" "group" 10000 61000 660000 570000 1000 ~
+  34 "workspace/main/tiles/row-0/pane-1/timeline-8" "timeline-8" "group" 10000 61000 660000 422000 1000 ~
+  35 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation" "thread-8/conversation" "group" 10000 61000 660000 422000 1000 ~
+  36 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1" "message-1" "group" 28000 -96594 624000 76000 1000 ~
+  37 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#0" ~ "group" 28000 -96594 624000 44000 1000 ~
+  38 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#0/#0" ~ "group" 168359 -96594 28000 44000 1000 ~
+  39 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#0/#1" ~ "group" 196359 -96594 455641 44000 1000 ~
+  40 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#0/#1/#0" ~ "text" 212359 -85594 423641 22000 1000 "Can we reopen the last workspace without losing unsent drafts?"
+  41 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1" ~ "group" 28000 -46594 624000 26000 1000 ~
+  42 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#0" ~ "group" 28000 -33594 532000 0 1000 ~
+  43 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1" ~ "group" 564000 -45594 88000 24000 0 ~
+  44 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/edit-1" "edit-1" "button" 564000 -45594 28000 24000 0 ~
+  45 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/edit-1/#0" ~ "icon" 572000 -39594 12000 12000 0 ~
+  46 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/copy-1" "copy-1" "button" 594000 -45594 28000 24000 0 ~
+  47 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/copy-1/#0" ~ "icon" 602000 -39594 12000 12000 0 ~
+  48 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/fork-1" "fork-1" "button" 624000 -45594 28000 24000 0 ~
+  49 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-1/#1/#1/fork-1/#0" ~ "icon" 632000 -39594 12000 12000 0 ~
+  50 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2" "message-2" "group" 28000 -2594 624000 107797 1000 ~
+  51 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#0" ~ "group" 28000 -2594 624000 26000 1000 ~
+  52 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#0/#0" ~ "icon" 28000 2406 16000 16000 1000 ~
+  53 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#0/#1" ~ "text" 50000 1656 47047 17500 1000 "Claude"
+  54 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/response-2" "response-2" "group" 28000 29406 624000 45797 1000 ~
+  55 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/response-2/#0" ~ "group" 28000 29406 624000 45797 1000 ~
+  56 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/response-2/#0/b0" "b0" "text" 28000 29406 624000 45797 1000 "Yes. The window already remembers its open projects, but the composer only keeps its text in memory. I’ll save each draft alongside its pane in ⁦  ⁦workspace.json⁩  ⁩."
+  57 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2" ~ "group" 28000 81203 624000 24000 0 ~
+  58 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/copy-2" "copy-2" "button" 28000 81203 28000 24000 0 ~
+  59 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/copy-2/#0" ~ "icon" 36000 87203 12000 12000 0 ~
+  60 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/fork-2" "fork-2" "button" 58000 81203 28000 24000 0 ~
+  61 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/fork-2/#0" ~ "icon" 66000 87203 12000 12000 0 ~
+  62 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/reply-2" "reply-2" "button" 88000 81203 28000 24000 0 ~
+  63 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/reply-2/#0" ~ "icon" 96000 87203 12000 12000 0 ~
+  64 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/edit-2" "edit-2" "button" 118000 81203 28000 24000 0 ~
+  65 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-2/#2/edit-2/#0" ~ "icon" 126000 87203 12000 12000 0 ~
+  66 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3" "message-3" "group" 28000 123203 624000 76000 1000 ~
+  67 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#0" ~ "group" 28000 123203 624000 44000 1000 ~
+  68 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#0/#0" ~ "group" 154406 123203 28000 44000 1000 ~
+  69 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#0/#1" ~ "group" 182406 123203 469594 44000 1000 ~
+  70 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#0/#1/#0" ~ "text" 198406 134203 437594 22000 1000 "Keep the cursor position too. Add a regression test for split panes."
+  71 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1" ~ "group" 28000 173203 624000 26000 1000 ~
+  72 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#0" ~ "group" 28000 186203 532000 0 1000 ~
+  73 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1" ~ "group" 564000 174203 88000 24000 0 ~
+  74 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/edit-3" "edit-3" "button" 564000 174203 28000 24000 0 ~
+  75 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/edit-3/#0" ~ "icon" 572000 180203 12000 12000 0 ~
+  76 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/copy-3" "copy-3" "button" 594000 174203 28000 24000 0 ~
+  77 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/copy-3/#0" ~ "icon" 602000 180203 12000 12000 0 ~
+  78 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/fork-3" "fork-3" "button" 624000 174203 28000 24000 0 ~
+  79 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-3/#1/#1/fork-3/#0" ~ "icon" 632000 180203 12000 12000 0 ~
+  80 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4" "message-4" "group" 28000 217203 624000 265797 1000 ~
+  81 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#0" ~ "group" 28000 217203 624000 26000 1000 ~
+  82 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#0/#0" ~ "icon" 28000 222203 16000 16000 1000 ~
+  83 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#0/#1" ~ "text" 50000 221453 47047 17500 1000 "Claude"
+  84 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4" "response-4" "group" 28000 249203 624000 203797 1000 ~
+  85 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0" ~ "group" 28000 249203 624000 203797 1000 ~
+  86 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0/b0" "b0" "text" 28000 249203 624000 22000 1000 "Done. Each pane now restores its draft, cursor and selection independently."
+  87 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0/b1" "b1" "text" 28000 283203 624000 45797 1000 "I updated ⁦  ⁦session.rs⁩  ⁩ to save the selection with the text. Older workspaces still open with the cursor at the end of the draft."
+  88 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0/b2" "b2" "code" 28000 341000 624000 66000 1000 ~
+  89 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0/b2/#0" ~ "text" 41000 354000 598000 40000 1000 "let mut draft = TextEdit::new(saved.text);\ndraft.set_selection(saved.anchor, saved.cursor);"
+  90 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/response-4/#0/b3" "b3" "text" 28000 431000 624000 22000 1000 "The regression test reopens two panes with different drafts and checks both selections."
+  91 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2" ~ "group" 28000 459000 624000 24000 1000 ~
+  92 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/copy-4" "copy-4" "button" 28000 459000 28000 24000 1000 ~
+  93 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/copy-4/#0" ~ "icon" 36000 465000 12000 12000 1000 ~
+  94 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/fork-4" "fork-4" "button" 58000 459000 28000 24000 1000 ~
+  95 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/fork-4/#0" ~ "icon" 66000 465000 12000 12000 1000 ~
+  96 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/reply-4" "reply-4" "button" 88000 459000 28000 24000 1000 ~
+  97 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/reply-4/#0" ~ "icon" 96000 465000 12000 12000 1000 ~
+  98 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/edit-4" "edit-4" "button" 118000 459000 28000 24000 1000 ~
+  99 "workspace/main/tiles/row-0/pane-1/timeline-8/#!thread-8%2Fconversation/message-4/#2/edit-4/#0" ~ "icon" 126000 465000 12000 12000 1000 ~
+  100 "workspace/main/tiles/row-0/pane-1/timeline-8/turn-map-8" "turn-map-8" "group" 10000 263000 8000 18000 1000 ~
+  101 "workspace/main/tiles/row-0/pane-1/timeline-8/turn-map-8/turns" "turns" "slider" 10000 263000 8000 18000 1000 ~
+  102 "workspace/main/tiles/row-0/pane-1/#1" ~ "group" 10000 483000 660000 148000 1000 ~
+  103 "workspace/main/tiles/row-0/pane-1/#1/#0" ~ "group" 28000 499000 624000 116000 1000 ~
+  104 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Finput" "pane-1/input" "group" 40000 511000 600000 42000 1000 ~
+  105 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Finput/#!pane-1%2Fprompt" "pane-1/prompt" "textbox" 46000 511000 588000 22000 1000 ""
+  106 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools" "pane-1/tools" "group" 40000 569000 600000 34000 1000 ~
+  107 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fattach" "pane-1/attach" "button" 40000 570000 32000 32000 1000 ~
+  108 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fattach/#0" ~ "icon" 47500 577500 17000 17000 1000 ~
+  109 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fpath" "pane-1/path" "button" 75000 570000 32000 32000 1000 ~
+  110 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fpath/#0" ~ "icon" 82500 577500 17000 17000 1000 ~
+  111 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fprompts" "pane-1/prompts" "button" 110000 570000 32000 32000 1000 ~
+  112 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fprompts/#0" ~ "icon" 117500 577500 17000 17000 1000 ~
+  113 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Factions" "pane-1/actions" "button" 145000 570000 32000 32000 1000 ~
+  114 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Factions/#0" ~ "icon" 152500 577500 17000 17000 1000 ~
+  115 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsave-draft" "pane-1/save-draft" "button" 180000 570000 32000 32000 1000 ~
+  116 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsave-draft/#0" ~ "icon" 187500 577500 17000 17000 1000 ~
+  117 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#5" ~ "group" 215000 586000 220469 0 1000 ~
+  118 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fmodel" "pane-1/model" "button" 438469 570000 32000 32000 1000 ~
+  119 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fmodel/#0" ~ "icon" 445969 577500 17000 17000 1000 ~
+  120 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders" "pane-1/providers" "button" 473469 569000 131531 34000 1000 ~
+  121 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders/#0" ~ "icon" 482469 578000 16000 16000 1000 ~
+  122 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders/#1" ~ "text" 504469 577250 71531 17500 1000 "Sonnet 4.6"
+  123 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fproviders/#2" ~ "icon" 582000 579000 14000 14000 1000 ~
+  124 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsend" "pane-1/send" "button" 608000 570000 32000 32000 1000 ~
+  125 "workspace/main/tiles/row-0/pane-1/#1/#0/#!pane-1%2Ftools/#!pane-1%2Fsend/#0" ~ "icon" 614500 576500 19000 19000 1000 ~
+  126 "workspace/window-edge" "window-edge" "group" 0 0 680000 640000 1000 ~
+}
+
+table texts {
+  n family size weight line tracking tw th truncate wrap
+  7 "Inter" 9800 700000 12250 0 14438 12250 1 0
+  8 "Inter" 14000 500000 17500 0 35656 17500 1 0
+  9 "Inter" 14000 400000 17500 0 5047 17500 0 0
+  10 "Inter" 14000 500000 17500 0 153547 17500 1 0
+  30 "Inter" 14000 400000 17500 0 28922 17500 0 0
+  40 "Inter" 14000 400000 22000 0 423641 22000 0 1
+  53 "Inter" 14000 500000 17500 0 47047 17500 1 0
+  56 "Inter" 14000 400000 22000 0 622359 45797 0 1
+  70 "Inter" 14000 400000 22000 0 437594 22000 0 1
+  83 "Inter" 14000 500000 17500 0 47047 17500 1 0
+  86 "Inter" 14000 400000 22000 0 504922 22000 0 1
+  87 "Inter" 14000 400000 22000 0 622500 45797 0 1
+  89 "Liberation Mono" 13000 400000 20000 0 374469 40000 0 1
+  90 "Inter" 14000 400000 22000 0 580625 22000 0 1
+  105 "Inter" 14000 400000 22000 0 0 22000 0 1
+  122 "Inter" 14000 400000 17500 0 71531 17500 1 0
+}

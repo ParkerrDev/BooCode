@@ -1,0 +1,100 @@
+  # accounts.rs onboarding shows the supported, enabled providers in
+  # profile order. No account requests are started by the layout task.
+  proc available_account(s, n) {
+    let nc = column(st_providers, put(name, 0, "name"));
+    var p = 0;
+    while p < tb_rows[st_providers] {
+      if text_n(st_providers, p, nc) == n && cmpbytes(ar, text_s(st_providers, p, nc), ar, s, n) == 0 {
+        return 1;
+      }
+      p = p + 1;
+    }
+    return 0;
+  }
+
+  proc account_row(s, n) {
+    button(copy_at(put(ar, ap, "account-"), s, n));
+    height(cur, 66);
+    padx(cur, 16);
+    gap(cur, 14);
+    provider_mark(s, n, 24);
+    col();
+    gap(cur, 4);
+    grow(cur);
+    shrink(cur);
+    min_w0(cur);
+    text_at(2, s, n);
+    truncate(made);
+    text(0, put(ar, ap, "Check account"));
+    truncate(made);
+    up();
+    draw_icon(16);
+    return up();
+  }
+
+  proc accounts() {
+    let t = find_table(put(name, 0, "accounts"));
+    if t < 0 {
+      fail("missing account list");
+    }
+    let nc = column(t, put(name, 0, "name"));
+    let cc = column(t, put(name, 0, "command"));
+    col();
+    gap(cur, 10);
+    var r = 0;
+    while r < tb_rows[t] && r < 64 {
+      let cmd = text_s(t, r, cc);
+      let size_ = text_n(t, r, cc);
+      if same(cmd, size_, put(name, 0, "codex")) == 1 || same(cmd, size_, put(name, 0, "claude")) == 1 ||
+         same(cmd, size_, put(name, 0, "opencode")) == 1 {
+        let s = text_s(t, r, nc);
+        let n = text_n(t, r, nc);
+        if available_account(s, n) == 1 {
+          account_row(s, n);
+        }
+      }
+      r = r + 1;
+    }
+    return up();
+  }
+
+  proc onboarding() {
+    row();
+    keyed(cur, put(ar, ap, "welcome-header"));
+    nhit[cur] = 1;
+    height(cur, 52);
+    padx(cur, 14);
+    center_y(cur);
+    njust[cur] = 2;
+    button(put(ar, ap, "skip-setup"));
+    text(1, put(ar, ap, "Continue locally"));
+    up();
+    up();
+    scroll(put(ar, ap, "welcome"));
+    center_y(cur);
+    leaf(0);
+    grow(made);
+    col();
+    nmaxw[cur] = f32(520);
+    full_w(cur);
+    gap(cur, 24);
+    pad(cur, 24, 24, 24, 24);
+    col();
+    center_y(cur);
+    gap(cur, 13);
+    plain_brand(48);
+    text(9, put(ar, ap, "Welcome to P3 Code"));
+    text(3, put(ar, ap, "Bring your projects over or connect an agent."));
+    nwrap[made] = 1;
+    up();
+    button(put(ar, ap, "bring-history"));
+    height(cur, 44);
+    labeled(put(ar, ap, "Import projects and history"));
+    button(put(ar, ap, "pair-device"));
+    labeled(put(ar, ap, "Pair a device with QR"));
+    accounts();
+    up();
+    leaf(0);
+    grow(made);
+    return up();
+  }

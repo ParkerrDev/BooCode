@@ -1,0 +1,58 @@
+{
+  "desktop_sha256": "b5922f4a0c53156a6ee093eab934d2ddfb4f9b240a2928888f220ac52212d756",
+  "steps": [
+    {
+      "key": "Down",
+      "expected": 3,
+      "actual": 3
+    },
+    {
+      "key": "Right",
+      "expected": 4,
+      "actual": 4
+    },
+    {
+      "key": "Down",
+      "expected": 5,
+      "actual": 5
+    },
+    {
+      "key": "Down",
+      "expected": 5,
+      "actual": 5
+    },
+    {
+      "key": "Up",
+      "expected": 4,
+      "actual": 4
+    },
+    {
+      "key": "Left",
+      "expected": 3,
+      "actual": 3
+    },
+    {
+      "key": "Up",
+      "expected": 2,
+      "actual": 2
+    },
+    {
+      "key": "Up",
+      "expected": 1,
+      "actual": 1
+    },
+    {
+      "key": "Left",
+      "expected": 0,
+      "actual": 0
+    },
+    {
+      "key": "Up",
+      "expected": 0,
+      "actual": 0
+    }
+  ],
+  "preserved": true,
+  "messages": 0,
+  "provider_calls": 0
+}

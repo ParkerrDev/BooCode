@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Render every platform from the same parrot. The wordmark stays native text.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cp assets/boo.svg website/images/boo.svg
+{
+  echo '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 80 80">'
+  echo '  <rect width="80" height="80" rx="17" fill="black"/>'
+  echo '  <g transform="translate(8 8)">'
+  sed '1d;$d' assets/boo.svg
+  echo '  </g>'
+  echo '</svg>'
+} >assets/icon.svg
+cp assets/icon.svg website/images/icon.svg
+rsvg-convert -w 192 assets/icon.svg >website/images/icon.png
+rsvg-convert -w 128 assets/icon.svg >integrations/browser/extension/icon.png
+rsvg-convert -w 192 assets/boo.svg | magick png:- -depth 8 rgba:assets/boo.rgba

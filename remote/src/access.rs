@@ -14,29 +14,56 @@ use tokio::{sync::Semaphore, time::timeout};
 
 use crate::Shared;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum ReviewScope {
+    ComputerOnly,
+    GatewayRuns,
+    /// The person's own phone answers for every run on this computer.
+    Everything,
+}
+
 pub struct Access {
     bearer: String,
     pub port: u16,
     pub control: bool,
     pub stop_local: bool,
+    pub(crate) review: ReviewScope,
     pub sync: bool,
     slots: Arc<Semaphore>,
 }
 
 impl Access {
-    pub fn from_file(path: &Path) -> Result<Self> {
-        let bearer = read_key(path)?;
-        Ok(Self {
+    pub(crate) fn from_file(path: &Path) -> Result<Self> {
+        Ok(Self::new(read_key(path)?, false))
+    }
+
+    pub(super) fn new(bearer: String, control: bool) -> Self {
+        Self {
             bearer,
-            control: false,
+            control,
             stop_local: false,
+            review: ReviewScope::ComputerOnly,
             sync: false,
             port: 7127,
             slots: Arc::new(Semaphore::new(16)),
-        })
+        }
     }
 
-    pub fn issuer(&self) -> String {
+    pub(crate) fn review_tools(&self) -> bool {
+        self.review != ReviewScope::ComputerOnly
+    }
+
+    pub(crate) fn review_everything(&self) -> bool {
+        self.review == ReviewScope::Everything
+    }
+
+    /// What a phone paired for control may do: stop and answer any run here.
+    pub(crate) fn own_phone(&mut self) {
+        self.stop_local = true;
+        self.review = ReviewScope::Everything;
+    }
+
+    pub(crate) fn issuer(&self) -> String {
         crate::grants::fingerprint(&self.bearer)
     }
     fn valid(&self, headers: &HeaderMap) -> bool {

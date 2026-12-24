@@ -1,0 +1,86 @@
+[
+  {
+    "id": "F2-2",
+    "name": "E3-Code",
+    "repository": "ESHAYAT102/e3code",
+    "revision": "b572d1ce3ca15e7968d91bf19089766fc07dc7d4",
+    "platform": "source"
+  },
+  {
+    "id": "F2-4",
+    "name": "T3.5 Code",
+    "repository": "OpenSource03/T3.5-code",
+    "revision": "d441f19462478c047c56b0c1b87ab1afe09535e0",
+    "release": "v0.0.45-t35.2",
+    "published": "2026-10-16T11:17:59Z",
+    "platform": "linux-x86_64",
+    "file": "T3.5-Code-0.0.45-t35.2-x86_64.AppImage",
+    "bytes": 163068122,
+    "sha256": "de121c0a14447e06c931f4656e0fc9b62a4a0507d01df9412027f0364888d5f4"
+  },
+  {
+    "id": "F2-5",
+    "name": "T3Libre",
+    "repository": "maria-rcks/t3libre",
+    "revision": "28520576f0e48ec87f288dd26110c87c57112e76",
+    "platform": "linux-x86_64",
+    "release": "0.0.33-local",
+    "file": "T3-Code-0.0.33-x86_64.AppImage",
+    "bytes": 162095266,
+    "sha256": "f4f50e30a52f2a5bdfda16ab8237d15b1842680ef5792638400a7c3d655bb6b5"
+  },
+  {
+    "id": "F2-6",
+    "name": "T3Kanban",
+    "repository": "what1f/t3kanban",
+    "revision": "bdae6a89d5503392b67eb722a103d3648985297d",
+    "release": "v0.1.2",
+    "published": "2026-09-10T05:16:01Z",
+    "platform": "linux-x86_64",
+    "file": "T3-Kanban-0.1.2-x86_64.AppImage",
+    "bytes": 184477717,
+    "sha256": "95042a929cfe26e59d56eb6941a5b544f08ef61c188c8ba52579b070a85c3e92"
+  },
+  {
+    "id": "F2-7",
+    "name": "Phoenix",
+    "repository": "goodbirdhq/phoenix",
+    "revision": "7c3c43d614d1875c3894f642db77db16c874276a",
+    "release": "v0.1.21",
+    "published": "2026-10-17T21:14:36Z",
+    "platform": "linux-x86_64",
+    "file": "Phoenix-0.1.21-x86_64.AppImage",
+    "bytes": 160788186,
+    "sha256": "b00177c830c582b10f57ea70b17fd206266ba76137bcd1f9788ddc7ebd58a69b",
+    "upstream_asset": {
+      "platform": "mac-arm64",
+      "file": "Phoenix-0.1.21-arm64.dmg",
+      "bytes": 146911126,
+      "sha256": "fbac4bbb2e349f15fd190f42432adc21e03cfafd24e0f456e939b4bde2ba05e9"
+    }
+  },
+  {
+    "id": "F2-8",
+    "name": "T3 Code Copilot",
+    "repository": "zortos293/t3code-copilot",
+    "revision": "482cf4813c71745b57f87fe3d58e17ab86181a1f",
+    "release": "v0.1.32",
+    "published": "2026-04-16T17:13:15Z",
+    "platform": "linux-x86_64",
+    "file": "T3-Code-0.1.32-x86_64.AppImage",
+    "bytes": 256017874,
+    "sha256": "47d338533100a71061ffb06c5ab8ec3b4b9d02452b5b12431260f11625d2cba5"
+  },
+  {
+    "id": "F2-9",
+    "name": "Orca",
+    "repository": "stablyai/orca",
+    "revision": "793dd75aa78902f328be633ec0dff17550b74cb3",
+    "release": "v1.4.308",
+    "published": "2026-12-12T10:07:35Z",
+    "platform": "linux-x86_64",
+    "file": "orca-linux.AppImage",
+    "bytes": 285198907,
+    "sha256": "927dc38bae2c514266687a07f7ba877c34f9b9a278fb249cc0ac6fb36719dff0"
+  }
+]

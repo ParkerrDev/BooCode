@@ -1,0 +1,600 @@
+  # A private KTB1 image per terminal slot and thread. The host owns
+  # source descriptors and atomic replacement. Only the accepted turn
+  # copies these rows to the workspace.
+  var pick_shared;
+  var pick_size;
+  var pick_stale;
+  var pick_provider;
+  var pick_skip;
+  var pick_loaded;
+
+  # The six-column form stores only an exclusion list. It never
+  # fabricates a zero-byte attachment to hold private editor state.
+  proc pick_count() {
+    if tab_width[arch_table]==6 { return 0; }
+    return tab_rows[arch_table];
+  }
+
+  proc pick_kinds(width_) {
+    if width_==6 { return 13; }
+    return 803;
+  }
+
+  proc pick_columns(width_) {
+    if width_==6 { return put(query,0,"thread workspace project slot retry omit"); }
+    let n=put(query,0,"id thread source name mime bytes content workspace project slot");
+    if width_==12 { return put(query,n," retry omit"); }
+    if width_==11 { return put(query,n," retry"); }
+    return n;
+  }
+
+  proc pick_table(start,n) {
+    let id=parse(start,n);
+    let t=typed_layout(id,pick_columns(tab_width[id]),pick_kinds(tab_width[id]),64);
+    if tab_width[t]==6 && tab_rows[t]!=1 { fail("files: invalid retry choice"); }
+    if tab_rows[t]<1 || tab_rows[t]>100 { fail("files: invalid count"); }
+    return t;
+  }
+
+  # Retry additions retain the exact receipt across restarts. A changed
+  # branch must not turn a saved addition into a standalone selection.
+  proc pick_receipt() {
+    if tab_width[arch_table]==6 { return cell(arch_table,4,0); }
+    if tab_width[arch_table]>=11 { return cell(arch_table,10,0); }
+    return -1;
+  }
+
+  proc pick_omissions(t) {
+    if tab_width[t]!=6 && tab_width[t]!=12 { return 0; }
+    let a=cell(t,tab_width[t]-1,0);
+    if cl[a]!=100 { fail("files: invalid retry choices"); }
+    var i=0;
+    var has_skip=0;
+    while i<100 {
+      let b=arena[cv[a]+i];
+      if b==49 { has_skip=1; }
+      else { if b!=48 { fail("files: invalid retry choice"); } }
+      i=i+1;
+    }
+    if has_skip==0 { fail("files: empty exclusion list"); }
+    return cv[a];
+  }
+
+  proc pick_digest() {
+    let receipt=pick_receipt();
+    if receipt<0 { return 0; }
+    let start=arena_used;
+    var at=put(arena,start,"retry-additions-v1");
+    if pick_skip>0 {
+      at=put(arena,start,"retry-choice-v1");
+      copybytes(arena,at,arena,pick_skip,100);
+      at=at+100;
+    }
+    copybytes(arena,at,arena,cv[receipt],96);
+    copybytes(arena,at+96,arch_hash,0,64);
+    arena_used=at+160;
+    let hash=send_digest(start,arena_used-start);
+    copybytes(arch_hash,0,arena,hash,64);
+    arena_used=start;
+    return 0;
+  }
+
+  proc pick_scope(thread,project,slot_) {
+    if slot_<1 || slot_>16 || project<1 || thread<1 { fail("files: invalid scope"); }
+    let t=arch_table;
+    let receipt=pick_receipt();
+    pick_skip=pick_omissions(t);
+    if tab_width[t]==6 {
+      let workspace_=cell(t,1,0);
+      if integer_at(t,0,0)!=thread || integer_at(t,2,0)!=project || integer_at(t,3,0)!=slot_ ||
+         cl[workspace_]!=32 || cmpbytes(arena,cv[workspace_],arena,send_workspace,32)!=0 ||
+         cl[receipt]!=96 { fail("files: retry scope changed"); }
+      arch_count=0;
+      var j=0;
+      while j<64 { arch_hash[j]=0; j=j+1; }
+      return pick_digest();
+    }
+    var i=0;
+    while i<tab_rows[t] {
+      let ws=cell(t,7,i);
+      if pick_skip>0 && same_text(cell(t,11,0),cell(t,11,i))==0 {
+        fail("files: inconsistent retry choices");
+      }
+      if receipt>=0 && (cl[receipt]!=96 || same_text(receipt,cell(t,10,i))==0) {
+        fail("files: inconsistent retry receipt");
+      }
+      if integer_at(t,0,i)!=i+1 || integer_at(t,1,i)!=thread ||
+         integer_at(t,8,i)!=project || integer_at(t,9,i)!=slot_ ||
+         cl[ws]!=32 || cmpbytes(arena,cv[ws],arena,send_workspace,32)!=0 {
+        fail("files: scope changed");
+      }
+      i=i+1;
+    }
+    if arch_list(t,thread)!=tab_rows[t] { fail("files: invalid selection"); }
+    return pick_digest();
+  }
+
+  proc pick_attachments() {
+    if pick_loaded==0 {
+      pick_shared=typed_layout(attachment_index(put(want,0,"attachments"),1),put(query,0,"id message source name mime bytes content"),35,64);
+      pick_loaded=1;
+    }
+    return 0;
+  }
+
+  # A source token already published may be removed but never released
+  # again. When adding to a retry, reuse the verified archive table.
+  proc pick_published() {
+    pick_attachments();
+    if arch_count==0 { return 0; }
+    var i=0;
+    while i<tab_rows[pick_shared] {
+      let a=cell(pick_shared,2,i);
+      if cl[a]==38 {
+        var j=0;
+        while j<arch_count {
+          if same_text(a,cell(arch_table,2,j))==1 { return 1; }
+          j=j+1;
+        }
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc pick_binding(thread,m,provider) {
+    let receipts=profile_image(put(want,0,"retry_receipts"),put(query,0,"thread provider tip receipt"),5);
+    let a=arch_pending(receipts,m,thread);
+    if a>=0 && same_text(provider,cell(receipts,1,lookup(receipts,thread)))==0 { return -2; }
+    return a;
+  }
+
+  proc pick_matches(a) {
+    let saved=pick_receipt();
+    if a<0 || saved<0 {
+      if a== -1 && saved== -1 { return 1; }
+      return 0;
+    }
+    return same_text(a,saved);
+  }
+
+  # The two tables remain separate. Resolve the original rows under
+  # the same lock and enforce the turn limits across both lists.
+  proc pick_originals(thread,m,receipt) {
+    pick_attachments();
+    if arch_verify(pick_shared,m,thread,receipt)==0 { fail("files: retry archive changed"); }
+    return 0;
+  }
+
+  # The checked row indices remain valid until the next arch_list.
+  # Compact them in order before appending the private rows.
+  proc pick_join() {
+    var total_=0;
+    var i=0;
+    arch_prefix=0;
+    while i<arch_count {
+      if pick_skip==0 || arena[pick_skip+i]==48 {
+        total_=total_+cl[cell(pick_shared,6,arch_rows[i])];
+        arch_rows[arch_prefix]=arch_rows[i];
+        arch_kinds[arch_prefix]=arch_kinds[i];
+        arch_prefix=arch_prefix+1;
+      }
+      i=i+1;
+    }
+    if pick_skip>0 && findbyte(arena,pick_skip+i,100-i,49)!=pick_skip+100 {
+      fail("files: saved choice out of range");
+    }
+    arch_count=arch_prefix;
+    if arch_count+pick_count()>100 { fail("files: attach up to 100 files"); }
+    i=0;
+    while i<pick_count() {
+      let a=cell(arch_table,6,i);
+      total_=total_+cl[a];
+      if total_>16777216 { fail("files: retry too large"); }
+      arch_rows[arch_count]=i;
+      arch_kinds[arch_count]=arch_kind(a);
+      arch_count=arch_count+1;
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc pick_read() {
+    pick_size=read_up_to(0,16777282);
+    if pick_size<=65 || pick_size>16777281 { fail("files: invalid selection packet"); }
+    return 0;
+  }
+
+  proc pick_route(thread,project,m,provider,route) {
+    let receipt=pick_binding(thread,m,provider);
+    var slot_=0;
+    if arch_mode==3 {
+      slot_=arena[0];
+      arch_table=pick_table(65,pick_size-65);
+    } else {
+      slot_=arena[send_header+3];
+      let base=arch_directory();
+      let owner_=info[2];
+      let n=put(arch_path,base,"/picked.ktb");
+      try meta(arch_path,n,0,info) else { fail("files: missing private copy"); }
+      if info[0]!=33152 || info[1]!=1 || info[2]!=owner_ || info[4]<1 || info[4]>16777216 { fail("files: invalid private copy"); }
+      let start=arena_used;
+      let fd=open(arch_path,n);
+      let got=read_up_to(fd,info[4]+1);
+      close(fd);
+      if got!=info[4] { fail("files: short private copy"); }
+      arch_table=pick_table(start,got);
+    }
+    pick_scope(thread,project,slot_);
+    if pick_matches(receipt)==0 || (receipt>=0 && argc()==7) { fail("files: retry binding changed"); }
+    if arch_mode==3 {
+      if cmpbytes(arch_hash,0,arena,1,64)!=0 { fail("files: changed after review"); }
+      # Queue admission and release already need the target. Check their
+      # expected project and file count here under the same store lock.
+      if argc()==7 && (number_arg(5)!=project || number_arg(6)!=arch_count) {
+        fail("files: queued selection changed");
+      }
+    }
+    if pick_published()!=0 { fail("files: already sent"); }
+    let start=arena_used;
+    let at=put(arena,start,"picked-v1");
+    copybytes(arena,at,arena,route,64);
+    copybytes(arena,at+64,arch_hash,0,64);
+    arena[at+128]=slot_;
+    arena_used=at+129;
+    let result=send_digest(start,arena_used-start);
+    if receipt>=0 { pick_originals(thread,m,receipt); pick_join(); }
+    return result;
+  }
+
+  proc pick_context(thread,project) {
+    read_lock();
+    log_load();
+    send_identity();
+    let t=write_threads();
+    let r=lookup(t,thread);
+    if arg(6,want)!=32 || cmpbytes(want,0,arena,send_workspace,32)!=0 || r<0 ||
+       integer_at(t,1,r)!=project { fail("files: changed workspace or project"); }
+    pick_provider=cell(t,4,r);
+    return 0;
+  }
+
+  # Interrupted private cleanup requires the complete accepted selection.
+  # A single reused source token blocks another launch, but cannot prove
+  # that every selected byte survived in the accepted turn.
+  proc pick_saved_message() {
+    let t=typed_layout(attachment_index(put(want,0,"attachments"),1),put(query,0,"id message source name mime bytes content"),35,64);
+    let first=cell(arch_table,2,0);
+    var prompt=0;
+    var i=0;
+    while i<tab_rows[t] {
+      if same_text(first,cell(t,2,i))==1 {
+        if prompt!=0 { fail("files: ambiguous saved selection"); }
+        prompt=integer_at(t,1,i);
+        if prompt<=0 { fail("files: no saved prompt"); }
+      }
+      i=i+1;
+    }
+    if prompt==0 { fail("files: missing source"); }
+    i=0;
+    var row=0;
+    while i<tab_rows[t] {
+      if integer_at(t,1,i)==prompt {
+        if row>=arch_count || integer_at(t,5,i)!=integer_at(arch_table,5,row) ||
+           same_text(cell(t,2,i),cell(arch_table,2,row))==0 ||
+           same_text(cell(t,3,i),cell(arch_table,3,row))==0 ||
+           same_text(cell(t,4,i),cell(arch_table,4,row))==0 ||
+           cl[cell(t,6,i)]!=cl[cell(arch_table,6,row)] {
+          fail("files: saved selection changed");
+        }
+        attachment_fetch(cell(t,6,i));
+        if same_text(cell(t,6,i),cell(arch_table,6,row))==0 {
+          fail("files: saved selection changed");
+        }
+        row=row+1;
+      }
+      i=i+1;
+    }
+    if row!=arch_count { fail("files: incomplete saved selection"); }
+    return prompt;
+  }
+
+  # Reconstruct the exact terminal query, including any predecessor.
+  # send_lookup checks the ticket chain, binding and complete scope.
+  proc pick_saved_ticket(t,thread,slot_,prompt) {
+    var r= -1;
+    var i=0;
+    while i<tab_rows[t] {
+      if integer_at(t,10,i)==prompt {
+        if r>=0 { fail("files: duplicate acceptance"); }
+        r=i;
+      }
+      i=i+1;
+    }
+    if r<0 { fail("files: missing acceptance"); }
+    let ticket=cell(t,1,r);
+    let route=cell(t,7,r);
+    let pred=cell(t,8,r);
+    let proof=cell(t,9,r);
+    let text_=cell(t,11,r);
+    let n=cl[text_];
+    if n<1 || n>131072 || cl[ticket]!=32 || cl[route]!=64 || cl[proof]!=64 ||
+       (cl[pred]!=0 && cl[pred]!=64) { fail("files: invalid acceptance"); }
+    copybytes(send_wire,0,arena,cv[proof],64);
+    send_wire[64]=1; send_wire[65]=2;
+    send_wire[66]=1; send_wire[67]=slot_;
+    store32(send_wire,68,n);
+    store64(send_wire,72,u64(thread));
+    store64(send_wire,80,u64(integer_at(t,6,r)));
+    copybytes(send_wire,88,arena,send_workspace,32);
+    copybytes(send_wire,120,arena,cv[ticket],32);
+    copybytes(send_wire,152,arena,cv[route],64);
+    if cl[pred]==64 { copybytes(send_wire,216,arena,cv[pred],64); }
+    copybytes(arena,0,arena,cv[text_],n);
+    if send_lookup(t,thread,n)!=r { fail("files: unverified acceptance"); }
+    return send_turn(t,thread,r,n);
+  }
+
+  proc pick_saved(thread,project,slot_) {
+    # Reserve the original prompt area for the standard packet verifier.
+    arena_used=131072;
+    let n=read_up_to(0,16777217);
+    if n==0 || n>16777216 { fail("files: invalid private copy"); }
+    pick_context(thread,project);
+    arch_table=pick_table(131072,n);
+    if pick_receipt()>=0 { fail("files: not a queued selection"); }
+    pick_scope(thread,project,slot_);
+    let prompt=pick_saved_message();
+    let tickets=send_ledger(2);
+    let accepted=pick_saved_ticket(tickets,thread,slot_,prompt);
+    if accepted<=0 { fail("files: missing accepted turn"); }
+    write(1,arch_hash,0,64);
+    return 0;
+  }
+
+  proc pick_root(thread,project) {
+    pick_context(thread,project);
+    let f=layout(side(put(want,0,"thread_folders")),put(query,0,"thread path"),1);
+    let r=lookup(f,thread);
+    var a=0;
+    if r>=0 { a=cell(f,1,r); }
+    else { allow_root_list=1; a=turn_root(project,0); }
+    if cl[a]<1 || cl[a]>4095 || arena[cv[a]]!=47 { fail("files: missing working folder"); }
+    write(1,arena,cv[a],cl[a]);
+    return 0;
+  }
+
+  proc pick_empty(number_,receipt) {
+    var width_=10;
+    var count=number_;
+    if receipt>=0 { width_=11; }
+    if pick_skip>0 {
+      width_=12;
+      if count==0 { width_=6; count=1; }
+    }
+    if tabs_used>=len(tab_rows) || cols_used>len(col_tag)-width_ ||
+       cells_used>len(cv)-count*width_ { fail("files: table capacity"); }
+    let t=tabs_used; tabs_used=t+1;
+    tab_rows[t]=count; tab_first[t]=cols_used; tab_width[t]=width_;
+    let n=pick_columns(width_);
+    var i=0;
+    while i<n {
+      let end=findbyte(query,i,n-i,32);
+      let k=cols_used;
+      col_name[k]=arena_used; col_name_n[k]=end-i;
+      copybytes(arena,arena_used,query,i,end-i);
+      arena_used=arena_used+end-i;
+      col_tag[k]=column_kind(k-tab_first[t],pick_kinds(width_),64);
+      col_cells[k]=cells_used; cells_used=cells_used+count;
+      cols_used=k+1; i=end+1;
+    }
+    return t;
+  }
+
+  proc pick_set(c,r,v,n) {
+    let a=cell(arch_table,c,r);
+    cv[a]=v; cl[a]=n;
+    return 0;
+  }
+
+  proc pick_add(r,thread,project,slot_,name,n,total_) {
+    let start=arena_used;
+    let at=put(arena,start,"tasto:");
+    if random_hex(at)==0 { fail("files: random source unavailable"); }
+    arena_used=at+32;
+    let bytes_=total_-name-n;
+    pick_set(0,r,r+1,0);
+    pick_set(1,r,thread,0);
+    pick_set(2,r,start,38);
+    pick_set(3,r,name,n);
+    pick_set(5,r,bytes_,0);
+    pick_set(6,r,name+n,bytes_);
+    let width_=arch_type(arch_kind(cell(arch_table,6,r)));
+    copybytes(arena,arena_used,arch_literal,0,width_);
+    pick_set(4,r,arena_used,width_);
+    arena_used=arena_used+width_;
+    pick_set(7,r,send_workspace,32);
+    pick_set(8,r,project,0); pick_set(9,r,slot_,0);
+    return 0;
+  }
+
+  proc pick_reply(changed) {
+    let start=arena_used;
+    arena_used=start+76;
+    var i=0;
+    while i<arch_count {
+      let name=cell(arch_table,3,i);
+      let mime=cell(arch_table,4,i);
+      store32(arena,arena_used,cl[name]);
+      store32(arena,arena_used+4,cl[mime]);
+      store32(arena,arena_used+8,integer_at(arch_table,5,i));
+      copybytes(arena,arena_used+12,arena,cv[name],cl[name]);
+      copybytes(arena,arena_used+12+cl[name],arena,cv[mime],cl[mime]);
+      arena_used=arena_used+12+cl[name]+cl[mime];
+      i=i+1;
+    }
+    if (arch_count>0 || pick_skip>0) && pick_receipt()>=0 {
+      copybytes(arena,arena_used,arena,cv[pick_receipt()],96);
+      arena_used=arena_used+96;
+      if pick_skip>0 {
+        copybytes(arena,arena_used,arena,pick_skip,100);
+        arena_used=arena_used+100;
+      }
+    }
+    store32(arena,start,arch_count);
+    store32(arena,start+4,arena_used-start);
+    store32(arena,start+8,pick_stale);
+    if arch_count>0 || pick_skip>0 { copybytes(arena,start+12,arch_hash,0,64); }
+    else {
+      var j=0;
+      while j<64 { arena[start+12+j]=0; j=j+1; }
+    }
+    if changed==1 && (arch_count>0 || pick_skip>0) {
+      let encoded=encode_table(arch_table);
+      if arena_used-encoded>16777216 { fail("files: private list too large"); }
+    }
+    write(1,arena,start,arena_used-start);
+    return 0;
+  }
+
+  # Read a private table directly through a checked, read-only descriptor.
+  # The queue never owns additions to a pending retry.
+  proc pick_review(thread,project,slot_,queued) {
+    let n=read_up_to(0,16777217);
+    if n==0 || n>16777216 { fail("files: invalid private copy"); }
+    pick_context(thread,project);
+    let current=pick_binding(thread,write_messages(),pick_provider);
+    arch_table=pick_table(0,n);
+    if queued==1 && (current!= -1 || pick_receipt()>=0) { fail("files: not a queued selection"); }
+    pick_scope(thread,project,slot_);
+    if pick_matches(current)==0 { pick_stale=1; }
+    else { pick_stale=pick_published(); }
+    return pick_reply(0);
+  }
+
+  # Changes 101 through 200 toggle a one-based original. 201 leaves
+  # all out, 202 restores all. An edit must name the displayed receipt
+  # as well as the current private digest, even with no private file yet.
+  proc pick_choose(thread,m,receipt,at,op) {
+    if receipt<0 || pick_stale!=0 || cmpbytes(arena,cv[receipt],arena,at,96)!=0 {
+      fail("files: retry binding changed");
+    }
+    pick_originals(thread,m,receipt);
+    if op<=200 && op-100>arch_count { fail("files: invalid saved position"); }
+    let next=arena_used;
+    arena_used=next+100;
+    var i=0;
+    var omitted=0;
+    while i<100 {
+      var b=48;
+      if pick_skip>0 { b=arena[pick_skip+i]; }
+      if i>=arch_count && b!=48 { fail("files: saved choice out of range"); }
+      if op==101+i { b=97-b; }
+      if op==201 && i<arch_count { b=49; }
+      if op==202 { b=48; }
+      arena[next+i]=b;
+      if b==49 { omitted=1; }
+      i=i+1;
+    }
+    pick_skip=0;
+    if omitted==1 { pick_skip=next; }
+    return 0;
+  }
+
+  proc pick_rebuild(previous,added,drop,receipt,count) {
+    arch_table=pick_empty(count,receipt);
+    var i=0;
+    var r=0;
+    while i<added {
+      if i+1!=drop {
+        var c=1;
+        while c<10 {
+          let a=cell(previous,c,i);
+          pick_set(c,r,cv[a],cl[a]); c=c+1;
+        }
+        pick_set(0,r,r+1,0);
+        r=r+1;
+      }
+      i=i+1;
+    }
+    if receipt>=0 {
+      i=0;
+      while i<count {
+        pick_set(10,i,cv[receipt],96);
+        if pick_skip>0 { pick_set(11,i,pick_skip,100); }
+        i=i+1;
+      }
+    }
+    return r;
+  }
+
+  proc pick_choices_only(thread,project,slot_,receipt) {
+    pick_set(0,0,thread,0);
+    pick_set(1,0,send_workspace,32);
+    pick_set(2,0,project,0);
+    pick_set(3,0,slot_,0);
+    pick_set(4,0,cv[receipt],96);
+    pick_set(5,0,pick_skip,100);
+    return 0;
+  }
+
+  # Three little endian fields (image length, basename length, operation),
+  # the prior digest and image, then basename and bytes for an addition,
+  # or the 96-byte retry receipt for an edit to the saved selection.
+  proc pick_edit(thread,project,slot_) {
+    let total_=read_up_to(0,16777601);
+    if total_<76 || total_>16777600 { fail("files: oversized input"); }
+    let old=load32(arena,0);
+    let n=load32(arena,4);
+    let drop=load32(arena,8);
+    let name=76+old;
+    var end=total_;
+    if drop>=101 && drop<=202 { end=total_-96; }
+    if drop>203 || n>255 || old>16777216 || name+n>end || (n==0 && name!=end) ||
+       (n>0 && (drop!=0 || utf8(arena,name,n)!=name+n)) { fail("files: invalid request"); }
+    pick_context(thread,project);
+    let m=write_messages();
+    let current=pick_binding(thread,m,pick_provider);
+    var receipt=current;
+    var previous= -1;
+    if old>0 {
+      previous=pick_table(76,old);
+      arch_table=previous;
+      pick_scope(thread,project,slot_);
+      receipt=pick_receipt();
+      if pick_matches(current)==0 { pick_stale=1; }
+    }
+    if n==0 && drop==0 {
+      if old>0 && pick_stale==0 { pick_stale=pick_published(); }
+      return pick_reply(0);
+    }
+    if cmpbytes(arch_hash,0,arena,12,64)!=0 { fail("files: stale change"); }
+    let added=arch_count;
+    var count=added;
+    if drop>100 {
+      if drop==203 {
+        if pick_stale==0 || added>0 || pick_skip==0 { fail("files: no stale choice"); }
+        pick_skip=0;
+      } else { pick_choose(thread,m,receipt,name,drop); }
+    } else {
+      if drop>added { fail("files: stale change"); }
+      if drop>0 { count=added-1; }
+      else { count=added+1; }
+    }
+    if count>100 { fail("files: attach up to 100 files"); }
+    if count==0 && pick_skip==0 { arch_count=0; pick_stale=0; return pick_reply(1); }
+    if n>0 && (pick_stale!=0 || current== -2) { fail("files: retry binding changed"); }
+    let r=pick_rebuild(previous,added,drop,receipt,count);
+    if count==0 { pick_choices_only(thread,project,slot_,receipt); }
+    if n>0 { pick_add(r,thread,project,slot_,name,n,total_); }
+    if receipt>=0 && (n>0 || drop>100) {
+      # A toggle already loaded and verified this exact snapshot in
+      # pick_choose. Rebuilding the private table never moves those rows.
+      if n>0 { pick_originals(thread,m,receipt); }
+      pick_join();
+    }
+    pick_scope(thread,project,slot_);
+    if pick_stale==0 { pick_stale=pick_published(); }
+    if pick_stale!=0 && (n>0 || drop>100) { fail("files: remove previously delivered items"); }
+    return pick_reply(1);
+  }

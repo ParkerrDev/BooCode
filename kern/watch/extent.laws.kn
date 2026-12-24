@@ -1,0 +1,15 @@
+law text(a,o,n,u,f,t) =
+  (main(a,o,n,u,f,t) == 1) ==
+  (0 <= a <= 1 && o == u && 0 <= u <= 65536 && 1 <= n <= 4088 &&
+   n <= 65536-u && 0 <= f < 512 && 0 <= t <= 8192)
+
+law activity(a,o,n,u,f,t) =
+  (main(a,o,n,u,f,t) == 2) ==
+  (a == 1 && o == 65536 && 24 <= n <= 2072 &&
+   0 <= u <= 65536 && 0 <= f <= 512 && 0 <= t < 8192)
+
+law bounded(a,o,n,u,f,t) = 0 <= main(a,o,n,u,f,t) <= 2
+
+never plain_tool(n,u,f,t) = main(0,65536,n,u,f,t) != 0
+never exhausted_text(a,o,n,u,t) = main(a,o,n,u,512,t) == 1
+never exhausted_tool(a,o,n,u,f) = main(a,o,n,u,f,8192) == 2

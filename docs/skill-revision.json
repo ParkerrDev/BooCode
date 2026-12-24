@@ -1,0 +1,60 @@
+{
+  "source": "066e0d5b37850dfbd6e33dae2e86eba0161bf46823a578b1dfcc31be67caa39d",
+  "model": "qwen4-35b-a3b-geode-q4i",
+  "before": {
+    "binary": "9515170f78f97640dc0cb2c90d860e747f2399606658266d54d6b1c6cd4270ed",
+    "calls": 1,
+    "approved": {
+      "content": "When formatting a duration expressed in minutes and seconds, convert the entire duration into total seconds (multiply minutes by 60, then add the remaining seconds) and append a lowercase 's' immediately after the number with no space. Do not use compound units like 'm' or 'min'. The output is a single integer followed by 's'. However, when the request specifies a colon-separated format with no unit labels, output the duration as MM:SS where both minutes and seconds are zero-padded to two digits and separated by a colon. No unit suffix is appended in this format.",
+      "name": "duration-seconds-format",
+      "revision": 2
+    },
+    "restored": true,
+    "replies": [
+      {
+        "prompt": "Format this duration. Four minutes and forty seconds",
+        "expected": "04:40",
+        "answer": "280s"
+      },
+      {
+        "prompt": "Format this duration. Nine seconds",
+        "expected": "00:09",
+        "answer": "9s"
+      },
+      {
+        "prompt": "Format this duration. Twelve minutes and three seconds",
+        "expected": "12:03",
+        "answer": "723s"
+      }
+    ],
+    "correct": 0
+  },
+  "release": {
+    "binary": "47d3c9dd053d4bdb5baecd7aa6fc5ce6c1879d1a24a46c634f6d82015c77a661",
+    "calls": 2,
+    "approved": {
+      "content": "Format a duration as minutes and seconds, each zero-padded to two digits, separated by a colon. Do not include unit labels such as m, s, min, or sec. For example, a duration of two minutes and five seconds becomes 02:05.",
+      "name": "duration-seconds-format",
+      "revision": 2
+    },
+    "restored": true,
+    "replies": [
+      {
+        "prompt": "Format this duration. Four minutes and forty seconds",
+        "expected": "04:40",
+        "answer": "04:40"
+      },
+      {
+        "prompt": "Format this duration. Nine seconds",
+        "expected": "00:09",
+        "answer": "00:09"
+      },
+      {
+        "prompt": "Format this duration. Twelve minutes and three seconds",
+        "expected": "12:03",
+        "answer": "12:03"
+      }
+    ],
+    "correct": 3
+  }
+}

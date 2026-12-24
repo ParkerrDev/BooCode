@@ -1,0 +1,13 @@
+table limit_accounts {
+  kind name enabled signed_in plan status credits expires
+  0 "Main" 1 1 "Pro Lite" "Current" 0 ~
+  0 "Hydronautica" 0 1 "Pro Lite" "Current" 2 1893888000
+  0 "Third" 1 0 "Pro Lite" "Signed out" ~ ~
+}
+table limit_windows {
+  owner label used minutes reset credit
+  1 "5h" 33 300 1893463800 0
+  1 "Weekly" 100 10080 1893888000 0
+  2 "5h" 33 300 1893463800 0
+  2 "Weekly" 100 10080 1893974400 0
+}

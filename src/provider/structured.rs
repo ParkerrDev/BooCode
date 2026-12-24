@@ -1,6 +1,6 @@
 use super::{Request, missing};
 use crate::{
-    Error, Output, Result, check,
+    Error, Output, Result, Tool, ToolState, check,
     rpc::{self, invalid, string},
 };
 use serde_json::{Value, json};
@@ -8,6 +8,18 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
 };
+
+/// pBrainShell is optional. Say which command is missing instead of a bare
+/// operating system error.
+fn absent(error: Error, provider: &str) -> Error {
+    match error {
+        Error::Io(io) if io.kind() == std::io::ErrorKind::NotFound => Error::Invalid(format!(
+            "{provider} needs the bs command from pBrainShell, which is not installed. \
+             Install pBrainShell or choose another provider."
+        )),
+        other => other,
+    }
+}
 
 pub(super) async fn available(req: &Request) -> Result<bool> {
     if req.profile.command != "bs" {
@@ -19,7 +31,9 @@ pub(super) async fn available(req: &Request) -> Result<bool> {
     super::restrict_environment(&mut help, req);
     help.current_dir(cwd).arg("--help");
     // The legacy shell treats unrecognized subcommands as model prompts.
-    let usage = rpc::exchange(help, None).await?;
+    let usage = rpc::exchange(help, None)
+        .await
+        .map_err(|error| absent(error, &req.profile.name))?;
     if !["bs protocol", "bs rpc"].iter().all(|hint| {
         usage
             .lines()
@@ -63,15 +77,26 @@ fn request(req: &Request) -> Result<Call> {
         .watch
         .as_ref()
         .map_or_else(|| "test".to_owned(), |watch| watch.turn.clone());
-    let text = req.watch.as_ref().map_or(&req.text, |watch| &watch.prompt);
+    let text = req.watch.as_ref().map_or_else(
+        || std::borrow::Cow::Borrowed(req.text.as_str()),
+        crate::turn::Watch::provider_prompt,
+    );
     let mut body = json!({"version":1,"id":id,"op":"turn","text":text});
     let fields = body.as_object_mut().ok_or_else(missing)?;
-    if let Some(watch) = &req.watch
+    if req.session == crate::run::Session::Resume
+        && let Some(watch) = &req.watch
         && let Some(session) = watch.resume(&scope)?
     {
         fields.insert("session".into(), json!(session));
-    } else if req.delegated {
+    } else if req.delegated || req.session == crate::run::Session::New {
         fields.insert("text".into(), json!(req.text));
+    }
+    if let Some(files) = &req.files {
+        let prompt = fields
+            .get("text")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(missing)?;
+        fields.insert("text".into(), json!(files.include(prompt)));
     }
     let mut args = req.profile.args.iter();
     if args.any(|arg| matches!(arg.as_str(), "-m" | "--model"))
@@ -114,17 +139,30 @@ impl Stream {
                 )?;
                 emit(Output::Preview(text));
             }
-            "tool" => emit(Output::Progress(&format!(
-                "Tool {} started",
-                label(v, "name")?
+            "tool" => emit(Output::Tool(&Tool::new(
+                label(v, "name")?,
+                ToolState::Running,
             ))),
-            "tool_done" => emit(Output::Tool {
-                name: label(v, "name")?,
-                failed: v
+            "tool_done" => {
+                let failed = v
                     .get("failed")
                     .and_then(Value::as_bool)
-                    .ok_or_else(|| invalid("Missing tool status"))?,
-            }),
+                    .ok_or_else(|| invalid("Missing tool status"))?;
+                let state = if failed {
+                    ToolState::Failed
+                } else {
+                    ToolState::Completed
+                };
+                let mut tool = Tool::new(label(v, "name")?, state);
+                if let Some(lines) = v.get("lines").and_then(Value::as_u64) {
+                    tool.detail = if lines == 1 {
+                        "1 line".into()
+                    } else {
+                        format!("{lines} lines")
+                    };
+                }
+                emit(Output::Tool(&tool));
+            }
             "progress" => emit(Output::Progress(label(v, "message")?)),
             "usage" => {
                 let mut stats = serde_json::Map::new();
@@ -172,13 +210,18 @@ impl Stream {
     }
 }
 
-async fn permission(req: &Request, what: &str, emit: &mut impl FnMut(Output<'_>)) -> Result<bool> {
+pub(super) async fn permission(
+    req: &Request,
+    what: &str,
+    emit: &mut impl FnMut(Output<'_>),
+) -> Result<bool> {
     let Some(watch) = &req.watch else {
         return Ok(false);
     };
     let request = crate::Permission {
         ticket: watch.ask(what)?,
         what: what.to_owned(),
+        wants: crate::access::Wants::Tool,
     };
     emit(Output::Permission(Some(&request)));
     emit(Output::Progress(&format!(
@@ -257,4 +300,24 @@ pub(super) async fn communicate(
         )));
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, absent};
+    use std::io::{self, ErrorKind};
+
+    #[test]
+    fn a_missing_brainshell_is_named() {
+        let missing = absent(io::Error::from(ErrorKind::NotFound).into(), "Brainshell");
+        assert!(
+            matches!(&missing, Error::Invalid(text) if text.starts_with("Brainshell needs the bs command")),
+            "{missing}"
+        );
+        let denied = absent(
+            io::Error::from(ErrorKind::PermissionDenied).into(),
+            "Brainshell",
+        );
+        assert!(matches!(denied, Error::Io(io) if io.kind() == ErrorKind::PermissionDenied));
+    }
 }

@@ -1,0 +1,77 @@
+  # Unkeyed BLAKE3 for a release packet. The native operation updates
+  # one chaining value. Slop keeps the tree shape and domain flags.
+  buf b3_tree[4128];
+  buf b3_state[44];
+  buf b3_digits[16];
+
+  proc b3_reset(counter) {
+    store32(b3_state,0,1779033703);
+    store32(b3_state,4,3144134277);
+    store32(b3_state,8,1013904242);
+    store32(b3_state,12,2773480762);
+    store32(b3_state,16,1359893119);
+    store32(b3_state,20,2600822924);
+    store32(b3_state,24,528734635);
+    store32(b3_state,28,1541459225);
+    store64(b3_state,32,u64(counter));
+    return 0;
+  }
+
+  proc b3_leaves(off,n) {
+    var b3_at=0;
+    while b3_at<n {
+      var b3_size=n-b3_at;
+      if b3_size>64 { b3_size=64; }
+      var b3_flags=0;
+      if b3_at%1024==0 {
+        b3_reset(b3_at/1024);
+        b3_flags=1;
+      }
+      let b3_last=b3_at%1024==960 || b3_at+b3_size==n;
+      if b3_last {
+        b3_flags=b3_flags+2;
+        if n<=1024 { b3_flags=b3_flags+8; }
+      }
+      store32(b3_state,40,b3_flags);
+      if b3compress(b3_state,arena,off+b3_at,b3_size)!=0 { fail("send: invalid digest block"); }
+      if b3_last { copybytes(b3_tree,32*(b3_at/1024),b3_state,0,32); }
+      b3_at=b3_at+b3_size;
+    }
+    return 0;
+  }
+
+  proc b3_reduce(b3_count) {
+    var nodes=b3_count;
+    while nodes>1 {
+      var j=0;
+      while j+1<nodes {
+        b3_reset(0);
+        var b3_flags=4;
+        if nodes==2 { b3_flags=12; }
+        store32(b3_state,40,b3_flags);
+        if b3compress(b3_state,b3_tree,j*32,64)!=0 { fail("send: invalid digest pair"); }
+        copybytes(b3_tree,j*16,b3_state,0,32);
+        j=j+2;
+      }
+      if j<nodes { copybytes(b3_tree,j*16,b3_tree,j*32,32); }
+      nodes=(nodes+1)/2;
+    }
+    return 0;
+  }
+
+  proc send_digest(off,n) {
+    if n<1 || n>131288 || off<0 || off+n>arena_used { fail("send: invalid digest span"); }
+    b3_leaves(off,n);
+    b3_reduce((n+1023)/1024);
+    let dst=arena_used;
+    let b3_radix=put(b3_digits,0,"0123456789abcdef");
+    var i=0;
+    while i<32 {
+      let b=b3_tree[i];
+      arena[dst+i*2]=b3_digits[b/b3_radix];
+      arena[dst+i*2+1]=b3_digits[b%b3_radix];
+      i=i+1;
+    }
+    arena_used=dst+64;
+    return dst;
+  }

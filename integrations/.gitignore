@@ -1,3 +1,5 @@
 /bin/
 **/target/
 __pycache__/
+**/node_modules
+/agent-browser/extension/.test/

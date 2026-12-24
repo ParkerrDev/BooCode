@@ -1,0 +1,229 @@
+  # Positive states show the list, confirmation, refusal or nested launch
+  # settings. A negative state consumes the remainder of a dismissed event.
+  proc providers_read(retain_pick) {
+    var old=0;
+    if retain_pick==1 && provider_pick<provider_count_ {
+      old=load32(provider_view,picker_row(provider_pick)+16);
+    }
+    provider_panel=3;
+    snapshot(0);
+    if blocked==1 { provider_panel=0; return 0; }
+    if picker_exchange(0)==0 { return 0; }
+    provider_pick=0;
+    var i=0;
+    while i<provider_count_ {
+      if load32(provider_view,picker_row(i)+16)==old { provider_pick=i; }
+      i=i+1;
+    }
+    provider_panel=1;
+    return 0;
+  }
+
+  proc providers_open() {
+    if pane_count==0 || rw_ack!=0 { return 0; }
+    if rw_args==0 { notice=24; return 0; }
+    preserve();
+    if blocked==1 { return 0; }
+    if panes_idle()==0 { notice=25; return 0; }
+    notice=0;
+    return providers_read(0);
+  }
+
+  proc provider_matches(row) {
+    let a=cell(thread_table,4,row);
+    let at=picker_row(provider_pick);
+    if cl[a]==load32(provider_view,at+20) && cmpbytes(arena,cv[a],provider_view,at+24,cl[a])==0 { return 1; }
+    return 0;
+  }
+
+  proc providers_apply() {
+    provider_panel=3;
+    if panes_idle()==0 || park_delivery()==0 || picker_exchange(1)==0 {
+      if rw_ack!=0 || blocked==1 { provider_panel=0; }
+      return 0;
+    }
+    snapshot(0);
+    let row=lookup(thread_table,provider_dest);
+    if row<0 || integer_at(thread_table,1,row)!=projects[active] || parent_id(row)!=0 ||
+       provider_matches(row)==0 {
+      provider_panel=0;
+      return 0;
+    }
+    # The old editor was checkpointed before opening. Keep that private
+    # copy, and checkpoint the exact directed selection under the new ID.
+    if provider_dest!=ids[active] {
+      branch_origin[active]=ids[active];
+      clear_edits(active);
+      ids[active]=provider_dest;
+      before[active]=0; depth[active]=0; older[active]=0; anchor[active]=-1;
+      dirty=1;
+      preserve();
+    }
+    copy_origin[active]=0;
+    rw_ack=0; provider_panel=0;
+    inspect_job(active);
+    notice=26;
+    if provider_effect==2 { notice=27; }
+    if sending==1 {
+      let a=cell(thread_table,4,row);
+      if cl[a]!=provider_n || cmpbytes(arena,cv[a],provider_name,0,provider_n)!=0 { notice=28; }
+      if bit(picker_flags(provider_pick),1)==0 { notice=29; }
+    }
+    return 0;
+  }
+
+  # An interrupted private checkpoint leaves the original session key
+  # intact. Copy only after a dedicated key in the visible provider panel.
+  proc provider_copy(n) {
+    if provider_panel!=1 || provider_effect!=3 || copy_origin[active]==0 || n!=1 ||
+       packet[12]!=25 || blocked==1 || escape!=0 || pending_n!=0 || paste!=0 ||
+       screen_w<54 || screen_h<14 || screen_w!=provider_width || screen_h!=provider_height { return 0; }
+    let p=active;
+    let source=copy_origin[p];
+    provider_panel=3;
+    snapshot(2);
+    provider_panel=0;
+    notice=31;
+    if view_fd>=0 && source==copy_origin[p] && sizes[p]==0 && panes_idle()==1 &&
+       picker_valid()==1 && take_source(p,source)==1 {
+      dirty=1;
+      preserve();
+      if blocked==0 { notice=30; }
+    }
+    copy_origin[p]=0;
+    release_view();
+    return 1;
+  }
+
+  proc provider_event(n) {
+    if provider_copy(n)==1 { return 1; }
+    if provider_panel!=2 { return 0; }
+    var sized=0;
+    if provider_width==screen_w && provider_height==screen_h { sized=1; }
+    if sized==1 && n==0 { return 0; }
+    provider_panel=1;
+    if sized==0 || n!=1 || packet[12]!=16 || escape!=0 || paste!=0 || pending_n!=0 ||
+       prefix!=0 || picking!=0 || blocked==1 || provider_count_==0 || provider_effect==0 { return 0; }
+    providers_apply();
+    return 1;
+  }
+
+  proc provider_key(code) {
+    if provider_panel<=0 { return 0; }
+    if code==17 { quitting=1; return 0; }
+    if code==3 || code==27 { provider_panel=-1; return 0; }
+    if code==18 { return providers_read(0); }
+    if provider_panel!=1 || screen_w<54 || screen_h<14 || provider_count_==0 { return 0; }
+    let page_size=screen_h-11;
+    if code==321 && provider_pick>0 { provider_pick=provider_pick-1; }
+    if code==322 && provider_pick+1<provider_count_ { provider_pick=provider_pick+1; }
+    if code==400 { provider_pick=provider_pick-page_size; }
+    if code==401 { provider_pick=provider_pick+page_size; }
+    if code==328 || provider_pick<0 { provider_pick=0; }
+    if code==326 || provider_pick>=provider_count_ { provider_pick=provider_count_-1; }
+    if code==13 && provider_effect>0 { provider_panel=2; }
+    if code==104 {
+      let key=picker_mode(provider_pick);
+      if key==1 || key==2 {
+        launch_open(0);
+        if launch_opened==1 { launch_focus=key; provider_panel=4; }
+      }
+    }
+    return 0;
+  }
+
+  proc provider_name_line(offset,n) {
+    let size=load32(provider_view,offset);
+    copybytes(page_text,n,provider_view,offset+4,size);
+    return n+size;
+  }
+
+  proc provider_line(y,shade,n) {
+    move_to(0,y,shade);
+    return clipped(0,n,screen_w);
+  }
+
+  proc provider_detail(at) {
+    let key=picker_mode(provider_pick);
+    let traits_=picker_flags(provider_pick);
+    var end=put(page_text,0,"Save only");
+    if bit(traits_,1)==1 { end=put(page_text,0,"Preset"); }
+    if key==1 || key==2 {
+      end=launch_name(put(page_text,end,"   "),key);
+      end=launch_label(put(page_text,end,"   "),bit(traits_,4)/4);
+      end=put(page_text,end,"   h Settings");
+    }
+    if key==4 { end=put(page_text,end,"   OpenCode"); }
+    if key==0 { end=put(page_text,end,"   No terminal launcher"); }
+    provider_line(at,2,end);
+    if provider_effect==0 {
+      provider_line(at+1,0,put(page_text,0,"This conversation cannot change providers."));
+      return provider_line(at+2,2,put(page_text,0,"Choose an idle top-level conversation."));
+    }
+    if provider_effect==1 {
+      provider_line(at+1,0,put(page_text,0,"Change provider here. Reset model and effort."));
+      return provider_line(at+2,2,put(page_text,0,"Keep your private draft in this pane."));
+    }
+    if provider_effect==2 {
+      var n=putnum(page_text,put(page_text,0,"Branch   Messages "),load32(provider_view,56));
+      n=putnum(page_text,put(page_text,n,"   Files "),load32(provider_view,60));
+      provider_line(at+1,0,n);
+      return provider_line(at+2,2,put(page_text,0,"Keep original. Copy draft and selection privately."));
+    }
+    if bit(traits_,2)!=0 {
+      provider_line(at+1,0,put(page_text,0,"Return to the sender. Clear the pending handoff."));
+    } else {
+      provider_line(at+1,0,put(page_text,0,"Change the recipient of the pending handoff."));
+    }
+    return provider_line(at+2,2,put(page_text,0,"Keep this branch and private draft."));
+  }
+
+  proc providers_screen() {
+    provider_width=screen_w; provider_height=screen_h;
+    if screen_w==0 || screen_h==0 { return 0; }
+    if screen_w<54 || screen_h<14 {
+      if provider_panel==2 { provider_panel=1; }
+      return provider_line(0,1,put(page_text,0,"Resize to 54x14 or press Esc"));
+    }
+    var n=putnum(page_text,put(page_text,0,"Providers   Thread "),ids[active]);
+    provider_line(0,1,putnum(page_text,put(page_text,n,"   Slot "),slot_id));
+    if provider_panel==3 {
+      provider_line(2,0,put(page_text,0,"Choice unavailable. No change confirmed."));
+      provider_line(3,2,put(page_text,0,"Check saved panes, queues and other sessions."));
+      return provider_line(screen_h-1,1,put(page_text,0,"Ctrl+R reload   Esc back"));
+    }
+    provider_line(1,2,provider_name_line(64,put(page_text,0,"Now   ")));
+    if provider_panel==1 && provider_effect==3 && copy_origin[active]>0 {
+      provider_line(2,1,putnum(page_text,put(page_text,0,"Ctrl+Y copy private draft from "),copy_origin[active]));
+    }
+    if provider_count_==0 {
+      provider_line(3,0,put(page_text,0,"No other enabled providers."));
+      return provider_line(screen_h-1,2,put(page_text,0,"Ctrl+R reload   Esc back"));
+    }
+    let page_size=screen_h-11;
+    let start=provider_pick/page_size*page_size;
+    var i=start;
+    while i<provider_count_ && i<start+page_size {
+      var offset=put(page_text,0,"  ");
+      var shade=0;
+      if i==provider_pick { offset=put(page_text,0,"› "); shade=1; }
+      provider_line(3+i-start,shade,provider_name_line(picker_row(i)+20,offset));
+      i=i+1;
+    }
+    let footer_at=screen_h-7;
+    n=putnum(page_text,0,provider_pick+1);
+    n=putnum(page_text,put(page_text,n," of "),provider_count_);
+    provider_line(footer_at,2,n);
+    provider_detail(footer_at+1);
+    if provider_effect>=2 {
+      n=putnum(page_text,put(page_text,0,"Next send   Messages "),load32(provider_view,120));
+      n=putnum(page_text,put(page_text,n,"   Bytes "),load32(provider_view,124));
+      provider_line(footer_at+4,2,put(page_text,n,"   Files 0"));
+    } else { provider_line(footer_at+4,2,put(page_text,0,"No message is sent. Launch permissions stay the same.")); }
+    if provider_panel==2 {
+      provider_line(footer_at+5,1,provider_name_line(picker_row(provider_pick)+20,put(page_text,0,"To    ")));
+      return provider_line(footer_at+6,1,put(page_text,0,"Ctrl+P confirm without sending   Esc cancel"));
+    }
+    if provider_effect>0 { provider_line(footer_at+5,1,put(page_text,0,"Enter review change")); }
+    return provider_line(footer_at+6,2,put(page_text,0,"↑↓ select   PgUp PgDn   Ctrl+R reload   Esc back"));
+  }

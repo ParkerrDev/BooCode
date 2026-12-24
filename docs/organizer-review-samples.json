@@ -1,0 +1,138 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "working_tree": "Local changes on master",
+  "T3": "3cc5aa270d81899ec1b9820df9de7791886d0f6f",
+  "rust": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "sha256": {
+    "linux-x86_64": {
+      "desktop": "6ec2f91271672c69c8a2d3c4bbc29375fa0a5c2051dcebfc175cae2e8aefad13",
+      "cli": "a13a57405c1f85a7f46daf0e320c163b5484d62c3cf3c1c7db2375ed7f6ef0d2",
+      "package": "1b9d52c419e158d1317e8641ad35851bbcebd7ee9d06e0b8cbced14b2b380048",
+      "tool-activity": "94cb1c9b5457bcec838f8a949c1459ec9cb5ad3edf7cfb1ac031512ab1ee2010",
+      "live-selection": "6a52de97a7f37001a46907393020841dd6a54bb39844c8b4d4dab0ddbf59ad9e",
+      "organize": "c3d6f0109172bfd45c30f5d13e69eecc48bb9f4e65af0868d69ffefcd724c31f",
+      "organize-review": "41657b32988d27267d6f5d6b02f2d0a8e29e5dda8a7742db530562b4737dd573"
+    },
+    "macos-aarch64": {
+      "desktop": "50e9c1ae1ba3e2f0fa886c105fad445e8a95ebd99b98aab6958f977b8996eb6c",
+      "cli": "526900fcebca980712b6208acf932e7635f97efe58e6473abbc851f6e8e57a22",
+      "package": "44b326341778695e9ce2f6138bde45db9286cf7690e69ce6b10088250867f945",
+      "tool-activity": "91c044eab06f6b43fbe7b54dda5ba101565280a1d439095e93bd154ec703001f",
+      "live-selection": "03f8ef9eec2e82d1e3afd99fb19dad29dfd5e39ac1600b8a8413a719a21cb0e2",
+      "organize": "bf6cc790fc7480d58c0874c76cccdb82c24d5a13bdc7a94c5e0662815ff41547",
+      "organize-review": "85797537964060f625fc383af39f33b3cd182c5689fefe2ea2b999b6525dff35"
+    },
+    "organize-threads": "3306305f90acda90900e35aa6f06130ce5cfbbd05cc68bb82605137bb3eada0e"
+  },
+  "organizer": {
+    "cli": "bin/check-agents ~/.local/bin/p3code --desktop --history",
+    "fixture": "Four Codex processes with a loopback Responses server. 4,096 messages per pane. One release trial including polling.",
+    "organize_to_focused_draft_ms": 155.53,
+    "find_ms": 290.37,
+    "local_model": "qwen4-35b-a3b-geode-q4i",
+    "local_check": "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis",
+    "local_result": "Preview returned, no labels applied",
+    "repeat": {
+      "method": "Three subsequent runs of the same four-pane command, in order with no other provider test launched alongside it. Includes polling. The initial trial above ran alongside other provider tests.",
+      "organize_to_focused_draft_ms": [
+        79.91,
+        79.8,
+        216.34
+      ],
+      "find_ms": [
+        114.97,
+        106.19,
+        335.0
+      ]
+    }
+  },
+  "providers": {
+    "codex": {
+      "version": "0.177.3",
+      "test": "bin/check-agents ~/.local/bin/p3code --desktop --history",
+      "observed": "Single running shell call in pane 3, expanded, completed with exit 0, saved once and still expanded. Pane 2 cancelled independently."
+    },
+    "claude_and_opencode": {
+      "test": "bin/check-tool-streams ~/.local/bin/p3code",
+      "method": "Installed clients with isolated loopback fixture, no upstream service. The model must receive a synthetic file via its tool. CLI, saved reply and history exclude that payload.",
+      "observed": [
+        "2.1.346 (Claude Code)",
+        "PASS Claude read, timing, one saved call, clean reply",
+        "opencode v2.5.1",
+        "PASS OpenCode read, timing, one saved call, clean reply"
+      ]
+    },
+    "shell": {
+      "test": "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis",
+      "observed": "Read and reopen saved call, cancel a live turn and deny a write, local Qwen model."
+    }
+  },
+  "bin/test": {
+    "rust_passed": 242,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "branches": {
+    "platform": "Linux-7.3.6-17-omarchy-x86_64-with-glibc2.44",
+    "load": [
+      10.98779296875,
+      7.5068359375,
+      5.86279296875
+    ],
+    "messages": 1000,
+    "bytes_per_message": 256,
+    "median_ms": 5.9981995,
+    "p95_ms": 8.4344,
+    "samples_ms": [
+      5.12086,
+      7.002049,
+      4.785865,
+      4.495757,
+      5.345817,
+      4.790277,
+      5.141462,
+      7.15731,
+      8.02459,
+      5.240332,
+      5.12161,
+      5.135276,
+      7.896257,
+      6.25653,
+      8.4344,
+      6.608869,
+      8.315406,
+      5.46419,
+      5.197138,
+      5.314411,
+      7.980886,
+      5.896025,
+      6.792467,
+      7.662738,
+      8.455513,
+      7.222212,
+      5.541826,
+      5.740874,
+      6.100374,
+      6.180593
+    ]
+  },
+  "desktop": {
+    "method": "Installed --check-ui and --check-render with temporary stores, built-in Rune pointer and keyboard input. The live fixture gates a local shell process across selection and completion. Expanded tool and organizer images use sample records.",
+    "frames_per_host": 41,
+    "linux": "Vulkan on Intel Graphics (RPL-S)",
+    "mac": "Metal on Apple M2"
+  },
+  "review": {
+    "page_size": 24,
+    "fixture": "4096 suggestions in a 560 by 480 point window, including a project split across pages. A separate fixture uses matching chat titles and two projects to test selective Apply and Undo.",
+    "checks": [
+      "organize::tests::legacy_plan_recovers_its_project_and_rejects_moves_before_apply",
+      "library::review::tests::selection_spans_pages_and_a_project_toggle_includes_its_offscreen_threads",
+      "tests::organizer_review_preserves_skipped_threads_and_undo_targets_the_selection",
+      "tests::organizer_waits_for_send_and_keeps_the_source_draft_and_chosen_model",
+      "tests::organizer_uses_selected_profile_and_requires_review_before_changes"
+    ]
+  }
+}

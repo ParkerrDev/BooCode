@@ -1,0 +1,10 @@
+id role body edited can_redo version organization
+7 "error" "edited error" 1 0 1 0
+65 "assistant" "alpha beta gamma #8.1" 0 0 0 0
+121 "user" "<b>markup</b> & entities &amp; #8.2" 0 0 0 0
+176 "assistant" "a #8.3" 0 0 0 0
+230 "user" "Plan the parser rewrite #8.4" 0 0 1 0
+283 "assistant" "Ünïcödé ÄÖÜ äöü ß #8.5" 0 0 0 0
+334 "user" "emoji 😀 and CJK 漢字 #8.6" 0 0 0 0
+383 "assistant" "quote \" and backslash \\ inside #8.7" 0 0 0 0
+431 "user" "tab\tnewline\ncarriage\rreturn #8.8" 0 0 0 0

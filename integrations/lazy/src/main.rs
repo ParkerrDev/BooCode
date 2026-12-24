@@ -1,4 +1,4 @@
-//! The thin binary over the mcp-lazy library.
+//! The thin binary over the lazy start of MCP servers.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -31,7 +31,7 @@ fn main() -> ExitCode {
     match real_main() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            stderr_line(&format!("mcp-lazy: {e:#}"));
+            stderr_line(&format!("boocode lazy: {e:#}"));
             ExitCode::from(2)
         }
     }

@@ -1,0 +1,5 @@
+spec(flags,count) =
+  (out == -1 || out == flags || (out == 8 && flags == 24) || (out == 9 && flags == 25) || (out == 11 && flags == 27)) &&
+  ((out != -1) == (((flags == 0 || flags == 1 || flags == 2 || flags == 3 || flags == 8 || flags == 9 || flags == 11)
+    && 1 <= count <= 16384) || ((flags == 24 || flags == 25 || flags == 27) && 0 <= count <= 16384))) &&
+  (out == -1 || 0 <= out <= 11)

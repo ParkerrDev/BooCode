@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Recompute project branch results from the published runs and fixed oracles."""
+import hashlib
+import json
+import math
+from pathlib import Path
+import runpy
+from statistics import median
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def digest(path):
+    return hashlib.sha256((ROOT/path).read_bytes()).hexdigest()
+
+
+def positive(value):
+    return type(value) in (float, int) and math.isfinite(value) and value > 0
+
+
+def score(row, expected):
+    require(type(row["text"]) is str and row["correct"] is (row["text"] == expected),
+            "Incorrect branch score")
+    require(positive(row["ms"]), "Invalid branch timing")
+    counts = row["input_tokens"], row["output_tokens"]
+    require(all(type(n) is int and n > 0 for n in counts) and counts[1] <= 64,
+            "Invalid branch token counts")
+    return sum(counts)
+
+
+def lessons(rows, examples, pilot=False):
+    require(2 <= len(rows) <= len(examples), "Missing branch lessons")
+    total = accepted = 0
+    for row, pair in zip(rows, examples):
+        title, expected = pair
+        require((row["phrase"], row["expected"]) == pair, "Unexpected branch lesson")
+        total += score(row, expected)
+        if pilot:
+            continue
+        allowed = [expected, f"`{expected}`", f"**{expected}**", f"**`{expected}`**"]
+        require(accepted < 2 and row["accepted"] is (row["text"] in allowed),
+                "Wrong branch approval")
+        accepted += row["accepted"]
+    require(pilot or accepted == 2, "Missing branch approvals")
+    return total
+
+
+def check_phase(phase, index, cases, skips):
+    require(len(phase["results"]) == len(cases), "Incomplete branch trials")
+    expected_skips = [dict(phrase=text, selected=0, inference=0) for text in skips]
+    require(phase["skipped"] == expected_skips, "Incorrect branch skip")
+    total = 0
+    for i, row in enumerate(phase["results"]):
+        case = cases[i]
+        require((row["phrase"], row["expected"]) == (case[0], case[index+1]),
+                "Different branch prompt or answer")
+        order = ["action", "model"] if (index+i) % 2 else ["model", "action"]
+        require(list(row)[-2:] == order, "Wrong branch trial order")
+        total += score(row["model"], row["expected"])
+        action = row["action"]
+        require(action["text"] == row["expected"] and action["calls"] == action["tokens"] == 0,
+                "Unexpected branch replay")
+        require(action["revision"] == 1_000_000_000_001 + 2*index, "Wrong branch revision")
+        require(all(positive(action[key]) for key in ("program_ns","preview_ms","reviewed_ms","ms"))
+                and action["reviewed_ms"] > action["preview_ms"]
+                and type(action["program_ns"]) is int and action["program_ns"] < action["ms"] * 1e6,
+                "Invalid branch timing")
+    return total
+
+
+def verify():
+    manifest = json.loads((ROOT/"docs/branch-checks.json").read_text())
+    for path, sha in manifest["inputs"].items():
+        require(digest(path) == sha, "Branch evidence changed in "+path)
+    workload = runpy.run_path(str(ROOT/"tests/branch_workload.py"))
+    examples, cases, skips = (workload[k] for k in ("FIT", "CASES", "SKIP"))
+    source = "website/branches.json"
+    data = json.loads((ROOT/source).read_text())
+    pilot = data["pilot"]
+    require(pilot["phase"] == 2 and pilot["binary"] == manifest["pilot_binary"]
+            and len(pilot["teaching"]) == 5, "Missing pilot observations")
+    pilot_cost = lessons(pilot["teaching"], examples[1], pilot=True)
+    require(len(data["runs"]) == 2, "Missing branch comparison")
+    all_rows = []
+    teach_cost = request_cost = approved = 0
+    reports = []
+    for run in data["runs"]:
+        require(run["binary"] == manifest["cli"] and run["model"] == manifest["model"],
+                "Different branch build or model")
+        require(len(run["phases"]) == 2, "Missing branch convention")
+        calls = 0
+        for index, phase in enumerate(run["phases"]):
+            teach_cost += lessons(phase["teaching"], examples[index])
+            approved += sum(row["accepted"] for row in phase["teaching"])
+            request_cost += check_phase(phase, index, cases, skips)
+            calls += len(phase["teaching"]) + len(cases)
+            all_rows.extend(phase["results"])
+            reports.append(sum(row["model"]["correct"] for row in phase["results"]))
+        require(run["provider_calls"] == calls, "Unexpected branch provider calls")
+        require(run["rollback"] == [case[1] for case in cases], "Wrong restored branch rule")
+    require(digest(source) == manifest["sha256"], "Branch measurements changed")
+    models = [row["model"] for row in all_rows]
+    actions = [row["action"] for row in all_rows]
+    metrics = dict(model_ms=median(row["ms"] for row in models))
+    for key in ("reviewed_ms","ms","preview_ms","program_ns"):
+        metrics[key] = median(row[key] for row in actions)
+    return dict(metrics=metrics, pilot=pilot_cost, teaching=teach_cost, approved=approved,
+                tokens=request_cost, exact=sum(reports), total=len(all_rows), phases=reports,
+                skipped=len(skips)*len(reports))
+
+
+def report():
+    result = verify()
+    print("\nIssue branch conventions on Omarchy, two fresh projects")
+    print(f'Model {result["exact"]}/{result["total"]} exact, {result["tokens"]} tokens, '
+          f'original and revised by run {result["phases"]}')
+    print(f'Learning {result["approved"]} approvals, {result["teaching"]} tokens. '
+          f'Incomplete pilot, second format only, {result["pilot"]} tokens.')
+    print(f'Local {result["total"]}/{result["total"]} exact, {result["skipped"]} skips, '
+          'zero tokens. Both rollbacks passed.')
+    for key, value in result["metrics"].items():
+        print(f'Median {key:14} {value:9.3f}')
+
+
+if __name__ == "__main__":
+    report()

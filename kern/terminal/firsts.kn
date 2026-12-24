@@ -1,0 +1,75 @@
+  # A caption comes only from a saved measurement on a reply. Its mode
+  # can differ from the one selected today, even on the same thread.
+  proc measured_reply(r) {
+    let role=cell(messages,2,r);
+    if label_eq(role,put(want,0,"assistant"))==1 || label_eq(role,put(want,0,"error"))==1 { return 1; }
+    return 0;
+  }
+
+  proc launch_label(n,value) {
+    if value==1 { return put(page_text,n,"P3 Code lean"); }
+    return put(page_text,n,"Harness default");
+  }
+
+  proc token_label(n,row) {
+    check_measurement(firsts,row);
+    let tokens=integer_at(firsts,1,row);
+    var end=putnum(page_text,n,tokens);
+    if tokens==1 { end=put(page_text,end," token · "); }
+    else { end=put(page_text,end," tokens · "); }
+    return launch_label(end,integer_at(firsts,2,row));
+  }
+
+  proc first_label(n,row) {
+    return token_label(put(page_text,n,"First request · "),row);
+  }
+
+  proc caption(r) {
+    if tab_rows[firsts]==0 || measured_reply(r)==0 { return 0; }
+    let id=integer_at(messages,0,r);
+    let row=lookup(firsts,id);
+    if row<0 { return 0; }
+    if captions>=128 || len(page_text)-page_n<96 { fail("terminal: page exceeds text budget"); }
+    caption_offset[captions]=page_n;
+    caption_message[captions]=id;
+    page_n=first_label(put(page_text,page_n,"   "),row);
+    page_n=put(page_text,page_n,"   ^B h");
+    page_text[page_n]=10; page_n=page_n+1;
+    caption_end[captions]=page_n;
+    captions=captions+1;
+    return 0;
+  }
+
+  # Both history panels use the same order scratch space, never at once.
+  # Resolve profiles and the two current choices only inside this snapshot.
+  proc launch_snapshot() {
+    mode_row[1]=0; mode_row[2]=0; mode_value[1]=0; mode_value[2]=0;
+    load_modes(mode_table());
+    profiles_loaded=0; profile_count=0;
+    let thread=ids[active];
+    let r=lookup(thread_table,thread);
+    if r<0 { fail("terminal: open thread disappeared"); }
+    let provider=cell(thread_table,4,r);
+    launch_key=enabled_mode(provider);
+    launch_profile=0; launch_version=0;
+    if launch_key!=0 && profile_count>0 {
+      let pr=profile_named(cl[provider]);
+      if pr<0 { fail("terminal: missing profile"); }
+      launch_profile=integer_at(profile_rows,0,pr);
+      launch_version=integer_at(profile_rows,1,pr);
+    }
+    launch_count=0; launch_index=0;
+    var i=0;
+    while i<tab_rows[firsts] {
+      let m=lookup(messages,integer_at(firsts,0,i));
+      if m>=0 && integer_at(messages,1,m)==thread && measured_reply(m)==1 {
+        check_measurement(firsts,i);
+        if launch_count>=len(saved_rows) { fail("terminal: too many measured replies"); }
+        saved_rows[launch_count]=i;
+        launch_count=launch_count+1;
+      }
+      i=i+1;
+    }
+    if launch_count>0 { launch_index=launch_count-1; }
+    return 0;
+  }

@@ -1,0 +1,222 @@
+  # Text arena: the state file with strings decoded in place, then the keys
+  # and labels the view sets. A text is a start offset and a byte length.
+  # Keep the 1 MiB styled arena separate from four 2 MiB live reply slices.
+  buf ar[9437184];
+  var ap;
+  # A name to look up, written with put before the call.
+  buf name[64];
+  buf path[4096];
+
+  # Forms tables read from the state file. Cell kinds: 0 integer, 1 text,
+  # 2 null. An integer cell keeps its value in ca; a text cell its start in
+  # ca and its length in cb.
+  words tb_s[64];
+  words tb_n[64];
+  words tb_cols[64];
+  words tb_rows[64];
+  words tb_head[64];
+  words tb_cell[64];
+  var tables;
+  var usage_table;
+  var usage_first;
+  var usage_periods;
+  var usage_providers;
+  var usage_models;
+  var usage_tab;
+  var usage_start;
+  var usage_size;
+  var harness_table;
+  var picker_table;
+  var transfer_preview;
+  var private_handoff;
+  var candidates;
+  var picker_choice;
+  var picker_start;
+  var picker_size;
+  var reports_table;
+  var reports_start;
+  var reports_size;
+  var firsts_table;
+  var saved_work_table;
+  # Separate validated activity for each of the four pane positions.
+  buf calls_input[132688];
+  # Slots 0 to 3 hold saved replies. Slots 4 to 7 hold rolling live lists.
+  buf calls_data[1061504];
+  words calls_open[8];
+  words calls_start[8];
+  words calls_count[8];
+  var calls_pending;
+  var revision_table;
+  var revision_depth;
+  var sent_table;
+  var shelf_rows;
+  var shelf_undo;
+  var shelf_edit;
+  var shelf_cursor;
+  var shelf_shown;
+  words hd_s[1024];
+  words hd_n[1024];
+  var heads;
+  # Four histories of 2048 messages plus 4096 saved turns and first requests.
+  words ck[98304];
+  words ca[98304];
+  words cb[98304];
+  var cells;
+
+  # Styles for rich runs, indexed by arena byte. One scratch cluster
+  # per possible byte, plus the ellipsis in a truncation probe.
+  buf rf[1048576];
+  var prose_plan;
+  var prose_nodes;
+  var prose_bytes;
+  buf atoms: FontCluster[2097153];
+  var atom_count;
+  # Short repeated labels survive arena reuse. Stops are run-relative.
+  buf run_bytes[131072];
+  buf run_clusters: FontCluster[131072];
+  words run_style[512];
+  words run_size[512];
+  words run_count[512];
+  var narrow:f32;
+  var fallback;
+  var cp;
+
+  # Nodes in creation order, which is preorder. Lengths are points; -1
+  # means unset. Roles: 0 group, 1 button, 2 text, 3 icon, 4 separator,
+  # 5 textbox, 6 slider, 7 code.
+  words np[4096];
+  words nfirst[4096];
+  words nlast[4096];
+  words nnext[4096];
+  words nkids[4096];
+  words nrole[4096];
+  words nkey_s[4096];
+  words nkey_n[4096];
+  words ntext_s[4096];
+  words ntext_n[4096];
+  words nface[4096];
+  words nline:f32[4096];
+  words nwrap[4096];
+  buf packet[20];
+  buf drafts[262144];
+  words scroll_y[4];
+  words scroll_max[4];
+  words paint_kind[4096];
+  words art_s[4096];
+  words art_n[4096];
+  words nhit[4096];
+  words focus_pane[4096];
+  words outbox_state[4];
+  words outbox_count[4];
+  words follow_position[4];
+  words follow_version[4];
+  words follow_painted[4];
+  buf follow_input[5136];
+  words follow_size[4];
+  buf follow_text[2240];
+  var follow_table;
+  words anchors[4];
+  words carets[4];
+  words nclip[4096];
+  words ncol[4096];
+  words nalign[4096];
+  words nself[4096];
+  words njust[4096];
+  words npin[4096];
+  words ngap:f32[4096];
+  words npl:f32[4096];
+  words npt:f32[4096];
+  words npr:f32[4096];
+  words npb:f32[4096];
+  words nw:f32[4096];
+  words nh:f32[4096];
+  words nwp:f32[4096];
+  words nhp:f32[4096];
+  words nminw:f32[4096];
+  words nminh:f32[4096];
+  words nmaxw:f32[4096];
+  words nmaxh:f32[4096];
+  words ngrow:f32[4096];
+  words nshrink:f32[4096];
+  # Layout results: intrinsic widths, content height, final box.
+  words nmaxc:f32[4096];
+  words nminc:f32[4096];
+  words nch:f32[4096];
+  words nfw:f32[4096];
+  words nfh:f32[4096];
+  words nfx:f32[4096];
+  words nfy:f32[4096];
+  words nfrozen[4096];
+  words nbase:f32[4096];
+  # Margin above a column's child, the offset of an absolute child (npin 2),
+  # and a timeline scroll viewport (nscroll holds the pane row plus one).
+  words nmt:f32[4096];
+  words nax:f32[4096];
+  words nay:f32[4096];
+  words nscroll[4096];
+  # The widest line of a wrapping text, as Rune reports its text size.
+  words ntw:f32[4096];
+  var nodes;
+  var cur;
+  var made;
+  var widest:f32;
+  var tall:f32;
+  # The arena end once the state is read, where each build starts again.
+  var base_ap;
+  # The timeline box of the first build, which the turn map reads as the
+  # Rust view reads the size its previous frame laid out.
+  words tl_node[4];
+  words tl_w:f32[4];
+  words tl_h:f32[4];
+  words offsets[4];
+  words away[4];
+  # Message nodes, prompt indices and visible bounds for each stream.
+  words stream_node[4];
+  words stream_count[4];
+  words mnode[8192];
+  words turn_index[8192];
+  words turn_counts[4];
+  # Zero for ordinary nodes, -1 for a track, turn number plus one for an arrow.
+  words jump_turn[4096];
+  words visible_first[4];
+  words visible_stop[4];
+  var mbase;
+  var mcount;
+  # A text cell's start and length, for procs that read one.
+  var cell_s;
+  var cell_n;
+
+  # The state tables the view reads.
+  var st_window;
+  var st_projects;
+  var st_threads;
+  var st_providers;
+  var st_panes;
+  var st_messages;
+
+  buf out[1048576];
+  var op;
+
+  # Grid dividers share a column ratio across both rows.
+  words shares:f32[3];
+  words spans:f32[3];
+  words divider_axis[4096];
+  var drag_axis;
+  var drag_start;
+  var drag_value:f32;
+  var drag_clicks;
+
+  # Per-slot prefix positions in 64ths and a measured height cache.
+  words history_count[4];
+  words history_row[8192];
+  words history_id[8192];
+  words history_height[8192];
+  words history_top[8192];
+  words history_width:f32[4];
+  words history_dirty[4];
+  words history_end[4];
+  words history_anchor[4];
+  words history_offset[4];
+  words first_row[4];
+  words stop_row[4];
+  buf pointer_data[208];

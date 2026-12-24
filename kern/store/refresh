@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Rebuild the synthetic SQLite store with the Rust code, freeze the Rust
+# store's answers and import the store into Kern tables. Run only when the
+# Rust behavior changes on purpose. With --check, only compare in a fresh
+# directory. Never point this at real user data.
+set -euo pipefail
+if (( $# > 1 )) || [[ $# == 1 && $1 != --check && $1 != --check-history && $1 != --check-receipts && $1 != --check-harness && $1 != --check-incidents && $1 != --check-drafts ]]; then
+  echo "usage: kern/store/refresh [--check|--check-history|--check-receipts|--check-harness|--check-incidents|--check-drafts]" >&2
+  exit 64
+fi
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/store-refresh.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+cd "$root"
+. "$here/../env.sh"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
+[[ $CARGO_TARGET_DIR = /* ]] || CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR"
+mkdir -p "$work/project" "$work/home" "$work/reference/receipts"
+capture_store() {
+  bin/guard cargo build --locked --bin omarchycode --example store_reference --example store_import
+  (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+    "$CARGO_TARGET_DIR/debug/examples/store_reference" "$work/data" "$work/reference")
+  "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db" "$work/reference/store"
+}
+if [[ ${1:-} == --check-history ]]; then
+  capture_store
+  python3 -B "$root/kern/projects/build.py" "$work/projects"
+  python3 -B "$here/import_test.py" "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db" \
+    "$CARGO_TARGET_DIR/debug/omarchycode" "$root" d5622637ce7bb9417e947e47674a2553c5669de8 "$work/projects"
+  exit 0
+fi
+if [[ ${1:-} == --check-drafts ]]; then
+  capture_store
+  python3 -B "$here/freeze_drafts.py" "$work" "$CARGO_TARGET_DIR/debug/examples/store_import"
+  for file in drafts.{ktl,txt,out}; do
+    cmp "$here/reference/$file" "$work/reference/$file"
+  done
+  exit 0
+fi
+if [[ ${1:-} != --check-receipts && ${1:-} != --check-harness ]]; then
+  bin/guard cargo build --locked --example store_reference_incidents
+  incident_tool="$CARGO_TARGET_DIR/debug/examples/store_reference_incidents"
+  (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+    "$incident_tool") > "$work/reference/incidents.txt"
+  "$incident_tool" alphanumeric > "$work/alnum"
+  sed -n '/^table incident_write_alnum {$/,/^}$/p' "$here/store.kn" | cmp "$work/alnum" -
+  if [[ ${1:-} == --check-incidents ]]; then
+    cmp "$here/reference/incidents.txt" "$work/reference/incidents.txt"
+    exit 0
+  fi
+fi
+if [[ ${1:-} != --check-receipts ]]; then
+  bin/guard cargo build --locked --example store_reference_harness --example store_import
+  mkdir "$work/reference/harness"
+  (cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+    "$CARGO_TARGET_DIR/debug/examples/store_reference_harness" "$work/harness-data")
+  "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/harness-data/state.db" "$work/harness-images"
+  cp "$work/harness-data/cases.txt" "$work/harness-images"/{threads,messages,message_versions,reply_context,harness_modes}.ktb "$work/reference/harness/"
+  if [[ ${1:-} == --check-harness ]]; then
+    diff -qr "$here/reference/harness" "$work/reference/harness"
+    exit 0
+  fi
+fi
+bin/guard cargo build --locked --example store_reference_receipts --example store_import
+(cd "$work/project" && env -u TASTO_HOME -u PBRAINCODE_HOME -u OMARCHYCODE_HOME HOME="$work/home" \
+  "$CARGO_TARGET_DIR/debug/examples/store_reference_receipts" "$work/receipt-data")
+"$CARGO_TARGET_DIR/debug/examples/store_import" "$work/receipt-data/state.db" "$work/receipt-images"
+cp "$work/receipt-images"/{reply_usage,reply_context}.ktb "$work/reference/receipts/"
+if [[ ${1:-} == --check-receipts ]]; then
+  diff -qr "$here/reference/receipts" "$work/reference/receipts"
+  exit 0
+fi
+capture_store
+python3 -B "$here/import_test.py" "$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/initial.db" \
+  "$CARGO_TARGET_DIR/debug/omarchycode"
+"$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/edited.db" "$work/reference/edited"
+"$CARGO_TARGET_DIR/debug/examples/store_import" "$work/data/inserted.db" "$work/reference/inserted"
+python3 -B "$here/freeze_revisions.py" "$work" "$CARGO_TARGET_DIR/debug/examples/store_import"
+python3 -B "$here/freeze_drafts.py" "$work" "$CARGO_TARGET_DIR/debug/examples/store_import"
+python3 -B "$here/freeze_turns.py" "$work" "$CARGO_TARGET_DIR/debug/examples/store_import"
+for table in "$work"/reference/inserted/*.ktb; do
+  if cmp -s "$work/reference/edited/${table##*/}" "$table"; then
+    rm "$table"
+  fi
+done
+for table in "$work"/reference/edited/*.ktb; do
+  if cmp -s "$work/reference/store/${table##*/}" "$table"; then
+    rm "$table"
+  fi
+done
+if [[ ${1:-} == --check ]]; then
+  diff -qr "$here/reference" "$work/reference"
+  exit 0
+fi
+rm -rf "$here/reference"
+mv "$work/reference" "$here/reference"
+tables=("$here"/reference/store/*.ktb)
+echo "refreshed $(wc -l < "$here/reference/cases.txt") cases and ${#tables[@]} tables"

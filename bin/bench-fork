@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Measure a pinned T3 desktop fork with the original offline input harness."""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import platform
+import secrets
+import shutil
+import subprocess
+import tempfile
+import time
+
+HERE = Path(__file__).resolve()
+ENGINE = HERE.with_name("bench-desktop")
+
+
+def load_harness():
+    loader = importlib.machinery.SourceFileLoader("desktop", str(ENGINE))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    harness = importlib.util.module_from_spec(spec)
+    loader.exec_module(harness)
+    return harness
+
+
+desktop = load_harness()
+
+
+def reference():
+    records = json.loads((HERE.parents[1]/"docs/comparison-builds.json").read_text())
+    ref, = (item for item in records if item["id"] == "F2-4")
+    if ref["platform"] != "linux-x86_64" or ref["release"] != "v0.0.45-t35.2":
+        raise ValueError("Recalibrate before changing the reference release")
+    return ref
+
+
+def unpack(archive, work, ref):
+    if archive.stat().st_size != ref["bytes"] or desktop.digest(archive) != ref["sha256"]:
+        raise ValueError("Expected the pinned Linux x86_64 T3.5 Code AppImage")
+    extract = work/"extract"
+    extract.mkdir()
+    subprocess.run([
+        "bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
+        "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
+        "--symlink", "usr/bin", "/bin", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+        "--bind", str(extract), "/artifact", "--chdir", "/artifact",
+        "--ro-bind", str(archive), "/ref.AppImage", "--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/tmp",
+        "/ref.AppImage", "--appimage-extract"
+    ], stdout=subprocess.DEVNULL, timeout=45, check=True)
+    folder = extract/"squashfs-root"
+    if folder.is_symlink() or not (folder/"t3code").is_file():
+        raise ValueError("Unexpected desktop bundle")
+    return folder
+
+
+def connecting(desk, work, phase, save):
+    box = (650, 440, 950, 504)
+    reference = HERE.parents[1]/"docs/t35-connecting.png"
+    with desktop.Image.open(reference) as original:
+        message = original.convert("L").crop(box)
+    target = work/f"t3-{phase}.png"
+    desktop.validate_window(desk)
+    actual, _, _ = desktop.capture(desk, target)
+    error = desktop.difference(message, actual.crop(box))
+    save(event="setup", phase=phase, connecting_difference=error,
+         image=desktop.digest(target), template=desktop.digest(reference))
+    return error < 2
+
+
+def check_workspace(desk, source, work, save):
+    # A dialog is not a composer. Never time keystrokes sent to a recovery page.
+    profile = work/"restart"
+    with desktop.instance(desk, source, "t3") as (d, _, _):
+        desktop.until(lambda: json.loads(desktop.ws("windows", desk, "--json")), "No window")
+        time.sleep(12)
+        if not connecting(desk, work, "fresh", save):
+            return
+        desktop.click(desk, 799, 538)
+        time.sleep(12)
+        if not connecting(desk, work, "reload", save):
+            return
+        desktop.click(desk, 1568, 30)
+        desktop.until((d/"done").exists, "Could not close the fork after setup")
+        for name in ("home", "project"):
+            shutil.copytree(d/name, profile/name, symlinks=True)
+    with desktop.instance(desk, source, "t3", profile):
+        desktop.until(lambda: json.loads(desktop.ws("windows", desk, "--json")), "No restart window")
+        time.sleep(12)
+        if connecting(desk, work, "restart", save):
+            raise RuntimeError("T3.5 Code could not confirm its workspace on start, reload or restart")
+
+
+def run(args, desk, work):
+    ref = reference()
+    sources = {"p3": args.binary.resolve(strict=True),
+               "t3": unpack(args.appimage.resolve(strict=True), work, ref)}
+    log = args.output/"trials.jsonl"
+
+    def save(**row):
+        destination = args.output/"setup.jsonl" if row["event"] == "setup" else log
+        with destination.open("a") as stream:
+            print(json.dumps(row), file=stream)
+        print(row, flush=True)
+
+    save(event="build", p3=desktop.digest(sources["p3"]), t3=ref["sha256"],
+         reference=ref["id"], source=ref["revision"], runner=desktop.digest(HERE),
+         engine=desktop.digest(ENGINE), kernel=platform.release(), size=[1580, 980],
+         ticks=os.sysconf("SC_CLK_TCK"), pairs=20, groups=2, prompt=desktop.PROMPT, key="w")
+    marks = {}
+    for app, source in sources.items():
+        print("Preparing", app, flush=True)
+        try:
+            if app == "t3":
+                check_workspace(desk, source, work, save)
+            desktop.setup(desk, source, app, work/app)
+            marks[app] = desktop.templates(desk, source, app, work/app)
+        except Exception as error:
+            save(event="failure", stage="setup", app=app, error=str(error))
+            raise
+    for index in range(1, 21):
+        order = ("p3", "t3") if (args.group + index) % 2 == 0 else ("t3", "p3")
+        for app in order:
+            try:
+                metrics = desktop.trial(desk, sources[app], app, work/app, marks[app])
+            except Exception as error:
+                save(event="failure", group=args.group, pair=index, app=app, error=str(error))
+                raise
+            save(event="trial", group=args.group, pair=index, app=app, **metrics)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("appimage", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--group", type=int, choices=(1, 2), required=True)
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=False)
+    desk = desktop.ws("new", "p3-fork-"+secrets.token_hex(4))
+    try:
+        with tempfile.TemporaryDirectory() as name:
+            scratch = Path(name)
+            try:
+                run(args, desk, scratch)
+            finally:
+                for frame in scratch.glob("*.png"):
+                    shutil.copyfile(frame, args.output/frame.name)
+    finally:
+        desktop.ws("close", desk)
+
+
+if __name__ == "__main__":
+    main()

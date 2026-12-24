@@ -5,7 +5,7 @@ use crate::{
 use num_traits::ToPrimitive;
 use omarchycode::{Provider, ProviderLimit};
 use rune::{El, col, el, row, text};
-use time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 impl Studio {
     pub fn provider_summary(&self, p: &Provider, selected: bool) -> El {
@@ -65,7 +65,7 @@ impl Studio {
         let mut cell = col().gap(6.).child(line);
         if let Some(value) = limit.used.and_then(|value| value.to_f32()) {
             let amount = value.clamp(0., 100.);
-            let color = if value >= 100. { c.error } else { c.accent };
+            let color = if value >= 100. { c.error } else { c.signal };
             let bar = row()
                 .h(4.)
                 .w_full()
@@ -91,19 +91,9 @@ impl Studio {
     }
 }
 
-fn timestamp(raw: &str) -> String {
-    let Ok(t) = OffsetDateTime::parse(raw, &Rfc3339) else {
-        return raw.into();
-    };
-    let Some(t) = t.checked_to_offset(UtcOffset::UTC) else {
-        return raw.into();
-    };
-    format!(
-        "{} {}, {} at {:02}:{:02} UTC",
-        t.month(),
-        t.day(),
-        t.year(),
-        t.hour(),
-        t.minute()
+pub(crate) fn timestamp(raw: &str) -> String {
+    OffsetDateTime::parse(raw, &Rfc3339).map_or_else(
+        |_| raw.to_owned(),
+        |t| crate::clock::moment(t.unix_timestamp()),
     )
 }

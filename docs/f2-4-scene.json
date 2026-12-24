@@ -1,0 +1,22 @@
+{
+  "executable": "t3code",
+  "crops": [[546,442,659,460],[662,442,672,460]],
+  "setup": [
+    ["wait",8],
+    ["click",1102,674],
+    ["wait",1.5],
+    ["click",1110,708],
+    ["wait",1.5],
+    ["click",937,628],
+    ["wait",1.6],
+    ["click",836,560],
+    ["wait",0.8],
+    ["click",604,261],
+    ["wait",0.8],
+    ["key","ctrl+a"],
+    ["type","/project"],
+    ["wait",0.7],
+    ["key","Return"],
+    ["wait",2.5]
+  ]
+}

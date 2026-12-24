@@ -1,0 +1,133 @@
+  # Desktop writes carry the full order seen by the caller. A different
+  # order requires a fresh view before another edit can be attempted.
+  proc pane_expect(panes,t) {
+    let count=argc()-8;
+    if tab_rows[panes]!=count { fail("Workspace changed. Reload before editing panes."); }
+    check_panes(panes,t);
+    var i=0;
+    while i<count {
+      let id=number_arg(8+i);
+      if id<=0 || integer_at(panes,1,i)!=id { fail("Workspace changed. Reload before editing panes."); }
+      picks[i]=id;
+      i=i+1;
+    }
+    return count;
+  }
+
+  # Use the selected profile if it is available. No provider is started.
+  proc pane_create(t,thread,child) {
+    let r=lookup(t,thread);
+    let project=integer_at(t,1,r);
+    let projects=layout(projects_table(),put(query,0,"id name roots source"),1);
+    if lookup(projects,project)<0 { fail("Missing pane project."); }
+    let a=cell(t,4,r);
+    var n=cl[a];
+    if n<1 || n>len(source_key) { fail("Invalid pane provider."); }
+    copybytes(source_key,0,arena,cv[a],n);
+    if enabled_provider(n)==0 {
+      n=put(source_key,0,"Codex");
+      if enabled_provider(n)==0 { fail("Choose an enabled provider first."); }
+    }
+    return plan_thread(t,project,thread,n,child);
+  }
+
+  # The planner builds a transaction without committing it. Add the pane
+  # rows to that same transaction only after checking the message owner.
+  proc pane_fork(thread,id,version,n) {
+    if id<=0 || version<0 { fail("Invalid message selection."); }
+    br_plan(0,id,version,0,1,0,n);
+    if br_id(br_threads,br_origin)!=thread { fail("Message belongs to a different pane."); }
+    return br_thread;
+  }
+
+  proc pane_update(panes,t,kind,slot_,value,version,active,count,n) {
+    let source=picks[slot_];
+    if kind>=7 && kind<=9 {
+      if value<=0 || version<0 { fail("Invalid message selection."); }
+      plan_revision(value,kind-7,version,1,source,n);
+      return source;
+    }
+    if kind==3 {
+      if count<2 { fail("Keep at least one pane open."); }
+      let prior=picks[active];
+      var i=slot_;
+      while i+1<count { picks[i]=picks[i+1]; i=i+1; }
+      tx_begin();
+      plan_layout(panes,count-1);
+      if active==slot_ { return picks[0]; }
+      return prior;
+    }
+    if (kind==1 || kind==2) && count>=4 { fail("Close a pane to open another."); }
+    var next=0;
+    if kind==6 {
+      if value<=0 || lookup(t,value)<0 { fail("Thread no longer exists."); }
+      var j=0;
+      while j<count {
+        if picks[j]==value { fail("Thread is already open."); }
+        j=j+1;
+      }
+      next=value;
+      tx_begin();
+    } else {
+      if kind==5 || kind==10 {
+        next=pane_fork(source,value,version,n);
+      } else {
+        var child=0;
+        if kind==2 { child=1; }
+        next=pane_create(t,source,child);
+      }
+    }
+    if kind==1 || kind==2 || ((kind==5 || kind==10) && count<4) {
+      picks[count]=next;
+      plan_layout(panes,count+1);
+    } else {
+      picks[slot_]=next;
+      plan_layout(panes,count);
+    }
+    return next;
+  }
+
+  # Preview the staged KTL1 record under the same lock. The host starts
+  # the replacement renderer with the user's drafts before acknowledging.
+  # EOF, a rejected preview or a failed launch leaves every table intact.
+  proc pane_change() {
+    if argc()<9 || argc()>12 { fail("Invalid workspace request."); }
+    let kind=number_arg(3);
+    let slot_=number_arg(4);
+    let value=number_arg(5);
+    let version=number_arg(6);
+    let active=number_arg(7);
+    if kind<1 || kind>10 || slot_<1 || slot_>argc()-8 || active<1 || active>argc()-8 {
+      fail("Invalid workspace selection.");
+    }
+    # Only edited messages have a length and body before the preview.
+    # Leave the acknowledgement byte unread until the host has swapped.
+    var n=0-1;
+    if kind==7 || kind==10 {
+      var nread=0;
+      while nread<4 {
+        let got=read(0,head,nread,4-nread);
+        if got==0 { fail("Missing edit size."); }
+        nread=nread+got;
+      }
+      n=load32(head,0);
+      if n>2097152 || read_up_to(0,n)!=n { fail("Invalid edit text length."); }
+    }
+    let start=arena_used;
+    if kind==1 || kind==3 || kind==4 || kind==6 { begin_conversation(0); }
+    else { begin_linked_write(); }
+    br_check_tail(start);
+    let panes=panes_table();
+    let t=write_threads();
+    let count=pane_expect(panes,t);
+    let focus=pane_update(panes,t,kind,slot_-1,value,version,active-1,count,n);
+    let off=tx_finish();
+    let size=arena_used-off;
+    tx_frame(off,size,1);
+    scene_render(1,focus);
+    store32(head,0,out_n);
+    write(1,head,0,4);
+    flush();
+    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Workspace change cancelled."); }
+    return publish_frame(off,size);
+  }

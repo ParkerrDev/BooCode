@@ -1,0 +1,19 @@
+[package]
+name = "agent-browser"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Lets coding agents see and drive the user's Brave through an extension, a native host and an MCP server"
+license = "MIT"
+authors = ["ParkerrDev <114211845+ParkerrDev@users.noreply.github.com>"]
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+
+[lints]
+workspace = true

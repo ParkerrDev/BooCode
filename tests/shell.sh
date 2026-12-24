@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
+python3 -B tests/activation.py
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export HOME="$scratch" XDG_STATE_HOME="$scratch/state"
-unset BOOCODE_HOME
+unset TASTO_HOME PBRAINCODE_HOME
 export OMARCHYCODE_HOME="$scratch/local"
 mkdir -p "$scratch/.local/bin" "$XDG_STATE_HOME/omarchy/current/theme"
-ln -s "$(realpath "$1")" "$scratch/.local/bin/omarchycode"
-app="$scratch/.local/bin/omarchycode"
+for name in boocode p3code tasto pbraincode omarchycode; do
+  ln -s "$(realpath "$1")" "$scratch/.local/bin/$name"
+done
+app="$scratch/.local/bin/tasto"
+for name in boocode p3code tasto pbraincode omarchycode; do
+  "$scratch/.local/bin/$name" help | grep -Fx 'BooCode'
+done
 theme="$XDG_STATE_HOME/omarchy/current/theme/colors.toml"
 printf 'accent = "#a4c166"\n' > "$theme"
 omarchy/theme-icon
@@ -16,41 +22,31 @@ grep -q '#a4c166' "$icon"
 printf 'accent = "#fa7405"\n' > "$theme"
 omarchy/theme-icon
 grep -q '#fa7405' "$icon"
-grep -q '#ffffff' "$icon"
-cat > "$scratch/capture" <<'CAPTURE'
-#!/usr/bin/env bash
-printf '%s\n' "$@"
-CAPTURE
-chmod +x "$scratch/capture"
-sed "s|/usr/bin/omarchy-notification-send|$scratch/capture|" omarchy/crash/omarchy-notification-send > "$scratch/route"
-check_route() {
-  local expected=$1
-  shift
-  diff -u <(printf '%s\n' "$expected") <(bash "$scratch/route" "$@")
-}
-check_route "$(printf '%s\n' 'Crash report' Diagnose --exec "$app" diagnose 843)" \
-  'Crash report' Diagnose --exec omarchy-agent-crash 843 'app --test' '/bin/file name' 11
-check_route $'other\n--exec\nkeep' other --exec keep
-check_route $'--exec\nomarchy-agent-crash\nx\napp\npath\n11' --exec omarchy-agent-crash x app path 11
+grep -q 'fill-rule="evenodd"' "$icon"
+grep -q 'fill="white"' assets/icon.svg
+printf 'accent = "#ffffff"\n' > "$theme"
+omarchy/theme-icon
+grep -q 'fill="#ffffff"' "$icon"
+python3 -B tests/crash_route.py "$app"
 echo '{"schema_version":1,"id":"probe","params":{},"action":"activity"}' | openair/adapter/activity | jq -e '.ok and .result == {"running":0,"threads":0}' >/dev/null
-BOOCODE_HOME="$scratch/alternate" "$app" settings black >/dev/null
+python3 tests/openair_launch.py "$app"
+PBRAINCODE_HOME="$scratch/alternate" "$app" settings system >/dev/null
 test -f "$scratch/alternate/state.db"
+TASTO_HOME="$scratch/alternate" "$app" settings | jq -e '.theme == "system"' >/dev/null
+"$scratch/.local/bin/pbraincode" settings | cmp - <("$app" settings)
+"$scratch/.local/bin/omarchycode" settings | cmp - <("$app" settings)
 test -f "$scratch/local/state.db"
-"$app" settings | jq -e '.theme == "system"' >/dev/null
-BOOCODE_HOME="$scratch/alternate" "$app" settings | jq -e '.theme == "black"' >/dev/null
+"$app" settings | jq -e '.theme == "black"' >/dev/null
+PBRAINCODE_HOME="$scratch/alternate" "$app" settings | jq -e '.theme == "system"' >/dev/null
 mkdir -p "$scratch/testbin" "$scratch/account"
-cat > "$scratch/testbin/codex" <<'PROVIDER'
-#!/usr/bin/env bash
-set -eu
-test "$CODEX_HOME" = "$EXPECTED_HOME"
-test -z "${OPENAI_API_KEY+x}${ANTHROPIC_API_KEY+x}${CODEX_API_KEY+x}"
-cat
-PROVIDER
+cp tests/provider-fixture.py "$scratch/testbin/codex"
 chmod +x "$scratch/testbin/codex"
 "$app" account Separate Codex "$scratch/account" >/dev/null
-thread=$("$app" new 1 Separate)
+thread=$("$scratch/.local/bin/pbraincode" new 1 Separate)
 reply=$(EXPECTED_HOME="$scratch/account" PATH="$scratch/testbin:$PATH" OPENAI_API_KEY=fixture ANTHROPIC_API_KEY=fixture CODEX_API_KEY=fixture "$app" send "$thread" hello)
 test "$reply" = hello
+"$scratch/.local/bin/omarchycode" messages "$thread" | cmp - <("$app" messages "$thread")
+"$scratch/.local/bin/pbraincode" messages "$thread" | cmp - <("$app" messages "$thread")
 mkdir "$scratch/second"
 "$app" account Other Codex "$scratch/second" >/dev/null
 other=$("$app" new 1 Other)

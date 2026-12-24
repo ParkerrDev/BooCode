@@ -1,0 +1,638 @@
+  # Preferred x is local to the measured field. A resized pane can
+  # realign an entire RTL paragraph, including its first visual stop.
+  proc reflow_column(slot_) {
+    if visual_goal[slot_] == -1 {
+      column_width[slot_] = 0;
+      return 0;
+    }
+    let hit = pane_field(pane_number(slot_));
+    if hit < 0 { return 0; }
+    let width_ = snap(nfw[hit]-npl[hit]-npr[hit]);
+    if column_width[slot_] > 0 && column_width[slot_] != width_ { reset_column(slot_); }
+    column_width[slot_] = width_;
+    return 0;
+  }
+
+  # The native host reads the same tree as the comparison, with each
+  # element followed by drawing attributes and a length-prefixed run.
+  proc frame_out() {
+    context_ticket = 0;
+    let r = active_row();
+    op = putnum(out, op, nodes);
+    tab();
+    op = putnum(out, op, pane_number(r));
+    tab();
+    var a = anchors[r];
+    var b = carets[r];
+    if im_n > 0 { a = im_cursor; b = im_cursor; }
+    op = putnum(out, op, a);
+    tab();
+    op = putnum(out, op, b);
+    var slot_ = 0;
+    while slot_ < tb_rows[st_panes] {
+      reflow_column(slot_);
+      tab();
+      op = putnum(out, op, scroll_y[slot_]);
+      slot_ = slot_ + 1;
+    }
+    out[op] = 10;
+    op = op + 1;
+    var n = 0;
+    while n < nodes {
+      emit_node(n);
+      op = putnum(out, op, paint_kind[n]);
+      tab();
+      op = putnum(out, op, nface[n]);
+      tab();
+      op = putnum(out, op, nclip[n]);
+      tab();
+      op = putnum(out, op, nwrap[n]);
+      tab();
+      var start = art_s[n];
+      var length_ = art_n[n];
+      if ntext_n[n] >= 0 {
+        start = ntext_s[n];
+        length_ = ntext_n[n];
+      }
+      op = putnum(out, op, length_);
+      out[op] = 10;
+      op = op + 1;
+      if op + length_ > len(out) {
+        flush();
+      }
+      if length_ > len(out) {
+        write(1,ar,start,length_);
+      } else {
+        copybytes(out, op, ar, start, length_);
+        op = op + length_;
+      }
+      n = n + 1;
+    }
+    return flush();
+  }
+
+  # Reclaim temporary edits. Keep only current drafts and changed bodies
+  # above the original scene. Copy the full set before reusing the arena.
+  proc compact_drafts(base) {
+    var used = 0;
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      let cell = draft_cell(r);
+      let n = cb[cell];
+      if used + n > len(drafts) {
+        fail("live draft limit exceeded");
+      }
+      copybytes(drafts, used, ar, ca[cell], n);
+      ca[cell] = base + used;
+      used = used + n;
+      r = r + 1;
+    }
+    let bc = msg_col(put(name, 0, "body"));
+    r = 0;
+    while r < tb_rows[st_messages] {
+      let cell = cell_at(st_messages, r, bc);
+      if ca[cell] >= base {
+        let n = cb[cell];
+        if used + n > len(drafts) {
+          fail("live history limit exceeded");
+        }
+        copybytes(drafts, used, ar, ca[cell], n);
+        ca[cell] = base + used;
+        used = used + n;
+      }
+      r = r + 1;
+    }
+    if base + used > len(rf) {
+      fail("live text exceeds arena");
+    }
+    copybytes(ar, base, drafts, 0, used);
+    base_ap = base + used;
+    return 0;
+  }
+
+  proc wheel(x, y, up_) {
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      if tl_node[r] >= 0 && contains(tl_node[r], f32(x), f32(y)) == 1 {
+        let next = scroll_y[r] + (1 - 2 * up_) * 48 * 64;
+        let view = snap(nfh[stream_node[r]]);
+        if view <= 0 {
+          return 0;
+        }
+        offsets[r] = virtual_camera(scroll_max[r] + view, view, next, 0);
+        if stick_follows(1, offsets[r], scroll_max[r]) == 1 {
+          offsets[r] = -1;
+        }
+      }
+      r = r + 1;
+    }
+    return 0;
+  }
+
+  proc receive() {
+    var got = 0;
+    while got < len(packet) {
+      let n = read(0, packet, got, len(packet) - got);
+      if n == 0 {
+        if got == 0 {
+          return 0;
+        }
+        fail("short window event");
+      }
+      got = got + n;
+    }
+    let size_ = load32(packet, 16);
+    let key = load32(packet, 0);
+    if key == 87 || key == 93 { return pointer_read(size_); }
+    if key==150 { clipboard_event(); return 1; }
+    if key == 108 || key == 109 || key == 111 {
+      if size_ > len(follow_input) || (key == 108 && size_ > 5100) { fail("queue projection too large"); }
+      got = 0;
+      while got < size_ {
+        let n = read(0,follow_input,got,size_-got);
+        if n == 0 { fail("short queue projection"); }
+        got = got+n;
+      }
+      return 1;
+    }
+    if key == 104 || key == 105 {
+      if (key == 104 && size_ > 262304) || size_ > 524328 { fail("private editor packet too large"); }
+      take_state(0,size_);
+      return 1;
+    }
+    if key == 83 {
+      if size_ > len(calls_input) { fail("tool history packet too large"); }
+      got = 0;
+      while got < size_ {
+        let n = read(0, calls_input, got, size_ - got);
+        if n == 0 { fail("short tool history packet"); }
+        got = got + n;
+      }
+      return 1;
+    }
+    if (key >= 55 && key <= 59) || key == 94 || key == 99 || key == 151 {
+      if size_ > len(im_input) || (key != 99 && key != 151 && size_ > 131072) { fail("composition packet too large"); }
+      got = 0;
+      while got < size_ {
+        let n = read(0, im_input, got, size_ - got);
+        if n == 0 { fail("short composition packet"); }
+        got = got + n;
+      }
+      return 1;
+    }
+    if key == 84 || key == 85 || key == 86 || key == 106 || key == 107 || (key >= 46 && key <= 48) {
+      if size_ > len(preview_input) || (key == 84 && size_ > 65584) ||
+         (key != 84 && key != 106 && key != 107 && size_ > 16432) { fail("preview packet too large"); }
+      got = 0;
+      while got < size_ {
+        let n = read(0, preview_input, got, size_ - got);
+        if n == 0 { fail("short preview packet"); }
+        got = got + n;
+      }
+      return 1;
+    }
+    if key == 112 && size_ > 32 { fail("draft command too long"); }
+    if key == 116 && size_ > 160 { fail("revision target too long"); }
+    if size_ != 0 && key != 116 && key != 112 && key != 11 && key != 12 && key != 14 && key != 25 && key != 26 && key != 31 && key != 45 && key != 65 {
+      fail("unexpected window text");
+    }
+    if (key != 31 && size_ > 65536 && ((key != 14 && key != 45) || size_ > 131072)) ||
+       size_ > len(drafts) || (key != 45 && key != 112 && key != 116 && size_ > len(rf) - base_ap) {
+      fail("window event too large");
+    }
+    # Keep the current frame intact until a text event is accepted.
+    got = 0;
+    while got < size_ {
+      let n = read(0, drafts, got, size_ - got);
+      if n == 0 {
+        fail("short window text");
+      }
+      got = got + n;
+    }
+    if utf8(drafts, 0, size_) != size_ {
+      fail("invalid window text");
+    }
+    return 1;
+  }
+
+  # Validate supplied and measured byte offsets against the visible
+  # editor before changing the active pane.
+  proc place_caret(x: f32, y: f32, pos, extend, side) {
+    let hit = pick(x, y);
+    if hit < 0 || nrole[hit] != 5 || focus_pane[hit] == 0 || pos < 0 {
+      return 0;
+    }
+    let size_ = ntext_n[hit];
+    if pos > size_ {
+      return 0;
+    }
+    if pos < size_ {
+      let b = ar[ntext_s[hit] + pos];
+      if b >= 128 && b < 192 {
+        return 0;
+      }
+    }
+    let active = cell_at(st_window, 0, column(st_window, put(name, 0, "pane")));
+    ca[active] = focus_pane[hit];
+    let r = active_row();
+    reset_column(r);
+    visual_side[r] = side;
+    edit_run[r] = 0;
+    if extend == 0 {
+      anchors[r] = pos;
+    }
+    carets[r] = pos;
+    return 1;
+  }
+
+  # Replace a body or append a UTF-8 chunk to it. Resolve ids within
+  # the addressed pane even when a tab or zoom has hidden its viewport.
+  proc update_message(slot_, id, append_, size_) {
+    let r = row_of(st_panes, column(st_panes, put(name, 0, "number")), slot_);
+    if r < 0 || id <= 0 {
+      fail("invalid history target");
+    }
+    let base = 2048 * r;
+    var i = base;
+    var high = base + history_count[r];
+    while i < high {
+      let mid = (i + high) / 2;
+      if history_id[mid] < id {
+        i = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    if i >= base + history_count[r] || history_id[i] != id {
+      fail("missing history message");
+    }
+    let cell = cell_at(st_messages, history_row[i], msg_col(put(name, 0, "body")));
+    let old = append_ * cb[cell];
+    if old + size_ > 65536 || base_ap + old + size_ > len(rf) {
+      fail("history body too large");
+    }
+    copybytes(ar, base_ap, ar, ca[cell], old);
+    copybytes(ar, base_ap + old, drafts, 0, size_);
+    ca[cell] = base_ap;
+    cb[cell] = old + size_;
+    base_ap = base_ap + old + size_;
+    history_height[i] = 0;
+    if i - base < history_dirty[r] {
+      history_dirty[r] = i - base;
+    }
+    return 0;
+  }
+
+  proc clear_submission(r, n) {
+    edit_run[r] = 0;
+    anchors[r] = 0;
+    carets[r] = n;
+    replace_range(r, 2, 0, 0, 2);
+    return 0;
+  }
+
+  # Event 105 carries the expected header and text followed by the
+  # proposed text. Only clear and restore are delivery transitions.
+  # Refusal and an empty no-op leave focus, composition and history intact.
+  proc delivery_change(end) {
+    if end < 40 || find_table(put(name,0,"activation")) < 0 { return 0; }
+    let r = load32(out,24)-1;
+    if editor_owner(0,r) == 0 { return 0; }
+    let cell = draft_cell(r);
+    let n = load32(out,36);
+    if n > end-40 || n != cb[cell] || anchors[r] != load32(out,28) ||
+       carets[r] != load32(out,32) || cmpbytes(ar,ca[cell],out,40,n) != 0 { return 0; }
+    let incoming = end-40-n;
+    if n == 0 && incoming == 0 { return 1; }
+    if n > 0 && incoming > 0 { return 0; }
+    if fits_edit(r,incoming) == 0 { return 0; }
+    if incoming > 0 && (utf8(out,40,incoming) != end || findbyte(out,40,incoming,0) != end) {
+      return 0;
+    }
+    if im_ticket > 0 { im_reset(6,0); }
+    if n > 0 { clear_submission(r,n); }
+    else { install_draft(r,40,incoming,incoming,incoming); }
+    return 2;
+  }
+
+  proc live_event() {
+    let key = load32(packet, 0);
+    let mods = load32(packet, 4);
+    let x = load32(packet, 8);
+    let y = load32(packet, 12);
+    if rewind_table >= 0 {
+      if rewind_pending < 0 { return 0; }
+      rewind_pending = 0;
+      if key == 75 && x == 0 && y == 0 { return rewind_move(mods); }
+      if key != 16 { return 0; }
+    }
+    if key == 75 { return 0; }
+    if im_ticket > 0 && key != 17 && key != 44 && key != 65 {
+      let marked = im_n;
+      im_reset(6, 0);
+      if key == 15 { return 1; }
+      if marked > 0 {
+        if (key == 11 || key == 12) && load32(packet, 16) == 1 {
+          let action = field_key(key, drafts[0], mods, 0, 3) / 1000;
+          if action == 6 || action == 7 { edit_run[im_row] = 0; return 1; }
+        }
+        # Hit testing and visual movement must use the committed field.
+        refresh();
+      }
+    }
+    if search_table >= 0 {
+      search_pending = 0;
+      let length_ = load32(packet, 16);
+      if key == 15 || (key == 14 && findbyte(drafts, 0, length_, 0) != length_) { return 0; }
+    }
+    if key == 60 {
+      if search_table < 0 || x != 0 || y != 0 { return 0; }
+      return search_move(mods);
+    }
+    if key == 40 { return reply_apply(mods, x, y); }
+    # Clear only the exact submitted draft. Keep the same undo selection
+    # as Select All and Backspace, without changing the focused pane.
+    if key == 45 {
+      let n = load32(packet, 16);
+      if mods < 1 || mods > tb_rows[st_panes] || n == 0 ||
+         find_table(put(name, 0, "activation")) < 0 { return 0; }
+      let r = mods - 1;
+      let cell = draft_cell(r);
+      if anchors[r] != x || carets[r] != y || cb[cell] != n ||
+         cmpbytes(ar, ca[cell], drafts, 0, n) != 0 { return 0; }
+      clear_submission(r,n);
+      return 1;
+    }
+    if key == 44 || key == 65 {
+      if mods < 1 || mods > tb_rows[st_panes] ||
+         find_table(put(name, 0, "activation")) < 0 { fail("invalid outbox pane"); }
+      var count = y;
+      follow_position[mods-1] = 0;
+      follow_version[mods-1] = -1;
+      follow_painted[mods-1] = 0;
+      if key == 65 { count = follow_update(mods - 1, x, y); }
+      if x > 12 || count > 9 || (x >= 9 && x <= 11 && count == 0) { fail("invalid outbox status"); }
+      if x != 5 && x != 10 { preview_retire(mods - 1); }
+      outbox_state[mods-1] = x;
+      outbox_count[mods-1] = count;
+      return 1;
+    }
+    if key == 31 {
+      let changed = restore_editor(mods, x, y);
+      clear_edits(mods - 1);
+      return changed;
+    }
+    if key == 32 {
+      clear_edits(0);
+      return shelf_begin(mods);
+    }
+    if key == 29 {
+      if mods < 1 || mods > tb_rows[st_panes] { fail("invalid pane focus"); }
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "pane")))] = pane_number(mods - 1);
+      return 1;
+    }
+    if key == 25 || key == 26 {
+      if y != 0 {
+        fail("invalid history flags");
+      }
+      update_message(mods, x, key - 25, load32(packet, 16));
+      return 1;
+    }
+    if key >= 21 && key <= 24 {
+      return divider_event(key, mods, signed_point(x), signed_point(y));
+    }
+    if key == 16 {
+      drag_axis = 0;
+      if x < 320 || y < 240 || x > 16384 || y > 16384 {
+        fail("invalid window size");
+      }
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "width")))] = x * 1000;
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "height")))] = y * 1000;
+      return 1;
+    }
+    if revision_table >= 0 && (key == 17 || (revision_depth > 0 && key > 5 && key != 38 && key != 39 &&
+       key != 19 && key != 20 && key != 35 && (key != 11 || mods != 2 || drafts[0] != 97))) { return 0; }
+    if shelf_rows >= 0 && ((sent_table < 0 && shelf_edit == 0) || key == 17) { return 0; }
+    if key == 17 && mods <= 1 {
+      wheel(x, y, mods);
+      return 1;
+    }
+    if key == 13 {
+      return pane_click(x, y);
+    }
+    if key == 19 || key == 20 {
+      return place_caret(f32(x), f32(y), mods, key - 19, 0);
+    }
+    if key == 38 || key == 39 {
+      let pos = pointer_byte(mods, x, y);
+      if pos < 0 { return 0; }
+      return place_caret(f32(x) / f32(64), f32(y) / f32(64), pos, key - 38, hit_side);
+    }
+    if win(put(name, 0, "welcome")) == 1 {
+      return 0;
+    }
+    # Navigation changes only the frame header. Reusing the tree also
+    # avoids reflowing every pane on each repeated vertical key.
+    if key >= 2 && key <= 5 {
+      edit_key(active_row(), key, mods, 0, 0);
+      return 0;
+    }
+    let s = base_ap;
+    let n = load32(packet, 16);
+    copybytes(ar, s, drafts, 0, n);
+    base_ap = s + n;
+    edit_key(active_row(), key, mods, s, n);
+    return 1;
+  }
+
+  # The host measures the shaped caret after layout. Its leading edge
+  # is relative to the viewport, biased so it fits an unsigned word.
+  proc reveal_caret() {
+    let at = load32(packet, 4) - 2147483647;
+    let extent = load32(packet, 8);
+    let view = load32(packet, 12);
+    if at > 2147483647 || extent > 2147483647 || view > 2147483647 {
+      fail("invalid caret geometry");
+    }
+    op = putnum(out, op, field_reveal(at, extent, view, 0));
+    out[op] = 10;
+    op = op + 1;
+    return flush();
+  }
+
+  proc im_dispatch(key) {
+    let n = load32(packet, 16);
+    var result = 0;
+    let before_ = base_ap;
+    if key == 59 { im_ranges(); } else {
+      if key == 98 || key == 102 {
+        if key == 98 { result = context_delete(); } else { result = context_select(); }
+      } else {
+        result = im_event(key, load32(packet, 4), load32(packet, 8), load32(packet, 12), n);
+        if key == 55 && result > 0 { context_ticket = 0; }
+      }
+      store32(out, 0, result);
+      write(1, out, 0, 4);
+    }
+    var i = 0;
+    while i < n { im_input[i] = 0; i = i + 1; }
+    if key != 55 && result > 0 {
+      viewport_reset(0);
+      if before_ != base_ap { compact_drafts(live_base); }
+      reply_pending = 0;
+      refresh();
+      frame_out();
+    }
+    return 0;
+  }
+
+  proc live(resume_) {
+    init_carets();
+    let base = base_ap;
+    live_base = base;
+    if resume_ > 0 { resume_session(); }
+    if resume_ >= 2 { resume_changes(); }
+    if resume_ == 3 { import_heights(); }
+    refresh();
+    frame_out();
+    while receive() == 1 {
+      let key = load32(packet, 0);
+      if key == 18 { reveal_caret(); }
+      if key == 27 { project_action(); }
+      if key == 104 && restore_batch(load32(packet,16)) == 1 {
+        viewport_reset(0);
+        compact_drafts(base);
+        reply_pending = 0;
+        refresh();
+        let ok_n = put(out,0,"ok");
+        out[ok_n] = 10;
+        write(1,out,0,ok_n+1);
+        frame_out();
+      }
+      if key == 112 { shelf_change(); }
+      if key == 113 { project_fields(); }
+      if key == 116 { revision_request(); }
+      if key == 28 {
+        if load32(packet, 4) == 2 {
+          export_heights();
+        } else {
+          export_session();
+          if load32(packet, 4) == 1 { export_changes(); }
+        }
+      }
+      if key == 110 { follow_visible(); }
+      if key == 111 { delivery_timers(); }
+      if key == 108 || key == 109 {
+        let size_ = load32(packet,16);
+        let position = follow_project(size_);
+        var i = 0;
+        while i < size_ { follow_input[i] = 0; i = i+1; }
+        out[0] = position;
+        var bytes_ = 1;
+        if key == 109 && position < 254 { bytes_ = follow_receipt(); }
+        write(1,out,0,bytes_);
+        if position < 254 {
+          refresh();
+          reply_pending = 0;
+          frame_out();
+        }
+      }
+      if key == 105 {
+        let result = delivery_change(load32(packet,16));
+        out[0] = result;
+        write(1,out,0,1);
+        if result == 2 {
+          viewport_reset(0);
+          compact_drafts(base);
+          reply_pending = 0;
+          refresh();
+          frame_out();
+        }
+      }
+      if key == 30 { export_editors(); }
+      if key == 33 { shelf_record(load32(packet, 4)); }
+      if key == 34 { pointer_query(); }
+      if key == 87 || key == 93 { pointer_route(); }
+      if key == 36 || key == 88 || key == 95 { caret_query(key); }
+      if key == 91 { viewport_fallback(); }
+      if key == 92 { viewport_status(); }
+      if key == 115 { pointer_text(key); }
+      if key == 81 || key == 82 || key == 89 || key == 90 || key == 96 { mixed_query_frame(key); }
+      if key == 37 {
+        if im_n > 0 { workspace_reply(put(out, 0, "-1")); } else { visual_query(); }
+      }
+      if key == 97 || key == 101 { context_read(key); }
+      if (key >= 55 && key <= 59) || key == 94 || key == 98 || key == 99 || key == 102 || key == 103 || key == 151 { im_dispatch(key); }
+      if key == 100 { im_clauses_out(); }
+      if key == 85 { resume_calls(); }
+      if key == 83 || key == 84 || key == 86 || key == 106 || key == 107 || (key >= 46 && key <= 48) {
+        var result = 0;
+        if key == 83 { result = calls_install(load32(packet, 16)); }
+        else { result = preview_event(key); }
+        store32(out, 0, result);
+        write(1, out, 0, 4);
+        if result > 0 && result != 3 {
+          refresh();
+          if key == 83 { calls_reveal(); }
+          reply_pending = 0;
+          frame_out();
+        }
+      }
+      if (key < 87 || key > 103) && key != 115 && key != 151 &&
+         key != 150 && key != 18 && key != 27 && key != 28 && key != 30 && key != 33 && key != 34 && key != 36 && key != 37 &&
+         key != 81 && key != 82 && key != 83 && key != 84 && key != 85 && key != 86 && (key < 106 || key > 111) && key != 112 && key != 113 && key != 116 && key != 104 && key != 105 &&
+         (key < 46 || key > 48) && (key < 55 || key > 59) {
+        let before_ = base_ap;
+        if key != 16 && key != 17 && key != 44 && key != 65 { viewport_reset(0); }
+        if live_event() == 1 {
+          if base_ap != before_ {
+            compact_drafts(base);
+          }
+          refresh();
+        }
+        reply_pending = 0;
+        frame_out();
+      }
+    }
+    return 0;
+  }
+
+  proc main() {
+    load_faces();
+    read_file(1);
+    if argc() == 3 && is(path, arg(2, path), "--measure") {
+      return measure_labels();
+    }
+    state_tables();
+    saved_init();
+    read_panes();
+    rewind_init();
+    search_init();
+    if argc() == 7 && is(path, arg(2, path), "--reply-check") { return reply_check(); }
+    init_splits();
+    base_ap = ap;
+    if argc() > 2 {
+      let n = arg(2, path);
+      if is(path, n, "--live") || is(path, n, "--resume") || is(path, n, "--resume-edits") ||
+         is(path, n, "--resume-measured") {
+        var resume_ = 0;
+        if is(path, n, "--resume") { resume_ = 1; }
+        if is(path, n, "--resume-edits") { resume_ = 2; }
+        if is(path, n, "--resume-measured") { resume_ = 3; }
+        index_history();
+        return live(resume_);
+      }
+      fail("unknown desktop option");
+    }
+    refresh();
+    let events = find_table(put(name, 0, "events"));
+    if events >= 0 {
+      replay(events);
+    }
+    let queries = find_table(put(name, 0, "probes"));
+    if queries >= 0 {
+      return probes(queries);
+    }
+    emit();
+    return 0;
+  }

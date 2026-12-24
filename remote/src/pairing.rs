@@ -2,11 +2,13 @@ use crate::{
     access::read_key,
     cli::USAGE,
     grants,
-    link::{Grant, Link, PAIR, Scope, UNPAIR},
+    home::{Home, PREFIX},
+    link::{Claim, Grant, Link, PAIR, Scope, UNPAIR},
     sync::{Peer, Report, Resolve},
 };
 use anyhow::{Context, Result, bail, ensure};
 use omarchycode::Store;
+use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
     fs::File,
@@ -15,6 +17,9 @@ use std::{
     path::Path,
 };
 use tempfile::NamedTempFile;
+
+/// The largest pairing file.
+const LIMIT: u64 = 4096;
 
 fn create(path: &Path, body: &[u8]) -> Result<()> {
     let mut output = File::options()
@@ -38,6 +43,7 @@ fn invite(store: &Store, args: &[OsString]) -> Result<()> {
         _ => bail!(USAGE),
     };
     let link = Link {
+        certificate: None,
         scope: Scope::parse(scope.to_str().context(USAGE)?)?,
         local: origin.to_str().context(USAGE)?.into(),
         workspace: grants::workspace(store)?,
@@ -45,14 +51,7 @@ fn invite(store: &Store, args: &[OsString]) -> Result<()> {
         fallback,
     };
     link.validate(true)?;
-    let raw = format!(
-        "boocode://pair#1~{}~{}~{}~{}~{}",
-        link.scope.name(),
-        link.workspace,
-        link.secret,
-        link.local,
-        link.fallback.as_deref().unwrap_or_default()
-    );
+    let raw = encode(&link);
     let code = qrcode::QrCode::new(raw.as_bytes())?;
     let image = code
         .render::<qrcode::render::svg::Color>()
@@ -68,9 +67,12 @@ fn invite(store: &Store, args: &[OsString]) -> Result<()> {
     Ok(())
 }
 
+/// # Errors
+/// Reports invalid pairing requests, connection or storage errors.
 pub async fn command(args: &[OsString]) -> Result<()> {
     let store = Store::open()?;
     match args {
+        [op, tail @ ..] if op == "links" => link_command(&store, tail).await,
         [op, tail @ ..] if op == "invite" => invite(&store, tail),
         [op, profile] if op == "pair" => pair(&store, Path::new(profile), io::stdin()).await,
         [op] if op == "devices" => {
@@ -79,14 +81,147 @@ pub async fn command(args: &[OsString]) -> Result<()> {
             }
             Ok(())
         }
+        [op, scope] if op == "phone" => {
+            let scope = scope.to_str().context(USAGE)?.to_owned();
+            let link =
+                tokio::task::spawn_blocking(move || crate::phone::phone_link(&store, &scope));
+            writeln!(io::stdout(), "{}", link.await??)?;
+            Ok(())
+        }
         [op, id] if op == "revoke" => grants::revoke(&store, id.to_str().context(USAGE)?.parse()?),
         _ => bail!(USAGE),
     }
 }
 
-async fn endpoint(link: &Link) -> Result<String> {
-    let routes = link.clone();
-    tokio::task::spawn_blocking(move || routes.route(true).map(str::to_owned)).await?
+async fn link_command(store: &Store, args: &[OsString]) -> Result<()> {
+    let text = |value: &OsString| value.to_str().map(str::to_owned).context(USAGE);
+    let result = match args {
+        [op] if op == "list" => serde_json::to_value(store.link_shares(None)?)?,
+        [op, device, thread] if op == "offer" => {
+            let code = grants::offer_links(store, text(device)?.parse()?, text(thread)?.parse()?)?;
+            serde_json::json!({"code":code})
+        }
+        [op, code] if op == "stop" => {
+            store.stop_links(&text(code)?)?;
+            serde_json::json!({"stopped":true})
+        }
+        [op, profile] if op == "available" => {
+            let peer = paired(load(Path::new(profile))?.0).await?;
+            serde_json::to_value(peer.channels().await?)?
+        }
+        [op, profile, thread, code] if op == "join" => {
+            let peer = paired(load(Path::new(profile))?.0).await?;
+            peer.join(store, text(thread)?.parse()?, &text(code)?)
+                .await?;
+            serde_json::json!({"joined":true})
+        }
+        [op, profile, tail @ ..] if op == "sync" && tail.len() <= 1 => {
+            let thread = tail
+                .first()
+                .map(|id| text(id)?.parse::<i64>().context(USAGE))
+                .transpose()?;
+            let peer = paired(load(Path::new(profile))?.0).await?;
+            let mut report = Report::default();
+            peer.sync_links(store, &mut report, thread).await?;
+            serde_json::json!({"synced":report.link_lists,"missing":report.missing_links})
+        }
+        _ => bail!(USAGE),
+    };
+    writeln!(io::stdout(), "{}", serde_json::to_string_pretty(&result)?)?;
+    Ok(())
+}
+
+/// How the other computer is reached: through its phone port, which has its
+/// own certificate, or through an HTTPS gateway somebody set up.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(untagged)]
+enum Route {
+    Home(Home),
+    Gateway(Link),
+}
+
+/// Tests meet on this same computer.
+const NEAR: bool = cfg!(test);
+
+impl Route {
+    fn parse(raw: &str) -> Result<Self> {
+        let raw = raw.trim();
+        let route = if raw.starts_with(PREFIX) {
+            Self::Home(Home::parse(raw, NEAR)?)
+        } else {
+            ensure!(raw.len() <= 1100, "Invalid invitation");
+            Self::Gateway(Link::parse(raw, true)?)
+        };
+        ensure!(
+            route.scope() == Scope::Sync,
+            "Scan another computer's sync invitation"
+        );
+        Ok(route)
+    }
+
+    fn validate(&self) -> Result<()> {
+        match self {
+            Self::Home(home) => home.validate(NEAR)?,
+            Self::Gateway(link) => link.validate(true)?,
+        }
+        ensure!(self.scope() == Scope::Sync, "Choose a sync profile");
+        Ok(())
+    }
+
+    fn scope(&self) -> Scope {
+        match self {
+            Self::Home(home) => home.scope,
+            Self::Gateway(link) => link.scope,
+        }
+    }
+
+    fn workspace(&self) -> &str {
+        match self {
+            Self::Home(home) => &home.workspace,
+            Self::Gateway(link) => &link.workspace,
+        }
+    }
+
+    fn claim(&self) -> Claim {
+        match self {
+            Self::Home(home) => home.claim(),
+            Self::Gateway(link) => link.claim(),
+        }
+    }
+
+    fn accept(&mut self, grant: Grant) -> Result<()> {
+        match self {
+            Self::Home(home) => home.accept(grant),
+            Self::Gateway(link) => link.accept(grant),
+        }
+    }
+
+    /// The local address people read, and the fallback.
+    fn addresses(&self) -> (String, Option<String>) {
+        match self {
+            Self::Home(home) => (format!("https://{}.local", home.name), None),
+            Self::Gateway(link) => (link.local.clone(), link.fallback.clone()),
+        }
+    }
+
+    /// Finds the computer. Says whether it is at its local address.
+    async fn connect(&self) -> Result<(Peer, bool)> {
+        let route = self.clone();
+        tokio::task::spawn_blocking(move || match route {
+            Self::Home(home) => Ok((Peer::at_home(&home, NEAR)?, true)),
+            Self::Gateway(link) => {
+                let address = link.route(true)?;
+                let peer = Peer::new(address, &format!("Bearer {}", link.secret))?;
+                Ok((peer, address == link.local))
+            }
+        })
+        .await?
+    }
+}
+
+/// The workspace a pairing code leads to.
+pub(crate) fn other(code: &str) -> Result<String> {
+    Ok(Route::parse(code)?.workspace().to_owned())
 }
 
 fn reserve_profile(profile: &Path) -> Result<NamedTempFile> {
@@ -102,35 +237,23 @@ fn reserve_profile(profile: &Path) -> Result<NamedTempFile> {
     NamedTempFile::new_in(dir).context("Cannot write a private profile in this directory")
 }
 
-fn save_profile(mut temp: NamedTempFile, profile: &Path, link: &Link) -> Result<()> {
+fn save_profile(mut temp: NamedTempFile, profile: &Path, link: &Route) -> Result<()> {
     temp.write_all(&serde_json::to_vec(link)?)?;
     temp.as_file().sync_all()?;
     temp.persist_noclobber(profile)?;
     Ok(())
 }
 
+/// Pair with the computer that made `invitation` and keep the grant in `profile`.
+/// # Errors
+/// Rejects used, expired and foreign invitations, and an existing profile.
+pub fn join(store: &Store, invitation: &str, profile: &Path) -> Result<SyncProfile> {
+    runtime()?.block_on(accept(store, profile, invitation.as_bytes()))?;
+    SyncProfile::inspect(profile)
+}
+
 async fn pair(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
-    let temp = reserve_profile(profile)?;
-    let mut raw = String::new();
-    input.take(1101).read_to_string(&mut raw)?;
-    ensure!(raw.len() <= 1100, "Invalid invitation");
-    let mut link = Link::parse(&raw, true)?;
-    ensure!(
-        link.scope == Scope::Sync && link.workspace != grants::workspace(store)?,
-        "Scan another computer's sync invitation"
-    );
-    let address = endpoint(&link).await?;
-    let peer = Peer::new(&address, &format!("Bearer {}", link.secret))?;
-    let grant: Grant = peer.post(PAIR, &link.claim()).await?;
-    link.accept(grant)?;
-    if let Err(err) = save_profile(temp, profile, &link) {
-        let paired = Peer::new(&address, &format!("Bearer {}", link.secret))?;
-        let released: Result<()> = paired.post(UNPAIR, &()).await;
-        if released.is_err() {
-            return Err(err).context("Profile failed. Revoke the unused device on the host");
-        }
-        return Err(err).context("Profile failed. The unused device was revoked");
-    }
+    accept(store, profile, input).await?;
     writeln!(
         io::stdout(),
         "Paired. Run sync with this profile to exchange data."
@@ -138,7 +261,30 @@ async fn pair(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
     Ok(())
 }
 
-pub async fn sync(profile: &Path, policy: Resolve) -> Result<Report> {
+async fn accept(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
+    let temp = reserve_profile(profile)?;
+    let mut raw = String::new();
+    input.take(2049).read_to_string(&mut raw)?;
+    let mut link = Route::parse(&raw)?;
+    ensure!(
+        link.workspace() != grants::workspace(store)?,
+        "Scan another computer's sync invitation"
+    );
+    let (peer, _) = link.connect().await?;
+    let grant: Grant = peer.post(PAIR, &link.claim()).await?;
+    link.accept(grant)?;
+    if let Err(err) = save_profile(temp, profile, &link) {
+        let (paired, _) = link.connect().await?;
+        let released: Result<()> = paired.post(UNPAIR, &()).await;
+        if released.is_err() {
+            return Err(err).context("Profile failed. Revoke the unused device on the host");
+        }
+        return Err(err).context("Profile failed. The unused device was revoked");
+    }
+    Ok(())
+}
+
+fn load(profile: &Path) -> Result<(Route, blake3::Hash)> {
     ensure!(
         profile.symlink_metadata()?.is_file(),
         "Expected a private profile"
@@ -147,15 +293,168 @@ pub async fn sync(profile: &Path, policy: Resolve) -> Result<Report> {
     let meta = file.metadata()?;
     ensure!(
         meta.is_file()
-            && meta.len() <= 2048
+            && meta.len() <= LIMIT
             && matches!(meta.permissions().mode() & 0o777, 0o600 | 0o400),
         "Expected an owner-only profile"
     );
-    let link: Link = serde_json::from_reader(file.take(2049))?;
-    ensure!(link.scope == Scope::Sync, "Choose a sync profile");
-    let mut peer = Peer::new(&endpoint(&link).await?, &format!("Bearer {}", link.secret))?;
-    peer.expected = Some(link.workspace);
-    peer.sync(&Store::open()?, policy).await
+    let mut bytes = Vec::new();
+    file.take(LIMIT).read_to_end(&mut bytes)?;
+    let link: Route = serde_json::from_slice(&bytes).context("Invalid sync profile")?;
+    link.validate()?;
+    Ok((link, blake3::hash(&bytes)))
+}
+
+pub struct SyncProfile {
+    path: std::path::PathBuf,
+    digest: blake3::Hash,
+    local: String,
+    fallback: Option<String>,
+    workspace: String,
+}
+
+impl SyncProfile {
+    /// Inspect a paired file without making a connection or keeping the device key in memory.
+    /// # Errors
+    /// Rejects invalid profiles, non-private files and other grants.
+    pub fn inspect(path: &Path) -> Result<Self> {
+        let (link, digest) = load(path)?;
+        let (local, fallback) = link.addresses();
+        Ok(Self {
+            path: path.to_owned(),
+            digest,
+            local,
+            fallback,
+            workspace: link.workspace().to_owned(),
+        })
+    }
+
+    #[must_use]
+    pub fn routes(&self) -> (&str, Option<&str>) {
+        (&self.local, self.fallback.as_deref())
+    }
+
+    #[must_use]
+    pub fn workspace(&self) -> &str {
+        &self.workspace
+    }
+
+    fn reviewed(&self) -> Result<Route> {
+        let (link, digest) = load(&self.path)?;
+        ensure!(
+            digest == self.digest,
+            "The profile changed. Choose it again to review the addresses."
+        );
+        Ok(link)
+    }
+
+    /// List codes offered to this paired device without disclosing any local links.
+    /// # Errors
+    /// Rejects changed profiles and inaccessible or mismatched workspaces.
+    pub fn link_offers(&self) -> Result<Vec<crate::Channel>> {
+        runtime()?.block_on(async { paired(self.reviewed()?).await?.channels().await })
+    }
+
+    /// Select a paired link list. Transfer starts at the next sync.
+    /// # Errors
+    /// Rejects a changed profile, a missing offer or an already paired thread.
+    pub fn join_links(&self, store: &Store, thread: i64, code: &str) -> Result<()> {
+        runtime()?.block_on(async {
+            paired(self.reviewed()?)
+                .await?
+                .join(store, thread, code)
+                .await
+        })
+    }
+
+    /// Sync one thread's GitHub links without exchanging preferences or prompts.
+    /// # Errors
+    /// Rejects stale profiles, unknown shares and failed transfers.
+    pub fn sync_thread_links(&self, store: &Store, thread: i64) -> Result<()> {
+        runtime()?.block_on(async {
+            let mut report = Report::default();
+            paired(self.reviewed()?)
+                .await?
+                .sync_links(store, &mut report, Some(thread))
+                .await?;
+            ensure!(
+                report.link_lists == 1,
+                "This offer is no longer available on the paired device"
+            );
+            Ok(())
+        })
+    }
+
+    /// Ask the computer whether it still answers and accepts this device. Says
+    /// whether it was reached at its local address.
+    /// # Errors
+    /// Fails when neither address answers in time, or the grant was revoked.
+    pub fn reach(&self) -> Result<bool> {
+        let link = self.reviewed()?;
+        runtime()?.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(8), async {
+                let (mut peer, local) = link.connect().await?;
+                peer.expected = Some(link.workspace().to_owned());
+                peer.handshake().await?;
+                Ok(local)
+            })
+            .await
+            .context("It did not answer in time")?
+        })
+    }
+
+    /// Give up this device's access on the other computer.
+    /// # Errors
+    /// Fails when it cannot be reached. The grant then has to be revoked there.
+    pub fn leave(&self) -> Result<()> {
+        let link = self.reviewed()?;
+        runtime()?.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(8), async {
+                paired(link).await?.post::<()>(UNPAIR, &()).await
+            })
+            .await
+            .context("It did not answer in time")?
+        })
+    }
+
+    /// Run once on a desktop worker, using the same profile the user reviewed.
+    /// # Errors
+    /// Fails if the profile changed or the exchange could not complete.
+    pub fn exchange(&self, store: &Store, policy: Resolve) -> Result<Report> {
+        runtime()?.block_on(exchange(store, self.reviewed()?, policy))
+    }
+}
+
+/// # Errors
+/// Fails if the profile is invalid or the exchange could not complete.
+pub async fn sync(profile: &Path, policy: Resolve) -> Result<Report> {
+    exchange(&Store::open()?, load(profile)?.0, policy).await
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime> {
+    Ok(tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?)
+}
+
+async fn paired(link: Route) -> Result<Peer> {
+    let (mut peer, _) = link.connect().await?;
+    peer.expected = Some(link.workspace().to_owned());
+    Ok(peer)
+}
+
+async fn exchange(store: &Store, link: Route, policy: Resolve) -> Result<Report> {
+    paired(link).await?.sync(store, policy).await
+}
+
+pub(super) fn encode(link: &Link) -> String {
+    format!(
+        "tasto://pair#1~{}~{}~{}~{}~{}",
+        link.scope.name(),
+        link.workspace,
+        link.secret,
+        link.local,
+        link.fallback.as_deref().unwrap_or_default()
+    )
 }
 
 #[cfg(test)]
@@ -182,6 +481,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("profile");
         let link = Link {
+            certificate: None,
             scope: Scope::Sync,
             workspace: "0".repeat(32),
             secret: "a".repeat(64),
@@ -190,10 +490,10 @@ mod tests {
         };
         let first = reserve_profile(&path)?;
         let second = reserve_profile(&path)?;
-        save_profile(first, &path, &link)?;
+        save_profile(first, &path, &Route::Gateway(link.clone()))?;
         let mut other = link.clone();
         other.secret = "b".repeat(64);
-        assert!(save_profile(second, &path, &other).is_err());
+        assert!(save_profile(second, &path, &Route::Gateway(other)).is_err());
         assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
         let saved: Link = serde_json::from_reader(File::open(path)?)?;
         assert_eq!(saved.secret, link.secret);

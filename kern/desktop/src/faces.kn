@@ -1,0 +1,151 @@
+  # Read Rune's length-prefixed font bank once. Standard input remains
+  # available for the host's events throughout the window's lifetime.
+  proc face_size(fd) {
+    var i = 0;
+    while i < FontSize.size {
+      let n = read(fd, font_size, i, FontSize.size - i);
+      if n == 0 { fail("short desktop font header"); }
+      i = i + n;
+    }
+    return font_size[0].amount;
+  }
+
+  # The optional fifth face is the reviewed Arabic regular. The second
+  # face in Rune's RTL bank is the desktop's original Inter regular.
+  proc mixed_faces(fd, regular) {
+    let n = face_size(fd);
+    if n < 12 || n + regular > len(mfont_data) { fail("invalid mixed font size"); }
+    var i = 0;
+    while i < n {
+      let got = read(fd, mfont_data, i, n-i);
+      if got == 0 { fail("short mixed font"); }
+      i = i+got;
+    }
+    copybytes(mfont_data,n,font_data,0,regular);
+    mfont_face = 0;
+    mfont_directory(0,n);
+    mfont_cmap();
+    mfont_features(7);
+    if font_rank(400,mfont_weight[mfont_face]) != 0 { fail("expected regular mixed face"); }
+    rt_collect(6);
+    rt_collect(7);
+    rt_profile = rt_supported();
+    mfont_face = 1;
+    mfont_directory(n,regular);
+    mfont_cmap();
+    mfont_features(7);
+    if font_rank(400,mfont_weight[mfont_face]) != 0 { fail("expected regular mixed face"); }
+    mixed_bank = 1;
+    return 0;
+  }
+
+  proc load_faces() {
+    let size_ = arg(0, path);
+    let fd = open(path, put(path, size_, ".faces"));
+    let faces = face_size(fd);
+    if faces != 4 && faces != 5 { fail("expected desktop faces"); }
+    var regular = 0;
+    var base = 0;
+    font_face = 0;
+    while font_face < 4 {
+      let n = face_size(fd);
+      if font_face == 0 { regular = n; }
+      if n < 12 || base + n > len(font_data) { fail("invalid desktop font size"); }
+      var i = 0;
+      while i < n {
+        let got = read(fd, font_data, base + i, n - i);
+        if got == 0 { fail("short desktop font"); }
+        i = i + got;
+      }
+      font_directory(base, n);
+      font_cmap();
+      font_features(6);
+      font_features(7);
+      unicode_mark_features();
+      if font_counts[font_face * 2 + 1] == 0 && font_table(8) != 0 {
+        fail("unsupported legacy font kerning");
+      }
+      base = base + n;
+      font_face = font_face + 1;
+    }
+    if faces == 5 { mixed_faces(fd,regular); }
+    close(fd);
+    return 0;
+  }
+
+  proc face_pixels(f): f32 {
+    if f < 0 || f >= len(text_pixels) { fail("unknown desktop style"); }
+    let pixels = f32(text_pixels[f]);
+    if f == 3 { return pixels * (f32(49) / f32(100)); }
+    if f == 8 { return pixels * (f32(9) / f32(10)); }
+    return pixels;
+  }
+
+  proc set_style(f) {
+    var mono = 0;
+    if f == 5 || f == 6 || f == 8 { mono = 1; }
+    font_request[0].mono = mono;
+    font_request[0].pixels = i64(to_bits(face_pixels(f)));
+    font_request[0].weight = text_weights[f];
+    # Select the secondary family first. Rune expects the primary
+    # metrics and request to be active when it calculates a mono cell.
+    font_request[0].first = 3 - mono * 3;
+    font_request[0].faces = 1 + mono * 2;
+    font_select(4);
+    unicode_faces[1] = font_face;
+    font_request[0].first = mono * 3;
+    font_request[0].faces = 3 - mono * 2;
+    font_select(4);
+    unicode_faces[0] = font_face;
+    return 0;
+  }
+
+  # A partial mapping would terminate the Unicode task. Use Rune's
+  # composition and coverage checks before submitting a marked base.
+  proc covered_marks(base, count, f) {
+    set_style(f);
+    var i = 0;
+    while i < 2 {
+      font_face = unicode_faces[i];
+      let covered = unicode_try(0, base, count);
+      if covered == unicode_mark_count[0] + 1 { return 1; }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # The Rust mono shaper reserves two cells for Han, and applies its
+  # non-ASCII cell rule even when composition starts at an ASCII base.
+  proc mono_widths(count) {
+    let cell = font_cell(from_bits32(u64(font_request[0].pixels)));
+    var i = 0;
+    while i < count {
+      let start = font_clusters[i].start;
+      let c = unicode_scalar(start);
+      var cells_ = 0;
+      if c >= 13312 { cells_ = 2; }
+      if c < 128 && font_clusters[i].stop > start + 1 && font_text[start+1] >= 128 {
+        cells_ = 1;
+      }
+      if cells_ > 0 {
+        let w = cell * f32(cells_);
+        font_clusters[i].width = i64(to_bits(w));
+        font_clusters[i].advance = font_round(f64(w) * f64(16384));
+      }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # Rune's shaper accepts Han but omits their punctuation. Use the
+  # selected face's actual unmapped glyph metric or two mono cells.
+  proc east_asian_width(f, c): f32 {
+    set_style(f);
+    font_face = unicode_faces[0];
+    let size_ = face_pixels(f);
+    if font_request[0].mono == 1 { return font_cell(size_) * f32(2); }
+    let scale = size_ / f32(font_u16(font_table(0)+18));
+    let gid = unicode_map(c);
+    if gid == 0 { return f32(font_u16(font_table(3))) * scale; }
+    return f32(font_advance(gid)) * scale;
+  }

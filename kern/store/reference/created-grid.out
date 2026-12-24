@@ -1,0 +1,22 @@
+table projects {
+id name
+1 "alpha"
+2 "Beta Ünïcode NeEdLe"
+}
+table threads {
+id project title provider model status
+67 1 "New thread" "Claude" ~ "idle"
+63 1 "New thread" "Brainshell" ~ "idle"
+62 2 "New thread" "Claude" ~ "idle"
+61 1 "New thread" "Codex" ~ "idle"
+}
+table panes {
+number project thread provider draft scroll parent
+1 1 61 "Codex" "" ~ ~
+2 2 62 "Claude" "" ~ ~
+3 1 63 "Brainshell" "" ~ 11
+4 1 67 "Claude" "" ~ 63
+}
+table messages {
+thread id role body
+}

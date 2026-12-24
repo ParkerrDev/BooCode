@@ -1,0 +1,87 @@
+  # Names are exact UTF-8 bytes. The longest legal name fits the existing
+  # 512-byte reply even with full-width thread and profile versions.
+  proc picker_reply(a) {
+    # An imported provider can predate the name limit. Let the host
+    # reject the empty name without terminating the editor process.
+    if cb[a] < 1 || cb[a] > 48 { return workspace_reply(op); }
+    var i = 0;
+    while i < cb[a] {
+      op = putnum(out, put(out, op, " "), ar[ca[a] + i]);
+      i = i + 1;
+    }
+    return workspace_reply(op);
+  }
+
+  proc picker_open(r) {
+    let count = tb_rows[st_panes];
+    op = putnum(out, put(out, 0, "picker "), r + 1);
+    op = putnum(out, put(out, op, " "), int_cell(st_panes, r, column(st_panes, put(name, 0, "project"))));
+    op = putnum(out, put(out, op, " "), count);
+    var i = 0;
+    while i < count {
+      op = putnum(out, put(out, op, " "), pane_thread(i));
+      i = i + 1;
+    }
+    return picker_reply(cell_at(st_panes, r, column(st_panes, put(name, 0, "provider"))));
+  }
+
+  proc picker_confirm(r) {
+    op = putnum(out, put(out, 0, "assign-provider "), picker_value(put(name, 0, "version")));
+    op = putnum(out, put(out, op, " "), picker_value(put(name, 0, "profile")));
+    op = putnum(out, put(out, op, " "), picker_value(put(name, 0, "action")));
+    op = putnum(out, put(out, op, " "), picker_value(put(name, 0, "last")));
+    op = putnum(out, put(out, op, " "), picker_value(put(name, 0, "revision")));
+    op = putnum(out, put(out, op, " "), candidate_value(r, put(name, 0, "version")));
+    op = putnum(out, put(out, op, " "), candidate_value(r, put(name, 0, "mode")));
+    op = putnum(out, put(out, op, " "), picker_count(put(name, 0, "messages")));
+    op = putnum(out, put(out, op, " "), picker_count(put(name, 0, "files")));
+    op = putnum(out, put(out, op, " "), picker_count(put(name, 0, "shared")));
+    op = putnum(out, put(out, op, " "), picker_count(put(name, 0, "bytes")));
+    op = putnum(out, put(out, op, " "), candidate_value(r, put(name, 0, "lean")));
+    return picker_reply(candidate_name(r));
+  }
+
+  proc picker_action(key) {
+    if key == 50 { return workspace_reply(put(out, 0, "back")); }
+    if key == 7 { return workspace_reply(put(out, 0, "picker-reload")); }
+    var hit = 0;
+    if key == 0 {
+      hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+      if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "ignore")); }
+    }
+    if picker_choice > 0 {
+      if key == 15 || workspace_key(hit, put(name, 0, "picker-cancel")) == 1 {
+        picker_choice = 0;
+        return workspace_reply(put(out, 0, "redraw"));
+      }
+      if workspace_key(hit, put(name, 0, "picker-confirm")) == 1 {
+        return picker_confirm(picker_choice - 1);
+      }
+      return workspace_reply(put(out, 0, "ignore"));
+    }
+    if key == 15 || workspace_key(hit, put(name, 0, "picker-back")) == 1 {
+      return workspace_reply(put(out, 0, "back"));
+    }
+    if workspace_key(hit, put(name, 0, "picker-copy")) == 1 && picker_origin() > 0 {
+      op = putnum(out, put(out, 0, "recover-handoff "), picker_origin());
+      return workspace_reply(putnum(out, put(out, op, " "), picker_value(put(name, 0, "thread"))));
+    }
+    if workspace_key(hit, put(name, 0, "picker-reload")) == 1 {
+      return workspace_reply(put(out, 0, "picker-reload"));
+    }
+    if workspace_key(hit, put(name, 0, "picker-next")) == 1 {
+      picker_start = picker_start + picker_size;
+      return workspace_reply(put(out, 0, "redraw"));
+    }
+    if workspace_key(hit, put(name, 0, "picker-prev")) == 1 {
+      picker_start = picker_start - picker_size;
+      if picker_start < 0 { picker_start = 0; }
+      return workspace_reply(put(out, 0, "redraw"));
+    }
+    let index_ = workspace_id(hit, put(name, 0, "picker-option-"));
+    if index_ > picker_start && index_ <= picker_start + picker_size && index_ <= tb_rows[candidates] {
+      picker_choice = index_;
+      return workspace_reply(put(out, 0, "redraw"));
+    }
+    return workspace_reply(put(out, 0, "ignore"));
+  }

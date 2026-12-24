@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Build core.kn and compare each rule's results with the outputs frozen
+# from the Rust code: `core NAME < reference/NAME.in` must equal NAME.out.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/kern-core.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+if ! "$KERN" --json build "$here/core.kn" --include "$KERN_TREE" --io -o "$work/core" 2>"$work/build.err"; then
+  echo "FAIL core.kn: build"; cat "$work/build.err"; exit 1
+fi
+status=0
+for cases in "$here"/reference/*.in; do
+  name=$(basename "$cases" .in)
+  if ! "$work/core" "$name" <"$cases" >"$work/$name.got" 2>"$work/$name.err"; then
+    echo "FAIL $name: exit status"; cat "$work/$name.err"; status=1; continue
+  fi
+  if [[ -s "$work/$name.err" ]]; then
+    echo "FAIL $name: unexpected stderr"; cat "$work/$name.err"; status=1; continue
+  fi
+  if cmp -s "$work/$name.got" "$here/reference/$name.out"; then
+    echo "ok   $name ($(python3 "$here/compare.py" --count "$here/reference/$name.out") cases)"
+  else
+    echo "FAIL $name"
+    python3 "$here/compare.py" "$here/reference/$name.out" "$work/$name.got" "$here/reference/$name.jsonl" || true
+    status=1
+  fi
+done
+if [[ $status == 0 ]]; then
+  mkdir "$work/tables"
+  python3 -B "$here/../branch/build.py" --planner "$work/branch"
+  python3 -B "$here/branches.py" "$work/branch" "$work/tables"
+  python3 -B "$here/controls.py" "$KERN" "$work" "$KERN_TREE"
+fi
+exit $status

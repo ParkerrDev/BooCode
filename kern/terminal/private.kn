@@ -1,0 +1,493 @@
+# The terminal talks directly to a locked terminal session over two pipes.
+  proc reply_line(fd) {
+    reply_n=0; token_at=0;
+    while reply_n<len(wire) {
+      if slot_deadline!=0 {
+        try let now_=monotonic() else { return 0; }
+        if now_>=slot_deadline || reply_n>=64 { return 0; }
+        slot_wait[0]=fd;
+        try let ready=waitfds(slot_wait,1,0,(slot_deadline-now_)/1000000+1) else { return 0; }
+        if ready!=1 { return 0; }
+      }
+      try let got=read(fd,wire,reply_n,1) else { return 0; }
+      if got==0 { return 0; }
+      if wire[reply_n]==10 { return 1; }
+      reply_n=reply_n+1;
+    }
+    return 0;
+  }
+
+  proc token() {
+    let start=token_at;
+    if start>=reply_n { return -1; }
+    let stop=findbyte(wire,start,reply_n-start,32);
+    token_at=stop+1;
+    try let value=parse64(wire,start,stop-start) else { return -1; }
+    return value;
+  }
+
+  proc status_word() {
+    if reply_line(rx)==0 { return 0; }
+    let n=findbyte(wire,0,reply_n,32);
+    token_at=n+1;
+    if is(wire,n,"ready") { return 1; }
+    if is(wire,n,"rows") { return 2; }
+    if is(wire,n,"ok") { return 3; }
+    if is(wire,n,"reserved") { return 4; }
+    if is(wire,n,"reserved-retry") { retry_gate=1; return 4; }
+    if is(wire,n,"retry") { return 8; }
+    if is(wire,n,"kept") { return 9; }
+    if is(wire,n,"offers") { return 5; }
+    if is(wire,n,"occupied") { return 6; }
+    if is(wire,n,"conflict") { return 7; }
+    return 0;
+  }
+
+  # Shared argument and cleanup routines for the worker and store helpers.
+  proc rw_next(n) {
+    rw_spec[n]=0;
+    return n+1;
+  }
+
+  proc rw_path_arg(n,j) {
+    try let size=arg(j,rw_path) else { return -1; }
+    if size<1 || size>4095 || (j!=1 && rw_path[0]!=47) { return -1; }
+    copybytes(rw_spec,n,rw_path,0,size);
+    return rw_next(n+size);
+  }
+
+  proc rw_ready(fd,writing) {
+    try let now_=monotonic() else { return 0; }
+    if now_>=rw_end { return 0; }
+    rw_wait[0]=fd;
+    try let ready=waitfds(rw_wait,1,writing,(rw_end-now_)/1000000+1) else { return 0; }
+    return ready;
+  }
+
+  proc rw_status_code(pid) {
+    try let code_=reap(pid,0) else {
+      if errno()==11 { return -1; }
+      return -2;
+    }
+    return code_;
+  }
+
+  proc rw_stop(pid) {
+    try kill(pid,9) else { return 0; }
+    return 0;
+  }
+
+  proc rw_close(fd) {
+    try close(fd) else { return 0; }
+    return 0;
+  }
+
+  proc rw_pause() {
+    try let pause_=waitfds(rw_wait,1,0,2) else { return 0; }
+    if pause_!=0 { return 0; }
+    return 1;
+  }
+
+  proc finish_child(pid,ok,immediate) {
+    rw_wait[0]=-1;
+    var i=0-immediate;
+    while ok==1 && i<100 {
+      let code_=rw_status_code(pid);
+      if code_==0 { return 1; }
+      if code_!=-1 { return 0; }
+      if i>=0 && rw_pause()==0 { i=100; }
+      i=i+1;
+    }
+    rw_stop(pid);
+    try let done_=reap(pid,1) else { return 0; }
+    if done_!=0 { return 0; }
+    return ok;
+  }
+
+  # Start the worker only once the locked snapshot has supplied the identity.
+  proc start_slot() {
+    var n=rw_path_arg(0,5);
+    if n<0 { fail("terminal: invalid session program"); }
+    n=rw_path_arg(n,rw_args+1);
+    if n<0 { fail("terminal: invalid private directory"); }
+    copybytes(rw_spec,n,workspace,0,32);
+    n=rw_next(n+32);
+    n=rw_next(put(rw_spec,n,"terminal"));
+    n=rw_next(putnum(rw_spec,n,slot_number));
+    n=rw_next(put(rw_spec,n,"panes"));
+    try let pid=spawn(rw_spec,n,16,slot_fds) else { fail("terminal: cannot start private session"); }
+    if pid<=0 { fail("terminal: invalid session process"); }
+    tx=slot_fds[1]; rx=slot_fds[2];
+    return 0;
+  }
+
+  proc slot_eof() {
+    slot_wait[0]=rx;
+    try let mask=waitfds(slot_wait,1,0,2000) else { return 0; }
+    return mask;
+  }
+
+  proc finish_slot() {
+    if local_slot==0 { return 0; }
+    rw_close(tx);
+    let ready=slot_eof();
+    rw_close(rx);
+    # A confirmed quit after Save unconfirmed may have lost the worker.
+    # Pipe EOF can precede exit by a few microseconds. Retry before sleeping.
+    if finish_child(slot_fds[0],ready,16)!=1 && blocked==0 { fail("terminal: private session stopped"); }
+    return 0;
+  }
+
+  proc reservation() {
+    let reply=status_word();
+    if reply!=4 && (reply!=1 || startup==2) { return 0; }
+    slot_id=token();
+    if reply==4 { opening_panes=1; }
+    else {
+      revision=token();
+      let count=token();
+      if revision<0 || count<0 || count>68 { return 0; }
+    }
+    if slot_id<1 || slot_id>16 || token_at!=reply_n+1 { return 0; }
+    if local_slot==1 && slot_number>0 && slot_id!=slot_number { return 0; }
+    return 1;
+  }
+
+  proc session_reply() {
+    if reservation()==1 { return 0; }
+    if local_slot==1 {
+      rw_close(tx);
+      rw_close(rx);
+      finish_child(slot_fds[0],0,0);
+    }
+    fail("terminal: private session unavailable");
+  }
+
+  proc session_args() {
+    first_id=2;
+    if args_end>2 {
+      let n=arg(2,query);
+      if is(query,n,"--open-view") { startup=1; first_id=3; }
+      if is(query,n,"--deliver-review") { reviews=1; sending=1; }
+      if is(query,n,"--edit") || is(query,n,"--deliver") || reviews==1 {
+        if is(query,n,"--deliver") { sending=1; }
+        if args_end<6 { fail("terminal: missing session"); }
+        first_id=6+sending; editing=1;
+        if sending==1 { provider_n=arg(6,provider_name); }
+        if reviews==1 && !is(provider_name,provider_n,"Grok") { fail("terminal: invalid review profile"); }
+        if is(query,arg(3,query),"--local") {
+          slot_number=number_arg(4);
+          if slot_number<0 || slot_number>16 { fail("terminal: invalid session slot"); }
+          local_slot=1; startup=2;
+        } else {
+          tx=number_arg(3); rx=number_arg(4);
+          if tx<3 || rx<3 || tx==rx { fail("terminal: invalid session"); }
+          let size=arg(5,workspace);
+          if is(workspace,size,"--open") { startup=2; }
+          else {
+            if size!=32 { fail("terminal: invalid session"); }
+            session_reply();
+          }
+        }
+      }
+    }
+    if editing==1 && args_end>=first_id+3 && is(query,arg(first_id,query),"--rewind") {
+      rw_args=first_id+1;
+      first_id=first_id+3;
+    }
+    if local_slot==1 && rw_args==0 { fail("terminal: missing private directory"); }
+    if args_end>first_id+4 { fail("terminal: too many panes"); }
+    return 0;
+  }
+
+  proc verify_workspace() {
+    if editing==0 { return 0; }
+    let n=put(path,dir_n,"/sync-id");
+    let fd=open(path,n);
+    let start=arena_used;
+    if read_up_to(fd,17)!=16 { fail("terminal: missing workspace identity"); }
+    close(fd);
+    var i=0;
+    while i<16 {
+      let b=arena[start+i];
+      if digits[b/16]!=workspace[i*2] || digits[b%16]!=workspace[i*2+1] {
+        fail("terminal: workspace changed");
+      }
+      i=i+1;
+    }
+    arena_used=start;
+    return 0;
+  }
+
+  proc parent_id(r) {
+    let a=cell(thread_table,2,r);
+    if cl[a]<0 { return 0; }
+    return cv[a];
+  }
+
+  proc append_number(v) {
+    wire_n=putnum(wire,put(wire,wire_n," "),v);
+    return 0;
+  }
+
+  proc write_line() {
+    wire[wire_n]=10;
+    try write(tx,wire,0,wire_n+1) else { return 0; }
+    return 1;
+  }
+
+  proc editor_key(p) {
+    wire_n=putnum(wire,wire_n,projects[p]);
+    append_number(ids[p]);
+    append_number(parents[p]);
+    return append_number(p+1);
+  }
+
+  proc valid_offset(p,i) {
+    if i<0 || i>sizes[p] { return 0; }
+    if i==sizes[p] { return 1; }
+    let b=gb_text[p*131072+i];
+    if b>=128 && b<192 { return 0; }
+    return 1;
+  }
+
+  proc read_draft(p,old_pane) {
+    marks[p]=token(); carets[p]=token(); sizes[p]=token();
+    if old_pane<1 || old_pane>4 || sizes[p]<0 || sizes[p]>131072 || token_at!=reply_n+1 ||
+       (opening_panes==1 && sizes[p]==0) {
+      fail("terminal: invalid or oversized draft");
+    }
+    let start=p*131072;
+    var i=0;
+    while i<sizes[p] {
+      let got=read(rx,gb_text,start+i,sizes[p]-i);
+      if got==0 { fail("terminal: incomplete draft"); }
+      i=i+got;
+    }
+    if utf8(gb_text,start,i)!=start+i || findbyte(gb_text,start,i,0)!=start+i ||
+       valid_offset(p,marks[p])==0 || valid_offset(p,carets[p])==0 {
+      fail("terminal: invalid recovery");
+    }
+    return recover_selection(p);
+  }
+
+  proc recover(p,r) {
+    clear_edits(p);
+    if editing==0 { return 0; }
+    projects[p]=integer_at(thread_table,1,r); parents[p]=parent_id(r);
+    copy_origin[p]=0; branch_origin[p]=0; cleared_origin[p]=0;
+    reset_edges(p); sizes[p]=0; marks[p]=0; carets[p]=0;
+    if opening_panes==1 { return 0; }
+    wire_n=put(wire,0,"get ");
+    editor_key(p);
+    if write_line()==0 || status_word()!=2 || token()!=revision { fail("terminal: session changed"); }
+    let count=token();
+    if token_at!=reply_n+1 { fail("terminal: invalid session count"); }
+    if count==0 { return 0; }
+    if count!=1 || reply_line(rx)==0 || token()!=projects[p] || token()!=ids[p] || token()!=parents[p] {
+      fail("terminal: wrong editor");
+    }
+    return read_draft(p,token());
+  }
+
+  proc opening_request() {
+    var requested=0;
+    var weight=1;
+    var p=0;
+    while p<pane_count {
+      if copy_origin[p]>0 { requested=requested+weight; }
+      weight=weight*2;
+      p=p+1;
+    }
+    if requested>0 {
+      wire_n=putnum(wire,put(wire,0,"open-sources "),pane_count);
+      p=0;
+      while p<pane_count { append_number(copy_origin[p]); p=p+1; }
+    } else { wire_n=putnum(wire,put(wire,0,"open "),pane_count); }
+    return requested;
+  }
+
+  proc opening_offers(requested) {
+    if status_word()!=5 { fail("terminal: missing handoff offers"); }
+    let expected=token();
+    let available_bits=token();
+    if expected<0 || available_bits<0 || bit(available_bits,requested)!=available_bits ||
+       (expected==0 && available_bits!=0) || token_at!=reply_n+1 {
+      fail("terminal: invalid handoff offers");
+    }
+    var p=0;
+    var weight=1;
+    while p<pane_count {
+      if bit(available_bits,weight)==0 { copy_origin[p]=0; }
+      weight=weight*2;
+      p=p+1;
+    }
+    return expected;
+  }
+
+  # Send all initial identities before accepting any recovered editor.
+  # Later pane opens use get with the revision returned by this exchange.
+  proc open_editors() {
+    let requested=opening_request();
+    if write_line()==0 { fail("terminal: session closed"); }
+    var p=0;
+    while p<pane_count {
+      wire_n=0;
+      editor_key(p);
+      wire_n=put(wire,wire_n," 0 0 0");
+      if write_line()==0 { fail("terminal: session closed"); }
+      p=p+1;
+    }
+    var expected= -1;
+    if requested>0 { expected=opening_offers(requested); }
+    if status_word()!=2 { fail("terminal: missing saved panes"); }
+    revision=token();
+    if expected>=0 && expected!=revision { fail("terminal: wrong handoff revision"); }
+    let count=token();
+    if revision<0 || count<0 || count>pane_count || (revision==0 && count!=0) || token_at!=reply_n+1 {
+      fail("terminal: invalid opening count");
+    }
+    var previous=0;
+    var i=0;
+    while i<count {
+      if reply_line(rx)==0 { fail("terminal: missing editor"); }
+      let project=token();
+      let thread=token();
+      let parent=token();
+      let pane_no=token();
+      if pane_no<=previous || pane_no>pane_count { fail("terminal: wrong pane order"); }
+      p=pane_no-1;
+      if project!=projects[p] || thread!=ids[p] || parent!=parents[p] {
+        fail("terminal: wrong opening editor");
+      }
+      if copy_origin[p]!=0 { fail("terminal: handoff on occupied pane"); }
+      read_draft(p,pane_no);
+      previous=pane_no;
+      i=i+1;
+    }
+    opening_panes=0;
+    return 0;
+  }
+
+  proc handoff_reply(kind) {
+    if write_line()==0 { fail("terminal: session closed"); }
+    let status=status_word();
+    if status==7 {
+      let newer_revision=token();
+      let n=token();
+      if newer_revision<0 || newer_revision==revision || n<0 || n>68 || token_at!=reply_n+1 {
+        fail("terminal: invalid conflict");
+      }
+      slot_changed=1;
+      blocked=1;
+      return 0;
+    }
+    if status!=kind || token()!=revision { fail("terminal: session changed"); }
+    return 1;
+  }
+
+  # Metadata replies are bounded and contain no parked draft bytes.
+  proc draft_status(kind) {
+    if handoff_reply(kind)==0 { return -1; }
+    let present=token();
+    if token_at!=reply_n+1 || present<0 || present>1 { fail("terminal: invalid presence"); }
+    return present;
+  }
+
+  proc draft_present(p,id) {
+    wire_n=putnum(wire,put(wire,0,"occupied "),revision);
+    append_number(projects[p]); append_number(id);
+    if draft_status(6)==0 { return 0; }
+    return 1;
+  }
+
+  proc source_available(p) {
+    wire_n=putnum(wire,put(wire,0,"eligible "),revision);
+    append_number(projects[p]); append_number(copy_origin[p]); append_number(ids[p]);
+    if draft_status(5)==1 { return 1; }
+    return 0;
+  }
+
+  # Called only after the user confirms this source in the provider list.
+  proc take_source(p,origin) {
+    wire_n=putnum(wire,put(wire,0,"take-source "),revision);
+    append_number(projects[p]); append_number(origin); append_number(ids[p]);
+    if handoff_reply(2)==0 { return 0; }
+    let count=token();
+    if token_at!=reply_n+1 { fail("terminal: invalid source count"); }
+    if count==0 { return 0; }
+    if count!=1 || reply_line(rx)==0 || token()!=projects[p] || token()!=origin || token()!=0 {
+      fail("terminal: wrong saved editor");
+    }
+    reset_edges(p);
+    read_draft(p,token());
+    if sizes[p]==0 { fail("terminal: empty saved editor"); }
+    return 1;
+  }
+
+  proc checkpoint() {
+    var clearing=0;
+    var p=0;
+    while p<pane_count {
+      if cleared_origin[p]>0 { clearing=1; }
+      p=p+1;
+    }
+    wire_n=put(wire,0,"checkpoint ");
+    if clearing==1 { wire_n=put(wire,0,"checkpoint-clears "); }
+    wire_n=putnum(wire,wire_n,revision);
+    append_number(pane_count);
+    if clearing==1 {
+      p=0;
+      while p<pane_count { append_number(cleared_origin[p]); p=p+1; }
+    }
+    if write_line()==0 { return 0; }
+    p=0;
+    while p<pane_count {
+      wire_n=0;
+      editor_key(p);
+      if queue_edit==p+1 {
+        append_number(parked_mark); append_number(parked_caret); append_number(parked_n);
+        if write_line()==0 { return 0; }
+        try write(tx,parked,0,parked_n) else { return 0; }
+      } else {
+        append_number(marks[p]); append_number(carets[p]); append_number(sizes[p]);
+        if write_line()==0 { return 0; }
+        try write(tx,gb_text,p*131072,sizes[p]) else { return 0; }
+      }
+      p=p+1;
+    }
+    if status_word()!=3 || token()!=revision+1 { return 0; }
+    let count=token();
+    if count<0 || count>68 || token_at!=reply_n+1 { return 0; }
+    revision=revision+1;
+    p=0;
+    while p<pane_count { cleared_origin[p]=0; p=p+1; }
+    dirty=0;
+    return 1;
+  }
+
+  proc preserve() {
+    if blocked==0 && dirty==1 && checkpoint()==0 {
+      blocked=1; quitting=0; picking=0; prefix=0;
+    }
+    return 0;
+  }
+
+  proc shift_editor(p) {
+    shift_edits(p);
+    copy_origin[p]=copy_origin[p+1];
+    branch_origin[p]=branch_origin[p+1];
+    cleared_origin[p]=cleared_origin[p+1];
+    queue_files[p]=queue_files[p+1];
+    queue_n[p]=queue_n[p+1]; queue_version[p]=queue_version[p+1];
+    queue_index[p]=queue_index[p+1]; queue_run[p]=queue_run[p+1];
+    following[p]=following[p+1]; preview_n[p]=preview_n[p+1];
+    copybytes(preview,p*131072,preview,(p+1)*131072,preview_n[p]);
+    delivery[p]=delivery[p+1]; job_key[p]=job_key[p+1];
+    job_phase[p]=job_phase[p+1]; remains[p]=remains[p+1];
+    projects[p]=projects[p+1]; parents[p]=parents[p+1];
+    reset_edges(p);
+    sizes[p]=sizes[p+1]; marks[p]=marks[p+1]; carets[p]=carets[p+1];
+    copybytes(gb_text,p*131072,gb_text,(p+1)*131072,sizes[p]);
+    return 0;
+  }

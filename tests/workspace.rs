@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use omarchycode::{Error, Profile, Settings, Store};
+use omarchycode::{Error, Profile, Settings, Store, Transfer, TransferState};
 use std::{
     fs,
     sync::{
@@ -31,6 +31,98 @@ fn send(store: &Store, id: i64, text: &str) -> Result<String> {
     store.run(id, text, &AtomicBool::new(false), |part| out.push_str(part))?;
     Ok(out)
 }
+#[test]
+fn queued_destination_binds_thread_and_working_folders() -> Result<()> {
+    let (dir, store, id) = fixture()?;
+    let target = store.delivery_target(id, "Echo")?;
+    let other = store.thread(1, "Echo", None)?;
+    let attempt = |thread, expected| {
+        store.run_for(
+            (thread, Some(expected)),
+            ("private", &[], &[]),
+            &AtomicBool::new(false),
+            (|_| {}, |_| {}),
+        )
+    };
+    assert!(attempt(other, &target).is_err());
+    assert!(store.messages(other)?.is_empty());
+    store.add_root(1, dir.path().to_str().context("fixture path")?)?;
+    assert!(attempt(id, &target).is_err());
+    assert!(store.messages(id)?.is_empty());
+    assert_eq!(store.prompts("private")?, Vec::<String>::new());
+    let fresh = store.delivery_target(id, "Echo")?;
+    attempt(id, &fresh)?;
+    assert_eq!(store.messages(id)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn queued_destinations_allow_only_their_own_followups() -> Result<()> {
+    let (_dir, store, id) = fixture()?;
+    let legacy =
+        serde_json::from_value::<omarchycode::DeliveryTarget>(serde_json::json!(vec![0; 32]))?;
+    let target = store.delivery_target(id, "Echo")?;
+    let run = |expected: &omarchycode::DeliveryTarget, prompt: &str| -> Result<String> {
+        let mut turn = None;
+        store.run_for(
+            (id, Some(expected)),
+            (prompt, &[], &[]),
+            &AtomicBool::new(false),
+            (|ack| turn = Some(ack), |_| {}),
+        )?;
+        turn.context("missing turn")
+    };
+    assert!(run(&legacy, "unbound").is_err());
+    let first = run(&target, "first")?;
+    let mut sibling = target.clone();
+    sibling.follow(Some(&target), &first);
+    assert_eq!(sibling, store.delivery_target(id, "Echo")?);
+    let second = run(&sibling, "second")?;
+    let mut stale = target;
+    stale.follow(Some(&sibling), &second);
+    assert!(run(&stale, "stale").is_err());
+    let current = store.delivery_target(id, "Echo")?;
+    send(&store, id, "another client")?;
+    assert!(run(&current, "unsent").is_err());
+    assert_eq!(store.messages(id)?.len(), 6);
+    Ok(())
+}
+
+#[test]
+fn queued_context_rejects_edits_and_undo_but_ignores_unseen_messages() -> Result<()> {
+    let (dir, store, parent) = fixture()?;
+    send(&store, parent, "before handoff")?;
+    let early = store.messages(parent)?.last().context("early")?.id;
+    let child = store.thread(1, "Echo", Some(parent))?;
+    send(&store, child, "child")?;
+    let queued = store.delivery_target(child, "Echo")?;
+    let second = Store::at(dir.path())?;
+    send(&second, parent, "later")?;
+    let late = second.messages(parent)?.last().context("late")?.id;
+    second.edit(late, "outside the child's history")?;
+    assert_eq!(queued, store.delivery_target(child, "Echo")?);
+    second.edit(early, "inside the child's history")?;
+    assert_ne!(queued, store.delivery_target(child, "Echo")?);
+    let before = store.delivery_target(child, "Echo")?;
+    let reply = second.messages(child)?.last().context("reply")?.id;
+    second.edit(reply, "changed")?;
+    let edited = store.delivery_target(child, "Echo")?;
+    assert_ne!(before, edited);
+    second.undo(reply)?;
+    for stale in [queued, before, edited] {
+        let result = store.run_for(
+            (child, Some(&stale)),
+            ("hold for review", &[], &[]),
+            &AtomicBool::new(false),
+            (|_| {}, |_| {}),
+        );
+        assert!(matches!(result, Err(Error::Invalid(_))));
+    }
+    assert_eq!(store.prompts("hold for review")?, Vec::<String>::new());
+    assert_eq!(store.messages(child)?.len(), 2);
+    Ok(())
+}
+
 #[test]
 fn edit_undo_and_catalog_survive_restart() -> Result<()> {
     let (dir, s, id) = fixture()?;
@@ -459,7 +551,7 @@ fn settings_merge_rejects_a_stale_base_and_invalid_input() -> Result<()> {
     let peer = Store::at(dir.path())?;
     let base = local.settings()?;
     let theme = Settings {
-        theme: "black".into(),
+        theme: "dark".into(),
         ..base.clone()
     };
     let changed = Settings {
@@ -578,7 +670,7 @@ fn selected_models_survive_reopen_and_stay_local_to_one_thread() -> Result<()> {
     );
     assert!(
         store
-            .thread_with_model(1, "ActionShell", None, Some("test"))
+            .thread_with_model(1, "Brainshell", None, Some("test"))
             .is_err()
     );
     assert_eq!(store.snapshot()?.threads.len(), 2);
@@ -593,7 +685,7 @@ fn selected_models_survive_reopen_and_stay_local_to_one_thread() -> Result<()> {
         store.thread_by_id(third)?.model.as_deref(),
         Some("provider/model#high")
     );
-    let local = store.thread_with_model(1, "ActionShell", None, Some("local/qwen"))?;
+    let local = store.thread_with_model(1, "Brainshell", None, Some("local/qwen"))?;
     assert!(store.set_model(local, Some("local/")).is_err());
     assert_eq!(
         store.thread_by_id(local)?.model.as_deref(),
@@ -765,6 +857,39 @@ fn a_replacement_at_the_same_path_needs_explicit_approval_per_project() -> Resul
     fs::rename(&path, dir.path().join("removed"))?;
     std::os::unix::fs::symlink(dir.path().join("offline"), &path)?;
     assert!(store.reconnect(project, &original).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_restart_renumbers_the_drive_without_losing_the_folder() -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let (dir, store, _) = fixture()?;
+    let path = dir.path().join("source");
+    let root = repository(&path, "master")?;
+    let project = store.project("project", std::slice::from_ref(&root))?;
+    let thread = store.thread_in_folder(project, "Echo", None, Some(&root))?;
+    // What an earlier version saved, under the device number of another boot.
+    let old = format!("9999:{}", fs::metadata(&path)?.ino());
+    let db = rusqlite::Connection::open(dir.path().join("state.db"))?;
+    db.execute(
+        "UPDATE folder_identities SET identity=?1 WHERE project=?2",
+        rusqlite::params![old, project],
+    )?;
+    db.execute(
+        "INSERT INTO name_formats(revision,project,root,identity,action,parent,model,source)
+         VALUES(1000000000000,?1,?2,?3,'name-branch',0,'{}','Echo')",
+        rusqlite::params![project, root, old],
+    )?;
+    assert_eq!(send(&store, thread, "still here")?, "still here");
+    let kept: (String, String) = db.query_row(
+        "SELECT i.identity,n.identity FROM folder_identities i JOIN name_formats n USING(project)
+         WHERE i.project=?",
+        [project],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    assert_eq!(kept.0, kept.1);
+    assert_ne!(kept.0, old);
+    store.verify_directory(project, &root)?;
     Ok(())
 }
 
@@ -1000,5 +1125,362 @@ fn redo_is_persistent_ordered_and_rejects_a_stale_or_diverged_editor() -> Result
             .iter()
             .all(|m| m.body == "new path" && !m.can_redo)
     );
+    Ok(())
+}
+
+#[test]
+fn rewind_keeps_the_original_but_sends_only_the_earlier_context() -> Result<()> {
+    let (_dir, s, id) = fixture()?;
+    send(&s, id, "keep me")?;
+    let old = s
+        .desktop_page(id, None)?
+        .0
+        .last()
+        .and_then(|m| m.work.clone())
+        .context("missing first turn")?;
+    send(&s, id, "wrong thread")?;
+    let turn = s
+        .desktop_page(id, None)?
+        .0
+        .last()
+        .and_then(|m| m.work.clone())
+        .context("turn")?;
+    assert!(s.rewind(id, &old.turn).is_err());
+    let clean = s.rewind(id, &turn.turn)?;
+    assert_eq!(s.messages(clean.id)?.len(), 2);
+    assert_eq!(s.messages(id)?.len(), 4);
+    let sent = send(&s, clean.id, "next")?;
+    assert!(sent.contains("keep me") && !sent.contains("wrong thread"));
+    assert!(s.rewind(clean.id, &turn.turn).is_err());
+    Ok(())
+}
+
+#[test]
+fn rewind_preview_expires_after_new_turn_or_edit_even_when_text_is_restored() -> Result<()> {
+    let (_dir, s, id) = fixture()?;
+    assert!(s.rewind_preview(id)?.is_none());
+    send(&s, id, "first")?;
+    let (old, _) = s.rewind_preview(id)?.context("first")?;
+    send(&s, id, "wrong thread")?;
+    assert!(s.rewind_checked(&old, true).is_err());
+    let (target, text) = s.rewind_preview(id)?.context("target")?;
+    assert_eq!(text, "wrong thread");
+    s.edit(old.prompt, "other")?;
+    s.undo(old.prompt)?;
+    assert!(s.rewind_checked(&target, true).is_err());
+    let (current, _) = s.rewind_preview(id)?.context("refreshed")?;
+    let clean = s.rewind_checked(&current, false)?;
+    assert_eq!(s.messages(clean.id)?.len(), 2);
+    assert_eq!(s.messages(id)?.len(), 4);
+    assert!(s.rewind_preview(clean.id)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn rewind_of_a_running_first_turn_does_not_leak_the_title_or_wait_for_a_reply() -> Result<()> {
+    let (_dir, s, _) = fixture()?;
+    let id = s.thread(1, "Slow", None)?;
+    let agent = s.clone();
+    let (tx, rx) = mpsc::channel();
+    let task = thread::spawn(move || {
+        agent.run_notified(
+            id,
+            "wrong thread",
+            &AtomicBool::new(false),
+            (
+                |turn| {
+                    drop(tx.send(turn));
+                },
+                |_| {},
+            ),
+        )
+    });
+    let turn = rx.recv_timeout(Duration::from_secs(5))?;
+    let (target, _) = s.rewind_preview(id)?.context("live prompt")?;
+    assert_eq!(turn, target.turn);
+    assert!(s.rewind_checked(&target, false).is_err());
+    assert!(!s.inspect(id)?.stopping);
+    let clean = s.rewind_checked(&target, true)?;
+    assert_eq!(clean.title, "New thread");
+    assert!(s.messages(clean.id)?.is_empty());
+    assert!(matches!(task.join(), Ok(Err(Error::Stopped))));
+    assert_eq!(s.inspect(id)?.status, "stopped");
+    assert!(s.messages(clean.id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn handoff_keeps_the_original_and_sends_current_context_only_on_request() -> Result<()> {
+    let (_dir, store, id) = fixture()?;
+    let mut other = store.configured()?.into_iter().next().context("echo")?;
+    other.name = "Other".into();
+    store.add_profile(other)?;
+    send(&store, id, "first")?;
+    assert!(store.handoff(id, "Wrong", "Other", (None, None)).is_err());
+    assert!(
+        store
+            .handoff(id, "Echo", "Other", (Some("unknown"), None))
+            .is_err()
+    );
+    let next = store.handoff(id, "Echo", "Other", (None, None))?;
+    assert_eq!(store.thread_by_id(id)?.provider, "Echo");
+    assert_eq!(store.thread_by_id(next)?.provider, "Other");
+    assert_eq!(store.messages(next)?.len(), 2);
+    let last = store.messages(next)?.last().context("reply")?.id;
+    let row = store.transfers(next, None)?;
+    let row = row.get(&last).context("handoff row")?;
+    assert_eq!(
+        (row.sender.as_str(), row.to.provider.as_str()),
+        ("Echo", "Other")
+    );
+    assert_eq!(row.state, TransferState::Pending);
+    assert!(store.transfers(next, Some(last))?.is_empty());
+    let text = send(&store, next, "second")?;
+    assert!(text.contains("assistant: first") && text.ends_with("second"));
+    assert_eq!(store.messages(id)?.len(), 2);
+    let row = store.transfers(next, None)?;
+    let row = row.get(&last).context("answered row")?;
+    assert_eq!(row.state, TransferState::Answered);
+    let shared = row.shared.context("shared context")?;
+    assert_eq!((shared.messages, shared.files), (2, 0));
+    assert_eq!(shared.bytes, "user: first\nassistant: first\n".len() as u64);
+    Ok(())
+}
+
+/// A profile that fails when the current request mentions FAIL.
+fn flaky(store: &Store) -> Result<()> {
+    let mut flaky = store.configured()?.into_iter().next().context("echo")?;
+    flaky.name = "Flaky".into();
+    flaky.command = "sh".into();
+    flaky.args = vec![
+        "-c".into(),
+        r#"input=$(cat); printf '%s' "$input" | tail -n 1 | grep -q FAIL && exit 3; printf '%s' "$input""#.into(),
+    ];
+    Ok(store.add_profile(flaky)?)
+}
+
+#[test]
+fn a_pending_handoff_retargets_in_place_and_shows_failure_until_a_retry_answers() -> Result<()> {
+    let (_dir, store, id) = fixture()?;
+    flaky(&store)?;
+    send(&store, id, "first")?;
+    let branch = store.handoff(id, "Echo", "Flaky", (None, None))?;
+    let last = store.messages(branch)?.last().context("reply")?.id;
+    let state = |thread| -> Result<Option<(String, TransferState)>> {
+        Ok(store
+            .transfers(thread, None)?
+            .get(&last)
+            .map(|t| (t.to.provider.clone(), t.state)))
+    };
+    assert_eq!(
+        state(branch)?,
+        Some(("Flaky".into(), TransferState::Pending))
+    );
+    // Choosing again before a send moves the same row, as T3's pending row does.
+    assert_eq!(
+        store.handoff(branch, "Flaky", "Missing", (None, None))?,
+        branch
+    );
+    assert_eq!(
+        state(branch)?,
+        Some(("Missing".into(), TransferState::Pending))
+    );
+    // Back to the provider it came from, the row hides.
+    assert_eq!(
+        store.handoff(branch, "Missing", "Echo", (None, None))?,
+        branch
+    );
+    assert_eq!(store.thread_by_id(branch)?.provider, "Echo");
+    assert!(store.transfers(branch, None)?.is_empty());
+    assert_eq!(
+        store.handoff(branch, "Echo", "Flaky", (None, None))?,
+        branch
+    );
+    assert_eq!(
+        state(branch)?,
+        Some(("Flaky".into(), TransferState::Pending))
+    );
+    assert_eq!(store.messages(branch)?.len(), 2);
+    fails_then_answers(&store, branch, last)?;
+    // The source thread kept its own provider and transcript.
+    assert_eq!(store.thread_by_id(id)?.provider, "Echo");
+    assert_eq!(store.messages(id)?.len(), 2);
+    assert_eq!(store.transfers(id, None)?.len(), 0);
+    Ok(())
+}
+
+/// The first send after a handoff to Flaky fails, and the row shows it
+/// until a later send carries the context again and is answered.
+fn fails_then_answers(store: &Store, branch: i64, last: i64) -> Result<()> {
+    let row = || -> Result<Option<Transfer>> { Ok(store.transfers(branch, None)?.remove(&last)) };
+    assert!(send(store, branch, "FAIL now").is_err());
+    let failed = row()?.context("failed row")?;
+    assert_eq!(failed.state, TransferState::Failed);
+    assert_eq!(failed.shared.map(|s| s.messages), Some(2));
+    let reply = send(store, branch, "retry")?;
+    assert!(reply.contains("user: FAIL now") && reply.ends_with("retry"));
+    let answered = row()?.context("answered row")?;
+    assert_eq!(answered.to.provider, "Flaky");
+    assert_eq!(answered.state, TransferState::Answered);
+    assert_eq!(answered.shared.map(|s| s.messages), Some(3));
+    assert_eq!(answered.attempts, 2);
+    let prompts = store.prompt_models(branch, None)?;
+    let providers: Vec<_> = prompts.values().map(|p| p.provider.as_str()).collect();
+    // The copied first prompt keeps the provider it went to.
+    assert_eq!(providers, ["Echo", "Flaky", "Flaky"]);
+    Ok(())
+}
+
+/// Another copy of Echo under `name`.
+fn echo_as(store: &Store, name: &str) -> Result<()> {
+    let mut echo = store.configured()?.into_iter().next().context("echo")?;
+    echo.name = name.into();
+    Ok(store.add_profile(echo)?)
+}
+
+#[test]
+fn a_sent_handoff_names_every_provider_the_shared_context_covers() -> Result<()> {
+    let (_dir, store, id) = fixture()?;
+    echo_as(&store, "Other")?;
+    echo_as(&store, "Third")?;
+    send(&store, id, "one")?;
+    send(&store, id, "two")?;
+    let from = |thread: i64| -> Result<Vec<String>> {
+        let rows = store.transfers(thread, None)?;
+        let row = rows.values().next_back().context("row")?;
+        Ok(row.from.iter().map(|e| e.provider.clone()).collect())
+    };
+    let first = store.handoff(id, "Echo", "Other", (None, None))?;
+    send(&store, first, "three")?;
+    assert_eq!(from(first)?, ["Echo"]);
+    // Pending, the row names the latest model only, as T3's pending row does.
+    let second = store.handoff(first, "Other", "Third", (None, None))?;
+    assert_eq!(from(second)?, ["Other"]);
+    // Sent, it names each model whose prompts the shared context holds, once.
+    send(&store, second, "four")?;
+    assert_eq!(from(second)?, ["Echo", "Other"]);
+    let rows = store.transfers(second, None)?;
+    assert_eq!(
+        rows.values().map(|t| t.attempts).collect::<Vec<_>>(),
+        [1, 1]
+    );
+    // Back to a provider that already answered, only the turns since count.
+    let third = store.handoff(second, "Third", "Echo", (None, None))?;
+    send(&store, third, "five")?;
+    assert_eq!(from(third)?, ["Other", "Third"]);
+    Ok(())
+}
+
+#[test]
+fn a_stopped_handoff_send_stays_neutral() -> Result<()> {
+    let (_dir, store, id) = fixture()?;
+    send(&store, id, "first")?;
+    let branch = store.handoff(id, "Echo", "Slow", (None, None))?;
+    let last = store.messages(branch)?.last().context("reply")?.id;
+    let outcome = store.run(branch, "stop me", &AtomicBool::new(true), |_| {});
+    assert!(matches!(outcome, Err(Error::Stopped)));
+    let rows = store.transfers(branch, None)?;
+    assert_eq!(
+        rows.get(&last).map(|t| t.state),
+        Some(TransferState::Stopped)
+    );
+    Ok(())
+}
+
+#[test]
+fn project_creation_uses_a_new_folder_and_keeps_existing_work() -> Result<()> {
+    let (dir, store, _) = fixture()?;
+    let parent = dir.path().to_str().context("parent")?;
+    let id = store.new_repository(parent, "demo project", None)?;
+    let root = dir.path().join("demo project");
+    assert_eq!(
+        fs::read_to_string(root.join(".git/HEAD"))?.trim(),
+        "ref: refs/heads/master"
+    );
+    assert!(
+        store
+            .snapshot()?
+            .projects
+            .iter()
+            .any(|p| p.id == id && p.name == "demo project")
+    );
+    fs::write(root.join("file"), "keep")?;
+    for name in ["demo project", "../outside", "-x", ""] {
+        assert!(store.new_repository(parent, name, None).is_err());
+    }
+    for url in [
+        "file:///home",
+        "https://user@example.org/repo",
+        "--local",
+        "https://example.org/../test",
+    ] {
+        assert!(store.new_repository(parent, "blocked", Some(url)).is_err());
+    }
+    assert!(!dir.path().join("blocked").exists());
+    assert_eq!(fs::read_to_string(root.join("file"))?, "keep");
+    Ok(())
+}
+
+fn git_output(path: &str, args: &[&str]) -> Result<String> {
+    let out = std::process::Command::new("git")
+        .current_dir(path)
+        .args(args)
+        .output()?;
+    anyhow::ensure!(out.status.success(), "git {args:?} failed");
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[test]
+fn a_worktree_that_fails_its_project_check_leaves_nothing_behind() -> Result<()> {
+    let (dir, store, _) = fixture()?;
+    let source = repository(&dir.path().join("source with spaces"), "master")?;
+    let unborn = dir.path().join("unborn");
+    let plain = dir.path().join("plain");
+    for folder in [&unborn, &plain] {
+        fs::create_dir(folder)?;
+    }
+    let unborn = unborn.canonicalize()?.to_string_lossy().into_owned();
+    let plain = plain.canonicalize()?.to_string_lossy().into_owned();
+    git_output(&unborn, &["init", "-q", "-b", "master"])?;
+    let project = store.project("source", std::slice::from_ref(&source))?;
+    let empty = store.project("unborn", std::slice::from_ref(&unborn))?;
+    let folder = store.project("plain", std::slice::from_ref(&plain))?;
+    let both = store.project("both", &[source.clone(), plain.clone()])?;
+    let state = || -> Result<_> {
+        let created = fs::read_dir(store.directory().join("worktrees")).map_or(0, Iterator::count);
+        Ok((
+            created,
+            store.snapshot()?.projects.len(),
+            git_output(&source, &["branch", "--list"])?,
+            git_output(&source, &["worktree", "list", "--porcelain"])?,
+            git_output(&unborn, &["worktree", "list", "--porcelain"])?,
+        ))
+    };
+    let before = state()?;
+    for (target, branch) in [
+        (project, "-c"),
+        (project, "bad..name"),
+        (project, "master"),
+        (empty, "first"),
+        (folder, "plain"),
+        (both, "ambiguous"),
+    ] {
+        assert!(store.worktree(target, branch).is_err(), "{branch}");
+        assert_eq!(state()?, before, "{branch} left a change behind");
+    }
+    let checkout = store.worktree(project, "parallel")?;
+    let roots = store
+        .snapshot()?
+        .projects
+        .into_iter()
+        .find(|p| p.id == checkout)
+        .context("checkout project")?
+        .roots;
+    let root = roots.first().context("checkout root")?;
+    assert_eq!(
+        fs::read_to_string(std::path::Path::new(root).join("data"))?,
+        "master"
+    );
+    assert!(git_output(&source, &["branch", "--list", "parallel"])?.contains("parallel"));
     Ok(())
 }

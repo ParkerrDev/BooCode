@@ -3,10 +3,12 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 def desktop_mounts():
+    profile = ['--release', '-p', 'omarchycode-desktop'] if '--release' in sys.argv else ['--workspace', '--all-features']
     compilation = subprocess.check_output(
-        ['cargo', 'test', '--workspace', '--all-features', '--locked', '--no-run',
+        ['cargo', 'test', *profile, '--locked', '--no-run',
          '--message-format=json'], cwd=Path(__file__).resolve().parents[1], text=True)
     products = [json.loads(line) for line in compilation.splitlines()]
     [executable] = [p['executable'] for p in products if p.get("executable")

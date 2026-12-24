@@ -1,0 +1,4 @@
+fn markdown_room(room,used,space,needed) =
+  if 0 <= used <= room <= 4096 && 0 <= needed <= space <= 1048576 {
+    max(-1,min(room,(space-needed)/16)-used)
+  } else { -1 }

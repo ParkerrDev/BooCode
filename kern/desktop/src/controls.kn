@@ -1,0 +1,43 @@
+  # controls.rs: buttons, icon buttons and the tool frame.
+
+  # A button (controls::button): a row 34 high, items centered, gap 8 and 9
+  # a side. Leaves it open for its children.
+  proc button(end) {
+    row();
+    keyed(cur, end);
+    nrole[cur] = 1;
+    nhit[cur] = 1;
+    height(cur, 34);
+    center_y(cur);
+    gap(cur, 8);
+    return padx(cur, 9);
+  }
+
+  # An icon button (controls::small): 32 square, a 17 point icon centered.
+  proc small(end) {
+    button(end);
+    padx(cur, 0);
+    size(cur, 32, 32);
+    center(cur);
+    draw_icon(17);
+    return up();
+  }
+
+  # An icon and a label closing an open button (controls::named).
+  proc labeled(end) {
+    draw_icon(17);
+    text(1, end);
+    return up();
+  }
+
+
+  # The scrolling column (controls::scroll), left open.
+  proc scroll(end) {
+    col();
+    keyed(cur, end);
+    full_w(cur);
+    grow(cur);
+    min_h0(cur);
+    shrink(cur);
+    return truncate(cur);
+  }

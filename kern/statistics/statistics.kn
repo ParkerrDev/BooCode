@@ -1,0 +1,118 @@
+  include "clock.kn"
+  include "scope.kn"
+  include "aggregate.kn"
+
+  proc fieldInt(v) {
+    emit(32);
+    if v<0 { return emit(126); }
+    return emit_int(v);
+  }
+
+  proc summary(g,page) {
+    if g<=64 { fieldInt(totals[g].threads); }
+    fieldInt(totals[g].replies);
+    if g<=64 { fieldInt(totals[g].unreported); }
+    fieldInt(totals[g].unpriced);
+    if page==1 && totals[g].measured==0 {
+      var i=0;
+      while i<6 { fieldInt(-1); i=i+1; }
+    } else {
+      fieldInt(totals[g].input);
+      fieldInt(totals[g].cached);
+      fieldInt(totals[g].created);
+      fieldInt(totals[g].output);
+      fieldInt(totals[g].reasoning);
+      fieldInt(totals[g].processed);
+    }
+    fieldInt(reportedCost(g));
+    # No provider reports cache savings and the store has no price list.
+    if g==0 { fieldInt(-1); }
+    return emit(10);
+  }
+
+  proc group(g) {
+    let row=totals[g].source;
+    room(12);
+    if g<=64 { out_n=put(out,out_n,"provider "); }
+    else { out_n=put(out,out_n,"model "); }
+    emit_cell_text(tab_first[usageTable]+3,row);
+    if g>64 {
+      emit(32);
+      if cl[cell(usageTable,2,row)]==0 { emit(126); }
+      else { emit_cell_text(tab_first[usageTable]+2,row); }
+    }
+    summary(g,0);
+    if g<=64 {
+      var i=0;
+      while i<periods {
+        let slotIndex=(g-1)*periods+i;
+        room(8);
+        out_n=put(out,out_n,"point");
+        fieldInt(points[slotIndex].tokens);
+        var value=points[slotIndex].cost;
+        if value>=4294967296000000 { value=0; }
+        fieldInt(value);
+        emit(10);
+        i=i+1;
+      }
+    }
+    return 0;
+  }
+
+  proc report() {
+    # Buffer the entire report. A capacity error must never look like a short result.
+    scene_mode=1;
+    var count=0;
+    if firstCount[0]>0 { count=count+1; }
+    if firstCount[1]>0 { count=count+1; }
+    out_n=put(out,0,"usage 1");
+    fieldInt(periods); fieldInt(providers); fieldInt(modelCount); fieldInt(count); emit(10);
+    out_n=put(out,out_n,"total");
+    summary(0,0);
+    var i=0;
+    while i<2 {
+      if firstCount[i]>0 {
+        out_n=put(out,out_n,"first");
+        fieldInt(i); fieldInt(firstCount[i]); fieldInt(firstSum[i]/firstCount[i]); emit(10);
+      }
+      i=i+1;
+    }
+    i=0;
+    while i<periods {
+      room(8);
+      out_n=put(out,out_n,"period ");
+      periodLabel(i); emit(10);
+      i=i+1;
+    }
+    i=1;
+    while i<=providers { group(ranking[i]); i=i+1; }
+    i=65;
+    while i<65+modelCount { group(ranking[i]); i=i+1; }
+    return flush();
+  }
+
+  include "page.kn"
+
+  proc statistics(page) {
+    var view=0;
+    if page==2 { view=1; }
+    if dir_n==0 || calendar(view)!=0 { return 64; }
+    var tab_=-1;
+    if view==1 {
+      try let n=arg(4,want) else { return 64; }
+      if !is(want,n,"snapshot") {
+        if n!=1 || want[0]<48 || want[0]>51 { return 64; }
+        tab_=want[0]-48;
+      }
+    }
+    read_lock();
+    log_load();
+    scope();
+    indexThreads();
+    aggregate();
+    sumProviders();
+    rankGroups(1,providers);
+    rankGroups(65,modelCount);
+    if page!=0 { return usagePage(tab_,view); }
+    return report();
+  }

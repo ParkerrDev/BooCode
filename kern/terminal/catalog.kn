@@ -1,0 +1,257 @@
+  # The catalog shares the store snapshot. Keep only row numbers while
+  # browsing. Every fresh snapshot invalidates the previous arena offsets.
+  proc catalog_filter() {
+    filter_dirty=0; matches_n=0; selection=0;
+    catalog_detail=0; catalog_top=0;
+    if catalog_error!=0 { return 0; }
+    var j=0;
+    while j<needle_n {
+      let b=needle[j];
+      query[j]=b;
+      if b>=65 && b<=90 { query[j]=b+32; }
+      j=j+1;
+    }
+    var i=tab_rows[catalog_rows]-1;
+    while i>=0 && matches_n<500 {
+      if catalog_match(cell(catalog_rows,1,i))==1 {
+        matches[matches_n]=i;
+        matches_n=matches_n+1;
+      }
+      i=i-1;
+    }
+    return 0;
+  }
+
+  proc catalog_open() {
+    if pane_count==0 || editing==0 || rw_ack!=0 { return 0; }
+    if panes_idle()==0 { notice=33; return 0; }
+    preserve();
+    if blocked!=0 { return 0; }
+    picking=3; needle_n=0; catalog_error=0;
+    snapshot(0);
+    return catalog_filter();
+  }
+
+  proc catalog_invalid() {
+    if catalog_detail==0 && catalog_error==0 { catalog_error=2; filter_dirty=1; }
+    return 0;
+  }
+
+  proc catalog_input(n) {
+    if catalog_detail==1 || catalog_error!=0 || n==0 { return 0; }
+    filter_dirty=1;
+    if n>len(needle)-needle_n { catalog_error=1; return 0; }
+    if utf8(inserted,0,n)!=n || findbyte(inserted,0,n,0)!=n { return catalog_invalid(); }
+    copybytes(needle,needle_n,inserted,0,n);
+    needle_n=needle_n+n;
+    return 0;
+  }
+
+  proc catalog_key(code) {
+    if code==17 { quitting=1; return 0; }
+    if code==27 || code==3 {
+      if catalog_detail==1 { catalog_detail=0; }
+      else { picking=0; needle_n=0; filter_dirty=0; }
+      return 0;
+    }
+    if code==21 {
+      needle_n=0; catalog_error=0;
+      return catalog_filter();
+    }
+    if code==18 {
+      if catalog_error==3 { catalog_error=0; }
+      snapshot(0);
+      return catalog_filter();
+    }
+    if screen_w<32 || screen_h<7 || catalog_error!=0 { return 0; }
+    if (code==127 || code==8) && catalog_detail==0 && needle_n>0 {
+      needle_n=needle_n-1;
+      while needle_n>0 && needle[needle_n]>=128 && needle[needle_n]<192 { needle_n=needle_n-1; }
+      filter_dirty=1;
+      return 0;
+    }
+    if filter_dirty==1 { catalog_filter(); }
+    if matches_n==0 { return 0; }
+    let rows=screen_h-5;
+    var offset=0;
+    if code==321 { offset= -1; }
+    if code==322 { offset=1; }
+    if code==400 { offset=0-rows; }
+    if code==401 { offset=rows; }
+    if catalog_detail==1 {
+      if code==324 { catalog_detail=0; }
+      catalog_top=catalog_top+offset;
+      if code==328 { catalog_top=0; }
+      if code==326 { catalog_top=len(catalog_fold); }
+    } else {
+      selection=selection+offset;
+      if code==328 || selection<0 { selection=0; }
+      if code==326 || selection>=matches_n { selection=matches_n-1; }
+      if code==323 { catalog_detail=1; catalog_top=0; }
+    }
+    return 0;
+  }
+
+  # Enter must arrive alone after the selection was visible. Recheck
+  # the stable id and exact bytes under the shared lock before saving.
+  proc catalog_event(n) {
+    if picking!=3 || n!=1 || (packet[12]!=13 && packet[12]!=10) || escape!=0 ||
+       pending_n!=0 || paste!=0 || blocked!=0 || filter_dirty!=0 || matches_n==0 ||
+       screen_w!=catalog_w || screen_h!=catalog_h || screen_w<32 || screen_h<7 { return 0; }
+    let id=integer_at(catalog_rows,0,matches[selection]);
+    let a=cell(catalog_rows,1,matches[selection]);
+    let size=cl[a];
+    if sizes[active]+size>len(catalog_fold) { return 1; }
+    copybytes(inserted,0,arena,cv[a],size);
+    snapshot(2);
+    let r=lookup(catalog_rows,id);
+    if r>=0 {
+      let b=cell(catalog_rows,1,r);
+      if cl[b]==size && cmpbytes(arena,cv[b],inserted,0,size)==0 {
+        picking=0; needle_n=0;
+        select_range(active,sizes[active],sizes[active]);
+        replace_text(active,size);
+        preserve();
+        release_view();
+        notice=32;
+        return 1;
+      }
+    }
+    release_view();
+    catalog_error=3;
+    catalog_filter();
+    return 1;
+  }
+
+  # Keep line breaks in the preview, and make other control characters
+  # visible without sending them to the terminal. Only the draft gets
+  # the exact bytes from the table.
+  proc catalog_body(i,limit) {
+    let a=cell(catalog_rows,1,matches[i]);
+    let end=cv[a]+cl[a];
+    var off=cv[a];
+    var count=0;
+    page_n=0;
+    while off<end && count<limit {
+      let n=char_size(off);
+      copybytes(page_text,page_n,arena,off,n);
+      let c=scalar(page_n);
+      if c==10 && catalog_detail==0 { page_n=put(page_text,page_n," "); }
+      else {
+        if unsafe_char(c)==1 && c!=10 { page_n=put(page_text,page_n,"�"); }
+        else { page_n=page_n+n; }
+      }
+      off=off+n;
+      count=count+1;
+    }
+    return 0;
+  }
+
+  # Walk back from the insertion point so that a long filter still
+  # shows its current end, including after a narrower resize.
+  proc catalog_query(w) {
+    var left=w-7;
+    var first=needle_n;
+    copybytes(page_text,0,needle,0,needle_n);
+    while first>0 && left>=0 {
+      var i=first-1;
+      while i>0 && (needle[i]>=128 && needle[i]<192) { i=i-1; }
+      let c=scalar(i);
+      var span_width=width(c);
+      if unsafe_char(c)==1 { span_width=1; }
+      if span_width>left { left= -1; }
+      else { left=left-span_width; first=i; }
+    }
+    page_n=put(page_text,0,"Find  ");
+    if first>0 { page_n=put(page_text,0,"Find …"); }
+    while first<needle_n {
+      var end=first+1;
+      while end<needle_n && needle[end]>=128 && needle[end]<192 { end=end+1; }
+      copybytes(page_text,page_n,needle,first,end-first);
+      if unsafe_char(scalar(page_n))==1 { page_n=put(page_text,page_n,"�"); }
+      else { page_n=page_n+step_n; }
+      first=first+step_n;
+    }
+    page_n=put(page_text,page_n,"▏");
+    return clipped(0,page_n,w);
+  }
+
+  proc catalog_list(x,w,rows) {
+    move_to(x,1,0);
+    catalog_query(w);
+    if matches_n==0 {
+      move_to(x,3,2);
+      if catalog_error==1 { return clipped(0,put(page_text,0,"Search exceeds 512 bytes"),w); }
+      if catalog_error==2 { return clipped(0,put(page_text,0,"Invalid search text"),w); }
+      if catalog_error==3 { return clipped(0,put(page_text,0,"Prompt changed. Draft kept"),w); }
+      if needle_n==0 { return clipped(0,put(page_text,0,"No saved prompts yet"),w); }
+      return clipped(0,put(page_text,0,"No matching prompts"),w);
+    }
+    let first=(selection/rows)*rows;
+    var i=first;
+    while i<matches_n && i-first<rows {
+      if i==selection { move_to(x,3+i-first,1); used=put(frame,used,"› "); }
+      else { move_to(x,3+i-first,0); used=put(frame,used,"  "); }
+      catalog_body(i,256);
+      clipped(0,page_n,w-2);
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc catalog_preview(x,w,rows) {
+    catalog_body(selection,len(catalog_fold));
+    wrap_lines(w);
+    if catalog_top+rows>rows_n { catalog_top=rows_n-rows; }
+    if catalog_top<0 { catalog_top=0; }
+    var i=catalog_top;
+    while i<rows_n && i-catalog_top<rows {
+      move_to(x,3+i-catalog_top,0);
+      clipped(starts[i].offset,starts[i+1].offset,w);
+      i=i+1;
+    }
+    move_to(x,1,0);
+    page_n=putnum(page_text,put(page_text,0,"Lines "),catalog_top+1);
+    page_n=putnum(page_text,put(page_text,page_n," to "),i);
+    page_n=putnum(page_text,put(page_text,page_n," of "),rows_n);
+    return clipped(0,page_n,w);
+  }
+
+  proc catalog_screen() {
+    catalog_w=screen_w; catalog_h=screen_h;
+    if screen_w==0 || screen_h==0 { return 0; }
+    if screen_w<32 || screen_h<7 {
+      move_to(0,0,0);
+      return clipped(0,put(page_text,0,"Resize to 32x7 or press Esc"),screen_w);
+    }
+    var w=screen_w-2;
+    if w>96 { w=96; }
+    let x=(screen_w-w)/2;
+    move_to(x,0,1);
+    page_n=putnum(page_text,put(page_text,0,"Saved prompts   Thread "),ids[active]);
+    clipped(0,page_n,w);
+    if catalog_detail==1 { catalog_preview(x,w,screen_h-5); }
+    else { catalog_list(x,w,screen_h-5); }
+    var too_long=0;
+    if matches_n>0 {
+      move_to(x,2,2);
+      let byte_count=cl[cell(catalog_rows,1,matches[selection])];
+      page_n=putnum(page_text,0,selection+1);
+      page_n=putnum(page_text,put(page_text,page_n," of "),matches_n);
+      page_n=putnum(page_text,put(page_text,page_n,"   "),byte_count);
+      page_n=put(page_text,page_n," bytes");
+      clipped(0,page_n,w);
+      if byte_count+sizes[active]>len(catalog_fold) { too_long=1; }
+    }
+    move_to(x,screen_h-2,2);
+    page_n=put(page_text,0,"↑↓ select   → preview   ^U clear   ^R reload");
+    if catalog_detail==1 { page_n=put(page_text,0,"↑↓ scroll   ← list   ^R reload"); }
+    if matches_n==0 { page_n=put(page_text,0,"^U clear   ^R reload"); }
+    clipped(0,page_n,w);
+    move_to(x,screen_h-1,1);
+    page_n=put(page_text,0,"Enter append to draft   Esc back");
+    if w<32 { page_n=put(page_text,0,"Enter append   Esc back"); }
+    if matches_n==0 { page_n=put(page_text,0,"Esc back"); }
+    if too_long==1 { page_n=put(page_text,0,"Too long for draft   Esc back"); }
+    return clipped(0,page_n,w);
+  }

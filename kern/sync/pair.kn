@@ -1,0 +1,123 @@
+  proc pair_seal(side_) {
+    let t=pair_current[side_];
+    var i=0;
+    while i<tab_rows[t] {
+      pair_value(t,5,i,pair_epoch,32);
+      pair_value(t,6,i,pair_generation,0);
+      pair_value(t,7,i,pair_cursor[0],0);
+      pair_value(t,8,i,pair_cursor[1],0);
+      i=i+1;
+    }
+    let start=encode_table(t);
+    pair_file[side_]=start;
+    pair_length[side_]=arena_used-start;
+    pair_digest[side_]=send_digest(start,pair_length[side_]);
+    return 0;
+  }
+
+  # A run holds both locks from replay through publication. Every staged
+  # frame was already replayed and checked against the receiver in memory.
+  proc pair_publish_run() {
+    var i=0;
+    while i<run_frames {
+      let dst=run_target[i];
+      pair_path(dst);
+      log_valid=run_log[dst];
+      log_size=log_valid;
+      publish_frame(run_start[i],run_length[i]);
+      run_log[dst]=log_valid+12+run_length[i];
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc pair_checkpoint() {
+    if len(arena)-arena_used<4194304 { fail("Insufficient draft checkpoint space."); }
+    pair_seal(0);
+    pair_seal(1);
+    let t=pair_table(pair_columns(),56,448,1);
+    pair_value(t,0,0,pair_id[0],32);
+    pair_value(t,1,0,pair_id[1],32);
+    pair_value(t,2,0,pair_epoch,32);
+    pair_value(t,3,0,pair_generation,0);
+    pair_value(t,4,0,pair_cursor[0],0);
+    pair_value(t,5,0,pair_cursor[1],0);
+    pair_value(t,6,0,0,pair_scope);
+    pair_value(t,7,0,pair_map[0],peer_scope*8);
+    pair_value(t,8,0,pair_map[1],peer_scope*8);
+    pair_value(t,9,0,pair_digest[0],64);
+    pair_value(t,10,0,pair_digest[1],64);
+    let start=encode_table(t);
+    let size=arena_used-start;
+    if host_mode==3 { host_stage(start,size); }
+    # Commit the selected receiver or the planned run, then fence both
+    # logs, including a retry after a writer died before its sync.
+    if pair_size>0 { publish_frame(pair_start,pair_size); }
+    pair_publish_run();
+    var i=0;
+    while i<2 {
+      pair_path(i);
+      let fd=open(path,put(path,dir_n,"/log.ktl"));
+      try sync(fd) else { fail("Cannot sync draft log."); }
+      close(fd);
+      try sync(pair_fd[i]) else { fail("Cannot sync draft directory."); }
+      i=i+1;
+    }
+    i=0;
+    while i<2 {
+      install(pair_fd[i],pair_name(i,1),pair_file[i],pair_length[i]);
+      install(pair_fd[i],pair_name(i,0),start,size);
+      i=i+1;
+    }
+    if host_mode==3 { host_publish(); }
+    return 0;
+  }
+
+  proc pair_result() {
+    out_n=put(out,0,"epoch generation sent received");
+    emit(10); emit(34);
+    copybytes(out,out_n,arena,pair_epoch,32);
+    out_n=out_n+32;
+    emit(34); emit(32); emit_int(pair_generation);
+    emit(32); emit_int(pair_cursor[0]); emit(32); emit_int(pair_cursor[1]); emit(10);
+    return flush();
+  }
+
+  proc pair_offer(direction) {
+    out_n=put(out,0,"DPG1");
+    copybytes(out,4,arena,pair_id[0],32);
+    copybytes(out,36,arena,pair_id[1],32);
+    copybytes(out,68,arena,pair_epoch,32);
+    store64(out,100,u64(pair_generation));
+    out[108]=direction;
+    out_n=109;
+    pair_last=pair_cursor[direction];
+    peer_export(pair_last);
+    let start=arena_used;
+    copybytes(arena,start,out,0,out_n);
+    arena_used=start+out_n;
+    store32(out,out_n,i64(crc(start,out_n)));
+    out_n=out_n+4;
+    return 0;
+  }
+
+  proc pair_apply(direction) {
+    # Validate the entire offer against the authoritative source while
+    # both locks are held. No byte in the envelope grants authority.
+    if peer_end-pair_scope!=out_n || cmpbytes(arena,pair_scope,out,0,out_n)!=0 {
+      fail("Stale or damaged draft offer. Request a fresh page.");
+    }
+    peer_at=pair_scope+109;
+    peer_end=peer_end-4;
+    pair_active=1;
+    let next=peer_import(pair_cursor[direction],pair_scope);
+    if next!=pair_last { fail("Incorrect draft acknowledgement."); }
+    if next!=pair_cursor[direction] {
+      if pair_generation>=9223372036854775807 { fail("Draft generation exhausted."); }
+      if pair_size>0 { pair_snapshot(1-direction,0); }
+      pair_generation=pair_generation+1;
+      pair_cursor[direction]=next;
+      pair_checkpoint();
+    }
+    return pair_result();
+  }

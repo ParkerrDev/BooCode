@@ -1,0 +1,70 @@
+  # Managed views persist across redraws. Explicit-offset measurement
+  # queries keep using the caller's scroll without touching these slots.
+  proc viewport_slot(hit) {
+    if hit < 0 || hit >= nodes || nrole[hit] != 5 || focus_pane[hit] < 1 || focus_pane[hit] > 4 {
+      fail("invalid viewport field");
+    }
+    return focus_pane[hit];
+  }
+
+  proc viewport_reset(clear) {
+    var i = 1;
+    while i <= 4 {
+      prompt_manual[i] = 0;
+      if clear == 1 { prompt_scroll[i] = 0; }
+      i = i+1;
+    }
+    return 0;
+  }
+
+  proc viewport_status() {
+    let pane = load32(packet,4);
+    if pane > 4 || load32(packet,8) != 0 || load32(packet,12) != 0 { fail("invalid viewport status"); }
+    if pane == 0 { viewport_reset(1); }
+    store32(out,0,prompt_scroll[pane]);
+    store32(out,4,prompt_manual[pane]);
+    write(1,out,0,8);
+    return 0;
+  }
+
+  proc viewport_move(offset_, top, step, view, total) {
+    let delta = field_reveal(top,step,view,0)/2;
+    return lesser(greater(0,total-view),greater(0,offset_+delta));
+  }
+
+  proc viewport_apply(hit, reveal_y, follow) {
+    let pane = viewport_slot(hit);
+    if follow == 1 && prompt_manual[pane] == 0 {
+      field_origin = field_origin + field_scroll - reveal_y;
+      field_scroll = reveal_y;
+    }
+    prompt_scroll[pane] = field_scroll;
+    return 0;
+  }
+
+  # The platform supplies the measured height and the caret midpoint
+  # in whole logical points. Return the local origin in 128ths so that
+  # centering within a viewport of an odd number of 64ths is exact.
+  proc viewport_fallback() {
+    let hit = load32(packet,4);
+    let pane = viewport_slot(hit);
+    let total = load32(packet,8)*64;
+    let middle = load32(packet,12);
+    if total > 2147483647 || (middle != 4294967295 && middle > 33554431) || np[hit] < 0 {
+      fail("invalid viewport measurement");
+    }
+    let view = lesser(snap(nfh[hit]),snap(nfh[np[hit]]));
+    let limit = greater(0,total-view);
+    var offset_ = lesser(prompt_scroll[pane],limit);
+    if middle != 4294967295 && limit > 0 && prompt_manual[pane] == 0 {
+      let row_ = middle/22*1408;
+      offset_ = viewport_move(offset_,row_-offset_,1408,view,total);
+    }
+    prompt_scroll[pane] = offset_;
+    var origin = -2*offset_;
+    if total < view && viewport_detached(hit) == 0 { origin = view-total; }
+    op = putnum(out,0,origin);
+    out[op] = 10;
+    op = op+1;
+    return flush();
+  }

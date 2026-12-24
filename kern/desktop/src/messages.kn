@@ -1,0 +1,197 @@
+  # view.rs bubble and its parts: a user's prompt in a bubble over its
+  # action row, or a reply under its provider's name over its actions.
+  # Only writable snapshots carry saved activity and context captions.
+
+  proc msg_col(name_end) {
+    return column(st_messages, name_end);
+  }
+
+  # Whether message row r's role is role 0 user, 1 assistant or 2 error.
+  proc role_is(r, role) {
+    let c = msg_col(put(name, 0, "role"));
+    var n = put(name, 0, "user");
+    if role == 1 {
+      n = put(name, 0, "assistant");
+    }
+    if role == 2 {
+      n = put(name, 0, "error");
+    }
+    return same(text_s(st_messages, r, c), text_n(st_messages, r, c), n);
+  }
+
+  # controls::tool: a 28 by 24 button with a 12 point icon, keyed with the
+  # text just put at ap up to end.
+  proc tool(end) {
+    button(end);
+    padx(cur, 0);
+    size(cur, 28, 24);
+    center(cur);
+    draw_icon(12);
+    return up();
+  }
+
+  proc tool_id(id, end) {
+    return tool(putnum(ar, end, id));
+  }
+
+  # The response tool and the inserted excerpt use Rust str::trim.
+  proc reply_start(s, end) {
+    var p = s;
+    while p < end {
+      let next = decode(p);
+      if !is_white_space(cp) { return p; }
+      p = next;
+    }
+    return end;
+  }
+
+  # Only the locked reader can
+  # certify this visible pair as a completed local turn.
+  proc rewind_last(r) {
+    if r < 0 || r >= tb_rows[st_panes] || outbox_state[r] != 0 ||
+       outbox_count[r] != 0 || preview_state[r] == 1 || history_count[r] < 2 { return -1; }
+    let last = r * 2048 + history_count[r] - 1;
+    let t = thread_index(pane_thread(r));
+    let c = column(st_threads, put(name, 0, "status"));
+    if t < 0 || role_is(history_row[last-1], 0) != 1 { return -1; }
+    # A stream replacement or append moves the body from the immutable
+    # scene into the live arena. Require a fresh saved snapshot in that case.
+    let body = msg_col(put(name, 0, "body"));
+    var pos = r * 2048;
+    while pos <= last {
+      if text_s(st_messages, history_row[pos], body) >= live_base {
+        return -1;
+      }
+      pos = pos + 1;
+    }
+    let s = text_s(st_threads, t, c);
+    let n = text_n(st_threads, t, c);
+    let reply = history_row[last];
+    if role_is(reply, 1) == 1 && same(s, n, put(name, 0, "idle")) == 1 { return last; }
+    if role_is(reply, 2) == 1 && (same(s, n, put(name, 0, "stopped")) == 1 ||
+       same(s, n, put(name, 0, "failed")) == 1) { return last; }
+    return -1;
+  }
+
+  # message_actions: ghost buttons 2 apart.
+  proc message_actions(r, id, first) {
+    row();
+    center_y(cur);
+    gap(cur, 2);
+    let user = role_is(r, 0);
+    let error = role_is(r, 2);
+    if user == 1 {
+      tool_id(id, put(ar, ap, "edit-"));
+    }
+    tool_id(id, put(ar, ap, "copy-"));
+    if error == 0 {
+      tool_id(id, put(ar, ap, "fork-"));
+    }
+    let bc = msg_col(put(name, 0, "body"));
+    let body = text_s(st_messages, r, bc);
+    let n = text_n(st_messages, r, bc);
+    if user == 0 && error == 0 && role_is(r, 1) == 1 && reply_start(body, body + n) < body + n {
+      tool_id(id, put(ar, ap, "reply-"));
+    }
+    if user == 0 {
+      if find_table(put(name, 0, "activation")) >= 0 {
+        let thread = int_cell(st_messages, r, msg_col(put(name, 0, "thread")));
+        let pane = row_of(st_panes, column(st_panes, put(name, 0, "thread")), thread);
+        if pane >= 0 && history_count[pane] > 0 && history_row[pane*2048+history_count[pane]-1] == r &&
+           rewind_last(pane) >= 0 {
+          button(putnum(ar, put(ar, ap, "rewind-"), thread));
+          height(cur, 24);
+          padx(cur, 4);
+          text(0, put(ar, ap, "Rewind"));
+          up();
+        }
+      }
+      first_switch(first, id);
+      tool_id(id, put(ar, ap, "edit-"));
+    }
+    return up();
+  }
+
+  # view.rs user_bubble: the prompt right-aligned, at most 640 wide.
+  proc user_bubble(s, n) {
+    row();
+    full_w(cur);
+    nmaxw[cur] = f32(810);
+    njust[cur] = 2;
+    leaf(0);
+    width(made, 28);
+    col();
+    shrink(cur);
+    min_w0(cur);
+    paint_kind[cur] = 3;
+    nmaxw[cur] = f32(640);
+    pad(cur, 16, 11, 16, 11);
+    text_at(3, s, n);
+    nwrap[made] = 1;
+    nhit[made] = 1;
+    up();
+    return up();
+  }
+
+  # view.rs prose: plain wrapped text, or the markdown document.
+  proc prose(s, n, id) {
+    col();
+    keyed(cur, putnum(ar, put(ar, ap, "response-"), id));
+    full_w(cur);
+    nmaxw[cur] = f32(810);
+    prose_body(s,n);
+    return up();
+  }
+
+  # The head of a reply: the provider's mark and name.
+  proc reply_head(ps, pn) {
+    row();
+    center_y(cur);
+    gap(cur, 6);
+    height(cur, 26);
+    full_w(cur);
+    provider_mark(ps, pn, 16);
+    text_at(2, ps, pn);
+    truncate(made);
+    shrink(made);
+    min_w0(made);
+    return up();
+  }
+
+  # The head under a prompt: a spacer and the prompt's actions.
+  proc prompt_head(r, id) {
+    row();
+    center_y(cur);
+    gap(cur, 4);
+    height(cur, 26);
+    full_w(cur);
+    leaf(0);
+    grow(made);
+    message_actions(r, id, -1);
+    return up();
+  }
+
+  # view.rs bubble for message row r of a pane whose provider is ar[ps, ps+pn).
+  proc bubble(r, ps, pn) {
+    let id = int_cell(st_messages, r, msg_col(put(name, 0, "id")));
+    let bc = msg_col(put(name, 0, "body"));
+    let s = text_s(st_messages, r, bc);
+    let n = text_n(st_messages, r, bc);
+    col();
+    keyed(cur, putnum(ar, put(ar, ap, "message-"), id));
+    nmaxw[cur] = f32(810);
+    full_w(cur);
+    gap(cur, 6);
+    if role_is(r, 0) == 1 {
+      user_bubble(s, n);
+      prompt_head(r, id);
+    } else {
+      reply_head(ps, pn);
+      saved_header(r, id);
+      prose(s, n, id);
+      let first = first_for(r, id);
+      first_caption(first, id);
+      message_actions(r, id, first);
+    }
+    return up();
+  }

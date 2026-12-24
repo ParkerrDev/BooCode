@@ -1,0 +1,123 @@
+  # No body travels in argv. Only a separately acknowledged action
+  # changes the visible selection. Listing is the only page producer.
+  proc shelf_id(at) {
+    var i=at;
+    while i<at+32 {
+      let c=shelf_data[i];
+      if !(c>=48 && c<=57) && !(c>=65 && c<=70) && !(c>=97 && c<=102) { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc shelf_parse(n,cursor_) {
+    if n<48 { return 0; }
+    let count=load32(shelf_data,0);
+    let undo=load32(shelf_data,4);
+    let more=load32(shelf_data,40);
+    let name=load32(shelf_data,44);
+    if count>16 || undo>2 || (undo!=0 && shelf_id(8)==0) || more>1 ||
+       (more!=0 && count!=16) || name<1 || name>4096 || 48+name>n ||
+       utf8(shelf_data,48,name)!=48+name { return 0; }
+    var at=48+name;
+    var i=0;
+    var last=cursor_;
+    while i<count {
+      if at+48>n { return 0; }
+      let seq=bitcast_i64(load64(shelf_data,at));
+      let size=load32(shelf_data,at+40);
+      let body=at+48;
+      if seq<=0 || (last>0 && seq>=last) || shelf_id(at+8)==0 || load32(shelf_data,at+44)>1 ||
+         size<1 || size>131072 || body+size>n || utf8(shelf_data,body,size)!=body+size ||
+         findbyte(shelf_data,body,size,0)!=body+size { return 0; }
+      last=seq;
+      shelf_rows[i]=at;
+      at=body+size;
+      i=i+1;
+    }
+    if at!=n { return 0; }
+    shelf_count=count;
+    shelf_undo=undo;
+    shelf_more=more;
+    shelf_index=0;
+    return 1;
+  }
+
+  proc shelf_args(op,seq,id,size,old) {
+    var n=rw_path_arg(0,rw_args);
+    if n<0 { return 0; }
+    n=rw_path_arg(n,1);
+    if n<0 { return 0; }
+    n=rw_next(put(rw_spec,n,"shelf"));
+    n=rw_next(putnum(rw_spec,n,ids[active]));
+    n=rw_next(putnum(rw_spec,n,projects[active]));
+    copybytes(rw_spec,n,workspace,0,32);
+    n=rw_next(n+32);
+    n=rw_next(putnum(rw_spec,n,op));
+    n=rw_next(putnum(rw_spec,n,seq));
+    if id==0 { n=rw_next(put(rw_spec,n,"-")); }
+    else {
+      copybytes(rw_spec,n,shelf_data,id,32);
+      n=rw_next(n+32);
+    }
+    n=rw_next(putnum(rw_spec,n,size));
+    return rw_next(putnum(rw_spec,n,old));
+  }
+
+  proc shelf_transfer(op,seq,size,body,old) {
+    let fd=rw_fds[1];
+    var at=0;
+    while at<size+old {
+      if rw_ready(fd,1)!=1 { return 0; }
+      var n=size-at;
+      if n>0 {
+        if n>4096 { n=4096; }
+        try write(fd,gb_text,524288+at,n) else { return 0; }
+      } else {
+        n=size+old-at;
+        if n>4096 { n=4096; }
+        try write(fd,shelf_data,body+at-size,n) else { return 0; }
+      }
+      at=at+n;
+    }
+    rw_close(fd);
+    rw_fds[1]= -1;
+    if op!=0 {
+      if rw_read(0,2)!=1 || rw_result[0]!=op || rw_read(1,2)!=0 { return 0; }
+      return 1;
+    }
+    at=0;
+    while at<len(shelf_data) {
+      if rw_ready(rw_fds[2],0)!=1 { return 0; }
+      try let got=read(rw_fds[2],shelf_data,at,len(shelf_data)-at) else { return 0; }
+      if got==0 { return shelf_parse(at,seq); }
+      at=at+got;
+    }
+    return 0;
+  }
+
+  proc shelf_exchange(op,cursor_) {
+    if rw_args==0 || blocked!=0 || panes_idle()==0 { return 0; }
+    var size=0;
+    var id=0;
+    var body=0;
+    var old=0;
+    var seq=cursor_;
+    if op==1 || op==2 { size=sizes[4]; }
+    if op==2 || op==3 || op==6 {
+      if shelf_valid!=1 || shelf_index>=shelf_count { return 0; }
+      let row=shelf_rows[shelf_index];
+      seq=bitcast_i64(load64(shelf_data,row));
+      id=row+8; body=row+48; old=load32(shelf_data,row+40);
+    }
+    if op==4 || op==5 {
+      if shelf_valid!=1 || shelf_undo==0 { return 0; }
+      id=8;
+    }
+    let n=shelf_args(op,seq,id,size,old);
+    if n==0 { return 0; }
+    try let clock_=monotonic() else { return 0; }
+    rw_end=clock_+10000000000;
+    try let pid=spawn(rw_spec,n,80,rw_fds) else { return 0; }
+    return rw_finish(pid,shelf_transfer(op,seq,size,body,old));
+  }

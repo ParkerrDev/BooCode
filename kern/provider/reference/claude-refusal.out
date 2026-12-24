@@ -1,0 +1,3 @@
+usage 0
+confirmed 5:final
+failed The agent stopped early: permission required: Read cannot ask for approval. Allow it in this provider's arguments, then send again.

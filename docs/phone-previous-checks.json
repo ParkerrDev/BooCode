@@ -1,0 +1,118 @@
+{
+  "date": "2026-12-13",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "scope": "Phone recovery only. These checks overlap the project and daily workflows.",
+  "baseline": "After typing 'Unsent text' and terminating the app, the composer was empty on relaunch and fresh QR pairing to the same control workspace.",
+  "simulator": {
+    "device": "iPhone 18 Pro Max",
+    "system": "iOS 27.2",
+    "transport": "Decoded QR URL, temporary loopback HTTP control gateway, disposable local providers",
+    "build": "CARGO_TARGET_DIR=\"$PWD/target/iphone-rune\" CARGO_PROFILE_DEV_DEBUG=0 simbox dev test \"$PWD/remote/phone\" --device iphone18max",
+    "sha256": "aeadab741754d8aa0559ababa3fbf9a9af14ab533049f3485cf61120cdc4a09f",
+    "gateway_sha256": "6aff6c026d28f34ead6b8bf5671df0d90241f9e9724e98c4f67e9927417162dd",
+    "cli_sha256": "3cef31223d57f372c8431756f40c46f7abc12ebc2d5a067062f61378ec7f2e52"
+  },
+  "device": {
+    "build": "remote/phone/unsigned-ipa --release",
+    "unsigned_sha256": "6205d380fc78a43899e04fda96a8be40c0404ff06c18f8330f82316edfe5af86",
+    "bytes": 17946552,
+    "stage": "bin/apple-stage mac",
+    "bundle": "python3 apple-install check-xcode",
+    "xcode": "Byte-identical Rust executable and icons. Development signature verified by the Mac signing job. Paired with Developer Mode enabled, tunnel unavailable."
+  },
+  "checks": {
+    "B3-phone-recovery": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "bin/check-phone --recovery-only",
+      "detail": "Restart with two unsent messages and an offline edit. Reconnect with a fresh QR code after a desktop change. Keep both versions, recover last typing, then confirm disconnect and verify erasure and no provider dispatch.",
+      "result": "PASS offline edit, competing host revision, two unsent drafts, app restart, fresh pairing, copy, disconnect and no dispatch"
+    },
+    "B3-phone-conflict": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "bin/check-phone --draft-only",
+      "detail": "Reject a stale edit, preserve the current composer, save a separate copy and forget undo.",
+      "result": "PASS: save, edit, remove, reopen and undo both changes to a project draft through the computer\nPASS: a stale phone edit stays editable, save a copy and forget preserve the composer"
+    },
+    "A1-phone-followups": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "bin/check-phone --queue-only",
+      "detail": "Undo while a turn is running, save and cancel edits, reorder and restart. Require explicit resume, exactly one delivery per item and the intact unsent draft.",
+      "result": "PASS: saved the first edit, canceled the second and kept the draft and active turn\nPASS: after a process restart and new pairing, both follow-ups waited for resume\nPASS: phone Undo left original active, reordered follow-ups sent once and typing survived"
+    },
+    "A1-phone-photos": {
+      "target": "simulator",
+      "state": "Verified",
+      "command": "bin/check-phone --files-only",
+      "detail": "Undo, restart, re-pair and deliver a draft with a JPEG. Recover an edited photo queue and verify both delivered files.",
+      "result": "PASS: Photos conversion failed, choosing the original recovered the file\nPASS: Files cancel, two photos, remove one, Undo and restart kept text and photo locally, Send now stored one JPEG\nPASS: withdrawal kept both files and the active turn, editing kept the files, resume sent the revised prompt and both JPEGs once after pairing"
+    },
+    "D2-install": {
+      "target": "physical",
+      "state": "Blocked",
+      "command": "python3 apple-job iphone-xcode",
+      "detail": "The app signature passed verification. CoreDevice error 4016 prevented installation on the iPhone 14 Pro Max. Retry when connected and check the phone's app inventory.",
+      "result": "iPhone signature verified. CoreDevice error 4016. The paired phone had no available tunnel."
+    },
+    "D2-reconnect": {
+      "target": "physical",
+      "state": "Untested",
+      "command": "Scan a control QR code with the phone camera.",
+      "detail": "Test private drafts and attachments across restart, QR pairing, network changes and hardware keyboard input on the installed phone."
+    }
+  },
+  "inputs": {
+    "Cargo.lock": "52ce4463581cb95fd4c39173551c7a7f085713b1e87e37cfff6fa0d57a95ba2a",
+    "remote/phone/Cargo.toml": "951221aaa9dda792ecee163e62854e6cc3687b539bf2a432f8a91f1477a6c586",
+    "remote/phone/src/main.rs": "3062cafe4931cb9c20a7e7e321f5bdf21d205437a89d153177ae2307a5f7ffe2",
+    "remote/phone/src/view.rs": "24f75815197933ff08f0b9af2dd86da76f7ea8432063417a4fbc687c86bec0a7",
+    "remote/phone/src/recovery.rs": "a5c8a20ce989ebd1a5699127c90c8536115ab04f67205d5b2617e2140807e5c0",
+    "remote/phone/src/queue_file.rs": "22999b1c8a4c380207813d8a385c78576d0267f98d109716b951949825612bde",
+    "remote/phone/src/files.rs": "3b505490f0e7458c307da9d34b8844d4a1828946e1d64c5ec2d694b8d058a43f",
+    "remote/phone/src/outbox.rs": "52bd1e010eb8431b955c96b93df61c64e9bc91fed139f7537eb382665e76b3f4",
+    "remote/phone/src/net.rs": "c33d564a0bc4d9fcd82678118884808e3fe9fb62b2e8808d056dabbd015b7a8e",
+    "remote/phone/src/review.rs": "00ade9d00a02aefa6f7570b4bfe9e486f0e0a448b56837152c5fd2a15165a2b3",
+    "remote/phone/src/unsend.rs": "67b88c315804e60b7b476c0d485dd349ab26da6ba43e3180ea0693bac4f8b214",
+    "src/send_grace.rs": "a5e6b632bafa5198ea51aede63f435e9761799f94ac9e9e35f0d4200962f8d77",
+    "remote/link.rs": "0b8e8f5a21af4e2c31a0a01d69668e2d4f5d8495695ec52262b2828a595ebc0f",
+    "remote/live.rs": "19dd49deb9a2e65e1919e543cbf1abf12863300031277feb7f7d746fbcc16f1d",
+    "remote/upload.rs": "23d9e89ba0654b2fd9e2d2dab3a3c6f39387fb9273bde4cd0af34527ddc1963c",
+    "src/drafts.rs": "fbd4197344cd43d6d831fa27fb72f250f27a83b83d2d692078dcfe1cbc55e30a",
+    "src/drafts/edit.rs": "9ff0e9961832dc41cb8652c1a66eeff405de0329474b56edcbd624ce15283c4f",
+    "remote/src/api.rs": "49e79bdbb7cee810be2833bc732981da99ad5d30d48252f87c011a5dbd524ca6",
+    "remote/src/pairing.rs": "8bcd91bbd7f9426427f9aaf548bdf33d644b196a5d9c730ab31800b5574952af",
+    "remote/src/receive.rs": "0d62acd0d1a6eda769d8a0299dca81c0b5714844b0f43997c6c7ac6740ad244c",
+    "remote/src/jobs.rs": "f906609cf8e8c35e98ea100cd3e55095105bc7db622c29a17b2279c29bd55a6e",
+    "bin/check-phone": "eed8330d7e7f6e7f917851b6702345a93983066c4cd028547c7769c51839498d",
+    "remote/phone/src/tests.rs": "a5f466d60fa00da61b29caa75a59320e701367cbda8f5d464f1136ae2a7609db",
+    "remote/phone/unsigned-ipa": "cfd441c3eb782eba8514c318ecd87d5f11acd55b17a0fbee96b734695e9c224c",
+    "remote/phone/ios-release.pbxproj": "f616c96943e137298b5951301a7f630c0fc52ba28b2c60df670ad0aff43f94e0",
+    "assets/icon.svg": "45307d55cb24d993bcf36aa7de3cb55e0874aaa15220640b0d485c84a7bae6e4",
+    "bin/apple-stage": "ce12fa78dfe8b1ef6da0edc84ecb5613783ae487745a6f0be7e875b8d26e27fd",
+    "bin/apple-job": "d5cc3e284f43a5a9d91edaa02055a2dc3345777efb3e219612ae4602885a7c5b",
+    "bin/apple-install": "a5094112194e26dc6bb887313ae8665bff5009e989e297d48f367ba724ebb355"
+  },
+  "regressions": {
+    "bin/test": "Passed",
+    "workspace": {
+      "passed": 364,
+      "ignored": 5,
+      "phone": 32
+    },
+    "integrations": {
+      "passed": 24
+    },
+    "bin/request-results --installed": [
+      "linux",
+      "mac"
+    ],
+    "additional_runs": {
+      "cargo test --locked -p omarchycode --lib -- --ignored --test-threads=1": "Two organizer tests passed after restarting the failed local-model user service and warming Qwen4. The first attempt had no listener on port 8082.",
+      "bin/check-agents target/release/omarchycode --desktop --history": "Four isolated Codex CLI profiles, loopback fixtures and 4,096 messages per pane passed.",
+      "bin/check-brainshell target/release/omarchycode --desktop": "Passed with local Qwen4, tool activity, denial, cancellation, proposal and review.",
+      "bin/check-picker-login": "Offline Codex request, reopen, cancel, retry, account separation and draft passed inside bin/test."
+    }
+  }
+}

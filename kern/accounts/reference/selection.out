@@ -1,0 +1,131 @@
+@seed
+threads 61 3 ~ "Blank" "Claude" "idle" ~
+threads 62 3 ~ "Saved" "Claude" "idle" ~
+thread_models 61 "old"
+thread_models 62 "source"
+thread_effort 61 "low"
+thread_effort 62 "high"
+thread_speed 61 "fast"
+thread_speed 62 "fast"
+thread_folders 62 "sub"
+messages 101 62 "user" "你好" ~
+messages 102 62 "assistant" "revised" ~
+message_versions 102 1
+context_versions 62 1
+prompt_models 101 "Claude" "source" "high"
+message_citations 102 "quoted"
+attachments 1 101 "file" "tiny" "text/plain" 2 0x6f6b
+prompts 1 "你好"
+!No enabled profile named Café 工作
+!No enabled profile named Café 工作
+!This thread has started. Use a new thread for another provider.
+@custom
+threads 61 3 ~ "Blank" "Café 工作" "idle" ~
+threads 62 3 ~ "Saved" "Claude" "idle" ~
+thread_models 62 "source"
+thread_effort 62 "high"
+thread_speed 61 "fast"
+thread_speed 62 "fast"
+thread_folders 62 "sub"
+messages 101 62 "user" "你好" ~
+messages 102 62 "assistant" "revised" ~
+message_versions 102 1
+context_versions 62 1
+prompt_models 101 "Claude" "source" "high"
+message_citations 102 "quoted"
+attachments 1 101 "file" "tiny" "text/plain" 2 0x6f6b
+prompts 1 "你好"
+@builtin
+threads 61 3 ~ "Blank" "Codex" "idle" ~
+threads 62 3 ~ "Saved" "Claude" "idle" ~
+thread_models 62 "source"
+thread_effort 62 "high"
+thread_speed 61 "fast"
+thread_speed 62 "fast"
+thread_folders 62 "sub"
+messages 101 62 "user" "你好" ~
+messages 102 62 "assistant" "revised" ~
+message_versions 102 1
+context_versions 62 1
+prompt_models 101 "Claude" "source" "high"
+message_citations 102 "quoted"
+attachments 1 101 "file" "tiny" "text/plain" 2 0x6f6b
+prompts 1 "你好"
+@fork
+threads 61 3 ~ "Blank" "Codex" "idle" ~
+threads 62 3 ~ "Saved" "Claude" "idle" ~
+threads 63 3 ~ "Saved" "Café 工作" "idle" ~
+thread_models 62 "source"
+thread_effort 62 "high"
+thread_speed 61 "fast"
+thread_speed 62 "fast"
+thread_folders 62 "sub"
+thread_folders 63 "sub"
+messages 101 62 "user" "你好" ~
+messages 102 62 "assistant" "revised" ~
+messages 103 63 "user" "你好" "fork:63:101"
+messages 104 63 "assistant" "revised" "fork:63:102"
+message_versions 102 1
+context_versions 62 1
+conversation_branches 63 62 62 102 1 "branch"
+provider_transfers 104 "Claude" "Café 工作"
+transfer_details 104 "source" ~ ~ ~
+prompt_models 101 "Claude" "source" "high"
+prompt_models 103 "Claude" "source" "high"
+message_citations 102 "quoted"
+message_citations 104 "quoted"
+attachments 1 101 "file" "tiny" "text/plain" 2 0x6f6b
+attachments 2 103 "file" "tiny" "text/plain" 2 0x6f6b
+prompts 1 "你好"
+@move
+threads 61 3 ~ "Blank" "Codex" "idle" ~
+threads 62 3 ~ "Saved" "Claude" "idle" ~
+threads 63 3 ~ "Saved" "Codex" "idle" ~
+thread_models 62 "source"
+thread_effort 62 "high"
+thread_speed 61 "fast"
+thread_speed 62 "fast"
+thread_folders 62 "sub"
+thread_folders 63 "sub"
+messages 101 62 "user" "你好" ~
+messages 102 62 "assistant" "revised" ~
+messages 103 63 "user" "你好" "fork:63:101"
+messages 104 63 "assistant" "revised" "fork:63:102"
+message_versions 102 1
+context_versions 62 1
+conversation_branches 63 62 62 102 1 "branch"
+provider_transfers 104 "Claude" "Codex"
+transfer_details 104 "source" ~ ~ ~
+prompt_models 101 "Claude" "source" "high"
+prompt_models 103 "Claude" "source" "high"
+message_citations 102 "quoted"
+message_citations 104 "quoted"
+attachments 1 101 "file" "tiny" "text/plain" 2 0x6f6b
+attachments 2 103 "file" "tiny" "text/plain" 2 0x6f6b
+prompts 1 "你好"
+@return
+threads 61 3 ~ "Blank" "Codex" "idle" ~
+threads 62 3 ~ "Saved" "Claude" "idle" ~
+threads 63 3 ~ "Saved" "Claude" "idle" ~
+thread_models 62 "source"
+thread_effort 62 "high"
+thread_speed 61 "fast"
+thread_speed 62 "fast"
+thread_folders 62 "sub"
+thread_folders 63 "sub"
+messages 101 62 "user" "你好" ~
+messages 102 62 "assistant" "revised" ~
+messages 103 63 "user" "你好" "fork:63:101"
+messages 104 63 "assistant" "revised" "fork:63:102"
+message_versions 102 1
+context_versions 62 1
+conversation_branches 63 62 62 102 1 "branch"
+provider_transfers 104 "Claude" "Claude"
+transfer_details 104 "source" ~ ~ ~
+prompt_models 101 "Claude" "source" "high"
+prompt_models 103 "Claude" "source" "high"
+message_citations 102 "quoted"
+message_citations 104 "quoted"
+attachments 1 101 "file" "tiny" "text/plain" 2 0x6f6b
+attachments 2 103 "file" "tiny" "text/plain" 2 0x6f6b
+prompts 1 "你好"

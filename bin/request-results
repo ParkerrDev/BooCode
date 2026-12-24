@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Rebuild the expected requests and count answers from the published experiment."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import runpy
+import statistics
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+SIZES = {'development': 32, 'previous': 32, 'routing': 40, 'requests': 36, 'transfer': 24}
+HOSTS = ('before', 'linux', 'mac')
+
+
+def require(ok, problem):
+    if not ok:
+        raise ValueError(problem)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def aligned(*groups):
+    # The system Python on the Mac predates zip(strict=True).
+    require(len({len(group) for group in groups}) == 1, 'Mismatched request data')
+    return zip(*groups)
+
+
+def expected():
+    test = runpy.run_path(str(ROOT/'tests/action_requests.py'))
+    base = test['base']
+    suites = [base['DEVELOPMENT'], base['HELD_OUT'], test['routing']['CASES'],
+              test['REQUESTS'], test['TRANSFER']]
+    index = 0
+    for label, suite in aligned(SIZES, suites):
+        require(len(suite) == SIZES[label], 'Request suite size changed')
+        for shape, kind, text in suite:
+            a, b = f'release-{index:02d}.txt', f'history-{index:02d}.txt'
+            q = text.format(a=a, b=b)
+            number = {'lines':1, 'words':2, 'bytes':3, None:0}[kind]
+            request, answer = None, None
+            if kind:
+                names = {'one':[a], 'pair':[a,'and',b], 'filter':[a,'containing','ERROR']}
+                request = test['canonical'](shape, kind, names[shape])
+                # The first file has two ERRORs on one line per block and a UTF-8 accent.
+                blocks = index+1
+                answer = {'lines':3, 'words':5, 'bytes':28}[kind] * blocks
+                if shape == 'pair':
+                    answer += {'lines':1, 'words':2, 'bytes':10}[kind] * (blocks+1)
+                if shape == 'filter':
+                    answer = blocks
+            yield q, request, answer, number
+            index += 1
+
+
+def score(run, cases):
+    groups = run['trials']
+    require(list(groups) == list(SIZES) and all(len(groups[k]) == n for k,n in SIZES.items()),
+            'Incomplete Action request tests')
+    rows = [row for suite in groups.values() for row in suite]
+    hits, skips = 0, 0
+    selection, execution = [], []
+    for row, (q, request, answer, digit) in aligned(rows, cases):
+        require((row['prompt'], row['expected'], row['answer']) == (q, request, answer),
+                'Different Action test or answer key')
+        require(type(row['selection_us']) is int and row['selection_us'] > 0,
+                'Invalid Action request timing')
+        selection.append(row['selection_us'])
+        if row['selected'] == 0:
+            require(row['request'] is row['result'] is row['pick_us'] is None,
+                    'A skipped request ran an Action')
+            skips += digit == 0
+        else:
+            require(row['selected'] == digit and row['request'] == request and
+                    row['result'] == str(answer), 'Wrong Action or bound arguments')
+            require(type(row['pick_us']) is int and row['pick_us'] > 0, 'Invalid replay timing')
+            execution.append(row['pick_us'])
+            hits += 1
+        require(row['correct'] is (row['selected'] == digit), 'Incorrect request score')
+    return dict(hits=hits, skips=skips, selection_ms=statistics.median(selection)/1000,
+                pick_ms=statistics.median(execution)/1000)
+
+
+def verified():
+    index = json.loads((ROOT/'docs/request-checks.json').read_text())
+    sample = ROOT/'website/action-requests.json'
+    runs = json.loads(sample.read_text())
+    require(set(runs) == set(HOSTS), 'Incomplete request platform results')
+    # Freeze the fixtures and answer key. Check the current count
+    # implementation separately from the original build's digest.
+    inputs = index['inputs'].copy()
+    current = json.loads((ROOT/'docs/installed-checks.json').read_text())
+    inputs['src/brain/reduction.rs'] = current['inputs']['src/brain/reduction.rs']
+    for path, sha in inputs.items():
+        require(digest(ROOT/path) == sha, 'Request fixtures changed')
+    cases = list(expected())
+    require(sum(bool(c[-1]) for c in cases) == 82 and len(cases) == 164, 'Unbalanced request tests')
+    results = {}
+    for name in HOSTS:
+        require(runs[name]['binary'] == index['binaries'][name], 'Different request build')
+        results[name] = score(runs[name], cases)
+    require(digest(sample) == index['sha256'], 'Request observations changed')
+    return results
+
+
+def quantiles(values):
+    require(len(values) > 0, 'No matched observations')
+    return statistics.median(values)/1000, sorted(values)[math.ceil(len(values)*.95)-1]/1000
+
+
+def paired():
+    index = json.loads((ROOT/'docs/request-checks.json').read_text())
+    observed = json.loads((ROOT/'website/action-requests.json').read_text())
+    source = ROOT/'website/paired-requests.json'
+    data = json.loads(source.read_text())
+    builds = ('before', 'linux')
+    require(data['build'] == {k:index['binaries'][k] for k in (*builds,'engine')},
+            'Different paired request build')
+    selections = {v:[r['selected'] for rows in observed[v]['trials'].values() for r in rows]
+                  for v in builds}
+    require(len(data['groups']) == 2, 'Missing request group')
+    for g, rows in enumerate(data['groups']):
+        require(len(rows) == 164, 'Incomplete paired requests')
+        metrics = {metric:{v:[] for v in builds} for metric in ('Selection','Pick','Skip')}
+        for n, row in enumerate(rows):
+            order = tuple(reversed(builds)) if (n+g)%2 else builds
+            require(tuple(row) == order, 'Wrong request order')
+            for version, result in row.items():
+                number, select, pick = result
+                require(number == selections[version][n] and type(number) is int,
+                        'Different paired decision')
+                require(type(select) is int and select > 0 and
+                        ((not number and pick is None) or (number and type(pick) is int and pick > 0)),
+                        'Invalid paired request timing')
+                if selections['before'][n]:
+                    metrics['Selection'][version].append(select)
+                    metrics['Pick'][version].append(pick)
+                elif not selections['linux'][n]:
+                    metrics['Skip'][version].append(select)
+        yield metrics
+    require(digest(source) == index['paired_sha256'], 'Changed paired observations')
+
+
+def examples():
+    runs = json.loads((ROOT/'website/action-requests.json').read_text())
+    rows = {key:[r for suite in run['trials'].values() for r in suite] for key,run in runs.items()}
+    groups = {'added': [], 'kept': [], 'skipped': []}
+    for old, linux, mac in aligned(*(rows[v] for v in HOSTS)):
+        require(all(linux[k] == mac[k] for k in ('request','result','selected')),
+                'The two releases made different decisions')
+        group = 'skipped' if not linux['selected'] else 'kept' if old['selected'] else 'added'
+        groups[group].append([linux['prompt'],old['result'],linux['result']])
+    return groups
+
+
+def check_installation(command):
+    host = {'linux': 'linux', 'darwin': 'mac'}.get(sys.platform)
+    require(host is not None, 'No recorded build for this operating system')
+    # Keep the original timings bound to the binaries that produced them.
+    history = json.loads((ROOT/'docs/choice-checks.json').read_text())
+    release = json.loads((ROOT/'docs/installed-checks.json').read_text())
+    inputs = release['inputs']
+    require('tests/action_choices.py' not in inputs and
+            history['inputs']['tests/action_choices.py'] == digest(ROOT/'tests/action_choices.py'),
+            'Choice checks changed at tests/action_choices.py')
+    for path, sha in (history['inputs'] | inputs).items():
+        kind = 'Release' if path in inputs else 'Choice'
+        require(digest(ROOT/path) == sha, kind + ' checks changed at ' + path)
+    installed = release['release_files'][host]
+    cli = command.resolve(strict=True)
+    require(installed['omarchycode'] == digest(cli),
+            'Installed CLI differs from the recorded installation')
+    for name in ('omarchycode-desktop', 'omarchycode-remote', 'pbraincode-engine'):
+        require(digest(cli.with_name(name)) == installed[name], 'Different installed ' + name)
+    with tempfile.TemporaryDirectory() as folder:
+        result = Path(folder)/'verify.json'
+        subprocess.run([sys.executable, '-B', ROOT/'tests/action_requests.py', cli,
+                        '--output', result], check=True, timeout=180)
+        actual = json.loads(result.read_text())
+        require(actual['binary'] == installed['omarchycode'], 'CLI changed during replay')
+        stat = score(actual, list(expected()))
+        require(stat['hits'] == stat['skips'] == 82, 'Installed requests regressed')
+    subprocess.run([sys.executable, '-B', ROOT/'tests/action_choices.py', cli],
+                   check=True, timeout=120)
+    for test, flags in [('phone_grok.py', []), ('terminal.py', ['--grok-only']), ('handoff.py', [])]:
+        subprocess.run([sys.executable, '-B', ROOT/'tests'/test, cli, *flags], check=True, timeout=60)
+    subprocess.run([sys.executable, '-B', ROOT/'tests/branch_actions.py', cli],
+                   check=True, timeout=90, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, '-B', ROOT/'tests/action_failures.py', cli],
+                   check=True, timeout=120)
+    subprocess.run([sys.executable, '-B', ROOT/'tests/project_skills.py', cli],
+                   check=True, timeout=90)
+    subprocess.run([sys.executable, '-B', ROOT/'tests/skill_outputs.py', cli],
+                   check=True, timeout=90)
+    subprocess.run([sys.executable, '-B', ROOT/'tests/terminal_learning.py', cli],
+                   check=True, timeout=90)
+    print('PASS installed binaries, provider turns, 82 learned counts and 82 skips on', host)
+    print('PASS issue keys, 12 names, 24 skips, stale reviews and rollback on', host)
+    subprocess.run([sys.executable, '-B', ROOT/'tests/title_actions.py', cli],
+                   check=True, timeout=90, stdout=subprocess.DEVNULL)
+    print('PASS release titles, convention changes and terminal replay on', host)
+
+
+def display():
+    print('\nSeven learned counts, 164 synthetic requests per build')
+    print('Build                Correct counts    Correct skips     Median selection    Median pick')
+    reports = verified()
+    for machine, name in aligned(HOSTS, ('Earlier Omarchy','Omarchy','macOS')):
+        result = reports[machine]
+        print(f'{name:19}   {result["hits"]:2}/82           {result["skips"]:2}/82'
+              f'         {result["selection_ms"]:7.3f} ms        {result["pick_ms"]:7.3f} ms')
+
+
+    print('Matched Omarchy requests in ms, median and p95. Earlier build first.')
+    for group, metrics in enumerate(paired(),1):
+        for metric, samples in metrics.items():
+            values = [quantiles(samples[v]) for v in ('before','linux')]
+            print(f'{group}  {metric:10} {len(samples["linux"]):3}  ' +
+                  '  '.join(f'{a:7.3f} {b:7.3f}' for a,b in values))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--installed', nargs='?', type=Path, const=Path.home()/'.local/bin/p3code',
+                        help='Check the installed release and replay in a disposable project')
+    args = parser.parse_args()
+    display()
+    if args.installed:
+        try:
+            check_installation(args.installed)
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            parser.exit(1, f'{error}\n')

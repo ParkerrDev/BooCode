@@ -1,0 +1,6 @@
+61	""	Enter between 1 and 131072 bytes of text without NUL characters
+61	"  "	Enter between 1 and 131072 bytes of text without NUL characters
+61	"a\u0000b"	Enter between 1 and 131072 bytes of text without NUL characters
+61	" /brain\n"	Local commands stay on this computer. Use the desktop or terminal composer, or boocode brain or boocode github.
+61	"/github issue"	Local commands stay on this computer. Use the desktop or terminal composer, or boocode brain or boocode github.
+9999	"missing"	Query returned no rows

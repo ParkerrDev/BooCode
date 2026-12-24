@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+source "$here/../env.sh"
+export TMPDIR="${TMPDIR:-/var/tmp}" CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+work=$(mktemp -d "$TMPDIR/p3-terminal.XXXXXXXX")
+trap 'rm -r "$work"' EXIT
+if [[ ${1:-} == --rust || ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+  python3 -B "$here/freeze.py" "$work"
+  diff -ru "$here/reference" "$work/reference"
+fi
+python3 -B "$here/build.py" "$work/.build/terminal"
+timeout 45s python3 -B "$here/rewind_test.py" "$work"
+timeout 90s python3 -B "$here/compare.py" "$work"
+timeout 45s python3 -B "$here/saved_test.py" "$work"
+timeout 65s python3 -B "$here/launch_test.py" "$work"
+timeout 75s python3 -B "$here/providers_test.py" "$work"
+timeout 45s python3 -B "$here/catalog_test.py" "$work"
+python3 -B "$here/../sync/build.py" "$work/sync"
+timeout 60s python3 -B "$here/shelf_test.py" "$work" --sync "$work/sync"
+timeout 90s python3 -B "$here/shelf_recovery_test.py" "$work"
+timeout 80s python3 -B "$here/shelf_log_test.py" "$work"
+timeout 90s python3 -B "$here/revision_test.py" "$work"
+timeout 90s python3 -B "$here/reply_test.py" "$work"
+timeout 90s python3 -B "$here/usage_test.py" "$work"
+timeout 90s python3 -B "$here/fork_test.py" "$work"
+timeout 90s python3 -B "$here/retry_test.py" "$work"
+timeout 125s python3 -B "$here/files_test.py" "$work"
+timeout 100s python3 -B "$here/picked_test.py" "$work"
+timeout 45s python3 -B "$here/format_test.py" "$work"
+timeout 15s python3 -B "$here/../store/format_test.py" "$work/.build" "$work"
+timeout 75s python3 -B "$here/project_test.py" "$work"
+timeout 45s python3 -B "$here/pty_test.py" "$work"
+timeout 60s python3 -B "$here/editor_test.py" "$work"
+timeout 90s python3 -B "$here/grapheme_test.py" "$work"
+timeout 90s python3 -B "$here/delivery_test.py" "$work"
+timeout 90s python3 -B "$here/queue_test.py" "$work"
+timeout 140s python3 -B "$here/queued_files_test.py" "$work"
+timeout 100s python3 -B "$here/preview_test.py" "$work"
+timeout 90s python3 -B "$here/activity_test.py" "$work"
+timeout 120s python3 -B "$here/review_test.py" "$work"
+timeout 75s python3 -B "$here/opencode_test.py" "$work"

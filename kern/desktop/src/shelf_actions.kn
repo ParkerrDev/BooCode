@@ -1,0 +1,266 @@
+  proc shelf_request(r, saving) {
+    let project = int_cell(st_panes, r, column(st_panes, put(name, 0, "project")));
+    if saving == 1 && cb[draft_cell(r)] == 0 { return workspace_reply(put(out, 0, "empty")); }
+    op = putnum(out, put(out, 0, "catalog "), r + 1);
+    op = putnum(out, put(out, op, " "), project);
+    return workspace_reply(putnum(out, put(out, op, " "), saving));
+  }
+
+  proc paste_fits(n) {
+    let r = active_row();
+    let size_ = cb[draft_cell(r)];
+    var selection = anchors[r] - carets[r];
+    if selection < 0 { selection = 0 - selection; }
+    let next = size_ - selection + n;
+    var limit = 131072;
+    if revision_table >= 0 {
+      let c = column(revision_table, put(name, 0, "role"));
+      if same(text_s(revision_table, 0, c), text_n(revision_table, 0, c), put(name, 0, "assistant")) == 1 {
+        limit = len(drafts);
+      }
+    }
+    if sent_table >= 0 || search_table >= 0 { limit = 512; }
+    if n <= 0 || n > 131072 || next > limit || fits_edit(r, next) == 0 ||
+       base_ap + next + n + 65536 > len(rf) {
+      return 0;
+    }
+    return 1;
+  }
+
+  proc shelf_capacity(n) {
+    if paste_fits(n)==0 {
+      return workspace_reply(put(out, 0, "limit"));
+    }
+    return workspace_reply(put(out, 0, "fits"));
+  }
+
+  proc shelf_field(t, i, key_) {
+    if i < 0 || i >= tb_rows[t] { fail("unknown saved draft"); }
+    return cell_at(t, i, column(t, key_));
+  }
+
+  proc shelf_begin(i) {
+    if shelf_rows < 0 || sent_table >= 0 { fail("no project drafts"); }
+    let cell = draft_cell(0);
+    shelf_edit = i;
+    if i == 0 {
+      cb[cell] = 0;
+    } else {
+      let body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
+      ca[cell] = ca[body];
+      cb[cell] = cb[body];
+    }
+    anchors[0] = cb[cell];
+    carets[0] = cb[cell];
+    return 1;
+  }
+
+  # Record and action replies both end in a length and exact editor bytes.
+  proc shelf_bytes(prefix,id,body) {
+    op = prefix;
+    if id >= 0 {
+      if cb[id] != 32 { fail("invalid draft version"); }
+      copybytes(out, op, ar, ca[id], 32);
+      op = op + 32;
+    }
+    var size_ = 0;
+    if body >= 0 { size_ = cb[body]; }
+    op = putnum(out, put(out, op, " "), size_);
+    out[op] = 10;
+    if size_ > 0 { copybytes(out, op + 1, ar, ca[body], size_); }
+    op = op + 1 + size_;
+    return flush();
+  }
+
+  proc shelf_refuse() {
+    return workspace_reply(put(out,0,"!The draft page changed. Choose the action again. 0"));
+  }
+
+  # Resolve the version and current text together. A later store write
+  # still checks the immutable version against concurrent changes.
+  proc shelf_change() {
+    let n = load32(packet,16);
+    let k = findbyte(drafts,0,n,32);
+    if shelf_rows < 0 || k == n { return shelf_refuse(); }
+    try let i = parse64(drafts,k+1,n-k-1) else { return shelf_refuse(); }
+    if sent_table >= 0 {
+      if is(drafts,k,"list") && i == 0 { return shelf_bytes(put(out,0,"list 0"),-1,-1); }
+      if is(drafts,k,"search") && (i == 0 || (i > 0 && i == shelf_cursor)) {
+        if cb[draft_cell(0)] > 512 {
+          return workspace_reply(put(out,0,"!Shorten the search to 512 bytes. 0"));
+        }
+        return shelf_bytes(putnum(out,put(out,0,"search "),i),-1,draft_cell(0));
+      }
+      return shelf_refuse();
+    }
+    let t = find_table(put(name,0,"shelf"));
+    if t < 0 || tb_rows[t] != 1 ||
+       int_cell(t,0,column(t,put(name,0,"project"))) != bitcast_i64(load64(packet,8)) {
+      return shelf_refuse();
+    }
+    if shelf_edit > 0 {
+      if cb[draft_cell(0)] > 131072 {
+        return workspace_reply(put(out,0,"!Shorten the draft to 128 KiB before saving. 0"));
+      }
+      if is(drafts,k,"copy") && i == -1 { return shelf_bytes(put(out,0,"save"),-1,draft_cell(0)); }
+      if is(drafts,k,"commit") && i == shelf_edit {
+        let id = shelf_field(shelf_rows,i-1,put(name,0,"id"));
+        return shelf_bytes(put(out,0,"edit "),id,draft_cell(0));
+      }
+      return shelf_refuse();
+    }
+    if is(drafts,k,"sent") && i == -1 { return shelf_bytes(put(out,0,"search 0"),-1,-1); }
+    if is(drafts,k,"list") && (i == 0 || (i > 0 && i == shelf_cursor)) {
+      return shelf_bytes(putnum(out,put(out,0,"list "),i),-1,-1);
+    }
+    if is(drafts,k,"remove") && i > 0 && i <= shelf_shown {
+      let id = shelf_field(shelf_rows,i-1,put(name,0,"id"));
+      return shelf_bytes(put(out,0,"remove "),id,-1);
+    }
+    if i == -1 && tb_rows[shelf_undo] == 1 {
+      let id = shelf_field(shelf_undo,0,put(name,0,"id"));
+      if is(drafts,k,"undo") { return shelf_bytes(put(out,0,"undo "),id,-1); }
+      if is(drafts,k,"forget") { return shelf_bytes(put(out,0,"forget "),id,-1); }
+    }
+    return shelf_refuse();
+  }
+
+  # Row zero reads the active text, 1 through 16 read project drafts,
+  # 17 reads only the undo ID, 18 reads the active project name and
+  # 19 plus a snapshot row copies its exact transcript body.
+  proc shelf_record(i) {
+    var id = -1;
+    var body = -1;
+    if i >= 19 {
+      body = shelf_field(st_messages, i - 19, put(name, 0, "body"));
+    } else {
+      if sent_table >= 0 && i > 0 {
+        body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
+      } else {
+        if i == 0 || i == 18 {
+          if i == 0 { body = draft_cell(active_row()); }
+          if i == 18 {
+            let project = int_cell(st_panes, active_row(), column(st_panes, put(name, 0, "project")));
+            let r = row_of(st_projects, column(st_projects, put(name, 0, "id")), project);
+            if r >= 0 { body = cell_at(st_projects, r, column(st_projects, put(name, 0, "name"))); }
+          }
+        } else {
+          if shelf_rows < 0 { fail("expected project drafts"); }
+          if i == 17 {
+            id = shelf_field(shelf_undo, 0, put(name, 0, "id"));
+          } else {
+            id = shelf_field(shelf_rows, i - 1, put(name, 0, "id"));
+            body = shelf_field(shelf_rows, i - 1, put(name, 0, "body"));
+          }
+        }
+      }
+    }
+    return shelf_bytes(0,id,body);
+  }
+
+  proc shelf_action(key) {
+    if key == 18 && sent_table >= 0 { return workspace_reply(put(out, 0, "search 0")); }
+    if key == 12 {
+      if shelf_edit > 0 {
+        let saved = shelf_field(shelf_rows, shelf_edit - 1, put(name, 0, "body"));
+        let current = draft_cell(0);
+        if cb[current] != cb[saved] || cmpbytes(ar, ca[current], ar, ca[saved], cb[current]) != 0 {
+          return workspace_reply(put(out, 0, "draft"));
+        }
+      }
+      return workspace_reply(put(out, 0, "clean"));
+    }
+    if key == 15 {
+      if shelf_edit > 0 { return workspace_reply(put(out, 0, "cancel")); }
+      return workspace_reply(put(out, 0, "back"));
+    }
+    if shelf_edit > 0 && key == 13 {
+      return workspace_reply(putnum(out, put(out, 0, "commit "), shelf_edit));
+    }
+    if key != 0 { return workspace_reply(put(out, 0, "ignore")); }
+    let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+    if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "ignore")); }
+    if workspace_key(hit, put(name, 0, "close")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    if workspace_key(hit, put(name, 0, "sent-prompts")) == 1 { return workspace_reply(put(out, 0, "sent")); }
+    if workspace_key(hit, put(name, 0, "show-drafts")) == 1 { return workspace_reply(put(out, 0, "list 0")); }
+    if sent_table >= 0 {
+      if workspace_key(hit, put(name, 0, "sent-search")) == 1 ||
+         workspace_key(hit, put(name, 0, "draft-newest")) == 1 { return workspace_reply(put(out, 0, "search 0")); }
+      if workspace_key(hit, put(name, 0, "draft-older")) == 1 {
+        return workspace_reply(putnum(out, put(out, 0, "search "), shelf_cursor));
+      }
+    }
+    if workspace_key(hit, put(name, 0, "draft-cancel")) == 1 { return workspace_reply(put(out, 0, "cancel")); }
+    if workspace_key(hit, put(name, 0, "draft-commit")) == 1 {
+      return workspace_reply(putnum(out, put(out, 0, "commit "), shelf_edit));
+    }
+    if workspace_key(hit, put(name, 0, "draft-copy")) == 1 { return workspace_reply(put(out, 0, "copy")); }
+    if workspace_key(hit, put(name, 0, "draft-newest")) == 1 { return workspace_reply(put(out, 0, "list 0")); }
+    if workspace_key(hit, put(name, 0, "draft-older")) == 1 {
+      return workspace_reply(putnum(out, put(out, 0, "list "), shelf_cursor));
+    }
+    if workspace_key(hit, put(name, 0, "draft-undo")) == 1 { return workspace_reply(put(out, 0, "undo")); }
+    if workspace_key(hit, put(name, 0, "draft-forget")) == 1 { return workspace_reply(put(out, 0, "forget")); }
+    var i = 0;
+    while i < tb_rows[shelf_rows] {
+      if workspace_key(hit, putnum(name, put(name, 0, "draft-"), i)) == 1 {
+        return workspace_reply(putnum(out, put(out, 0, "insert "), i + 1));
+      }
+      if workspace_key(hit, putnum(name, put(name, 0, "edit-draft-"), i)) == 1 {
+        return workspace_reply(putnum(out, put(out, 0, "revise "), i + 1));
+      }
+      if workspace_key(hit, putnum(name, put(name, 0, "remove-draft-"), i)) == 1 {
+        return workspace_reply(putnum(out, put(out, 0, "remove "), i + 1));
+      }
+      i = i + 1;
+    }
+    return workspace_reply(put(out, 0, "ignore"));
+  }
+
+  # Only a live edit page can issue a transaction. History pages never
+  # provide text for a save, including when a shortcut is replayed.
+  proc revision_request() {
+    let t = find_table(put(name,0,"revision_target"));
+    let kind = load32(packet,4);
+    let n = load32(packet,16);
+    if revision_table < 0 || t < 0 || revision_depth != 0 || kind < 7 || kind > 10 ||
+       tb_rows[t] != 1 || n == 0 || load32(packet,8) != 0 || load32(packet,12) != 0 {
+      return shelf_bytes(put(out,0,"refused"),-1,-1);
+    }
+    let binding = cell_at(t,0,column(t,put(name,0,"binding")));
+    if cb[binding] != n || cmpbytes(ar,ca[binding],drafts,0,n) != 0 ||
+       (kind == 8 && int_cell(revision_table,0,column(revision_table,put(name,0,"older"))) <= 0) ||
+       (kind == 9 && int_cell(revision_table,0,column(revision_table,put(name,0,"redo"))) != 1) {
+      return shelf_bytes(put(out,0,"refused"),-1,-1);
+    }
+    if kind == 7 || kind == 10 { return shelf_bytes(put(out,0,"edit"),-1,draft_cell(0)); }
+    return shelf_bytes(put(out,0,"history"),-1,-1);
+  }
+
+  proc revision_action(key) {
+    if key == 12 {
+      let saved = cell_at(revision_table, 0, column(revision_table, put(name, 0, "body")));
+      let current = draft_cell(0);
+      if cb[current] != cb[saved] || cmpbytes(ar, ca[current], ar, ca[saved], cb[current]) != 0 {
+        return workspace_reply(put(out, 0, "draft"));
+      }
+      return workspace_reply(put(out, 0, "clean"));
+    }
+    if key == 15 { return workspace_reply(put(out, 0, "back")); }
+    if key == 13 && revision_depth == 0 { return workspace_reply(put(out, 0, "apply 7")); }
+    if key != 0 { return workspace_reply(put(out, 0, "ignore")); }
+    let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+    if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "ignore")); }
+    if workspace_key(hit, put(name, 0, "revision-back")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    if workspace_key(hit, put(name, 0, "revision-older")) == 1 {
+      return workspace_reply(putnum(out, put(out, 0, "inspect "), revision_depth + 1));
+    }
+    if workspace_key(hit, put(name, 0, "revision-newer")) == 1 {
+      return workspace_reply(putnum(out, put(out, 0, "inspect "), revision_depth - 1));
+    }
+    if workspace_key(hit, put(name, 0, "revision-save")) == 1 { return workspace_reply(put(out, 0, "apply 7")); }
+    if workspace_key(hit, put(name, 0, "revision-undo")) == 1 { return workspace_reply(put(out, 0, "apply 8")); }
+    if workspace_key(hit, put(name, 0, "revision-redo")) == 1 { return workspace_reply(put(out, 0, "apply 9")); }
+    if workspace_key(hit, put(name, 0, "revision-fork")) == 1 { return workspace_reply(put(out, 0, "apply 10")); }
+    return workspace_reply(put(out, 0, "ignore"));
+  }

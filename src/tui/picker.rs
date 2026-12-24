@@ -1,4 +1,7 @@
+mod files;
 mod limits;
+mod list;
+mod threads;
 use super::{Desk, clip, rgb, wrap};
 use anyhow::{Context, Result, ensure};
 use crossterm::{
@@ -13,13 +16,16 @@ use std::{collections::VecDeque, io::Write};
 
 #[derive(Clone, Copy)]
 enum Action {
+    Attach,
     Prompts,
     Messages,
     New(bool),
     Threads,
     Branches(i64),
+    Files,
     Zoom,
     Reload,
+    Rewind,
     Limits,
     Prompt(usize),
     Message(usize),
@@ -58,11 +64,17 @@ struct Pages {
 }
 
 pub struct Picker {
+    list: Option<list::List>,
+    rewind: Option<omarchycode::RewindPoint>,
+    files: Option<Box<files::History>>,
     limits: Option<limits::Limits>,
     pages: Pages,
     source: Option<Search>,
     loaded: Option<String>,
     title: String,
+    attaching: bool,
+    /// The Conversations list, where Ctrl+R copies a reference and Ctrl+L a link.
+    threads: bool,
     items: Vec<Item>,
     selection: usize,
     query: String,
@@ -71,6 +83,7 @@ pub struct Picker {
     providers: Vec<String>,
     folders: Vec<String>,
     edit: Option<Message>,
+    queued: Option<super::outbox::Edit>,
     prior: Option<omarchycode::Revision>,
     offset: usize,
 }
@@ -79,7 +92,12 @@ impl Picker {
     fn new(title: &str) -> Self {
         Self {
             title: title.into(),
+            list: None,
+            rewind: None,
+            attaching: false,
+            threads: false,
             limits: None,
+            files: None,
             pages: Pages::default(),
             source: None,
             loaded: None,
@@ -91,10 +109,18 @@ impl Picker {
             providers: vec![],
             folders: vec![],
             edit: None,
+            queued: None,
             prior: None,
             offset: 0,
         }
     }
+    pub(super) fn queued(edit: super::outbox::Edit) -> Self {
+        let mut menu = Self::new("Edit queued message");
+        menu.query.clone_from(&edit.prompt);
+        menu.queued = Some(edit);
+        menu
+    }
+
     fn commands() -> Self {
         let mut menu = Self::new("Commands");
         menu.items = [
@@ -103,6 +129,8 @@ impl Picker {
             ("Open a conversation", Action::Threads),
             ("Edit a message", Action::Messages),
             ("Conversation branches", Action::Branches(0)),
+            ("File history", Action::Files),
+            ("Attach file", Action::Attach),
             ("Reuse a saved prompt", Action::Prompts),
             ("Zoom or restore", Action::Zoom),
             ("Reload workspace", Action::Reload),
@@ -203,12 +231,13 @@ impl Picker {
     }
 
     pub fn paste(&mut self, text: &str) -> Result<()> {
-        if self.limits.is_some() {
+        if self.limits.is_some() || self.files.is_some() {
             return Ok(());
         }
         ensure!(self.prior.is_none(), "Return to the edit before pasting");
         let max = match &self.edit {
             Some(message) if message.role == "assistant" => omarchycode::MAX_REPLY_BYTES,
+            None if self.queued.is_some() => omarchycode::MAX_PROMPT_BYTES,
             Some(_) => omarchycode::MAX_PROMPT_BYTES,
             None => 512,
         };
@@ -222,7 +251,18 @@ impl Picker {
     }
 
     pub fn hint(&self) -> &'static str {
-        if self.limits.is_some() {
+        if self.queued.is_some() {
+            return " Enter save and keep paused   Ctrl+U clear   Esc cancel";
+        }
+        if self.attaching {
+            return " Enter attach   Ctrl+U clear path   Esc cancel";
+        }
+        if let Some(files) = &self.files {
+            return files.hint();
+        }
+        if self.threads {
+            " Type to filter   Enter open   Ctrl+R copy reference   Ctrl+L copy link   Esc close"
+        } else if self.limits.is_some() {
             " Up/Down scroll   PgUp/PgDn page   R refresh   Esc close"
         } else if !self.providers.is_empty() {
             " Ctrl+L full limits   Up/Down select   Enter run   Esc close"
@@ -315,12 +355,15 @@ impl Picker {
             cursor::MoveTo(x, 1),
             SetForegroundColor(rgb(colors.text))
         )?;
+        if let Some(files) = &mut self.files {
+            return files.draw(out, size, colors);
+        }
         if let Some(limits) = &mut self.limits {
             return limits.draw(out, size, colors, store);
         }
         if self.prior.is_some() {
             self.show_prior(out, x, width, count)?;
-        } else if self.edit.is_some() {
+        } else if self.edit.is_some() || self.queued.is_some() {
             let lines = wrap("", &self.query, width.saturating_sub(1));
             let start = lines.len().saturating_sub(count);
             for (index, line) in lines.iter().skip(start).enumerate() {
@@ -328,30 +371,6 @@ impl Picker {
                 queue!(out, cursor::MoveTo(x, y), Print(line))?;
             }
             queue!(out, Print("▏"))?;
-        } else {
-            let text = wrap("", &self.query, width.saturating_sub(3))
-                .pop()
-                .unwrap_or_default();
-            queue!(out, Print(format!("> {text}▏")))?;
-            let start = self.selection.saturating_add(1).saturating_sub(count);
-            let mut any = false;
-            for (row, item) in self.results().skip(start).take(count).enumerate() {
-                any = true;
-                let current = row.saturating_add(start) == self.selection;
-                let y = 3u16.saturating_add(u16::try_from(row)?);
-                let marker = if current { "› " } else { "  " };
-                let color = if current { colors.accent } else { colors.text };
-                queue!(
-                    out,
-                    cursor::MoveTo(x, y),
-                    SetForegroundColor(rgb(color)),
-                    Print(marker),
-                    Print(clip(&item.label, width.saturating_sub(2)))
-                )?;
-            }
-            if !any {
-                queue!(out, cursor::MoveTo(x, 3), Print(clip("No matches", width)))?;
-            }
         }
         queue!(out, SetForegroundColor(rgb(colors.muted)))?;
         Ok(())
@@ -359,7 +378,53 @@ impl Picker {
 }
 
 impl Desk {
+    fn command_menu(&self, pane: &super::Pane) -> Result<Picker> {
+        let mut menu = Picker::commands();
+        let owned = pane.started.as_ref();
+        if (owned.is_some() || pane.history.last_prompt.is_some())
+            && let Some((point, text)) = self.store.rewind_preview(pane.id)?
+            && (owned == Some(&point.turn)
+                || (pane.cancel.is_none() && pane.history.last_prompt == Some(point.prompt)))
+        {
+            let verb = if pane.cancel.is_some() {
+                "Stop and rewind"
+            } else {
+                "Rewind last turn"
+            };
+            menu.items.push(Item::new(
+                &format!("{verb}   {}", clip(&text, 64)),
+                Action::Rewind,
+            ));
+            menu.rewind = Some(point);
+        }
+        Ok(menu)
+    }
+
+    fn rewind(&mut self, menu: &Picker, thread: i64) -> Result<()> {
+        let target = menu
+            .rewind
+            .as_ref()
+            .context("Reopen Commands to review the latest turn")?;
+        ensure!(target.thread == thread, "The active conversation changed");
+        ensure!(
+            self.panes.len() < super::grid::MAX_PANES,
+            "Close a pane to rewind"
+        );
+        let may_stop = self
+            .panes
+            .get(self.active)
+            .is_some_and(|p| p.started.as_ref() == Some(&target.turn));
+        let next = self.store.rewind_checked(target, may_stop)?;
+        self.open_conversation(next.id)?;
+        self.notice = " Rewound. Original chat and file changes kept. Nothing sent.".into();
+        Ok(())
+    }
+
     pub fn open_picker(&mut self, key: char) -> Result<()> {
+        if let Some(pane) = self.panes.get_mut(self.active) {
+            pane.hold = None;
+            pane.outbox.pause();
+        }
         let pane = self.panes.get(self.active).context("Select a pane")?;
         if key == 'l' {
             let mut menu = Picker::new("Provider limits");
@@ -368,21 +433,26 @@ impl Desk {
             return Ok(());
         }
         let mut menu = match key {
+            'a' => Picker::new("Attach file from working folder or absolute path"),
             'e' => Picker::new("Edit message"),
             'p' => Picker::new("Saved prompts"),
             't' => Picker::new("Conversations"),
-            _ => Picker::commands(),
+            _ => self.command_menu(pane)?,
         };
         match key {
+            'a' => menu.attaching = true,
             'e' => {
                 ensure!(pane.cancel.is_none(), "Stop the agent before editing");
                 menu.source = Some(Search::History(pane.id, pane.provider.clone()));
             }
             'p' => menu.source = Some(Search::Prompts),
             't' => {
+                menu.threads = true;
                 for t in self.store.snapshot()?.threads {
+                    let pull = t.pull.as_deref().map(threads::pull);
+                    let label = format!("{}  /  {}   {}", t.provider, t.id, t.title);
                     menu.items.push(Item::new(
-                        &format!("{}  /  {}   {}", t.provider, t.id, t.title),
+                        &(label + &pull.unwrap_or_default()),
                         Action::Open(t.id),
                     ));
                 }
@@ -412,6 +482,12 @@ impl Desk {
     }
 
     pub fn picker_key(&mut self, key: KeyEvent) -> Result<()> {
+        if let Some(files) = self.picker.as_mut().and_then(|p| p.files.as_mut()) {
+            if files.key(&self.store, key)? {
+                self.picker = None;
+            }
+            return Ok(());
+        }
         if let Some(sheet) = self.picker.as_mut().and_then(|p| p.limits.as_mut()) {
             match key.code {
                 KeyCode::Esc | KeyCode::Char('l') => self.picker = None,
@@ -434,6 +510,12 @@ impl Desk {
 
     fn menu_key(&mut self, key: KeyEvent) -> Result<()> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl
+            && let KeyCode::Char(copy @ ('r' | 'l')) = key.code
+            && self.picker.as_ref().is_some_and(|p| p.threads)
+        {
+            return self.copy_thread(copy == 'l');
+        }
         if let Some(menu) = &mut self.picker
             && (menu.prior.is_some()
                 || ctrl && key.code == KeyCode::Char('r') && menu.edit.is_some())
@@ -468,7 +550,13 @@ impl Desk {
         let result = match code {
             KeyCode::Esc => return Ok(()),
             KeyCode::Enter => self.confirm(&mut menu, false),
-            KeyCode::Char('u') if ctrl && menu.edit.is_none() => self.confirm(&mut menu, true),
+            KeyCode::Char('u')
+                if ctrl
+                    && menu.edit.is_none()
+                    && matches!(menu.source, Some(Search::History(..))) =>
+            {
+                self.confirm(&mut menu, true)
+            }
             _ => {
                 let result = match code {
                     KeyCode::Up => {
@@ -487,6 +575,7 @@ impl Desk {
                     }
                     KeyCode::Char('u') if ctrl => {
                         menu.query.clear();
+                        menu.reset_search();
                         Ok(())
                     }
                     KeyCode::Char(c) if !ctrl => menu.paste(&c.to_string()),
@@ -533,7 +622,8 @@ impl Desk {
                 .get_mut(self.active)
                 .context("Missing branch pane")?;
             p.draft = prompt;
-            p.send(self.store.clone(), self.tx.clone());
+            p.files = start.files;
+            self.submit_draft()?;
         }
         Ok(())
     }
@@ -568,8 +658,8 @@ impl Desk {
     fn choose_folder(&mut self) -> Result<()> {
         let pane = self.panes.get(self.active).context("Select a pane")?;
         ensure!(
-            pane.cancel.is_none(),
-            "Stop the agent before switching folders"
+            pane.cancel.is_none() && pane.outbox.is_empty(),
+            "Finish or withdraw queued work before switching folders"
         );
         let mut menu = Picker::new("Working folder");
         let selected = self.store.thread_by_id(pane.id)?.folder;
@@ -607,7 +697,24 @@ impl Desk {
         }
         Ok(())
     }
+    fn apply_folder(&mut self, thread: i64, menu: &Picker, index: Option<usize>) -> Result<()> {
+        let path = index
+            .map(|i| menu.folders.get(i).context("Missing folder"))
+            .transpose()?;
+        self.store.set_folder(thread, path.map(String::as_str))?;
+        self.notice = path
+            .cloned()
+            .unwrap_or_else(|| "All project folders".into());
+        Ok(())
+    }
+
     fn confirm(&mut self, menu: &mut Picker, undo: bool) -> Result<()> {
+        if let Some(edit) = &menu.queued {
+            return self.save_followup(edit, &menu.query);
+        }
+        if menu.attaching {
+            return self.attach_path(&menu.query);
+        }
         if let Some(m) = &menu.edit {
             self.store
                 .revise_if_unchanged(m.id, m.version, Some(&menu.query))?;
@@ -619,6 +726,7 @@ impl Desk {
             "Select a message to undo"
         );
         let pane = self.panes.get_mut(self.active).context("Missing pane")?;
+        let thread = pane.id;
         match action {
             Action::Prompt(i) => {
                 let text = menu.prompts.get(i).context("Missing prompt")?;
@@ -627,6 +735,7 @@ impl Desk {
                     "Prompt is too long"
                 );
                 pane.draft.push_str(text);
+                self.draft_save.edited();
             }
             Action::Message(i) => {
                 let m = menu.messages.get(i).context("Missing message")?;
@@ -645,24 +754,16 @@ impl Desk {
                 self.new_pane(provider, delegate)?;
             }
             Action::Open(id) => self.open_conversation(id)?,
+            Action::Rewind => self.rewind(menu, thread)?,
             Action::New(delegate) => self.choose_provider(delegate)?,
+            Action::Attach => self.open_picker('a')?,
             Action::Prompts => self.open_picker('p')?,
             Action::Messages => self.open_picker('e')?,
-            Action::Branches(after) => {
-                let id = pane.id;
-                self.tree(id, after)?;
-            }
+            Action::Branches(after) => self.tree(thread, after)?,
+            Action::Files => self.picker = Some(files::open(&self.store, pane.id, pane.project)?),
             Action::Threads => self.open_picker('t')?,
             Action::Folders => self.choose_folder()?,
-            Action::Folder(index) => {
-                let path = index
-                    .map(|i| menu.folders.get(i).context("Missing folder"))
-                    .transpose()?;
-                self.store.set_folder(pane.id, path.map(String::as_str))?;
-                self.notice = path
-                    .cloned()
-                    .unwrap_or_else(|| "All project folders".into());
-            }
+            Action::Folder(index) => self.apply_folder(thread, menu, index)?,
             Action::Zoom => self.zoom = !self.zoom,
             Action::Reload => self.reload()?,
             Action::Limits => self.open_picker('l')?,

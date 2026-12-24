@@ -1,0 +1,343 @@
+  proc span(total,index,count,ratio,minimum) {
+    span_size=total/count; span_start=index*span_size;
+    if index+1==count { span_size=total-span_start; }
+    if count==2 && total>=minimum*2 {
+      var split=total*ratio/100;
+      if split<minimum { split=minimum; }
+      if split>total-minimum { split=total-minimum; }
+      if index==0 { span_size=split; }
+      else { span_start=split; span_size=total-split; }
+    }
+    return 0;
+  }
+
+  proc geometry() {
+    var cols=1;
+    if screen_w>=100 && pane_count>=2 { cols=2; }
+    let rows=(pane_count+cols-1)/cols;
+    let h=screen_h-1;
+    var i=0;
+    while i<pane_count {
+      pw[i]=0;
+      if zoom==1 || h<rows*3 {
+        if i==active { px[i]=0; py[i]=0; pw[i]=screen_w; ph[i]=h; }
+      } else {
+        span(screen_w,i%cols,cols,split_columns,28);
+        px[i]=span_start; pw[i]=span_size-1;
+        if i+1==pane_count && i%cols==0 { pw[i]=screen_w-1; }
+        span(h,i/cols,rows,split_rows,4);
+        py[i]=span_start; ph[i]=span_size;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc delivery_label(p) {
+    let state=delivery[p];
+    if state==1 {
+      page_n=putnum(page_text,put(page_text,page_n,"Sending in "),remains[p]);
+      if following[p]==1 { page_n=put(page_text,page_n,"s   ^G Pause"); }
+      else { page_n=put(page_text,page_n,"s   ^G Undo"); }
+    }
+    if state==2 { page_n=put(page_text,page_n,"Starting"); }
+    if state==3 {
+      page_n=put(page_text,page_n,"Accepted");
+      if review_ready(p)==1 { page_n=put(page_text,page_n,"   ^P Review"); }
+    }
+    if state==2 || state==3 {
+      if queue_n[p]>0 { page_n=put(page_text,page_n,"   ^C Stop"); }
+      else { page_n=put(page_text,page_n,"   ^G Stop"); }
+    }
+    if state==4 { page_n=put(page_text,page_n,"Stopping"); }
+    if state==5 { page_n=put(page_text,page_n,"Unconfirmed   ^Y check ticket"); }
+    if state==6 { page_n=put(page_text,page_n,"Accepted, check history"); }
+    if state==7 { page_n=put(page_text,page_n,"Completed"); }
+    if state==8 { page_n=put(page_text,page_n,"Stopped"); }
+    if state==9 { page_n=put(page_text,page_n,"Failed"); }
+    if state==10 { page_n=put(page_text,page_n,"Cancelled"); }
+    if state==11 { page_n=put(page_text,page_n,"Blocked by change or busy thread"); }
+    if state==12 { page_n=put(page_text,page_n,"Target unavailable"); }
+    if state==13 { page_n=put(page_text,page_n,"Private queue needs review"); }
+    if state==14 { page_n=put(page_text,page_n,"Draft recovered"); }
+    if state==15 { page_n=put(page_text,page_n,"Different saved draft, send paused"); }
+    if state==17 { page_n=put(page_text,page_n,"Unsent text saved for review"); }
+    if state==16 { page_n=put(page_text,page_n,"Enter ordinary text"); }
+    return 0;
+  }
+
+  proc queue_line(p) {
+    move_to(px[p],py[p]+ph[p]-1-draft_height,1);
+    if queue_edit==p+1 { page_n=put(page_text,0,"Editing "); }
+    else {
+      if job_phase[p]==2 && following[p]==1 { page_n=put(page_text,0,"Sending soon "); }
+      else {
+        if queue_run[p]==1 { page_n=put(page_text,0,"Queued "); }
+        else { page_n=put(page_text,0,"Paused "); }
+      }
+    }
+    page_n=putnum(page_text,page_n,queue_index[p]+1);
+    page_n=putnum(page_text,put(page_text,page_n,"/"),queue_n[p]);
+    if queue_files[p]>0 {
+      page_n=putnum(page_text,put(page_text,page_n,"  +"),queue_files[p]);
+      page_n=put(page_text,page_n," file");
+      if queue_files[p]>1 { page_n=put(page_text,page_n,"s"); }
+    }
+    page_n=put(page_text,page_n,"  ");
+    copybytes(page_text,page_n,preview,p*131072,preview_n[p]);
+    return clipped(0,page_n+preview_n[p],pw[p]);
+  }
+
+  proc pane_screen(p) {
+    let r=lookup(thread_table,ids[p]);
+    var style=2;
+    if active==p { style=1; }
+    reflow(p);
+    var mark=0;
+    var j=0;
+    while j<ph[p]-1-draft_height-queue_visible(p) && first_line+j<rows_n {
+      let at=starts[first_line+j].offset;
+      while mark<captions && mark+1<captions && caption_offset[mark+1]<=at { mark=mark+1; }
+      var shade=0;
+      if mark<captions && at>=caption_offset[mark] && at<caption_end[mark] {
+        shade=2; visible_reply[p]=caption_message[mark];
+      }
+      move_to(px[p],py[p]+1+j,shade);
+      clipped(starts[first_line+j].offset,starts[first_line+j+1].offset,pw[p]);
+      j=j+1;
+    }
+    move_to(px[p],py[p],style);
+    frame[used]=32; used=used+1;
+    title(r);
+    if delivery[p]>0 { delivery_label(p); }
+    else { piece(cell(thread_table,5,r)); }
+    if before[p]>0 { page_n=put(page_text,page_n,"   History · End for latest"); }
+    else { if older[p]>0 { page_n=put(page_text,page_n,"   Ctrl+B PgUp older"); } }
+    clipped(0,page_n,pw[p]-1);
+    if queue_n[p]>0 { queue_line(p); }
+    if editing==1 { return composer(p,style); }
+    move_to(px[p],py[p]+ph[p]-1,style);
+    page_n=putnum(page_text,0,p+1);
+    page_n=put(page_text,page_n,"  ");
+    piece(cell(thread_table,3,r));
+    return clipped(0,page_n,pw[p]);
+  }
+
+  proc commands(i) {
+    if i==11 { page_n=put(page_text,0,"New project   ^B n"); return 0; }
+    if i==matches_n-1 || i==10 { page_n=put(page_text,0,"Usage   ^B s"); return 0; }
+    if i==0 { page_n=put(page_text,0,"Open a conversation"); }
+    if i==1 { page_n=put(page_text,0,"Zoom or restore"); }
+    if i==2 { page_n=put(page_text,0,"Reload workspace"); }
+    if i==3 && rw_args>0 { page_n=put(page_text,0,"Rewind last turn"); }
+    if i==6 { page_n=put(page_text,0,"Providers"); }
+    if i==7 { page_n=put(page_text,0,"Saved prompts   ^P"); }
+    if i==8 { page_n=put(page_text,0,"Edit a message   ^E"); }
+    if i==9 { page_n=put(page_text,0,"Project drafts   ^B d"); }
+    if i==5 || (i==4 && rw_args==0) { page_n=put(page_text,0,"Launch settings"); return 0; }
+    if i==4 || (i==3 && rw_args==0) { page_n=put(page_text,0,"Saved tools"); }
+    return 0;
+  }
+
+  proc picker_screen() {
+    var w=screen_w-4;
+    if w>96 { w=96; }
+    let x=(screen_w-w)/2;
+    let count=screen_h-4;
+    move_to(x,0,1);
+    if picking==1 { page_n=put(page_text,0,"Conversations"); }
+    else { page_n=put(page_text,0,"Commands"); }
+    clipped(0,page_n,w);
+    move_to(x,1,0);
+    page_n=put(page_text,0,"> ");
+    copybytes(page_text,page_n,needle,0,needle_n);
+    page_n=put(page_text,page_n+needle_n,"▏");
+    clipped(0,page_n,w);
+    if matches_n==0 {
+      move_to(x,3,2);
+      return clipped(0,put(page_text,0,"No matches"),w);
+    }
+    var start=selection+1-count;
+    if start<0 { start=0; }
+    var i=start;
+    while i<matches_n && i-start<count {
+      if i==selection {
+        move_to(x,3+i-start,1);
+        used=put(frame,used,"› ");
+      } else {
+        move_to(x,3+i-start,0);
+        used=put(frame,used,"  ");
+      }
+      if picking==1 { label(matches[i]); } else { commands(i); }
+      clipped(0,page_n,w-2);
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc too_small() {
+    if picking>0 {
+      if screen_w<10 || screen_h<5 { return 1; }
+    } else { if screen_w<8 || screen_h<4 { return 1; } }
+    return 0;
+  }
+
+  proc hint() {
+    if slot_changed==1 { return put(page_text,0,"Private session changed. Editing paused. Tab to review, ^Q quit"); }
+    if blocked==1 { return put(page_text,0,"Save unconfirmed. Editing paused. Tab to review, ^Q discards local changes"); }
+    if rw_ack==1 { return put(page_text,0,"Rewind unconfirmed. Reopen before sending   ^Q quit"); }
+    if rw_ack==2 { return put(page_text,0,"Provider change unconfirmed. Reopen before sending   ^Q quit"); }
+    if notice==46 { return put(page_text,0,"Delivery changed. Review the draft again with Ctrl+S"); }
+    if notice==47 { return put(page_text,0,"Queued files unavailable. Queue paused, check the private copies"); }
+    if notice==44 { return put(page_text,0,"Check attachments with Ctrl+F. Draft kept. Nothing sent"); }
+    if notice==43 { return put(page_text,0,"Retry files changed. Draft kept. Nothing sent"); }
+    if notice==42 {
+      let end_=putnum(page_text,put(page_text,0,"Private copy saved as *.terminal."),slot_id);
+      let at=putnum(page_text,put(page_text,end_,".retry."),retry_copy);
+      return put(page_text,at,".txt   ^Q quit");
+    }
+    if notice==40 {
+      let at=putnum(page_text,put(page_text,0,"Recovered retry draft in thread "),retry_dest);
+      return put(page_text,at,". No message sent   ^Q quit");
+    }
+    if notice==41 { return put(page_text,0,"Private retry discarded. Conversations kept   ^Q quit"); }
+    if notice==38 { return put(page_text,0,"Branch created. Original kept   Tab switch   ^Q quit"); }
+    if notice==39 {
+      if sending==1 && arch_count>0 { return put(page_text,0,"Retry draft saved   ^S review files   ^F attach   ^Q quit"); }
+      if sending==1 { return put(page_text,0,"Retry draft saved   ^S send   Tab switch   ^Q quit"); }
+      return put(page_text,0,"Retry draft saved. Sending disabled   Tab switch   ^Q quit");
+    }
+    if rw_ack==3 { return put(page_text,0,"Edit unconfirmed. Reopen to check before sending   ^Q quit"); }
+    if notice==49 { return put(page_text,0,"Finish sends and clear queues before opening project drafts"); }
+    if notice==56 { return put(page_text,0,"Finish active sends before opening Usage"); }
+    if notice==57 { return put(page_text,0,"Finish sends and queues before adding a project"); }
+    if notice==58 { return put(page_text,0,"New project opened"); }
+    if notice==51 { return put(page_text,0,"Reply in draft   ^B u undo"); }
+    if notice==52 { return put(page_text,0,"Nothing to undo in this draft"); }
+    if notice==53 { return put(page_text,0,"Nothing to redo in this draft"); }
+    if notice==54 { return put(page_text,0,"Undone   ^B y redo"); }
+    if notice==55 { return put(page_text,0,"Redone   ^B u undo"); }
+    if notice==50 { return put(page_text,0,"Edit kept privately. ^B d reopen   ^Q quit"); }
+    if notice==48 { return put(page_text,0,"Project draft inserted. Nothing sent   ^Q quit"); }
+    if notice==34 { return put(page_text,0,"Finish sends and clear queues before editing messages"); }
+    if notice==35 { return put(page_text,0,"Message saved. No tools rerun   ^E messages   ^Q quit"); }
+    if notice==36 { return put(page_text,0,"Edit undone. No tools rerun   ^E messages   ^Q quit"); }
+    if notice==37 { return put(page_text,0,"Edit redone. No tools rerun   ^E messages   ^Q quit"); }
+    if notice==32 { return put(page_text,0,"Prompt appended to draft. No message sent   ^Q quit"); }
+    if notice==33 { return put(page_text,0,"Finish sends and clear queues before reusing prompts"); }
+    if notice==30 { return put(page_text,0,"Draft copied. Original kept. No message sent   ^Q quit"); }
+    if notice==31 { return put(page_text,0,"Handoff changed. Check the original draft   ^Q quit"); }
+    if notice==24 { return put(page_text,0,"Open with --edit to change providers"); }
+    if notice==25 { return put(page_text,0,"Finish sends and clear queues before changing providers"); }
+    if notice==26 { return put(page_text,0,"Provider changed. No message sent"); }
+    if notice==27 { return put(page_text,0,"Handoff ready. Original kept. No message sent"); }
+    if notice==28 { return put(page_text,0,"Provider saved. Reopen with its executable to send"); }
+    if notice==29 { return put(page_text,0,"Provider saved. No terminal launcher for this profile"); }
+    if notice==20 { return put(page_text,0,"Finish sends and clear queues before Rewind"); }
+    if notice==21 { return put(page_text,0,"Rewind unavailable. Check the last turn, saved panes and delivery sessions"); }
+    if notice==22 { return put(page_text,0,"Rewind cancelled. Reload and review the latest turn"); }
+    if notice==23 { return put(page_text,0,"New branch open. Original chat and draft kept   ^O threads"); }
+    if notice==14 { return put(page_text,0,"Decision sent. Waiting for Grok"); }
+    if notice==15 { return put(page_text,0,"Request changed or closed. No retry"); }
+    if pane_count>0 && review_ready(active)==1 && picking==0 && prefix==0 {
+      let end=putnum(page_text,put(page_text,0," ^P Review Grok request   "),offer_left[active]);
+      return put(page_text,end,"s left   ^C Stop   ^Q quit");
+    }
+    if notice==8 { return put(page_text,0,"Queue full, invalid prompt or unavailable target. Draft kept"); }
+    if notice==9 { return put(page_text,0,"Queue unchanged. Withdraw and review the saved text"); }
+    if notice==10 { return put(page_text,0,"Queue paused. Keep or clear the current draft first"); }
+    if notice==11 { return put(page_text,0,"End of queue"); }
+    if notice==13 { return put(page_text,0,"Wait for acceptance before editing queued text"); }
+    if notice==12 { return put(page_text,0,"Edit not saved. Check text or press Esc to reopen"); }
+    if queue_edit>0 { return put(page_text,0," ^S Save edit   Esc cancel   Queue stays paused"); }
+    if notice==7 { return put(page_text,0,"Wait for delivery or stop it before changing panes"); }
+    if notice==5 { return put(page_text,0,"Draft limit is 128 KiB"); }
+    if notice==6 { return put(page_text,0,"Paste ignored. Use UTF-8 without NUL"); }
+    if notice==1 { return put(page_text,0,"Close a pane first"); }
+    if notice==2 {
+      let end=putnum(page_text,put(page_text,0,"Columns "),split_columns);
+      let at=putnum(page_text,put(page_text,end,"%   Rows "),split_rows);
+      return put(page_text,at,"%   Ctrl+B then 0 resets");
+    }
+    if notice==3 { return put(page_text,0,"Reloaded"); }
+    if notice==4 { return put(page_text,0,"Search is limited to 512 bytes"); }
+    if picking==1 { return put(page_text,0," ↑↓ Select   Enter open   Esc back   Type to filter"); }
+    if picking==2 { return put(page_text,0," ↑↓ Select   Enter choose   Esc back"); }
+    if prefix==1 && sending==1 && pane_count>0 && queue_controls(active)==1 {
+      return put(page_text,0," q Review queue   1-4 select   o next   z zoom   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel");
+    }
+    if prefix==1 && editing==1 && rw_args>0 { return put(page_text,0," u undo   y redo   s Usage   n project   1-4 select   o next   z zoom   p providers   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if prefix==1 && editing==1 { return put(page_text,0," u undo   y redo   s Usage   1-4 select   o next   z zoom   h launch   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if prefix==1 && rw_args>0 { return put(page_text,0," s Usage   1-4 select   o next   z zoom   p providers   h launch   t tools   r Rewind   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if prefix==1 { return put(page_text,0," s Usage   1-4 select   o next   z zoom   h launch   t tools   Arrows resize   0 reset   PgUp/PgDn history   Esc cancel"); }
+    if pane_count>0 && copy_origin[active]>0 && sizes[active]==0 && panes_idle()==1 {
+      let end=putnum(page_text,put(page_text,0," Draft on thread "),copy_origin[active]);
+      return put(page_text,end,"   Ctrl+B p to review   ^Q quit");
+    }
+    if sending==1 {
+      let end=putnum(page_text,put(page_text,0," Slot "),slot_id);
+      if pane_count>0 && queue_controls(active)==1 {
+        var at=end;
+        if queue_run[active]==1 { at=put(page_text,end,"  ^G Pause"); }
+        else { at=put(page_text,end,"  ^G Resume"); }
+        at=put(page_text,at,"  ^B q Review");
+        if picked_present(active)==1 { at=put(page_text,at,"  ^F Attached"); }
+        else { at=put(page_text,at,"  ^F attach"); }
+        return put(page_text,at,"  ^O Edit  Esc withdraw  ↑↓ select  Ctrl+↑↓ move  ^S add  ^C Stop  ^Q quit");
+      }
+      if pane_count>0 && picked_present(active)==1 {
+        return put(page_text,end,"   ^F Attached files   ^S Review   ^G Undo or Stop   ^Q quit");
+      }
+      return put(page_text,end,"   ^S Send   ^G Undo or Stop   Enter newline   Tab switch   ^Q quit   ^F attach");
+    }
+    if editing==1 {
+      let end=putnum(page_text,put(page_text,0," Draft only   Slot "),slot_id);
+      if pane_count>0 && picked_present(active)==1 {
+        return put(page_text,end,"   ^F Attached files   ^Q quit   Tab switch   Enter newline");
+      }
+      return put(page_text,end,"   ^Q quit   Tab switch   ^F attach   ^P prompts   ^E messages   Enter newline   Shift+arrows select   ^O threads   ^B panes   ^U clear");
+    }
+    return put(page_text,0," ^Q quit   ^O threads   Tab switch   PgUp/PgDn scroll   ^B panes   ^K commands   ^Z zoom   ^W close   ^R reload   Read only");
+  }
+
+  proc paint() {
+    csi(); used=put(frame,used,"0m");
+    csi(); used=put(frame,used,"2J");
+    if retry_gate>=2 { return retry_screen(); }
+    if launch_opened==1 { return launch_screen(); }
+    if provider_panel>0 { return providers_screen(); }
+    if saved_opened==1 { return saved_screen(); }
+    if rw_slot>0 { return rewind_screen(); }
+    if reviewing>0 { return review_screen(); }
+    if picking==3 { return catalog_screen(); }
+    if picking==4 { return revision_screen(); }
+    if picking==6 { return file_screen(); }
+    if picking==7 { return picked_screen(); }
+    if picking==8 { return queue_review_screen(); }
+    if picking==9 { return shelf_screen(); }
+    if picking==10 { return usage_screen(); }
+    if picking==11 { return form_screen(); }
+    if screen_w==0 || screen_h==0 { return 0; }
+    if too_small()==1 {
+      move_to(0,0,0);
+      if picking>0 { return clipped(0,put(page_text,0,"Resize to 10x5 or press Esc"),screen_w); }
+      return clipped(0,put(page_text,0,"Resize to 8x4 or quit with Ctrl+Q"),screen_w);
+    }
+    if picking>0 { picker_screen(); }
+    else {
+      if pane_count==0 {
+        move_to(0,0,1);
+        clipped(0,put(page_text,0,"No conversations"),screen_w);
+      } else {
+        geometry();
+        var p=0;
+        while p<pane_count {
+          visible_reply[p]=0;
+          if pw[p]>0 { pane_screen(p); }
+          p=p+1;
+        }
+      }
+    }
+    move_to(0,screen_h-1,2);
+    return clipped(0,hint(),screen_w);
+  }

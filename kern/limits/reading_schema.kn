@@ -1,0 +1,8 @@
+# Only a validated app-server result is projected into the display tables.
+include "records.kn"
+layout Raw { start: i64, length: i64, kind: u8 }
+layout Band { usedPercent: Raw, windowDurationMins: Raw, resetsAt: i64, present: u64 }
+layout Rates { primary: Band, secondary: Band, planType: Raw }
+layout Credits { availableCount: u64, credits: Raw, present: u64 }
+layout Response { rateLimits: Rates, rateLimitResetCredits: Credits, present: u64 }
+layout Credit { status: Raw, expiresAt: i64, present: u64 }

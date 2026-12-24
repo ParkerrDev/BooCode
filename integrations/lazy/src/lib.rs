@@ -52,7 +52,7 @@ where
     let path = cache_path(&config);
     let cache = Cache::load(&path).unwrap_or_else(|e| {
         log.warn(format_args!(
-            "mcp-lazy[{}]: ignoring the cache: {e}",
+            "boocode lazy[{}]: ignoring the cache: {e}",
             config.name
         ));
         None

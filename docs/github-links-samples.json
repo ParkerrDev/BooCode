@@ -1,6 +1,6 @@
 {
   "revision": "e9d1fe61e6fef4171369c7e2ecca7b46c09112fa",
-  "command": "bin/check-github-links ~/.local/bin/boocode",
+  "command": "bin/check-github-links ~/.local/bin/pbraincode",
   "date": "2026-12-12",
   "linux": {
     "items": 2,

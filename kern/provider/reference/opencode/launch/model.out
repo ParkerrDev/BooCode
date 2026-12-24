@@ -1,0 +1,27 @@
+preview 293:cwd '$BASE/work area'
+argv[0] 'run'
+argv[1] '--model'
+argv[2] 'team/v1.2:abc_3-4#x@y+z'
+argv[3] '--format'
+argv[4] 'json'
+OMARCHYCODE_ROOTS '["$BASE/work area"]'
+OMARCHYCODE_THREAD '17'
+OMARCHYCODE_ATTACHMENTS None
+CODEX_HOME None
+CLAUDE_CONFIG_DIR None
+prompt 'Test "π" \\path\r\nnext\t🦀'
+usage 1
+23:team/v1.2:abc_3-4#x@y+z ? ?
+confirmed 293:cwd '$BASE/work area'
+argv[0] 'run'
+argv[1] '--model'
+argv[2] 'team/v1.2:abc_3-4#x@y+z'
+argv[3] '--format'
+argv[4] 'json'
+OMARCHYCODE_ROOTS '["$BASE/work area"]'
+OMARCHYCODE_THREAD '17'
+OMARCHYCODE_ATTACHMENTS None
+CODEX_HOME None
+CLAUDE_CONFIG_DIR None
+prompt 'Test "π" \\path\r\nnext\t🦀'
+idle

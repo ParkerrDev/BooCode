@@ -1,0 +1,173 @@
+# No implicit answer. Each action requires one isolated control key in
+  # a fresh input record, after the relevant screen has been rendered.
+  proc review_ready(p) {
+    if reviews==1 && offer_n[p]>128 && live_bound(p)==1 && live_prompt[p]>0 &&
+       offer_left[p]>0 && blocked==0 { return 1; }
+    return 0;
+  }
+
+  proc review_event(n) {
+    if reviews==0 { return 0; }
+    if n==0 {
+      if review_width!=screen_w || review_height!=screen_h { review_armed=0; }
+      if review_armed==1 { review_armed=2; }
+      if review_armed==3 { review_choice=2; review_armed=0; }
+      return 0;
+    }
+    let armed=review_armed;
+    review_armed=0;
+    if n!=1 || escape!=0 || paste!=0 || pending_n!=0 || picking!=0 || prefix!=0 ||
+       pane_count==0 || review_ready(active)==0 { return 0; }
+    let b=packet[12];
+    if reviewing==0 {
+      if b!=16 { return 0; }
+      reviewing=active+1;
+      review_top=0; review_end=0; review_total=0;
+      notice=0;
+      return 1;
+    }
+    if reviewing!=active+1 || review_width!=screen_w || review_height!=screen_h ||
+       review_end==0 { return 0; }
+    if b==4 { review_choice=1; return 1; }
+    if review_end!=review_total { return 0; }
+    if b==12 { review_armed=1; return 1; }
+    if b==20 && armed==2 { review_armed=3; return 1; }
+    return 0;
+  }
+
+  proc review_scroll(code,room) {
+    if review_end==0 { return 0; }
+    if code==328 { review_top=0; }
+    if code==321 && review_top>0 { review_top=review_top-1; }
+    if code==322 && review_top<review_end && review_top+1<review_total { review_top=review_top+1; }
+    if code==400 {
+      review_top=review_top-room;
+      if review_top<0 { review_top=0; }
+    }
+    # Never advance past a page that has not yet reached the screen.
+    if code==401 && review_end<review_total { review_top=review_end; }
+    return 0;
+  }
+
+  proc file_key_scroll(code) {
+    if code==326 && review_total>0 {
+      review_top=review_total-screen_h+5;
+      if review_top<0 { review_top=0; }
+      return 0;
+    }
+    return review_scroll(code,screen_h-5);
+  }
+
+  proc review_key(code) {
+    if code==17 { quitting=1; return dismiss_review(); }
+    if code==3 || code==7 { dismiss_review(); return stop_job(active); }
+    if code==27 { return dismiss_review(); }
+    if code==9 {
+      dismiss_review();
+      if queue_edit==0 { active=(active+1)%pane_count; }
+      return 0;
+    }
+    return review_scroll(code,review_height-4);
+  }
+
+  # Called only after polling and refreshing the locked store view.
+  # A changed or cleared offer has already dismissed the pending action.
+  proc answer_review() {
+    if review_choice==0 { return 0; }
+    let p=active;
+    if reviewing!=p+1 || review_ready(p)==0 || quitting==1 { return dismiss_review(); }
+    var n=put(wire,0,"deny");
+    if review_choice==2 { n=put(wire,0,"allow-once"); }
+    dismiss_review();
+    request_job(p,n,offer_n[p],0,p+1);
+    notice=15;
+    if is(wire,result_n,"answered") { notice=14; }
+    return 0;
+  }
+
+  # Use a reversible ASCII representation. Untrusted controls, bidi
+  # formatting and long runs of zero-width marks cannot affect the UI.
+  proc review_lines(n) {
+    let offset=len(page_text)-n;
+    page_n=0;
+    var i=offset;
+    while i<len(page_text) {
+      let c=scalar(i);
+      if c==10 || (c>=32 && c<=126) {
+        if c==92 { page_text[page_n]=92; page_n=page_n+1; }
+        page_text[page_n]=c; page_n=page_n+1;
+      } else {
+        page_text[page_n]=92;
+        page_n=put(page_text,page_n+1,"u{");
+        var place=1048576;
+        while place>c && place>1 { place=place/16; }
+        while place>0 {
+          page_text[page_n]=digits[c/place%16];
+          page_n=page_n+1; place=place/16;
+        }
+        page_text[page_n]=125; page_n=page_n+1;
+      }
+      i=i+step_n;
+    }
+    review_total=1; starts[0].offset=0;
+    i=0;
+    while i<page_n {
+      if page_text[i]==10 || i-starts[review_total-1].offset>=screen_w-3 {
+        starts[review_total].offset=i;
+        if page_text[i]==10 { starts[review_total].offset=i+1; }
+        review_total=review_total+1;
+      }
+      i=i+1;
+    }
+    starts[review_total].offset=page_n;
+    return 0;
+  }
+
+  proc review_rows(top) {
+    review_end=review_top;
+    while review_end<review_total && review_end-review_top<screen_h-top-2 {
+      move_to(0,review_end-review_top+top,0);
+      let at=starts[review_end].offset;
+      if at==0 || page_text[at-1]==10 { used=put(frame,used,"| "); }
+      else { used=put(frame,used,"+ "); }
+      clipped(at,starts[review_end+1].offset,screen_w-3);
+      review_end=review_end+1;
+    }
+    move_to(0,screen_h-2,2);
+    used=putnum(frame,put(frame,used,"PgUp/PgDn   Rows "),review_top+1);
+    used=putnum(frame,put(frame,used," to "),review_end);
+    used=putnum(frame,put(frame,used," of "),review_total);
+    move_to(0,screen_h-1,1);
+    return 0;
+  }
+
+  proc review_screen() {
+    if screen_w!=review_width || screen_h!=review_height {
+      review_width=screen_w; review_height=screen_h;
+      review_top=0; review_armed=0; review_end=0;
+    }
+    if screen_w==0 || screen_h==0 { return 0; }
+    if screen_w<52 || screen_h<7 {
+      move_to(0,0,1);
+      return clipped(0,put(page_text,0,"Resize to 52x7 to review or press Esc"),screen_w);
+    }
+    let p=reviewing-1;
+    move_to(0,0,1);
+    used=putnum(frame,put(frame,used,"Grok request   Pane "),p+1);
+    used=putnum(frame,put(frame,used,"   Thread "),ids[p]);
+    move_to(0,1,2);
+    used=putnum(frame,put(frame,used,"Untrusted text   "),offer_left[p]);
+    used=put(frame,used,"s left   Esc back   ^C Stop");
+    let n=offer_n[p]-128;
+    copybytes(page_text,len(page_text)-n,offers,p*8320+128,n);
+    review_lines(n);
+    review_rows(2);
+    if review_armed==1 { used=put(frame,used,"Allow once selected   Esc back"); return 0; }
+    if review_armed==3 { used=put(frame,used,"Allow once pending   ^C Stop   Esc back"); return 0; }
+    if review_armed==2 { used=put(frame,used,"^T Confirm allow once   ^D Deny   Esc back"); }
+    else {
+      if review_end==review_total { used=put(frame,used,"^D Deny   ^L Allow once"); }
+      else { used=put(frame,used,"^D Deny   Read to the end to enable Allow once"); }
+    }
+    return 0;
+  }

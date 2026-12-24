@@ -1,0 +1,13 @@
+# Every compiler goes through bin/rustc-slot, which caps how many run at once
+# on the whole machine and starts them only while memory is free.
+[build]
+rustc-wrapper = "bin/rustc-slot"
+
+# Tests must not read or ask the person's own password manager.
+[env]
+OMARCHYCODE_KEEP = "off"
+
+# keep uses elevate's library, which is a private repository: let git, with its
+# own credential helper, fetch it.
+[net]
+git-fetch-with-cli = true

@@ -1,0 +1,446 @@
+  # Search one conversation in descending message order. Match SQLite's
+  # ASCII lower() and literal substrings, including the speaker label.
+  proc revision_match(a) {
+    if needle_n==0 { return 1; }
+    let n=require_text(a);
+    if n<needle_n { return 0; }
+    if n>len(page_text) { fail("terminal: message exceeds search budget"); }
+    let off=cv[a];
+    var i=0;
+    while i<n {
+      let b=arena[off+i];
+      page_text[i]=b;
+      if b>=65 && b<=90 { page_text[i]=b+32; }
+      i=i+1;
+    }
+    if findbytes(page_text,0,n,query,0,needle_n)<n { return 1; }
+    return 0;
+  }
+
+  proc revision_page_load() {
+    matches_n=0; selection=0; revision_next=0;
+    if catalog_error!=0 { return 0; }
+    var i=0;
+    while i<needle_n {
+      let b=needle[i];
+      query[i]=b;
+      if b>=65 && b<=90 { query[i]=b+32; }
+      i=i+1;
+    }
+    let thread=lookup(thread_table,ids[active]);
+    let other=revision_match(cell(thread_table,4,thread));
+    let you=put(page_text,0,"you");
+    let self_=needle_n==0 || (needle_n<=you && findbytes(page_text,0,you,query,0,needle_n)<you);
+    var link=revision_starts[revision_page];
+    var total=0;
+    while link>0 {
+      let r=link-1;
+      let role=revision_role(r);
+      let body=cell(messages,3,r);
+      if role>0 && ((role==1 && self_) || (role==2 && other==1) || revision_match(body)==1) {
+        if matches_n>=250 || cl[body]>33554432-total {
+          if matches_n==0 { fail("terminal: single message exceeds page limit"); }
+          revision_next=link;
+          return 0;
+        }
+        total=total+require_text(body);
+        matches[matches_n]=r; matches_n=matches_n+1;
+      }
+      link=prior[r];
+    }
+    return 0;
+  }
+
+  proc revision_filter() {
+    filter_dirty=0; revision_page=0;
+    revision_starts[0]=latest[lookup(thread_table,ids[active])];
+    return revision_page_load();
+  }
+
+  proc revision_index(table_,bit_) {
+    var i=0;
+    while i<tab_rows[table_] {
+      let r=lookup(messages,integer_at(table_,1,i));
+      if r>=0 { if bit(revision_flags[r],bit_)==0 { revision_flags[r]=revision_flags[r]+bit_; } }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc revision_reload() {
+    snapshot(0);
+    var i=0;
+    while i<tab_rows[messages] { revision_flags[i]=0; i=i+1; }
+    revision_index(revision_undo,1);
+    revision_index(revision_redo,2);
+    revision_notice=0; catalog_error=0;
+    return revision_filter();
+  }
+
+  proc revision_open() {
+    if rw_args==0 || pane_count==0 || rw_ack!=0 { return 0; }
+    if panes_idle()==0 { notice=34; return 0; }
+    preserve();
+    if blocked!=0 { return 0; }
+    picking=4; revision_mode=0; needle_n=0; catalog_detail=0;
+    return revision_reload();
+  }
+
+  proc revision_history(id) {
+    revision_n=0; revision_forward= -1;
+    var i=tab_rows[revision_undo];
+    while i>0 {
+      i=i-1;
+      if integer_at(revision_undo,1,i)==id {
+        if revision_n>=len(saved_rows) { fail("terminal: too many revisions"); }
+        saved_rows[revision_n]=cell(revision_undo,2,i);
+        revision_n=revision_n+1;
+      }
+    }
+    i=tab_rows[revision_redo];
+    while i>0 {
+      i=i-1;
+      if integer_at(revision_redo,1,i)==id {
+        revision_forward=cell(revision_redo,2,i);
+        return 0;
+      }
+    }
+    return 0;
+  }
+
+  # Modes 1 and 2 edit and inspect. Modes 3 and 4 preview a restore.
+  proc revision_choose(code) {
+    if matches_n==0 { return 0; }
+    let r=matches[selection];
+    let body=cell(messages,3,r);
+    let n=require_text(body);
+    if n>2097152 { revision_notice=1; return 0; }
+    revision_history(integer_at(messages,0,r));
+    revision_depth=1; revision_top=0;
+    if code==21 {
+      if revision_n==0 { revision_notice=3; return 0; }
+      revision_mode=3;
+    } else {
+      if code==25 {
+        if revision_forward<0 { revision_notice=4; return 0; }
+        revision_mode=4;
+      } else {
+        revision_limit=131072;
+        if revision_role(r)==2 { revision_limit=2097152; }
+        sizes[4]=n;
+        marks[4]=n; carets[4]=n;
+        copybytes(gb_text,524288,arena,cv[body],n);
+        reset_edges(4);
+        revision_mode=1;
+      }
+    }
+    return 0;
+  }
+
+  proc revision_exit() {
+    picking=0; needle_n=0; filter_dirty=0;
+    sizes[4]=0; reset_edges(4);
+    revision_mode=0;
+    return 0;
+  }
+
+  proc revision_blank() {
+    copybytes(page_text,0,gb_text,524288,sizes[4]);
+    var i=0;
+    while i<sizes[4] {
+      if !is_white_space(scalar(i)) { return 0; }
+      i=i+step_n;
+    }
+    return 1;
+  }
+
+  proc revision_speaker(r) {
+    if revision_role(r)==1 { page_n=put(page_text,page_n,"You"); }
+    else { piece(cell(thread_table,4,lookup(thread_table,ids[active]))); }
+    return 0;
+  }
+
+# @fork@
+# @reply@
+
+  proc revision_save() {
+    let r=matches[selection];
+    var op=0;
+    if revision_mode==3 { op=1; }
+    if revision_mode==4 { op=2; }
+    if op==0 {
+      let a=cell(messages,3,r);
+      if revision_blank()==1 { revision_notice=5; return 0; }
+      if cl[a]==sizes[4] && cmpbytes(arena,cv[a],gb_text,524288,sizes[4])==0 {
+        revision_notice=6;
+        return 0;
+      }
+    }
+    if panes_idle()==0 || park_delivery()==0 || revision_exchange(r,op)==0 {
+      if rw_ack!=0 || blocked==1 { revision_exit(); }
+      else { revision_notice=7; }
+      return 0;
+    }
+    rw_ack=0;
+    revision_exit();
+    snapshot(0);
+    notice=35+op;
+    inspect_job(active);
+    return 0;
+  }
+
+  # Never publish from the tail of a paste or the same event that chose
+  # a message. A resize requires a fresh frame before Enter can commit.
+  proc revision_event(n) {
+    if picking!=4 || n!=1 || escape!=0 || paste!=0 || pending_n!=0 || prefix!=0 ||
+       blocked!=0 || rw_ack!=0 || filter_dirty!=0 || matches_n==0 || screen_w<40 ||
+       screen_h<8 || screen_w!=revision_w || screen_h!=revision_h { return 0; }
+    let code=packet[12];
+    if revision_mode==0 && code==16 {
+      reply_insert(matches[selection]);
+      return 1;
+    }
+    if revision_mode==0 && (code==21 || code==25 || code==13) {
+      revision_notice=0;
+      revision_choose(code);
+      return 1;
+    }
+    if revision_mode==1 && (code==2 || code==19) {
+      if code==2 { fork_start(0); } else { fork_start(1); }
+      return 1;
+    }
+    if revision_mode>=5 {
+      if code==13 { fork_confirm(); return 1; }
+      return 0;
+    }
+    if code!=13 || revision_mode==0 || revision_mode==2 { return 0; }
+    if revision_mode==1 && (revision_notice==1 || revision_notice==2 || revision_notice>=8) { return 1; }
+    revision_save();
+    return 1;
+  }
+
+  proc revision_input_error() {
+    if revision_mode==0 { return catalog_invalid(); }
+    if revision_mode==1 { revision_notice=2; }
+    return 0;
+  }
+
+  proc revision_input(n) {
+    if revision_mode==0 { return catalog_input(n); }
+    if revision_mode!=1 || n==0 || screen_w<40 || screen_h<8 { return 0; }
+    if n>len(inserted) { revision_notice=1; return 0; }
+    if utf8(inserted,0,n)!=n || findbyte(inserted,0,n,0)!=n { return revision_input_error(); }
+    revision_notice=0;
+    return replace_text(4,n);
+  }
+
+  proc revision_list_key(code) {
+    if code==18 { return revision_reload(); }
+    if code==7 {
+      catalog_error=0; needle_n=0;
+      return revision_filter();
+    }
+    if (code==127 || code==8) && needle_n>0 {
+      needle_n=needle_n-1;
+      while needle_n>0 && needle[needle_n]>=128 && needle[needle_n]<192 { needle_n=needle_n-1; }
+      filter_dirty=1;
+      return 0;
+    }
+    if filter_dirty==1 { revision_filter(); }
+    if code==321 && selection>0 { selection=selection-1; }
+    if code==322 && selection+1<matches_n { selection=selection+1; }
+    if code==326 && matches_n>0 { selection=matches_n-1; }
+    if code==328 { return revision_filter(); }
+    if code==400 && revision_page>0 {
+      revision_page=revision_page-1;
+      return revision_page_load();
+    }
+    if code==401 && revision_next!=0 && revision_page+1<len(revision_starts) {
+      revision_page=revision_page+1;
+      revision_starts[revision_page]=revision_next;
+      return revision_page_load();
+    }
+    return 0;
+  }
+
+  proc revision_key(code) {
+    if code==17 { quitting=1; return 0; }
+    if rw_ack==4 && revision_mode>=5 {
+      if screen_w<56 || screen_h<9 { return 0; }
+      return review_scroll(code,screen_h-6);
+    }
+    if code==27 || code==3 {
+      revision_notice=0;
+      if revision_mode==2 || revision_mode>=5 { revision_mode=1; return 0; }
+      if revision_mode>0 { revision_mode=0; sizes[4]=0; reset_edges(4); return 0; }
+      revision_exit();
+      picking= -1;
+      return 0;
+    }
+    if screen_w<40 || screen_h<8 || code==13 { return 0; }
+    if revision_mode>=5 {
+      if code==326 && review_total>0 && screen_h>=9 {
+        review_top=review_total-screen_h+6;
+        if review_top<0 { review_top=0; }
+        return 0;
+      }
+      return review_scroll(code,screen_h-6);
+    }
+    if revision_mode==0 { revision_notice=0; return revision_list_key(code); }
+    if revision_mode==1 {
+      if code==18 {
+        if revision_notice==1 || revision_notice==2 { return 0; }
+        if revision_n==0 { revision_notice=3; return 0; }
+        revision_mode=2; revision_depth=1; revision_top=0; revision_notice=0;
+        return 0;
+      }
+      if code==21 || code==8 || code==127 || code==402 || code==10 { revision_notice=0; }
+      pw[4]=screen_w-2; ph[4]=screen_h-5;
+      return edit_key(4,code);
+    }
+    if revision_mode==2 {
+      if code==324 && revision_depth<revision_n { revision_depth=revision_depth+1; revision_top=0; }
+      if code==323 && revision_depth>1 { revision_depth=revision_depth-1; revision_top=0; }
+    }
+    if code==321 { revision_top=revision_top-1; }
+    if code==322 { revision_top=revision_top+1; }
+    if code==400 { revision_top=revision_top-screen_h+5; }
+    if code==401 { revision_top=revision_top+screen_h-5; }
+    if code==328 { revision_top=0; }
+    if code==326 { revision_top=len(page_text); }
+    return 0;
+  }
+
+  proc revision_list(w) {
+    move_to(1,1,0);
+    catalog_query(w);
+    if matches_n==0 {
+      move_to(1,3,2);
+      if catalog_error==1 { return clipped(0,put(page_text,0,"Search exceeds 512 bytes. ^G clear"),w); }
+      if catalog_error==2 { return clipped(0,put(page_text,0,"Invalid search. ^G clear"),w); }
+      return clipped(0,put(page_text,0,"No matching messages"),w);
+    }
+    let rows=screen_h-5;
+    let start=(selection/rows)*rows;
+    var i=start;
+    while i<matches_n && i-start<rows {
+      let r=matches[i];
+      page_n=0;
+      if i==selection { move_to(1,3+i-start,1); page_n=put(page_text,0,"› "); }
+      else { move_to(1,3+i-start,0); page_n=put(page_text,0,"  "); }
+      revision_speaker(r);
+      if bit(revision_flags[r],1)!=0 { page_n=put(page_text,page_n," · edited"); }
+      if bit(revision_flags[r],2)!=0 { page_n=put(page_text,page_n," · redo"); }
+      page_n=put(page_text,page_n,"   ");
+      let a=cell(messages,3,r);
+      var off=cv[a];
+      let end=off+require_text(a);
+      var count=0;
+      while off<end && count<256 {
+        let size=char_size(off);
+        if arena[off]<32 { page_text[page_n]=32; }
+        else { copybytes(page_text,page_n,arena,off,size); }
+        off=off+size; page_n=page_n+size; count=count+1;
+      }
+      clipped(0,page_n,w);
+      i=i+1;
+    }
+    move_to(1,2,2);
+    page_n=putnum(page_text,0,selection+1);
+    page_n=putnum(page_text,put(page_text,page_n," of "),matches_n);
+    page_n=putnum(page_text,put(page_text,page_n,"   Page "),revision_page+1);
+    if revision_next>0 { page_n=put(page_text,page_n,"   PgDn older"); }
+    if revision_page>0 { page_n=put(page_text,page_n,"   PgUp newer"); }
+    return clipped(0,page_n,w);
+  }
+
+  proc revision_preview(w) {
+    page_n=0;
+    piece(revision_body());
+    wrap_lines(w);
+    let lines=screen_h-5;
+    if revision_top+lines>rows_n { revision_top=rows_n-lines; }
+    if revision_top<0 { revision_top=0; }
+    var i=revision_top;
+    while i<rows_n && i-revision_top<lines {
+      move_to(1,3+i-revision_top,0);
+      clipped(starts[i].offset,starts[i+1].offset,w);
+      i=i+1;
+    }
+    move_to(1,2,2);
+    page_n=putnum(page_text,put(page_text,0,"Lines "),revision_top+1);
+    page_n=putnum(page_text,put(page_text,page_n," to "),i);
+    page_n=putnum(page_text,put(page_text,page_n," of "),rows_n);
+    return clipped(0,page_n,w);
+  }
+
+  proc revision_help() {
+    if revision_notice==21 { return put(page_text,0,"Select a nonempty assistant message"); }
+    if revision_notice==22 { return put(page_text,0,"Reply too long for this draft"); }
+    if revision_notice==23 { return put(page_text,0,"Cannot verify message. ^R reload"); }
+    if revision_notice>=8 { return fork_help(); }
+    if revision_notice==1 { return put(page_text,0,"Text too long. Shorten before saving"); }
+    if revision_notice==2 { return put(page_text,0,"Invalid text. Use UTF-8 without NUL"); }
+    if revision_notice==3 { return put(page_text,0,"No earlier revision"); }
+    if revision_notice==4 { return put(page_text,0,"Nothing to redo"); }
+    if revision_notice==5 { return put(page_text,0,"Enter a message before saving"); }
+    if revision_notice==6 { return put(page_text,0,"Message unchanged"); }
+    if revision_notice==7 { return put(page_text,0,"Not saved. Esc then ^R to reload. Check for changes or active sends"); }
+    if screen_w<66 && revision_mode==0 { return put(page_text,0,"Enter edit ^P Reply ^U undo ^Y redo"); }
+    if revision_mode==0 { return put(page_text,0,"Enter edit   ^P Reply   ^U undo   ^Y redo   ^R reload   Esc back"); }
+    if revision_mode==1 { return put(page_text,0,"Enter save   ^R history   Esc cancel   ^J newline   ^U clear"); }
+    if revision_mode==2 { return put(page_text,0,"← older   → newer   Esc back to edit"); }
+    if revision_mode==3 { return put(page_text,0,"Enter confirm undo   Esc cancel"); }
+    return put(page_text,0,"Enter confirm redo   Esc cancel");
+  }
+
+  proc revision_screen() {
+    revision_w=screen_w; revision_h=screen_h;
+    if screen_w==0 || screen_h==0 { return 0; }
+    move_to(1,0,1);
+    if revision_mode>=5 { return fork_screen(); }
+    if screen_w<40 || screen_h<8 {
+      return clipped(0,put(page_text,0,"Resize to 40x8 or press Esc"),screen_w-1);
+    }
+    let w=screen_w-2;
+    page_n=put(page_text,0,"Messages");
+    if revision_mode==1 { page_n=put(page_text,0,"Edit message"); }
+    if revision_mode==2 { page_n=put(page_text,0,"History"); }
+    if revision_mode==3 { page_n=put(page_text,0,"Undo edit"); }
+    if revision_mode==4 { page_n=put(page_text,0,"Redo edit"); }
+    page_n=putnum(page_text,put(page_text,page_n,"   Thread "),ids[active]);
+    clipped(0,page_n,w);
+    if revision_mode==0 { revision_list(w); }
+    else {
+      let r=matches[selection];
+      move_to(1,1,2);
+      page_n=0; revision_speaker(r);
+      if revision_mode==2 {
+        page_n=putnum(page_text,put(page_text,page_n,"   Earlier "),revision_depth);
+        page_n=putnum(page_text,put(page_text,page_n," of "),revision_n);
+      } else {
+        page_n=putnum(page_text,put(page_text,page_n,"   Message "),integer_at(messages,0,r));
+        page_n=putnum(page_text,put(page_text,page_n,"   Version "),revision_version(r));
+      }
+      clipped(0,page_n,w);
+      if revision_mode==1 {
+        px[4]=1; py[4]=3; pw[4]=w; ph[4]=screen_h-5;
+        draft_layout(4);
+        if draft_height<ph[4] { ph[4]=draft_height; }
+        composer(4,0);
+      } else { revision_preview(w); }
+    }
+    move_to(1,screen_h-2,2);
+    page_n=put(page_text,0,"↑↓ select   ^G clear   ^R reload");
+    if revision_mode==1 {
+      page_n=put(page_text,0,"^B branch   ^S retry   ^J newline");
+      if screen_w>=75 { page_n=put(page_text,page_n,"   Save updates future context only"); }
+    }
+    if revision_mode>=3 {
+      page_n=put(page_text,0,"Changes future context. No tools rerun");
+    }
+    if revision_mode==2 { page_n=put(page_text,0,"Read only   ↑↓ scroll"); }
+    clipped(0,page_n,w);
+    move_to(1,screen_h-1,1);
+    return clipped(0,revision_help(),w);
+  }

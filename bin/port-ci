@@ -26,5 +26,5 @@ exec bwrap --die-with-parent --unshare-all --new-session \
   --tmpfs /project/integrations/bin --chdir /project --clearenv --setenv SSL_CERT_FILE /etc/ssl/cert.pem --setenv HOME /build \
   --setenv PATH /tools:/rust/bin:/usr/bin --setenv CARGO_NET_OFFLINE true \
   --setenv CARGO_BUILD_JOBS 6 --setenv CARGO_PROFILE_DEV_DEBUG 0 \
-  --setenv CARGO_INCREMENTAL 0 --setenv BOOCODE_HOME /dev/null/never-use \
+  --setenv CARGO_INCREMENTAL 0 --setenv TASTO_HOME /dev/null/never-use --setenv PBRAINCODE_HOME /dev/null/never-use \
   --setenv OMARCHYCODE_HOME /dev/null/never-use bin/test

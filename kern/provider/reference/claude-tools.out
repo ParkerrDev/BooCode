@@ -1,0 +1,10 @@
+tool 1 Running 4:Read 9:sample.rs
+tool 2 Running 4:Edit 0:
+tool 3 Running 4:Bash 0:
+tool 2 Failed 4:Edit 0:
+tool 1 Completed 4:Read 9:sample.rs
+tool 3 Interrupted 4:Bash 0:
+usage 1
+8:test-one 12 21 9 8 0 125000
+confirmed 5:final
+idle

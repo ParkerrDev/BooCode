@@ -1,0 +1,1269 @@
+#!/usr/bin/env python3
+"""Read the BooCode goal and its evidence without starting another run."""
+import argparse
+from collections import Counter
+from contextlib import redirect_stdout
+import hashlib
+from io import StringIO
+import json
+import math
+from pathlib import Path
+import re
+import runpy
+import statistics
+import subprocess
+
+DOCS = Path(__file__).resolve().parents[1] / "docs"
+RECOVERY_INPUTS = {
+    "D4-C": (
+        "src/interface.rs", "src/interface/receipt.rs", "src/schema.sql", "src/store.rs",
+        "remote/src/sync.rs", "remote/src/grants.rs", "remote/src/pairing.rs",
+        "remote/src/sync/interface.rs", "remote/src/sync/receipt.rs", "remote/src/sync/state.rs",
+        "remote/src/sync/settings.rs", "remote/src/sync/settings/review.rs", "desktop/src/devices.rs",
+        "remote/src/tests/preference_recovery.rs", "tests/paired_recovery.py",
+        "bin/check-lan", "bin/check-preferences", "website/sync.json",
+        "src/drafts.rs", "src/drafts/edit.rs", "remote/src/sync/drafts.rs",
+        "tests/drafts.rs", "tests/draft_gateway.py", "website/drafts.json", "docs/choice-sync.json",
+        "docs/retry-sync.json", "docs/skill-sync.json",
+    ),
+    "F1": (
+        "proofs/revisions.bend", "proofs/workspace.bend", "proofs/README.md",
+        "tests/rewind_proof.py", "tests/receipt_proof.py",
+    ),
+}
+
+
+def changed_inputs(files, hashes):
+    changed = []
+    for name in files:
+        try:
+            if hashlib.sha256((DOCS.parent/name).read_bytes()).hexdigest() == hashes.get(name):
+                continue
+        except OSError:
+            pass
+        changed.append(name)
+    return changed
+
+
+def check_recovery_inputs(checks):
+    """Reopen a recorded pass when a proof, sync implementation or trial changes."""
+    path = DOCS/"preference-recovery-checks.json"
+    try:
+        hashes = json.loads(path.read_text())["sha256"]["sources"]
+        if not isinstance(hashes, dict):
+            hashes = {}
+    except (OSError, ValueError, TypeError, KeyError):
+        hashes = {}
+    for key, files in RECOVERY_INPUTS.items():
+        item = checks.get(key)
+        if not item or item["state"] != "Verified":
+            continue
+        changed = changed_inputs(files, hashes)
+        if changed:
+            item.update(state="Stale", changed_inputs=changed,
+                        detail="Recheck the recorded pass. Changed or missing " + ", ".join(changed))
+
+
+PHONE_SUITES = {key: f"bin/check-phone --{flag}-only" for key, flag in {
+    "B3-phone-recovery": "recovery",
+    "B3-phone-conflict": "draft",
+    "A1-phone-followups": "queue",
+    "A1-phone-photos": "files",
+    "A1-phone-countdown": "countdown",
+    "A1-phone-pending": "pending",
+    "A1-phone-rewind": "rewind",
+    "A1-phone-live": "live",
+}.items()}
+PHONE_SUITES["B3-phone-sync"] = "python3 -B tests/phone_trio.py mac"
+PHONE_SUITES["A1-phone-agents"] = "python3 -B tests/phone_agents.py"
+PHONE_APP = (
+    "Cargo.lock", "remote/phone/Cargo.toml",
+    "remote/phone/src/agents.rs",
+    "remote/phone/src/main.rs", "remote/phone/src/view.rs", "remote/phone/src/recovery.rs",
+    "remote/phone/src/queue_file.rs", "remote/phone/src/files.rs", "remote/phone/src/outbox.rs",
+    "remote/phone/src/net.rs", "remote/phone/src/review.rs", "remote/phone/src/unsend.rs",
+    "src/send_grace.rs", "remote/link.rs", "remote/live.rs", "remote/upload.rs",
+)
+PHONE_GATEWAY = (
+    "src/run.rs", "src/store.rs", "src/drafts.rs", "src/drafts/edit.rs",
+    "remote/src/api.rs", "remote/src/pairing.rs",
+    "remote/src/receive.rs", "remote/src/jobs.rs",
+)
+PHONE_SIMULATOR = (
+    "bin/check-phone", "remote/phone/src/tests.rs", "remote/phone/src/tests/send_recovery.rs",
+    "tests/structured.py",
+)
+PHONE_INSTALL = (
+    "remote/phone/unsigned-ipa", "remote/phone/ios-release.pbxproj", "assets/icon.svg",
+    "bin/apple-stage", "bin/apple-job", "bin/apple-install",
+)
+DEVICE_INPUTS = PHONE_APP + PHONE_INSTALL + ("Cargo.toml", ".cargo/config.toml", "bin/rustc-slot")
+PHONE_SYNC = (
+    "tests/phone_trio.py", "tests/paired_recovery.py", "remote/src/sync/drafts.rs",
+    "docs/installed-checks.json",
+)
+PHONE_AGENTS = (
+    "tests/phone_agents.py", "tests/phone_trio.py", "tests/paired_recovery.py",
+    "remote/phone/src/tests/agents.rs", "docs/installed-checks.json",
+)
+PHONE_INPUTS = tuple(dict.fromkeys(PHONE_APP + PHONE_GATEWAY + PHONE_SIMULATOR +
+                                   PHONE_INSTALL + PHONE_SYNC + PHONE_AGENTS))
+
+
+def check_phone_agents(row, simulator):
+    result = row["result"]
+    if (not isinstance(result, dict) or result.get("agents") != 35
+            or type(result.get("swipes")) is not int or not 1 <= result["swipes"] <= 12
+            or result.get("stopped") != 3 or result.get("uninterrupted") != 2
+            or result.get("running_counts") != [2, 1, 0] or result.get("unsent_threads") != [1, 4]
+            or result.get("separate_hidden") is not True):
+        raise SystemExit("Check cancellation, completion, long lists and draft retention on the phone")
+    installed = json.loads((DOCS/"installed-checks.json").read_text())["release_files"]["linux"]
+    if (row.get("simulator_sha256") != simulator["sha256"] or
+            any(result.get("linux", {}).get(name) != installed[name]
+                for name in ("omarchycode", "omarchycode-remote"))):
+        raise SystemExit("Check phone agent navigation on the recorded builds")
+
+
+def check_phone_sync(result):
+    both = ["Linux offline", "Mac offline"]
+    expected = [both, ["Mac offline"], both, ["Linux offline", "newer"]]
+    if (not isinstance(result, dict) or result.get("phone_rows") != expected
+            or result.get("phone_save") is not True or result.get("private_restored") is not True
+            or result.get("messages") != 0 or result.get("prompts") != 0):
+        raise SystemExit("Check the phone drafts before and after Mac removal and Undo")
+    installed = json.loads((DOCS/"installed-checks.json").read_text())["release_files"]
+    for host in ("mac", "linux"):
+        for name in ("omarchycode", "omarchycode-remote"):
+            if result.get(host, {}).get(name) != installed[host][name]:
+                raise SystemExit("Check phone sync on the installed clients")
+
+
+def installed_inputs(device, row):
+    """Bind the physical run to its own release without refreshing simulator results."""
+    install = device["installation"]
+    bundle = install["bundle_id"]
+    receipt = row.get("result", "").splitlines()
+    if (bundle != "dev.parkerr.OmarchyCode.Rune" or row["command"] != device["job"] or
+            "iPhone signature verified" not in receipt or
+            f"Installed and confirmed iPhone app {bundle}" not in receipt or
+            install.get("unsigned_sha256") != device["unsigned_sha256"] or
+            not re.fullmatch("[a-f0-9]{64}", device["unsigned_sha256"]) or
+            not re.fullmatch("[a-f0-9]{64}", install.get("executable_sha256", "")) or
+            not re.fullmatch("[a-f0-9]{64}", install.get("stage_manifest_sha256", ""))):
+        raise SystemExit("Check the signed release and physical iPhone installation receipt")
+    return sorted(changed_inputs(DEVICE_INPUTS, install.get("inputs", {})))
+
+
+def phone_checks():
+    """Track simulator results separately from physical installation and use."""
+    record = json.loads((DOCS/"phone-recovery-checks.json").read_text())
+    rows = record["checks"]
+    if set(rows) != set(PHONE_SUITES) | {"D2-install", "D2-reconnect"}:
+        raise SystemExit("Check the phone recovery inventory")
+    changed = set(changed_inputs(PHONE_INPUTS, record["inputs"]))
+    for key, row in rows.items():
+        if row["state"] not in {"Partial", "Verified", "Untested", "Blocked", "Failed"}:
+            raise SystemExit(f"Check phone recovery state for {key}")
+        if key in PHONE_SUITES:
+            if row["command"] != PHONE_SUITES[key] or row["target"] != "simulator":
+                raise SystemExit(f"Check simulator evidence for {key}")
+        elif (row["target"] != "physical" or row["command"].startswith("bin/check-phone")
+              or row["command"] in PHONE_SUITES.values()):
+            raise SystemExit(f"Physical device evidence required for {key}")
+        if row["state"] != "Verified":
+            continue
+        if not row.get("result"):
+            raise SystemExit(f"Missing phone test result for {key}")
+        if key == "A1-phone-countdown" and not all(line in row["result"].splitlines() for line in (
+            "PASS a competing desktop turn blocked the stale phone send and kept the draft",
+            "PASS restart and fresh pairing restored the unsent message, then Send now delivered it once",
+        )):
+            raise SystemExit("Check both phone countdown results")
+        if key == "A1-phone-pending" and not all(line in row["result"].splitlines() for line in (
+            "PASS the desktop won the race and no phone prompts or JPEGs were stored",
+            "PASS after restart, Undo kept both follow-ups paused and only the separate draft sent",
+            "PASS Take back delivered both JPEGs once and the other follow-up stayed local",
+        )):
+            raise SystemExit("Check all three paused follow-up results")
+        if key == "D2-install":
+            if affected := installed_inputs(record["device"], row):
+                row.update(state="Stale", changed_inputs=affected)
+            continue
+        if key == "D2-reconnect" and rows["D2-install"]["state"] not in {"Verified", "Stale"}:
+            raise SystemExit("Check phone installation before reconnect")
+        files = PHONE_APP + (PHONE_SIMULATOR if key in PHONE_SUITES else PHONE_INSTALL)
+        if key == "B3-phone-sync":
+            files = PHONE_APP + PHONE_SYNC
+        if key == "A1-phone-agents":
+            files = PHONE_APP + PHONE_AGENTS
+        files += PHONE_GATEWAY
+        if affected := sorted(changed.intersection(files)):
+            row.update(state="Stale", changed_inputs=affected)
+        elif key == "B3-phone-sync":
+            check_phone_sync(row["result"])
+        elif key == "A1-phone-agents":
+            check_phone_agents(row, record["simulator"])
+    return rows
+
+
+def command():
+    commands = re.findall(r"^/goal .+$", (DOCS / "goal.md").read_text(), re.M)
+    if len(commands) != 1 or "99.5%" not in commands[0]:
+        raise SystemExit("Expected the full goal command in docs/goal.md")
+    return commands[0]
+
+
+def tables():
+    text = (DOCS / "progress.md").read_text()
+    rows = {}
+    for heading, column in (("Product", 1), ("Consolidation", 2), ("Performance", 2)):
+        marker = f"\n## {heading}\n"
+        if text.count(marker) != 1:
+            raise SystemExit(f"Expected one {heading} inventory")
+        section = text.split(marker, 1)[1].split("\n## ", 1)[0]
+        names = set()
+        for line in section.splitlines():
+            if not re.match(r"^\| [A-F]\d", line):
+                continue
+            fields = [s.strip() for s in line.strip("|").split("|")]
+            key = fields[0]
+            state = fields[column].split(",", 1)[0]
+            if key in rows or state not in {"Partial", "Verified", "Untested", "Blocked", "Failed", "Stale"}:
+                raise SystemExit(f"Check duplicate ID or unknown state on {key}")
+            rows[key] = {"state": state, "detail": fields[2] if column == 1 else fields[1]}
+            if heading == "Consolidation":
+                rows[key]["retirement"] = fields[3]
+            if heading == "Performance":
+                rows[key]["evidence"] = fields[2].partition(",")[2].strip()
+                if state in {"Verified", "Partial"} and not rows[key]["evidence"]:
+                    raise SystemExit(f"Missing comparison evidence on {key}")
+            names.add(key)
+        if not names:
+            raise SystemExit(f"Missing {heading} inventory")
+    tally = re.search(r"list (\d+)\s+top-level checks", text)
+    if not tally or int(tally[1]) != len(rows):
+        raise SystemExit("Check the top-level inventory count in docs/progress.md")
+    return rows
+
+
+def sources():
+    baseline = json.loads((DOCS / "t3-baseline.json").read_text())
+    changes = json.loads((DOCS / "t3-changes.json").read_text())
+    pins = json.loads((DOCS / "desktop-phone-checks.json").read_text())
+    review = json.loads((DOCS / "t3-review.json").read_text())
+    methods = set(baseline["both"] + baseline["upstream_only"] + baseline["installed_only"])
+    guides = set(baseline["guide_sections"])
+    files = set()
+    prev = baseline["source"]
+    if changes["baseline"] != prev or changes["installed"] != baseline["installed"]:
+        raise SystemExit("Refresh the T3 audit for this installation")
+    if changes.get("installed_archive_sha256") != review["installed_archive_sha256"]:
+        raise SystemExit("Check the T3 archive digest against the installed build")
+    snapshots = (pins["t3_tag_0.1.16"], pins["t3_reference"], review["commit"])
+    if len(changes["transitions"]) != len(snapshots):
+        raise SystemExit("Missing or unexpected T3 reference snapshot")
+    added = set()
+    for change, commit in zip(changes["transitions"], snapshots, strict=True):
+        if change["from"] != prev or change["to"] != commit:
+            raise SystemExit("The T3 reference changed. Rerun bin/audit-t3 with --changes")
+        prev = change["to"]
+        added.update(change["added_methods"])
+        methods.update(change["added_methods"])
+        guides.update(change["added_guides"])
+        files.update(change["changed_files"])
+    counts = dict(methods=len(methods), guides=len(guides),
+                  installed_commands=len(set(baseline["installed_commands"])))
+    if counts != changes["union"]:
+        raise SystemExit("The T3 inventory totals disagree")
+    return counts, sorted(files), added
+
+
+
+def workflow_audit(daily):
+    text = (DOCS / "progress.md").read_text()
+    marker = "\n## Daily workflow audit\n"
+    if text.count(marker) != 1:
+        raise SystemExit("Expected one daily workflow audit")
+    section = text.split(marker, 1)[1].split("\n## ", 1)[0]
+    rows = {}
+    for name, state, detail in re.findall(r"^\| ([\w-]+) \| (\w+) \| ([^|]+) \|$", section, re.M):
+        if (name,state) == ("Workflow","State"):
+            continue
+        if name in rows or state not in {"Partial", "Verified", "Untested", "Blocked", "Failed", "Stale"}:
+            raise SystemExit(f"Check daily workflow {name}")
+        rows[name] = dict(state=state, detail=detail)
+    if set(rows) != set(daily):
+        raise SystemExit("Daily workflow audit does not match the goal")
+    return rows
+
+
+def report():
+    checks = tables()
+    check_recovery_inputs(checks)
+    counts, changed, added = sources()
+    workflow = (DOCS / "goal.md").read_text().partition("## December 12 daily workflows and Actions\n")[2]
+    workflow = workflow.split("\n## ", 1)[0]
+    daily = re.findall(r"^- \*\*([\w-]+)\.\*\*", workflow, re.M)
+    if not daily or len(set(daily)) != len(daily):
+        raise SystemExit("Daily workflows are missing or repeated")
+    reviews = re.findall(r"^\| (A1-(?:guide|method)-[\w.-]+) \| [^|\n]+ \| ([^|\n]+) \|$",
+                         (DOCS / "progress.md").read_text(), re.M)
+    expected = {"A1-guide-" + Path(f).stem for f in changed if f.startswith("docs/user/")}
+    expected.update("A1-method-" + method for method in added)
+    if len(dict(reviews)) != len(reviews) or not expected.issubset(dict(reviews)):
+        raise SystemExit("Check guide reviews and new method reviews in docs/progress.md")
+    by_area = {}
+    for key, item in checks.items():
+        by_area.setdefault(key[0], Counter())[item["state"]] += 1
+    return dict(checks=checks, states=Counter(v["state"] for v in checks.values()),
+                by_area=by_area, t3=counts, changed_sources=changed, reviews=dict(reviews), daily=daily,
+                workflows=workflow_audit(daily), phone_checks=phone_checks())
+
+
+def terminal_trials(path):
+    metrics = ("launch_to_search", "query_echo", "single_key_echo")
+    programs = ("OmarchyCode", "T1 Code")
+    expected = {(p, m) for p in programs for m in metrics}
+    trials = {}
+    for row in map(json.loads, path.read_text().splitlines()):
+        key = row["program"], row["metric"]
+        if key not in expected:
+            continue
+        samples = row["samples"]
+        if (key in trials or row["unit"] != "ms" or len(samples) != 30
+                or not all(type(t) in (int, float) and math.isfinite(t) and t > 0 for t in samples)):
+            raise ValueError(f"Invalid trials in {path.name} for {key}")
+        median, p95 = statistics.median(samples), sorted(samples)[math.ceil(.95*len(samples))-1]
+        if median != row["median"] or p95 != row["p95"]:
+            raise ValueError(f"Stale timing in {path.name} for {key}")
+        trials[key] = dict(median=median, p95=p95, n=len(samples))
+    if trials.keys() != expected:
+        raise ValueError(f"Incomplete comparison in {path.name}")
+    return [{m: trials[p, m] for m in metrics} for p in programs]
+
+
+def timing_rows(groups, columns):
+    for i, (local, other) in enumerate(groups, 1):
+        for metric, label in columns:
+            a, b = local[metric], other[metric]
+            if a["n"] != b["n"]:
+                raise ValueError("Different sample counts")
+            print(f'{i:>4}   {a["n"]:>3}   {label:19}   {a["median"]:9.3f} {a["p95"]:9.3f}'
+                  f'   {b["median"]:9.3f} {b["p95"]:9.3f}')
+
+
+def comparison(source, *flags):
+    root = DOCS.parent
+    result = subprocess.run([root/"bin/input-results", root/source, "--verify", *flags],
+                            capture_output=True, text=True, timeout=10)
+    if result.returncode:
+        raise ValueError(result.stderr.strip())
+    return json.loads(result.stdout)
+
+
+def history_timings():
+    index = json.loads((DOCS/'history-search-checks.json').read_text())
+    runner = DOCS.parent/'bin/bench-history'
+    bench = runpy.run_path(str(runner))
+    groups = []
+    for name, title in [('history-search.json', 'Before'), ('history-search-page.json', 'Single page')]:
+        path = DOCS/name
+        samples = json.loads(path.read_text())
+        if samples['cli_sha256'] != index['release_files']['linux']['omarchycode']:
+            raise ValueError('Different history search CLI')
+        if samples['inputs']['bin/bench-history'] != hashlib.sha256(runner.read_bytes()).hexdigest():
+            raise ValueError('History search runner changed')
+        print(title)
+        bench['report'](path)
+        if index['timings'][name] != hashlib.sha256(path.read_bytes()).hexdigest():
+            raise ValueError('History search measurements changed')
+        groups.append([bench['numbers'](g) for g in samples['groups']])
+    for i, (a, b) in enumerate(zip(*groups, strict=True), 1):
+        faster = sum(new < old for old, new in zip(a, b, strict=True))
+        print(f'Group {i}, single page faster on {faster} of {len(a)} matching targets')
+    print('Groups ran in sequence with different system load. See docs/history-search.md.')
+    paired = DOCS/'history-search-pairs.json'
+    runpy.run_path(str(DOCS.parent/'bin/paired-history'))['report'](paired)
+    if index['timings'][paired.name] != hashlib.sha256(paired.read_bytes()).hexdigest():
+        raise ValueError('Paired history samples changed')
+
+
+def installed_timings():
+    release = json.loads((DOCS/'installed-checks.json').read_bytes())
+    current = release['release_files']
+    bench = runpy.run_path(str(DOCS.parent/'bin/bench-history'))
+    path = DOCS/'installed-history.json'
+    history = json.loads(path.read_bytes())
+    if history['cli_sha256'] != current['linux']['omarchycode']:
+        raise ValueError('Wrong installed history CLI')
+    if changed_inputs(bench['FILES'], history['inputs']):
+        raise ValueError('Installed history workload changed')
+    print('\nInstalled CLI with the Rune history test build on Omarchy')
+    bench['report'](path)
+    pairs = json.loads((DOCS/'installed-sync.json').read_bytes())
+    check_sync_run(pairs['settings'], current)
+    check_sync_run(pairs['drafts'], current, drafts=True)
+    paths = ('docs/installed-sync.json', 'docs/installed-history.json', 'tests/paired_recovery.py')
+    changed = changed_inputs(paths, release['inputs'])
+    if changed:
+        raise ValueError('Installed observations changed at ' + ', '.join(changed))
+    settings, drafts = pairs['settings'], pairs['drafts']
+    print('\nInstalled Mac and Omarchy over SSH on one LAN. Ten unchanged syncs per route.')
+    for route in ('primary','fallback'):
+        print(f"{route:9} median {settings[route]['median_ms']:.3f} ms")
+    print(f"Drafts    median {drafts['replay']['median_ms']:.3f} ms")
+    print(f"Single recovery after interruption, settings {settings['recovery_ms']:.3f} ms, "
+          f"drafts {drafts['reconnect_ms']:.3f} ms")
+
+
+def rewind_timings():
+    original = json.loads((DOCS/"rewind-checks.json").read_text())["sha256"]
+    current = json.loads((DOCS/"queue-edit-checks.json").read_text())
+    rewind_report("December 12", "website/rewind.json", original["timings"],
+                  {key: original["installed_"+key] for key in ("mac", "linux")})
+    rewind_report("Queue editor", "docs/queue-rewind.json", current["timings"],
+                  current["release_files"])
+    rewind_report("Queue editor with simulator and model running", "docs/queue-rewind-busy.json",
+                  current["timings"], {"linux": current["release_files"]["linux"]})
+    rewind_load(current["release_files"]["linux"])
+    skills = skill_output_release()
+    rewind_report("Skill output release", "docs/skill-output-rewind.json",
+                  skills["inputs"], skills["release_files"])
+
+
+def rewind_report(label, data, timings, builds):
+    source = "bin/bench-rewind"
+    archive = json.loads((DOCS.parent/data).read_text())
+    check_rewind_samples(archive, timings[source], builds)
+    for name in (data, source):
+        if hashlib.sha256((DOCS.parent/name).read_bytes()).hexdigest() != timings[name]:
+            raise ValueError(f"Rewind evidence changed in {name}")
+    print(f"\nRewind in BooCode ({label}), Enter to confirmation in ms. See docs/rewind-latency.md.")
+    print("System    Group    Earlier messages    Median       p95     100 ms target")
+    for key, trial in archive.items():
+        for i, group in enumerate(trial["groups"], 1):
+            for row in group["summary"]:
+                status = "met" if row["p95"] <= trial["target_p95"] else "missed"
+                print(f'{key:8} {i:6} {row["messages"]:19} {row["median"]:10.3f} {row["p95"]:9.3f}     {status}')
+
+
+def check_rewind_samples(archive, runner, builds):
+    if set(archive) != set(builds):
+        raise ValueError("Incomplete rewind platforms")
+    for key, trial in archive.items():
+        if (trial["sha256"] != builds[key]["omarchycode"]
+                or trial["runner"] != runner
+                or trial["units"] != "ms" or trial["target_p95"] != 100 or len(trial["groups"]) != 2):
+            raise ValueError(f"Wrong rewind release or parameters on {key}")
+        for index, group in enumerate(trial["groups"]):
+            expected = [(pair, size) for pair in range(21)
+                        for size in ((1000, 2) if (pair+index) % 2 else (2, 1000))]
+            observed = {2: [], 1000: []}
+            for row, (pair, size) in zip(group["samples"], expected, strict=True):
+                elapsed = row["elapsed"]
+                if (row["pair"] != pair or row["warmup"] is not (pair == 0)
+                        or row["messages"] != size or type(elapsed) not in (int, float)
+                        or not math.isfinite(elapsed) or elapsed <= 0):
+                    raise ValueError(f"Invalid rewind observation on {key}")
+                if pair:
+                    observed[size].append(elapsed)
+            summary = [dict(messages=size, median=statistics.median(times),
+                            p95=sorted(times)[math.ceil(.95*len(times))-1], maximum=max(times))
+                       for size, times in observed.items()]
+            if summary != group["summary"]:
+                raise ValueError(f"Stale rewind summary on {key}")
+
+
+def check_load_interval(name, row, model):
+    span = row["run_ns"]
+    requests = row["requests"]
+    if (type(span) is not int or span <= 0 or row["model"] != model
+            or row["simulator"] is not (name != "model")
+            or not isinstance(requests, list) or len(requests) > 64):
+        raise ValueError("Wrong concurrent Rewind workload")
+    covered, previous = 0, None
+    for request in requests:
+        start, end, tokens = (request[k] for k in ("start", "end", "tokens"))
+        if (any(type(n) is not int for n in (start, end, tokens))
+                or not 64 <= tokens <= 192 or end <= start
+                or (previous is None and end > 0)
+                or (previous is not None and start < previous)):
+            raise ValueError("Invalid inference interval")
+        covered += max(0, min(end, span) - max(start, 0))
+        previous = end
+    if (row["request_ns"] != covered or (model and covered * 100 < span * 95)
+            or (not model and requests)):
+        raise ValueError("Wrong inference coverage")
+
+
+def skill_output_release():
+    """Keep the historical skill timings tied to the original installed programs."""
+    path = DOCS/'phone-agent-release/installed-checks.json'
+    manifest = json.loads((DOCS/'phone-agent-checks.json').read_bytes())
+    if hashlib.sha256(path.read_bytes()).hexdigest() != manifest['inputs']['docs/installed-checks.json']:
+        raise ValueError('Skill output release changed')
+    return json.loads(path.read_bytes())
+
+
+def browser_release():
+    """The countdown, phone races and loaded Rewind ran on these builds."""
+    path = DOCS/'browser-release-checks.json'
+    manifest = json.loads((DOCS/'browser-grant-checks.json').read_bytes())
+    if hashlib.sha256(path.read_bytes()).hexdigest() != manifest['inputs']['docs/installed-checks.json']:
+        raise ValueError('Browser release changed')
+    return json.loads(path.read_bytes())
+
+
+def rewind_load(previous):
+    expected = ["ambient","mac","model","simulator","queue1","current1","current2","queue2","interactive","live"]
+    record = json.loads((DOCS/"rewind-load.json").read_bytes())
+    installed = browser_release()["release_files"]
+    runs, inputs = record["runs"], record["inputs"]
+    files = ("bin/bench-rewind","tests/rewind_load.py","tests/naming_model.py","bin/check-phone")
+    changed = changed_inputs(files, inputs)
+    if changed:
+        raise ValueError("Changed or missing loaded Rewind inputs " + ", ".join(changed))
+    if (record["configurations"] != expected or set(runs) != set(expected)
+            or len(record["phone"]["results"]) != 3 or not record["model"]):
+        raise ValueError("Incomplete loaded Rewind experiment")
+    for name in expected:
+        row = runs[name]
+        host = "mac" if name == "mac" else "linux"
+        build = previous if name.startswith("queue") else installed[host]
+        check_rewind_samples({name:row["trial"]}, inputs["bin/bench-rewind"], {name:build})
+        if name not in ("ambient","mac"):
+            if row["harness"] != inputs["tests/rewind_load.py"]:
+                raise ValueError("Wrong Rewind workload script")
+            check_load_interval(name, row, None if name == "simulator" else record["model"])
+    manifest = json.loads((DOCS/"browser-grant-checks.json").read_bytes())
+    if changed_inputs(["docs/rewind-load.json"], manifest["inputs"]):
+        raise ValueError("Loaded Rewind record changed")
+    print("\nBrowser release. Rewind under load, 800 timed branches. See docs/rewind-latency.md.")
+    print("p95 ms by group     2 messages      1,000 messages    100 ms target")
+    for name in expected:
+        groups = runs[name]["trial"]["groups"]
+        times = [g["summary"][index]["p95"] for index in (0, 1) for g in groups]
+        status = "met" if max(times) <= 100 else "missed"
+        print(f"{name:16}" + "".join(f"{ms:9.3f}" for ms in times) + f"    {status}")
+
+
+
+def learning_timings():
+    source = "website/learning.json"
+    release = json.loads((DOCS/"action-learning-checks.json").read_text())["sha256"]
+    sample = json.loads((DOCS.parent/source).read_text())
+    rows = []
+    for key in ("linux", "mac"):
+        measured = sample["runs"][key]
+        if measured["build"] != release["installed_"+key]:
+            raise ValueError("Unexpected Action learning build")
+        for phase in ("approve_ms", "second_turn_ms", "replay_ms"):
+            times = measured[phase]
+            if len(times) != 20 or any(
+                type(t) not in (float, int) or not math.isfinite(t) or t <= 0 for t in times
+            ):
+                raise ValueError("Invalid Action learning trial")
+            rows.append((key, phase, statistics.median(times), sorted(times)[18]))
+    for path in (source, "tests/action_learning.py"):
+        if hashlib.sha256((DOCS.parent/path).read_bytes()).hexdigest() != release["sources"][path]:
+            raise ValueError(f"Action learning evidence changed in {path}")
+    print("\nAction learning in 20 fresh projects per host. Times include CLI startup.")
+    print("The second turn includes a fixture provider. Replay made zero provider calls.")
+    for key, phase, middle, high in rows:
+        print(f"{key:8} {phase:15} median {middle:7.2f} ms, p95 {high:7.2f} ms")
+
+
+def naming_timings():
+    source = "website/naming.json"
+    release = json.loads((DOCS/"naming-checks.json").read_text())["sha256"]
+    data = json.loads((DOCS.parent/source).read_text())
+    print("\nProject naming conventions. Nine new phrases and ten skips per project.")
+    for host in ("linux", "mac"):
+        run = data["runs"][host]
+        if run["binary"] != release["installed_"+host]["omarchycode"]:
+            raise ValueError("Wrong naming build")
+        if (run["projects"], run["provider_calls_per_fit"], run["provider_calls_per_reuse"],
+                run["positive"], run["negative"]) != (20, 6, 0, 9, 10):
+            raise ValueError("Invalid naming workload")
+        for phase in ("approve_ms", "teach_ms", "selection_ms", "pick_ms", "dispatch_ms", "program_ns"):
+            samples = run["samples"][phase]
+            expected = 60 if phase in ("approve_ms", "teach_ms") else 180
+            if len(samples) != expected or any(type(n) not in (int, float)
+                    or not math.isfinite(n) or n <= 0 for n in samples):
+                raise ValueError("Incomplete naming measurements")
+            high = sorted(samples)[math.ceil(expected * .95) - 1]
+            print(f'{host:8} {phase:14} median {statistics.median(samples):9.3f}, p95 {high:9.3f}')
+    local = data["live"]
+    if local["binary"] != data["runs"]["linux"]["binary"] or local["unsupported_without_model"] != 10:
+        raise ValueError("Wrong naming comparison environment")
+    cases = local["comparison"]
+    if len(cases) != 9 or len({r["prompt"] for r in cases}) != len(cases):
+        raise ValueError("Invalid naming comparison cases")
+    if sum(t["correct"] for t in local["teaching"]) != 6:
+        raise ValueError("Missing naming lessons")
+    for row in local["teaching"] + [dict(r["model"], expected=r["expected"]) for r in cases]:
+        if row["correct"] != (row["text"] == row["expected"]):
+            raise ValueError("Incorrect naming score")
+    for key in ("model", "direct", "suggest", "consult"):
+        runs = [r[key] for r in cases]
+        if any(not math.isfinite(r["ms"]) or r["ms"] <= 0 for r in runs):
+            raise ValueError("Invalid naming duration")
+        tokens = sum(r.get("input_tokens",0) + r.get("output_tokens",0) for r in runs)
+        if key in ("direct", "suggest") and tokens != 0:
+            raise ValueError("Unexpected naming inference")
+        print(f'{key:8} {sum(r["correct"] for r in runs)} / 9 exact, {tokens} tokens, '
+              f'median {statistics.median(r["ms"] for r in runs):.2f} ms')
+    for path in (source, "tests/action_naming.py", "tests/action_learning.py", "tests/naming_model.py"):
+        if hashlib.sha256((DOCS.parent/path).read_bytes()).hexdigest() != release["sources"][path]:
+            raise ValueError(f"Naming evidence changed in {path}")
+
+
+def gateway_timings(record, release, previous):
+    runs = record["runs"]
+    if [r["gateway"] for r in runs] != ["previous","current","current","previous"] * 2:
+        raise ValueError("Incomplete gateway comparison")
+    for mode in ("previous", "current"):
+        trials = [r for r in runs if r["gateway"] == mode]
+        gateway = previous if mode == "previous" else release["installed_linux"]["omarchycode-remote"]
+        mac = {k: release["installed_mac"][k] for k in ("omarchycode","omarchycode-remote")}
+        if any(t["linux"]["omarchycode-remote"] != gateway or t["mac"] != mac for t in trials):
+            raise ValueError("Unexpected gateway or client")
+        values = {route: [ms for t in trials for ms in t[route]["samples_ms"]] for route in ("primary","fallback")}
+        values["retry"] = [t["recovery_ms"] for t in trials]
+        for key, times in values.items():
+            if len(times) != (4 if key == "retry" else 40) or any(
+                type(v) not in (float,int) or not math.isfinite(v) or v <= 0 for v in times
+            ):
+                raise ValueError("Invalid gateway observation")
+            if statistics.median(times) != record["median_ms"][mode][key]:
+                raise ValueError("Incorrect gateway median")
+            print(f'{mode:8} gateway, {key:8} median {statistics.median(times):.1f} ms over {len(times)} runs')
+
+
+def check_sync_run(row, builds, *, drafts=False):
+    for host in ("mac", "linux"):
+        if row[host] != {name: builds[host][name] for name in ("omarchycode", "omarchycode-remote")}:
+            raise ValueError("Wrong draft sync build" if drafts else "Wrong sync build")
+    phases = ("initial_ms", "reconnect_ms", "remove_ms", "undo_ms", "race_ms") if drafts else (
+        "recovery_ms", "return_ms")
+    routes = ("replay",) if drafts else ("primary", "fallback")
+    values = [row[key] for key in phases]
+    for route in routes:
+        samples = row[route]["samples_ms"]
+        if len(samples) != 10:
+            raise ValueError("Invalid draft sync observation" if drafts else "Incomplete sync observations")
+        values.extend(samples)
+    if any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in values):
+        raise ValueError("Invalid draft sync observation" if drafts else "Invalid sync time")
+    for route in routes:
+        if round(statistics.median(row[route]["samples_ms"]), 3) != row[route]["median_ms"]:
+            raise ValueError("Stale draft replay median" if drafts else "Stale sync median")
+
+
+def draft_timings(release):
+    raw = (DOCS.parent/"website/drafts.json").read_bytes()
+    record = json.loads(raw)
+    builds = {host: release["installed_" + host] for host in ("mac", "linux")}
+    print("\nOffline project drafts between installed Mac and Omarchy clients. Includes CLI startup.")
+    for mode in ("concurrent", "sequential"):
+        runs = record[mode]
+        if len(runs) != 3:
+            raise ValueError("Incomplete draft sync trials")
+        for row in runs:
+            check_sync_run(row, builds, drafts=True)
+        times = sorted(t for row in runs for t in row["replay"]["samples_ms"])
+        print(f'{mode:10} 30 unchanged syncs, median {statistics.median(times):.1f} ms, p95 {times[28]:.1f} ms')
+        for phase in ("reconnect_ms", "remove_ms", "undo_ms", "race_ms"):
+            print(f'  {phase:14} median of three {statistics.median(row[phase] for row in runs):.1f} ms')
+    previous = json.loads((DOCS/"preference-recovery-checks.json").read_text())["previous_gateway"]
+    gateway_timings(record["gateway_comparison"], release, previous)
+    if hashlib.sha256(raw).hexdigest() != release["sources"]["website/drafts.json"]:
+        raise ValueError("Draft measurements changed")
+
+
+def choice_timings(recovery):
+    current = json.loads((DOCS/"choice-checks.json").read_text())["release_files"]
+    previous = json.loads((DOCS/"request-checks.json").read_text())["release_files"]["linux"]
+    new = {"installed_" + host: current[host] for host in ("mac", "linux")}
+    raw = (DOCS/"choice-sync.json").read_bytes()
+    data = json.loads(raw)
+    for row in [data["preferences"], data["drafts"], *data["gateways"]["runs"]]:
+        for host in ("mac", "linux"):
+            builds = previous if host == "linux" and row.get("gateway") == "previous" else current[host]
+            if row[host] != {key: builds[key] for key in ("omarchycode", "omarchycode-remote")}:
+                raise ValueError("Wrong choice sync build")
+    print("\nSync after adding local Action history, same Mac client over one LAN")
+    gateway_timings(data["gateways"], new, previous["omarchycode-remote"])
+    if hashlib.sha256(raw).hexdigest() != recovery["sources"]["docs/choice-sync.json"]:
+        raise ValueError("Choice sync samples changed")
+
+
+def sync_timings():
+    release = json.loads((DOCS/"preference-recovery-checks.json").read_text())["sha256"]
+    raw = (DOCS.parent/"website/sync.json").read_bytes()
+    runs = json.loads(raw)["runs"]
+    if len(runs) != 3:
+        raise ValueError("Expected three interrupted sync trials")
+    builds = {host: release["installed_" + host] for host in ("mac", "linux")}
+    for row in runs:
+        check_sync_run(row, builds)
+    for path in ("website/sync.json", "tests/paired_recovery.py"):
+        if hashlib.sha256((DOCS.parent/path).read_bytes()).hexdigest() != release["sources"][path]:
+            raise ValueError(f"Sync evidence changed in {path}")
+    print("\nMac to Omarchy over two SSH forwards on one LAN. Includes CLI startup.")
+    for route in ("primary", "fallback"):
+        times = sorted(t for run in runs for t in run[route]["samples_ms"])
+        print(f'{route:9} 30 unchanged syncs, median {statistics.median(times):.1f} ms, p95 {times[28]:.1f} ms')
+    print("First retry after restart in ms", *(r["recovery_ms"] for r in runs))
+    draft_timings(release)
+    choice_timings(release)
+
+
+def review_timings():
+    release = json.loads((DOCS/"live-phone-checks.json").read_text())["sha256"]
+    raw = (DOCS.parent/"website/tool-review.json").read_bytes()
+    data = json.loads(raw)
+    print("\nTool decisions over loopback, 10 approvals and 10 declines per host and build.")
+    print("System    Build       Median ack      p95 ack     Median result     p95 result")
+    for stage, prefix in (("before", "before_"), ("hosts", "installed_")):
+        if set(data[stage]) != {"linux", "mac"}:
+            raise ValueError("Incomplete decision platforms")
+        for key, host in data[stage].items():
+            review_rows(host, release[prefix+key], key, "poll" if stage == "before" else "wake")
+    for name in ("tests/phone_review.py", "tests/structured.py", "website/tool-review.json"):
+        if hashlib.sha256((DOCS.parent/name).read_bytes()).hexdigest() != release["sources"][name]:
+            raise ValueError(f"Tool review evidence changed in {name}")
+    print("Poll checks every 100 ms. Wake also signals a saved answer. Phone and network time excluded.")
+
+
+def review_rows(host, versions, key, build):
+    rows = host["trials"]
+    if (len(rows) != 20 or host["gateway"] != versions["omarchycode-remote"]
+            or host["cli"] != versions["omarchycode"]):
+        raise ValueError("Wrong tool decision count or version")
+    for index, row in enumerate(rows):
+        a, b = row["ack_ms"], row["observed_ms"]
+        if (row["allow"] is not bool(index % 2)
+                or any(type(v) not in (int, float) or not math.isfinite(v) for v in (a,b))
+                or not 0 < a <= b):
+            raise ValueError("Invalid tool decision observation")
+    for field in ("ack_ms", "observed_ms"):
+        if host["median_"+field] != statistics.median(r[field] for r in rows):
+            raise ValueError("Stale tool decision summary")
+    ack, result = (sorted(r[field] for r in rows)[18] for field in ("ack_ms", "observed_ms"))
+    print(f'{key:9} {build:6} {host["median_ack_ms"]:12.3f} ms {ack:9.3f} ms '
+          f'{host["median_observed_ms"]:13.3f} ms {result:10.3f} ms')
+
+
+def upload_timings():
+    release = json.loads((DOCS/"phone-files-checks.json").read_text())
+    sample = release["transfer"]
+    times = sample["ms"]
+    if (len(times) != 5 or sample["verified"] != 5 or sample["duplicates_rejected"] != 5
+            or any(type(t) not in (int, float) or not math.isfinite(t) or t <= 0 for t in times)
+            or statistics.median(times) != sample["median_ms"]):
+        raise ValueError("Invalid upload timing or verification count")
+    runner = "bin/check-lan"
+    if hashlib.sha256((DOCS.parent/runner).read_bytes()).hexdigest() != release["sha256"]["sources"][runner]:
+        raise ValueError("Upload test changed since measurement")
+    published = json.loads((DOCS.parent/"website/measurements.json").read_text())["checks"]["transfer"]
+    if published != sample:
+        raise ValueError("Published upload measurements differ from the release")
+    print(f'\n{sample["source"]} to {sample["destination"]} over the {sample["transport"]}.')
+    print(f'{sample["payload"]}, {len(times)} uploads. Confirmation in ms, '
+          f'min {min(times):.1f}, median {statistics.median(times):.1f}, max {max(times):.1f}.')
+    print("All bytes matched and every duplicate was rejected. Physical iPhone timing is open.")
+
+
+def check_t35_setup(ref):
+    evidence = json.loads((DOCS/"t35-input-build.json").read_text())
+    attempt = (DOCS/"t35-interrupted.jsonl").read_bytes()
+    build, failure = map(json.loads, attempt.splitlines())
+    if (build["reference"] != ref["id"] or build["t3"] != ref["sha256"]
+            or build["source"] != ref["revision"] or build["p3"] != evidence["p3"]
+            or build["event"] != "build" or failure["event"] != "failure"
+            or failure["stage"] != "setup" or failure["app"] != "t3"
+            or hashlib.sha256(attempt).hexdigest() != evidence["observations"]):
+        raise ValueError("Wrong T3.5 setup record")
+    for key, name in (("engine", "bench-desktop"), ("runner", "bench-fork")):
+        if hashlib.sha256((DOCS.parent/"bin"/name).read_bytes()).hexdigest() != build[key]:
+            raise ValueError("T3.5 measurement scripts changed")
+    template = hashlib.sha256((DOCS/"t35-connecting.png").read_bytes()).hexdigest()
+    for stage, row in zip(("fresh", "reload", "restart"), evidence["setup"], strict=True):
+        image = DOCS/f"t35-{stage}.png"
+        if (row["phase"] != stage or row["template"] != template or row["event"] != "setup"
+                or row["image"] != hashlib.sha256(image.read_bytes()).hexdigest()
+                or not 0 <= row["connecting_difference"] < 2):
+            raise ValueError("Invalid T3.5 setup evidence")
+    print("\nEarlier loopback-only test. T3.5 Code could not confirm its offline workspace on start, reload or restart.")
+    print("No paired timings or winner. See docs/t35-input.md.")
+
+
+def composer_timings(checks):
+    results = runpy.run_path(str(DOCS.parent/"bin/composer-results"))
+    records = json.loads((DOCS/"composer-checks.json").read_text())["runs"]
+    measured = {k for k,v in checks.items() if "composer-benchmarks.md" in v.get("evidence","")}
+    if not measured or records.keys() != measured:
+        raise ValueError("Missing or extra desktop comparisons")
+    for ref in records:
+        report = results["verified"](ref)
+        print(f'\nVisible edits against {results["LABELS"][ref]} on Omarchy')
+        timing_rows([(g["p3"], g["t3"]) for g in report["groups"]],
+                    [("ready_ms", "Launch to prompt"), ("type_ms", "Type phrase"),
+                     ("key_ms", "Add letter"), ("edit_ms", "Repeated edits"),
+                     ("edit_capture_ms", "Edit capture")])
+        for i, group in enumerate(report["groups"], 1):
+            for outcome in results["missed_timings"](results["LABELS"][ref], i, group):
+                print(outcome)
+        print("Both groups met the timing criteria." if report["passed"]
+              else "At least one group missed a timing target.")
+
+
+def check_interruptions(rows, binary, required):
+    if len(rows) != 3:
+        raise SystemExit('Incomplete countdown trials')
+    for trial in rows:
+        delay = trial['interrupt_ms']
+        if trial['desktop_sha256'] != binary or type(delay) is not int or not 0 < delay < 3000:
+            raise SystemExit('Invalid countdown build or interruption time')
+        if any(type(trial[k]) is not int or trial[k] for k in ('provider_calls', 'messages')):
+            raise SystemExit('A pending countdown reached the provider or conversation')
+        if type(trial['saved']) is not bool or trial['recovered'] is not trial['saved']:
+            raise SystemExit('Inconsistent draft recovery')
+    restored = sum(t['recovered'] for t in rows)
+    if required and restored != len(rows):
+        raise SystemExit('Missing draft after restart')
+    return restored
+
+
+def countdown_recovery():
+    path = DOCS/'countdown-recovery.json'
+    current = browser_release()
+    print('\nBrowser release. Countdown and draft recovery.')
+    original = json.loads((DOCS/'countdown-release-checks.json').read_bytes())
+    previous = json.loads((DOCS/'skill-release-checks.json').read_bytes())
+    samples = json.loads(path.read_bytes())
+    for source in ('tests/countdown_desktop.py', 'tests/terminal.py'):
+        actual = hashlib.sha256((DOCS.parent/source).read_bytes()).hexdigest()
+        if samples['sources'][source] != actual or actual != current['inputs'][source]:
+            raise SystemExit('Changed countdown test at '+source)
+    print('\nForced shutdown during Undo on Omarchy. Three paired desktop restarts.')
+    for key, release in [('before', previous), ('release', original)]:
+        binary = release['release_files']['linux']['omarchycode-desktop']
+        restored = check_interruptions(samples[key], binary, key == 'release')
+        print(f'{key:10} {restored}/3 drafts recovered, zero provider calls')
+    if not hashlib.sha256(path.read_bytes()).hexdigest() == original['countdown'] == current['countdown']:
+        raise SystemExit('Changed countdown observations')
+    check_current_desktop(current)
+    check_effort_steps(current)
+    check_first_send(current)
+    check_draft_escape(current)
+    check_draft_restarts(current)
+
+
+def check_draft_restarts(current):
+    previous = json.loads((DOCS/'escape-release-checks.json').read_bytes())
+    evidence = json.loads((DOCS/'draft-restarts.json').read_bytes())
+    for stage in ('before', 'release', 'retry'):
+        build = previous if stage == 'before' else current
+        rows = evidence[stage]
+        if set(rows) != {'linux_terminal', 'linux_desktop', 'mac_terminal'}:
+            raise ValueError('Missing draft restart trial')
+        for client, row in rows.items():
+            host, kind = client.split('_')
+            name = 'omarchycode-desktop' if kind == 'desktop' else 'omarchycode'
+            if row['binary'] != build['release_files'][host][name]:
+                raise ValueError('Wrong draft restart build')
+            for field in ('cleared', 'saved', 'editable'):
+                if row[field] is not (stage != 'before'):
+                    raise ValueError('Unexpected draft recovery after restart')
+    typing = evidence['typing']
+    lengths = typing['checkpoints']
+    if (typing['binary'] != current['release_files']['linux']['omarchycode-desktop']
+            or not 0 < typing['interrupt_ms'] < 2800
+            or not 2 <= len(lengths) <= 4 or not all(type(n) is int for n in lengths)
+            or lengths != sorted(set(lengths)) or lengths[0] < 1 or lengths[-1] != typing['keys']
+            or typing['keys'] != 30 or typing['idle_writes'] != 0
+            or typing['held'] != 1 or typing['editable'] != 1):
+        raise ValueError('Check the typing checkpoints and paused send')
+    for row in [typing, *(r for s in ('before', 'release', 'retry') for r in evidence[s].values())]:
+        if any(type(row[k]) is not int or row[k] != 0 for k in ('provider_calls', 'prompts', 'messages')):
+            raise ValueError('Drafts must stay private')
+    sources = ('tests/draft_restart.py', 'tests/draft_typing.py', 'src/session/drafts.rs',
+               'desktop/src/session.rs', 'desktop/src/view.rs', 'src/tui/grid.rs', 'src/tui.rs',
+               'docs/escape-release-checks.json', 'docs/draft-restarts.json')
+    if changed_inputs(sources, current['inputs']):
+        raise ValueError('Changed draft restart evidence')
+    print('Private editor recovery after a forced exit. 0/3 before, 3/3 after, 3/3 after a failed save.')
+    print(f'Rune saved at {lengths} characters. Both drafts survived the countdown interruption.')
+
+
+def check_draft_escape(current):
+    path = DOCS/'escape-draft.json'
+    evidence = json.loads(path.read_bytes())
+    previous = json.loads((DOCS/'phone-queue-release-checks.json').read_bytes())
+    for stage, build in [('before', previous), ('release', current)]:
+        clients = evidence[stage]
+        if set(clients) != {'linux_terminal', 'linux_desktop', 'mac_terminal'}:
+            raise ValueError('Check all three Escape trials')
+        for client, row in clients.items():
+            host, kind = client.split('_')
+            name = 'omarchycode-desktop' if kind == 'desktop' else 'omarchycode'
+            if row['binary'] != build['release_files'][host][name]:
+                raise ValueError('Wrong Escape build')
+            expected = dict(undo=True, draft=stage == 'release')
+            if kind == 'desktop':
+                expected.update(find=True, models=True, help=True)
+            if (row['stayed_active'] != expected or row['finished'] is not expected['draft']
+                    or row['draft_preserved'] is not True or row['provider_calls'] != 1):
+                raise ValueError('Check the original turn and the withdrawn draft')
+    sources = ('tests/escape_draft.py', 'tests/escape_stop.py', 'tests/active_turn_desktop.py',
+               'desktop/src/unsend.rs', 'src/tui/hold.rs', 'docs/phone-queue-release-checks.json',
+               'docs/escape-draft.json')
+    if changed_inputs(sources, current['inputs']):
+        raise ValueError('Changed Escape evidence')
+    print('Repeated Escape after Undo. Original replies finished in 0/3 before, 3/3 after.')
+
+
+def check_first_send(current):
+    record = json.loads((DOCS/'first-send.json').read_bytes())
+    before = json.loads((DOCS/'revision-release-checks.json').read_bytes())
+    print('\nChange provider settings during the first Undo countdown.')
+    for stage, build in [('before', before), ('release', current)]:
+        protected = 0
+        for host in ('linux', 'mac'):
+            rows = record[stage][host]
+            modes = {'send_now', 'timer', 'desktop'} if host == 'linux' else {'send_now', 'timer'}
+            if set(rows) != modes:
+                raise ValueError('Missing first send observations')
+            for mode, row in rows.items():
+                name = 'omarchycode-desktop' if mode == 'desktop' else 'omarchycode'
+                if row['binary'] != build['release_files'][host][name]:
+                    raise ValueError('Wrong first send build')
+                counters = [row[k] for k in ('provider_calls', 'messages', 'prompts')]
+                if any(type(n) is not int for n in counters):
+                    raise ValueError('Invalid first send counts')
+                if counters == [0, 0, 0] and row['draft_restored'] is True:
+                    protected += 1
+                elif counters != [1, 2, 1] or row['draft_restored'] is not False or stage == 'release':
+                    raise ValueError('Changed destination did not preserve a private draft')
+        print(f'{stage:10} {protected}/5 drafts restored without a message or provider call')
+    files = ('tests/first_send.py', 'docs/first-send.json', 'src/tui/hold.rs',
+             'src/tui.rs', 'src/organize/agent.rs', 'src/run.rs', 'desktop/src/branches.rs',
+             'desktop/src/main.rs', 'desktop/src/worker.rs', 'desktop/src/outbox/tests/countdown.rs')
+    changed = changed_inputs(files, current['inputs'])
+    if changed:
+        raise ValueError('First send evidence changed at ' + ', '.join(changed))
+
+
+def check_effort_steps(current):
+    samples = json.loads((DOCS/'effort-live.json').read_bytes())
+    previous = json.loads((DOCS/'phone-release-checks.json').read_bytes())
+    titles = json.loads((DOCS/'installed-checks.json').read_bytes())
+    samples['titles'] = json.loads((DOCS/'title-effort.json').read_bytes())
+    sources = ('tests/effort_desktop.py', 'tests/countdown_desktop.py',
+               'tests/action_learning_desktop.py', 'bin/check-knowledge')
+    helper = 'tests/action_learning_desktop.py'
+    if samples['sources'][helper] != skill_output_release()['inputs'][helper]:
+        raise SystemExit('Changed archived effort helper')
+    expected = samples['sources'] | {helper: titles['inputs'][helper]}
+    if changed_inputs(sources, expected) or changed_inputs(['docs/title-effort.json'], titles['inputs']):
+        raise SystemExit('Changed effort picker test')
+    keys = ['Down', 'Right', 'Down', 'Down', 'Up', 'Left', 'Up', 'Up', 'Left', 'Up']
+    print('\nSaved effort positions during one sequence of arrow keys on Omarchy.')
+    for label, record in [('before', previous), ('release', current), ('titles', titles)]:
+        row = samples[label]
+        if row['desktop_sha256'] != record['release_files']['linux']['omarchycode-desktop']:
+            raise SystemExit('Different desktop for effort test')
+        if (row['preserved'] is not True or any(type(row[k]) is not int or row[k]
+                                               for k in ('provider_calls', 'messages'))):
+            raise SystemExit('Picking an effort lost or submitted the draft')
+        if [step['key'] for step in row['steps']] != keys:
+            raise SystemExit('Changed effort key sequence')
+        expected, hits = 2, 0
+        for step in row['steps']:
+            expected = max(0, min(5, expected + (1 if step['key'] in ('Down', 'Right') else -1)))
+            actual = step['actual']
+            if type(actual) is not int or not 0 <= actual <= 5 or step['expected'] != expected:
+                raise SystemExit('Invalid effort position')
+            hits += actual == expected
+        if label != 'before' and hits != len(keys):
+            raise SystemExit('Wrong saved effort')
+        print(f'{label:10} {hits}/{len(keys)} positions matched, draft preserved, zero messages')
+
+
+def check_current_desktop(current):
+    path = DOCS/'desktop-recovery.json'
+    samples = json.loads(path.read_bytes())
+    binary = current['release_files']['linux']['omarchycode-desktop']
+    for source in ('tests/countdown_desktop.py', 'tests/active_turn_desktop.py'):
+        actual = hashlib.sha256((DOCS.parent/source).read_bytes()).hexdigest()
+        if samples['sources'][source] != actual or actual != current['inputs'][source]:
+            raise SystemExit('Changed desktop recovery test at '+source)
+    restored = check_interruptions(samples['release'], binary, True)
+    turn = samples['active_turn']
+    counters = ('provider_calls', 'messages', 'ticks_before', 'ticks_after')
+    if (turn['binary'] != binary or any(type(turn[k]) is not int for k in counters)
+            or turn['provider_calls'] != 1 or turn['messages'] != 2
+            or not turn['ticks_after'] > turn['ticks_before'] > 0
+            or turn['same_process'] is not True or turn['restored_draft'] is not True
+            or turn['withdrawn_in_catalog'] is not False):
+        raise SystemExit('Failed to withdraw a follow-up during the original turn')
+    if hashlib.sha256(path.read_bytes()).hexdigest() != current['desktop_recovery']:
+        raise SystemExit('Changed desktop recovery observations')
+    print(f'Installed  {restored}/3 drafts recovered. Escape left the original process running.')
+
+
+def delivery_results(runs, release):
+    if set(runs) != {'linux','mac'}:
+        raise SystemExit('Missing phone delivery platform')
+    print()
+    print('Two phone messages for the same revision, 20 races per installed host. Local HTTP, median milliseconds.')
+    for host, result in runs.items():
+        installed = release['release_files'][host]
+        if result['sha256'] != {k: installed[k] for k in ('omarchycode','omarchycode-remote')}:
+            raise SystemExit('Phone delivery build changed')
+        rows = result['trials']
+        if len(rows) != 20 or any(result[k] != len(rows) for k in ('calls','prompts','lost_ack_rejections')):
+            raise SystemExit('Check phone delivery counts')
+        if result['rejected_edits'] != 1 or result['rejected_provider_changes'] != 1:
+            raise SystemExit('Check stale phone delivery')
+        for row in rows:
+            if type(row['winner']) is not int or row['winner'] not in (0,1):
+                raise SystemExit('Invalid phone delivery winner')
+            if any(type(row[k]) is not int or row[k] <= 0 for k in ('ack_us','rejected_us')):
+                raise SystemExit('Invalid phone delivery time')
+        ack, rejected = (statistics.median(r[k] for r in rows)/1000 for k in ('ack_us','rejected_us'))
+        print(f'{host:10} one delivery per race, saved in {ack:.3f} ms, conflict in {rejected:.3f} ms')
+
+def phone_delivery():
+    path = DOCS/'phone-delivery.json'
+    release = browser_release()
+    print('Browser release')
+    delivery_results(json.loads(path.read_bytes())['clients'], release)
+    if hashlib.sha256(path.read_bytes()).hexdigest() != release['phone_delivery']:
+        raise SystemExit('Changed phone delivery observations')
+    installed = skill_output_release()
+    path = DOCS/'skill-output-workflows.json'
+    trial = json.loads(path.read_bytes())
+    print('Skill output release')
+    delivery_results(trial['races'], installed)
+    check_skill_release(trial, installed['release_files'])
+    if changed_inputs(['docs/'+path.name], installed['inputs']):
+        raise SystemExit('Skill workflow samples changed')
+
+
+def check_skill_release(trial, builds):
+    for device in ('linux_desktop', 'linux_terminal', 'mac_terminal'):
+        host, client = device.split('_')
+        program = 'omarchycode-desktop' if client == 'desktop' else 'omarchycode'
+        binary = builds[host][program]
+        for group in ('draft', 'retry'):
+            row = trial[group][device]
+            if (row['binary'] != binary or not all(row[k] is True for k in ('cleared','saved','editable'))
+                    or any(row[k] != 0 for k in ('messages','prompts','provider_calls'))):
+                raise ValueError('Draft recovery failed on '+device)
+        row = trial['escape'][device]
+        required = {'undo','draft'} | ({'find','models','help'} if client == 'desktop' else set())
+        if (row['binary'] != binary or row['provider_calls'] != 1 or row['finished'] is not True
+                or row['draft_preserved'] is not True or set(row['stayed_active']) != required
+                or not all(value is True for value in row['stayed_active'].values())):
+            raise ValueError('Escape interrupted the original turn on '+device)
+    for host in ('linux', 'mac'):
+        modes = {'send_now','timer'} | ({'desktop'} if host == 'linux' else set())
+        if set(trial['first'][host]) != modes:
+            raise ValueError('Missing first send observations')
+        for mode, row in trial['first'][host].items():
+            program = 'omarchycode-desktop' if mode == 'desktop' else 'omarchycode'
+            if (row['binary'] != builds[host][program] or row['draft_restored'] is not True
+                    or any(row[k] != 0 for k in ('messages','prompts','provider_calls'))):
+                raise ValueError('Unexpected send on '+host)
+    active = trial['active']
+    if (active['binary'] != builds['linux']['omarchycode-desktop'] or active['messages'] != 2
+            or active['provider_calls'] != 1 or not active['ticks_after'] > active['ticks_before'] > 0
+            or not active['same_process'] or not active['restored_draft'] or active['withdrawn_in_catalog']):
+        raise ValueError('Failed to withdraw a follow-up')
+    print('Three editors recovered drafts twice. Five destination changes stayed private.')
+
+
+def agent_timings():
+    """Measure the Rune phone view on desktop CPUs, without network or display latency."""
+    path = DOCS/'phone-agent-timings.json'
+    run = json.loads(path.read_bytes())
+    files = PHONE_APP + ('remote/phone/src/tests.rs', 'remote/phone/src/tests/agents.rs')
+    if changed_inputs(files, run['inputs']):
+        raise ValueError('Phone tree workload changed')
+    print('\nPhone agent tree on desktop CPUs. Rune pointer input through the next frame, microseconds.')
+    print('Two warmups then 30 samples per operation. No network or display time.')
+    for host in ('linux', 'mac'):
+        result = run['hosts'][host]
+        if not re.fullmatch('[0-9a-f]{64}', result['sha256']):
+            raise ValueError('Missing phone test binary hash')
+        for size in ('36', '256'):
+            pairs = result['pairs_us'][size]
+            if (len(pairs) != 32 or any(len(pair) != 2 or
+                    any(type(v) is not int or v <= 0 for v in pair) for pair in pairs)):
+                raise ValueError('Check phone tree pairs')
+            fold, expand = (sorted(values) for values in zip(*pairs[2:], strict=True))
+            print(f'{host:6} {size:>3} threads   fold median {statistics.median(fold):.1f}, p95 {fold[28]}'
+                  f'   expand median {statistics.median(expand):.1f}, p95 {expand[28]}')
+    release = json.loads((DOCS/'installed-checks.json').read_bytes())
+    if changed_inputs(('docs/phone-agent-timings.json',), release['inputs']):
+        raise ValueError('Phone tree timing samples changed')
+
+
+def benchmark_reports(checks, selected):
+    """Keep checking independent records when a workload can no longer be reproduced."""
+    def script(name, entry="report"):
+        return lambda: runpy.run_path(str(DOCS.parent / "bin" / name))[entry]()
+
+    groups = {
+        "Rewind": rewind_timings,
+        "History": history_timings,
+        "Installed builds": installed_timings,
+        "Paired Rewind": script("paired-rewind"),
+        "Uploads": upload_timings,
+        "Tool review": review_timings,
+        "Sync": sync_timings,
+        "Learning": learning_timings,
+        "Naming": naming_timings,
+        "Branches": script("branch-results"),
+        "Titles": script("title-results"),
+        "T3.5 setup": lambda: check_t35_setup(selected["F2-4"]),
+        "Composer": lambda: composer_timings(checks),
+        "Requests": script("request-results", "display"),
+        "Choices": script("bench-choices"),
+        "Retries": script("retry-results"),
+        "Skills": script("skill-results"),
+        "Countdown": countdown_recovery,
+        "Phone delivery": phone_delivery,
+        "Phone agents": agent_timings,
+    }
+    failures = []
+    for name, verify in groups.items():
+        # Some reporters print measurements before checking all the input hashes.
+        try:
+            with redirect_stdout(StringIO()) as output:
+                verify()
+        except (OSError, ValueError, TypeError, KeyError, IndexError, SystemExit,
+                subprocess.SubprocessError) as error:
+            failures.append(f"{name} ({error})")
+        else:
+            print(output.getvalue(), end="")
+    return failures
+
+
+def benchmarks(checks):
+    desktop = comparison("website/desktop-input.jsonl")
+    original = comparison("website/e3-original.jsonl", "--terminal")
+    e3 = comparison("website/e3-terminal.jsonl", "--terminal", "--updated")
+    refs = json.loads((DOCS/"comparison-builds.json").read_text())
+    selected = {r["id"]: r for r in refs}
+    expected = {key for key in checks if key.startswith("F2-")} - {"F2-1", "F2-3"}
+    if selected.keys() != expected or len(selected) != len(refs):
+        raise ValueError("Check comparison references for missing or duplicate IDs")
+    for key, ref in selected.items():
+        if checks[key]["detail"] != ref["name"] or not re.fullmatch("[0-9a-f]{40}", ref["revision"]):
+            raise ValueError(f"Check source for {key}")
+        if ref["platform"] != "source" and not re.fullmatch("[0-9a-f]{64}", ref["sha256"]):
+            raise ValueError(f"Check release hash for {key}")
+    terminal = [terminal_trials(DOCS/name) for name in ("terminal-resources.jsonl", "terminal-repeat.jsonl")]
+    loaded = json.loads((DOCS/"pbraincode-terminal-loaded.jsonl").read_text().splitlines()[-1])
+    print("Warm input on Omarchy, in milliseconds. Each row gives the count per app.")
+    print("Group    N   Task                    P3 median    P3 p95    Other med Other p95")
+    print("Desktop against T3 Code 0.1.16, including screen capture")
+    timing_rows([(g["p3"], g["t3"]) for g in desktop["groups"]],
+                [("ready_ms", "Launch to prompt"), ("type_ms", "Type phrase"),
+                 ("key_ms", "Add letter"), ("capture_ms", "Capture")])
+    print("Desktop timing criteria", "met" if desktop["passed"] else "missed", "in the repeated test.")
+    print("The interrupted attempt is excluded. See docs/desktop-input.md.")
+    print("\nTerminal against E3 Code with a fresh local T3 server")
+    timing_rows([(g["p3"], g["e3"]) for g in e3["groups"]],
+                [("launch_ms", "Launch to query"), ("palette_ms", "Open commands"),
+                 ("query_ms", "Enter query"), ("key_ms", "Append letter")])
+    print("Terminal timing criteria", "met" if e3["passed"] else "missed", "in the repeated test.")
+    for i, group in enumerate(e3["groups"], 1):
+        for criterion, outcome in group["outcomes"].items():
+            if outcome != "p3":
+                print(f"Group {i}   {criterion}   {outcome}")
+    print("Earlier build, before incremental updates")
+    timing_rows([(g["p3"], g["e3"]) for g in original["groups"]], [("key_ms", "Append letter")])
+    print("See docs/e3-terminal.md for the original trials and the effect of server startup.")
+    print("\nTerminal against T1 Code. The P3 build used the name OmarchyCode.")
+    timing_rows(terminal, [("launch_to_search", "Launch to search"), ("query_echo", "Type query"),
+                           ("single_key_echo", "Add letter")])
+    counts = loaded["completed_trials"]
+    print(f'Separate run under load completed {len(counts["pBrainCode"])}/{loaded["runs"]} for P3'
+          f' and {len(counts["T1 Code"])}/{loaded["runs"]} for T1. See docs/startup.md.')
+    failures = benchmark_reports(checks, selected)
+    print("\nRecorded comparison coverage")
+    for key, item in checks.items():
+        if "evidence" in item:
+            ref = selected.get(key)
+            build = f'{ref.get("release", ref["revision"][:12])}  {ref["platform"]}' if ref else ""
+            print(f'{key:6} {item["state"]:9} {item["detail"]:17} {build}'.rstrip())
+    print("See docs/comparison-builds.md for the selected sources and artifacts.")
+    if failures:
+        raise ValueError("Unverified benchmark groups\n  " + "\n  ".join(failures))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--command", action="store_true", help="Print the command for a new goal")
+    modes.add_argument("--open", action="store_true", help="List unresolved rows and upstream files")
+    modes.add_argument("--json", action="store_true", help="Print the source and progress inventory")
+    modes.add_argument("--benchmarks", action="store_true", help="Verify input, repeated edits, Rewind, upload, sync, Action learning, naming and tool review timings and show coverage")
+    args = parser.parse_args()
+    if args.command:
+        print(command())
+        return
+    data = report()
+    if args.benchmarks:
+        try:
+            benchmarks(data["checks"])
+        except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.TimeoutExpired) as error:
+            parser.error(str(error))
+        return
+    if args.json:
+        print(json.dumps(data, indent=2))
+        return
+    print("BooCode   Target 100%   Minimum 99.5% overall and in each category")
+    print("Completion remains unknown until the workflow audit is reconciled.")
+    print(f'{len(data["checks"])} top-level checks   ' +
+          "   ".join(f"{n} {s.lower()}" for s, n in sorted(data["states"].items())))
+    print("Verified rows by category   " + "   ".join(
+        f'{area} {counts.get("Verified", 0)}/{sum(counts.values())}'
+        for area, counts in sorted(data["by_area"].items())))
+    print(f'{sum(data["t3"].values())} T3 reference entries   {len(data["changed_sources"])} changed guide and contract files')
+    print("Separate workflow checks   " + ", ".join(
+        f'{key} ({data["workflows"][key]["state"].lower()})' for key in data["daily"]))
+    if args.open:
+        for key in data["daily"]:
+            row = data["workflows"][key]
+            if row["state"] != "Verified":
+                print(f'{key:10} {row["state"]:9} {row["detail"]}')
+        for key, item in data["checks"].items():
+            if item["state"] != "Verified":
+                print(f'{key:6} {item["state"]:9} {item["detail"]}')
+                if item.get("evidence"):
+                    print("       " + item["evidence"])
+            if item.get("retirement") == "Pending":
+                print(f'{key:6} Pending   {item["detail"]} retirement')
+        print("\nPhone recovery")
+        for key, item in data["phone_checks"].items():
+            if item["state"] == "Stale":
+                print(key, "Stale", item["command"], "Changed or missing", ", ".join(item["changed_inputs"]))
+            elif item["state"] != "Verified":
+                print(key, item["state"], item["detail"])
+        print("\nGuide and method checks")
+        for key, review in data["reviews"].items():
+            print(key, review)
+        print("\nT3 sources for review")
+        print(*data["changed_sources"], sep="\n")
+    print("See docs/progress.md for evidence. Use /goal resume if the goal is paused.")
+
+
+if __name__ == "__main__":
+    main()

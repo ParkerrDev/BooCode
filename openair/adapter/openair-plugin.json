@@ -4,12 +4,19 @@
   "platforms": ["linux", "macos"],
   "capabilities": [
     {"id": "workspace.activity", "availability": "available", "reason": null},
-    {"id": "workspace.stop", "availability": "available", "reason": null}
+    {"id": "workspace.stop", "availability": "available", "reason": null},
+    {"id": "workspace.launch", "availability": "available", "reason": null}
   ],
   "actions": [
     {"id": "activity", "capability": "workspace.activity", "domain": "read"},
-    {"id": "inspect", "capability": "workspace.activity", "domain": "read"},
-    {"id": "stop", "capability": "workspace.stop", "domain": "plugins"}
+    {"id": "inspect", "capability": "workspace.activity", "domain": "read",
+     "fields": [{"id": "thread", "type": "number", "label": "Thread number"}]},
+    {"id": "launch", "capability": "workspace.launch", "domain": "plugins",
+     "fields": [{"id": "thread", "type": "number", "label": "Thread number"},
+                {"id": "ticket", "type": "text", "label": "One-time launch code"}]},
+    {"id": "stop", "capability": "workspace.stop", "domain": "plugins",
+     "fields": [{"id": "thread", "type": "number", "label": "Thread number"},
+                {"id": "turn", "type": "text", "label": "Current turn ID"}]}
   ],
   "skill": "SKILL.md",
   "entrypoint": {"path": "activity", "args": [], "protocol": "stdio-json-v1", "timeout_ms": 3000}

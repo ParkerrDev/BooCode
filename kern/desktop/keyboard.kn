@@ -1,0 +1,350 @@
+# One request per GDK key event, separate from the renderer pipe so a
+# pending workspace write cannot delay local input or consume the reply.
+task {
+  buf event[27];
+  buf result[4];
+  var key;
+  var lower;
+  var shift;
+  var control;
+  var page;
+  var enter;
+  var escape;
+  var filter;
+
+  # Pages 0..10 are workspace, other, search, queue, project, picker,
+  # harness, reports, limits, usage and rewind. Control 2 is Alt or Super.
+  var active;
+  var busy;
+  var saving;
+  var outbox;
+  var captured;
+  var held;
+  var editable;
+  var reviews;
+  var printable;
+  var space_down;
+  # GTK retains the events. Only keep their recovery and release state.
+  # 0 shortcut, 1 text, 2 Space, 3 last Space before release, 4 consumed.
+  buf queued[256];
+  buf offered[256];
+  var head_;
+  var queued_n;
+  var last_space;
+  var replayed;
+
+  proc receive() {
+    var used = 0;
+    while used < len(event) {
+      let n = read(0,event,used,len(event)-used);
+      if n == 0 {
+        if used != 0 { fail("short keyboard event"); }
+        return 0;
+      }
+      used = used + n;
+    }
+    key = load32(event,0);
+    lower = load32(event,4);
+    shift = event[8];
+    control = event[9];
+    page = event[10];
+    active = event[11];
+    busy = event[12];
+    saving = event[13];
+    outbox = event[14];
+    captured = event[15];
+    held = event[16];
+    editable = event[17];
+    reviews = event[18];
+    printable = event[19];
+    if control > 2 || page > 10 || (page == 4 && active > 2) || active < 1 || active > 4 || shift > 1 {
+      fail("invalid keyboard context");
+    }
+    var i = 12;
+    while i < 20 {
+      if event[i] > 1 { fail("invalid keyboard flag"); }
+      i = i + 1;
+    }
+    if event[22] > 4 { fail("invalid keyboard phase"); }
+    i = 23;
+    while i < len(event) {
+      if event[i] > 1 { fail("invalid document flag"); }
+      i = i+1;
+    }
+    enter = 0;
+    if key == 65293 || key == 65421 { enter = 1; }
+    escape = 0;
+    if key == 65307 { escape = 1; }
+    filter = 0;
+    return 1;
+  }
+
+  # Operation, argument, modifiers and input method treatment.
+  # 0 pass, 1 consume, 2 action, 3 dispatch, 4 navigation with warnings,
+  # 5 text, 6 undo or redo, 7 select all, 8 copy, 9 cut, 10 paste,
+  # 11 close, 12 review, 13 cancel drag, 14 submit, 15 delivery escape,
+  # 16 defer, 17 queue busy, 18 submit busy, 19 pending queue full,
+  # 20 Markdown action (mods consumes a miss), 21 dismiss image help.
+  proc reply(op, arg_, mods) {
+    result[0] = op;
+    result[1] = arg_;
+    result[2] = mods;
+    result[3] = filter;
+    write(1,result,0,4);
+    return 0;
+  }
+
+  proc action(id) { return reply(2,id,0); }
+  proc consume() { return reply(1,0,0); }
+  proc pass_key() { return reply(0,0,0); }
+
+  proc queue_key() {
+    if outbox == 0 || control != 1 || page != 0 || captured == 1 { return 0; }
+    if lower == 106 { return 65 + shift; }
+    if lower == 101 { return 69 + shift; }
+    if shift == 1 && lower == 65362 { return 67; }
+    if shift == 1 && lower == 65364 { return 68; }
+    return 0;
+  }
+
+  proc pending_count() { return event[20]+256*event[21]; }
+
+  proc release_space() {
+    space_down = 0;
+    if last_space > 0 {
+      queued[last_space-1] = 3;
+      last_space = 0;
+    }
+    return 0;
+  }
+
+  proc recover_queue() {
+    if pending_count() != queued_n { fail("unexpected recovery count"); }
+    var i = 0;
+    while i < queued_n {
+      let mark_ = queued[(head_+i)%256];
+      offered[i] = 0;
+      if mark_ > 0 && mark_ < 4 { offered[i] = 1; }
+      i = i+1;
+    }
+    reply(22,event[20],event[21]);
+    if queued_n > 0 { write(1,offered,0,queued_n); }
+    queued_n = 0;
+    last_space = 0;
+    head_ = 0;
+    return 0;
+  }
+
+  # If activation changes the destination, consume repeats already in
+  # the queue too. A later Space after a release is a separate press.
+  proc activate_space() {
+    if replayed == 3 { return reply(20,5,1); }
+    var i = 0;
+    while i < queued_n {
+      let at_ = (head_+i)%256;
+      let mark_ = queued[at_];
+      if mark_ == 2 || mark_ == 3 {
+        queued[at_] = 4;
+        if mark_ == 3 { return reply(20,5,1); }
+      }
+      i = i+1;
+    }
+    last_space = 0;
+    space_down = 1;
+    return reply(20,5,1);
+  }
+
+  proc busy_key(queue) {
+    if queue != 0 || (outbox == 1 && page == 0 && escape == 1) ||
+       (page == 3 && control != 0 && key == 115) { return reply(17,0,0); }
+    if (outbox == 1 || page == 2) && enter == 1 && shift == 0 { return reply(18,0,0); }
+    if pending_count() != queued_n { fail("unexpected deferred key count"); }
+    if queued_n == 256 { return reply(19,0,0); }
+    let tail_ = (head_+queued_n)%256;
+    queued[tail_] = 0;
+    if control == 0 && printable == 1 {
+      queued[tail_] = 1;
+      if key == 32 {
+        queued[tail_] = 2;
+        last_space = tail_+1;
+      }
+    }
+    queued_n = queued_n+1;
+    return reply(16,0,0);
+  }
+
+  # GDK Home, Left, Up, Right, Down, End, BackSpace and Delete.
+  proc movement() {
+    if key == 65361 { return 0; }
+    if key == 65363 { return 1; }
+    if key == 65362 { return 2; }
+    if key == 65364 { return 3; }
+    if key == 65360 { return 4; }
+    if key == 65367 { return 5; }
+    if key == 65288 { return 6; }
+    if key == 65535 { return 7; }
+    return -1;
+  }
+
+  proc shortcut(move_) {
+    if key == 99 || key == 120 {
+      if key == 120 && held == 0 { return reply(9,0,0); }
+      return reply(8,0,0);
+    }
+    if key == 118 {
+      if held == 1 { return pass_key(); }
+      return reply(10,0,0);
+    }
+    if move_ >= 0 && move_ != 2 && move_ != 3 { return reply(4,move_,10+shift); }
+    if key == 122 || key == 90 { return reply(6,11,2+shift); }
+    if key == 97 { return reply(7,11,2); }
+    if editable == 0 || captured == 1 { return pass_key(); }
+    if shift == 1 {
+      if lower == 102 && (page == 0 || page == 2) { return action(60); }
+      if lower == 114 && page == 0 { return action(71); }
+      if lower == 116 { return action(2); }
+      return pass_key();
+    }
+    if reviews == 1 && page == 0 && key == 103 { return reply(12,0,0); }
+    if key == 113 { return reply(11,0,0); }
+    if key == 116 { return action(1); }
+    if key == 119 { return action(3); }
+    if key == 110 { return action(4); }
+    if key == 114 { return action(7); }
+    if key == 111 { return action(79); }
+    if key == 109 { return action(50); }
+    if key == 115 { return action(13); }
+    if key == 112 { return action(14); }
+    if key == 117 { return action(85); }
+    if key == 104 { return action(72); }
+    if key == 105 { return action(73); }
+    if key == 108 { return action(76); }
+    if key >= 49 && key <= 52 { return action(key-41); }
+    return pass_key();
+  }
+
+  proc page_key() {
+    if page == 2 && control == 0 {
+      if key == 65362 { return action(61); }
+      if key == 65364 { return action(62); }
+      if key == 65365 { return action(63); }
+      if key == 65366 { return action(64); }
+      if enter == 1 { return action(18); }
+    }
+    if (page == 3 || page == 4) && enter == 1 {
+      if control == 1 { return action(13); }
+      if page == 4 && active == 1 { return reply(3,29,2); }
+      return reply(3,15,1);
+    }
+    if page == 4 && control == 0 && (key == 65289 || key == 65056) {
+      return reply(3,29,3-active);
+    }
+    if page == 5 || page == 8 || page == 9 {
+      if control == 1 {
+        if page == 5 && (key == 109 || key == 113) { return action(50); }
+        if key == 113 { return reply(11,0,0); }
+        if page == 8 && key == 108 { return action(76); }
+        if page == 9 && key == 117 { return action(85); }
+        if page != 9 && key == 114 { return action(7); }
+      }
+      return consume();
+    }
+    let move_ = movement();
+    if control == 1 { return shortcut(move_); }
+    if shift == 0 && page != 0 && enter == 1 { return action(18); }
+    if outbox == 1 && page == 0 && shift == 0 && captured == 0 {
+      if enter == 1 { return reply(14,0,0); }
+      if escape == 1 { return reply(15,0,0); }
+    }
+    if shift == 1 && key == 65293 { return reply(3,15,1); }
+    if move_ >= 2 && move_ <= 5 { return reply(4,move_,shift); }
+    if move_ >= 0 { return reply(3,move_,shift); }
+    if printable == 1 { return reply(5,12,0); }
+    return pass_key();
+  }
+
+  proc editor_route() {
+    if page == 10 {
+      if busy == 0 && control == 0 {
+        if escape == 1 { return action(15); }
+        if key == 65365 || key == 65366 { return reply(3,75,key-65364); }
+      }
+      return consume();
+    }
+    let queue = queue_key();
+    if busy == 1 && (saving == 0 || escape == 1 ||
+       (control != 0 && (key != 97 || control != 1))) { return busy_key(queue); }
+    if captured == 0 {
+      filter = 1;
+      # Unmodified GDK Henkan requests conversion of committed text.
+      if key == 65315 && control == 0 && shift == 0 && page == 0 &&
+         editable == 1 && busy == 0 { filter = 6; }
+      if enter == 1 { filter = 2; }
+      if escape == 1 { filter = 3; }
+      if control == 1 && (key == 122 || key == 90) { filter = 4+shift; }
+    }
+    if escape == 0 && (page == 6 || page == 7) {
+      if control != 1 { return consume(); }
+      if key != 114 && key != 113 {
+        if page == 6 && key != 104 && key != 49 && key != 50 { return consume(); }
+        if page == 7 && key != 105 { return consume(); }
+      }
+    }
+    if escape == 1 {
+      if captured == 1 { return reply(13,0,0); }
+      if page != 0 { return action(15); }
+    }
+    if control == 2 { return pass_key(); }
+    if queue != 0 { return action(queue); }
+    return page_key();
+  }
+
+  # Route Markdown before the editor or send queue. A held Space belongs
+  # to the control it activated, even if that activation changes the page.
+  proc route() {
+    replayed = 0;
+    if event[22] == 4 { return recover_queue(); }
+    if event[22] == 3 {
+      if busy == 1 || queued_n != pending_count()+1 { fail("unexpected key replay"); }
+      replayed = queued[head_];
+      if last_space == head_+1 { last_space = 0; }
+      head_ = (head_+1)%256;
+      queued_n = queued_n-1;
+      if replayed == 4 { return consume(); }
+    }
+    if event[22] == 2 {
+      release_space();
+      return consume();
+    }
+    if event[22] == 1 {
+      if key == 32 {
+        let handled_ = space_down;
+        release_space();
+        if handled_ == 1 { return consume(); }
+      }
+      if busy == 0 && captured == 0 { filter = 1; }
+      return pass_key();
+    }
+    if key == 32 && space_down == 1 { return consume(); }
+    if escape == 1 && event[25] == 1 && busy == 0 { return reply(21,0,0); }
+    if event[23] == 1 && page == 0 && busy == 0 && captured == 0 && control == 0 && event[26] == 0 {
+      if key == 65289 || key == 65056 {
+        # Try traversal first. A miss can still reach the input method.
+        filter = 1;
+        if shift == 1 || key == 65056 { return reply(20,4,0); }
+        return reply(20,3,0);
+      }
+      if event[24] == 1 {
+        if key == 32 { return activate_space(); }
+        if enter == 1 { return reply(20,6,0); }
+        if escape == 1 { return reply(20,0,1); }
+      }
+    }
+    return editor_route();
+  }
+
+  proc main() {
+    while receive() == 1 { route(); }
+    return 0;
+  }
+}

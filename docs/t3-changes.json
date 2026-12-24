@@ -1,0 +1,72 @@
+{
+  "baseline": "3cc5aa270d81899ec1b9820df9de7791886d0f6f",
+  "installed": "0.1.9-nightly.20261110.4491",
+  "transitions": [
+    {
+      "from": "3cc5aa270d81899ec1b9820df9de7791886d0f6f",
+      "to": "64fe9a63cd58b36bf61ef950796c1a2f7fcfcbff",
+      "added_methods": [],
+      "removed_methods": [],
+      "added_guides": [],
+      "removed_guides": [],
+      "changed_files": [
+        "docs/user/keybindings.md",
+        "docs/user/voice-input.md",
+        "packages/contracts/src/server.ts",
+        "packages/contracts/src/speech.ts"
+      ]
+    },
+    {
+      "from": "64fe9a63cd58b36bf61ef950796c1a2f7fcfcbff",
+      "to": "34977e48f58b62ed91ab4f84d443b9cd4bf0ebe0",
+      "added_methods": [],
+      "removed_methods": [],
+      "added_guides": [],
+      "removed_guides": [],
+      "changed_files": [
+        "docs/user/browser.md",
+        "docs/user/providers-claude.md",
+        "docs/user/providers-codex.md",
+        "docs/user/subagents.md",
+        "docs/user/thread-sidebar.md",
+        "docs/user/voice-input.md",
+        "packages/contracts/src/environment.ts",
+        "packages/contracts/src/orchestrationV2.ts",
+        "packages/contracts/src/provider.ts",
+        "packages/contracts/src/rpc.ts",
+        "packages/contracts/src/server.ts",
+        "packages/contracts/src/settings.ts"
+      ]
+    },
+    {
+      "from": "34977e48f58b62ed91ab4f84d443b9cd4bf0ebe0",
+      "to": "d18fcd3e25ae2b9aaf1de7504452cf3591b97b80",
+      "added_methods": [
+        "issues.summaries"
+      ],
+      "removed_methods": [],
+      "added_guides": [],
+      "removed_guides": [],
+      "changed_files": [
+        "docs/user/providers-claude.md",
+        "docs/user/thread-sidebar.md",
+        "docs/user/updating.md",
+        "packages/contracts/src/desktopBootstrap.ts",
+        "packages/contracts/src/environment.ts",
+        "packages/contracts/src/issue.ts",
+        "packages/contracts/src/orchestrationV2.ts",
+        "packages/contracts/src/orchestratorMcp.ts",
+        "packages/contracts/src/pullRequest.ts",
+        "packages/contracts/src/rpc.ts",
+        "packages/contracts/src/settings.ts",
+        "packages/contracts/src/worktreeSetup.ts"
+      ]
+    }
+  ],
+  "installed_archive_sha256": "6ff39e92e562b1c0a03c94ac1339c309243f0e30403d7f8340eb799d7de84c82",
+  "union": {
+    "methods": 275,
+    "guides": 59,
+    "installed_commands": 21
+  }
+}

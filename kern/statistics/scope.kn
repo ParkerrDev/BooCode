@@ -1,0 +1,104 @@
+  proc scope() {
+    messageTable=write_messages();
+    contextTable=layout(side(put(want,0,"reply_context")),put(query,0,"message tokens lean"),7);
+    usageTable=layout(side(put(want,0,"reply_usage")),
+      put(query,0,"rowid message model harness at input cached cache_write output reasoning cost_micros"),2035);
+    var i=0;
+    while i<tab_rows[usageTable] {
+      let stamp=integer_at(usageTable,4,i);
+      if stamp>=since && stamp<=now {
+        let m=lookup(messageTable,integer_at(usageTable,1,i));
+        if m>=0 {
+          if matched>=len(sortedRows) { fail("statistics: too many usage rows in range"); }
+          let model=cl[cell(usageTable,2,i)];
+          let harness=cl[cell(usageTable,3,i)];
+          if model<0 || model>200 || harness<0 || harness>4096 { fail("statistics: invalid name"); }
+          sortedRows[matched]=matched;
+          messageIndex[matched]=m;
+          threadId[matched]=integer_at(messageTable,1,m);
+          usageRow[matched]=i;
+          matched=matched+1;
+        }
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc compareName(a,b,colIndex) {
+    let x=cell(usageTable,colIndex,a);
+    let y=cell(usageTable,colIndex,b);
+    return ccmp(2,cv[x],cl[x],2,cv[y],cl[y]);
+  }
+
+  proc after(a,b,byThread) {
+    if byThread==1 {
+      if threadId[a]>threadId[b] { return 1; }
+      if threadId[a]<threadId[b] { return 0; }
+      if messageIndex[a]>messageIndex[b] { return 1; }
+      if messageIndex[a]==messageIndex[b] && compareName(usageRow[a],usageRow[b],2)>0 { return 1; }
+      return 0;
+    }
+    let x=usageRow[a];
+    let y=usageRow[b];
+    var diff=compareName(x,y,3);
+    if diff==0 { diff=compareName(x,y,2); }
+    if diff>0 || (diff==0 && messageIndex[a]>messageIndex[b]) { return 1; }
+    return 0;
+  }
+
+  # Two bounded merge sorts. Never compare row IDs by subtraction.
+  proc sortScope(byThread) {
+    var width=1;
+    while width<matched {
+      var start=0;
+      while start<matched {
+        var mid=start+width;
+        var end=mid+width;
+        if mid>matched { mid=matched; }
+        if end>matched { end=matched; }
+        var a=start;
+        var b=mid;
+        var k=start;
+        while k<end {
+          if b==end || (a<mid && after(sortedRows[a],sortedRows[b],byThread)==0) {
+            scratch[k]=sortedRows[a];
+            a=a+1;
+          } else {
+            scratch[k]=sortedRows[b];
+            b=b+1;
+          }
+          k=k+1;
+        }
+        start=end;
+      }
+      var i=0;
+      while i<matched { sortedRows[i]=scratch[i]; i=i+1; }
+      width=width*2;
+    }
+    return 0;
+  }
+
+  # Remap arbitrary thread IDs to dense slots for exact per-provider distinct counts.
+  proc indexThreads() {
+    sortScope(1);
+    var previous=0;
+    var i=0;
+    while i<matched {
+      let row=sortedRows[i];
+      # The importer uses rowid for replay. SQLite also enforces (message,model).
+      if i>0 {
+        let prev=sortedRows[i-1];
+        if messageIndex[row]==messageIndex[prev] && compareName(usageRow[row],usageRow[prev],2)==0 {
+          fail("statistics: duplicate reply model");
+        }
+      }
+      if i==0 || threadId[row]!=previous {
+        totals[0].threads=totals[0].threads+1;
+        previous=threadId[row];
+      }
+      threadId[row]=totals[0].threads-1;
+      i=i+1;
+    }
+    return sortScope(0);
+  }

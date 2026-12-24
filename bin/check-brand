@@ -1,0 +1,444 @@
+#!/usr/bin/env node
+// Run on an isolated desk. All requests are served from the checkout.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const fs = require('node:fs')
+
+const site = path.resolve(__dirname, '../website')
+const origin = 'https://boocode.test'
+const headers = fs.readFileSync(path.join(site, '_headers'), 'utf8')
+const policy = headers.match(/Content-Security-Policy: (.+)/)[1]
+const errors = []
+
+async function load(page) {
+  page.setDefaultTimeout(7000)
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    const file = path.join(site, url.pathname === '/' ? 'index.html' : url.pathname)
+    if (url.origin !== origin || !file.startsWith(site + '/') || !fs.existsSync(file)) {
+      errors.push(url.href)
+      return route.abort()
+    }
+    return route.fulfill({ path: file, headers: { 'content-security-policy': policy } })
+  })
+  await page.goto(origin)
+  await page.evaluate(() => document.fonts.ready)
+}
+
+async function cards(browser) {
+  const page = await browser.newPage({ viewport: {width: 1200, height: 630}, reducedMotion: 'reduce' })
+  await load(page)
+  await page.evaluate(async () => {
+    const brand = document.querySelector('header .brand')
+    const heading = document.querySelector('h1')
+    const bird = document.querySelector('.plumage').cloneNode(true)
+    const name = document.querySelector('.hello svg')
+    bird.removeAttribute('style')
+    bird.querySelector('.boo').removeAttribute('style')
+    document.body.replaceChildren(brand, heading, bird, name)
+    Object.assign(brand.style, {position:'absolute', left:'68px', top:'147px', zIndex:1, fontSize:'44px', letterSpacing:'-.055em', gap:'14px'})
+    Object.assign(heading.style, {position:'absolute', left:'68px', top:'262px', zIndex:1, fontSize:'71px', lineHeight:'1.13', letterSpacing:'-.065em'})
+    Object.assign(heading.querySelector('em').style, {fontSize:'1.09em'})
+    Object.assign(bird.style, {width:'560px', height:'560px', left:'614px', top:'48px'})
+    Object.assign(name.style, {position:'absolute', width:'114px', right:'30px', top:'64px', color:'var(--cream)', filter:'drop-shadow(0 2px 5px #000)'})
+    await document.fonts.ready
+    const photo = new Image()
+    photo.src = 'images/boo.webp'
+    await photo.decode()
+  })
+  await page.screenshot({path:path.join(site,'images/boocode.png')})
+  await page.locator('.brand').screenshot({path:path.join(site,'images/mark.png')})
+  await page.close()
+}
+
+async function layout(page) {
+  await page.evaluate(() => document.fonts.ready)
+  const broken = await page.evaluate(() => {
+    const ids = [...document.querySelectorAll('[id]')].map(el => el.id)
+    const issues = ids.filter((id, i) => ids.indexOf(id) !== i)
+    for (const link of document.links) {
+      if (link.pathname === location.pathname && link.hash && !ids.includes(link.hash.slice(1))) {
+        issues.push(link.hash)
+      }
+    }
+    for (const el of document.querySelectorAll('[aria-controls]')) {
+      if (!ids.includes(el.getAttribute('aria-controls'))) issues.push(el.outerHTML)
+    }
+    if (document.body.scrollWidth > innerWidth) issues.push('Page is too wide')
+    for (const el of document.querySelectorAll('header .bar,.intro,.sample,.tour .switch,footer .bar')) {
+      if (el.scrollWidth > el.clientWidth + 1) issues.push([innerWidth,el.parentNode.tagName,el.className,el.scrollWidth,el.clientWidth])
+    }
+    return issues
+  })
+  assert.deepEqual(broken, [])
+}
+
+async function demo(page) {
+  const note = page.locator('#note')
+  await page.getByLabel('Meet Boo').click()
+  assert(await page.locator('.hello p').isVisible())
+  await page.keyboard.press('Escape')
+  assert(await page.locator('.hello p').isHidden())
+  await page.getByRole('link',{name:'Try an Action',exact:true}).click()
+  await note.fill('My first\nrelease note')
+  for (const count of [4, 6, 7]) {
+    assert.equal(await page.locator('#count').textContent(), count+' words')
+    await page.locator('#repeat').click()
+  }
+  assert.equal(await note.inputValue(), 'My first\nrelease note')
+  assert.equal(await page.locator('output[for=note]').textContent(), '4 words')
+  for (const id of ['github','hub','analysis','panes']) {
+    await page.locator('.tour button[aria-pressed=true]').focus()
+    await page.keyboard.press('ArrowRight')
+    const view = page.locator('#'+id)
+    assert(await view.isVisible())
+    await view.locator('.desktop').click()
+    await page.locator('dialog img').evaluate(img => img.decode())
+    await page.keyboard.press('Escape')
+    assert(await page.locator('dialog').isHidden())
+  }
+  assert.equal(await page.locator('.vs progress').count(),18)
+}
+
+// Check the actual depth-tested render against the decoded atlas at its
+// native scale. Browser resizing and the intentional camera roll are separate.
+async function portraits(page, software) {
+  const counts = await page.evaluate(async software => {
+    const photo = new Image()
+    photo.src = 'images/boo.webp'
+    await photo.decode()
+    const stage = document.createElement('canvas')
+    const draw = (software ? canvasBird : createBird)(stage,photo)
+    if (!draw) throw Error('Portrait renderer unavailable')
+    const test = document.createElement('canvas')
+    test.width = test.height = 627
+    const ctx = test.getContext('2d',{willReadFrequently:true})
+    const read = () => new Uint32Array(ctx.getImageData(0,0,627,627).data.buffer)
+    const pixels = []
+    for (const [i, [sx,sy,x,y]] of [[627,627,205,172],[0,627,293,177],[627,0,338,177],[0,0,414,180]].entries()) {
+      ctx.drawImage(photo,sx,sy,627,627,0,0,627,627)
+      const expected = read()
+      const pose = i ? referencePose(i) : cameraPose(0)
+      draw(pose,627,627,x,y,1)
+      ctx.clearRect(0,0,627,627)
+      ctx.drawImage(stage,0,0)
+      const actual = read()
+      let different = 0
+      for (let j = 0; j < expected.length; j++) if (expected[j] !== actual[j]) different++
+      pixels.push(different)
+      if (software) continue
+      // Remove the studio and the photographs. The actual bird geometry
+      // must cover the visible plumage, face and bill in each view.
+      draw(pose,627,627,x,y,1,true)
+      ctx.clearRect(0,0,627,627)
+      ctx.drawImage(stage,0,0)
+      const mask = ctx.getImageData(0,0,627,627).data
+      const source = new Uint8Array(expected.buffer)
+      for (let j = 0; j < source.length; j+=4) {
+        if (mask[j+3] || Math.max(source[j],source[j+1],source[j+2]) < 65) continue
+        throw Error('Missing mesh coverage in view ' + i + ' at pixel ' + j/4)
+      }
+    }
+    // A double reflection between cameras appears as two dim spots
+    // instead of one concentrated white highlight above the pupil.
+    for (const view of [.5,1.5]) {
+      draw(referencePose(view),627,627,300,300,1)
+      ctx.drawImage(stage,0,0)
+      const patch = ctx.getImageData(286,286,28,11).data
+      let bright = 0
+      for (let j = 0; j < patch.length; j+=4) {
+        if (Math.min(patch[j],patch[j+1],patch[j+2]) > 185) bright++
+      }
+      if (bright < 6) throw Error('Lost the corneal highlight at view ' + view)
+    }
+    return pixels
+  }, software)
+  const renderer = software ? 'Canvas' : 'WebGL'
+  assert.deepEqual(counts,[0,0,0,0],renderer + ' portrait differences in pixels: ' + counts.join(', '))
+  console.log(renderer + ' matched all four 627 x 627 portraits')
+}
+
+async function motion(browser, width, software) {
+  const page = await browser.newPage({viewport: {width, height: 844}})
+  // Retain the presented frame only in this test. The production WebGL
+  // canvas can discard its back buffer as soon as it has been composited.
+  await page.addInitScript(software => {
+    const get = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (type, options) {
+      if (type.startsWith('webgl') && software) return null
+      if (type === 'webgl2' && this.matches('.lens')) options = {...options,preserveDrawingBuffer:true}
+      return get.call(this,type,options)
+    }
+    window.framesDrawn = 0
+    for (const [type,name] of [
+      [WebGL2RenderingContext,'drawElements'],
+      [CanvasRenderingContext2D,'putImageData'],
+      [CanvasRenderingContext2D,'clearRect']
+    ]) {
+      const draw = type.prototype[name]
+      type.prototype[name] = function (...args) {
+        if (this.canvas.matches('.lens,.detail,.starlight')) window.framesDrawn++
+        return draw.apply(this,args)
+      }
+    }
+    window.readLens = () => {
+      const copy = document.createElement('canvas')
+      copy.width = document.documentElement.clientWidth
+      copy.height = innerHeight-document.querySelector('header').offsetHeight
+      const ctx = copy.getContext('2d',{willReadFrequently:true})
+      for (const layer of document.querySelectorAll('.lens,.detail')) {
+        if (!layer.hidden) ctx.drawImage(layer,0,0,copy.width,copy.height)
+      }
+      return ctx
+    }
+  }, software)
+  await load(page)
+  await page.waitForSelector('.scene.moving')
+  await portraits(page, software)
+  const [start, end] = await page.evaluate(() => {
+    const scene = document.querySelector('.scene').getBoundingClientRect()
+    const size = document.querySelector('.portrait').offsetWidth
+    const header = document.querySelector('header').offsetHeight
+    return [innerWidth > 740 ? 0 : scene.top - header - size*.72,scene.bottom-header]
+  })
+  const sample = fraction => page.evaluate(async offset => {
+    scrollTo({top:offset, behavior:'instant'})
+    const lens = document.querySelector('.lens')
+    const detail = document.querySelector('.detail')
+    const sky = document.querySelector('.starlight')
+    const demo = document.querySelector('#try')
+    let still = 0, prior
+    for (let i = 0; i < 180 && still < 3; i++) {
+      await new Promise(requestAnimationFrame)
+      const stamp = [window.framesDrawn,lens.hidden,demo.style.getPropertyValue('--copy')].join()
+      still = prior === stamp ? still + 1 : 0
+      prior = stamp
+    }
+    if (still !== 3) throw Error('The scroll animation did not settle')
+    for (const layer of [lens,detail,sky]) {
+      if (layer.hidden) continue
+      const bounds = layer.getBoundingClientRect()
+      if (getComputedStyle(layer).maskImage !== 'none' || bounds.bottom !== innerHeight) {
+        throw Error(layer.className + ' cut off before the bottom of the viewport')
+      }
+    }
+    // Read the vertical diameter. The horizontal diameter foreshortens as
+    // the eye turns away from the camera, even while the camera advances.
+    let pupil = 0, x = 0, y = 0
+    if (!lens.hidden || !detail.hidden) {
+      const ctx = window.readLens()
+      const box = document.querySelector('.portrait').getBoundingClientRect()
+      const scene = document.querySelector('.scene').getBoundingClientRect()
+      const header = document.querySelector('header').offsetHeight
+      const phone = innerWidth <= 740
+      const start = phone ? header+box.width*.72 : scene.top+scrollY
+      const distance = scene.height+start-header
+      const t = Math.max(0, Math.min(1,(start-scene.top)/distance))
+      const center = portraitCamera(t, ctx.canvas.width, ctx.canvas.height, box, header, phone, distance)
+      x = Math.round(center.x)
+      y = Math.round(center.y)
+      const line = ctx.getImageData(x, 0, 1, ctx.canvas.height).data
+      // The catchlight can obscure the amber above the pupil. Measure
+      // the dark span itself and verify the golden iris on its lower edge.
+      const dark = px => line[px*4] < 56 && line[px*4+3] > 240
+      if (line[y*4] < 24 && dark(y)) {
+        let top = y, bottom = y
+        while (top && dark(top)) top--
+        while (bottom < ctx.canvas.height && dark(bottom)) bottom++
+        const amber = line[bottom*4] > line[bottom*4+2] + 30
+        if (top && bottom < ctx.canvas.height && amber) pupil = bottom - top
+      }
+    }
+    return {
+      x, y, pupil,
+      lens: !lens.hidden,
+      detail: !detail.hidden,
+      stars: sky.hidden ? 0 : Number(getComputedStyle(sky).opacity),
+      opacity: Number(getComputedStyle(lens).opacity),
+      demo: Number(getComputedStyle(demo).opacity),
+      interactive: getComputedStyle(demo).pointerEvents !== 'none'
+    }
+  }, start + fraction * (end - start))
+  await page.goto(origin + '/?check=anchor#try')
+  await page.waitForSelector('.scene.moving')
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#try')).opacity === '1')
+  const note = await page.locator('#note').boundingBox()
+  assert(note.y > 0 && note.y < 844)
+  await page.goto(origin)
+  await page.waitForSelector('.scene.moving')
+  if (!software) await page.evaluate(async () => {
+    const wheel = (options, target = document.body) => {
+      const event = new WheelEvent('wheel',{bubbles:true,cancelable:true,...options})
+      target.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    const notch = {deltaMode:1,deltaY:3}
+    if (wheel({deltaY:2.5}) || wheel({...notch,ctrlKey:true}) ||
+        wheel(notch,document.querySelector('#note'))) throw Error('Intercepted native scrolling')
+    if (!wheel(notch) || !wheel(notch)) throw Error('Wheel steps did not accumulate')
+    const trace = []
+    for (let i = 0; i < 100; i++) {
+      await new Promise(requestAnimationFrame)
+      trace.push(scrollY)
+      if (scrollY === 192) break
+    }
+    if (trace.at(-1) !== 192 || trace.some((y,i) => y-(trace[i-1] || 0) > 42)) {
+      throw Error('Wheel jumped or lost travel: ' + trace.join(','))
+    }
+    wheel({...notch,deltaY:-6})
+    for (let i = 0; i < 100 && scrollY; i++) await new Promise(requestAnimationFrame)
+    if (scrollY) throw Error('Wheel reversal did not reach the top')
+  })
+  // A wheel notch after a long pause used to spend most of its travel
+  // in the first frame. Exercise the same camera with a fixed frame clock.
+  await page.evaluate(() => {
+    const step = cameraMotion(() => {})
+    step(0, 0, false)
+    const first = step(5000, .1, false)
+    if (!(first > 0 && first < .01)) throw Error('Jump on the first wheel tick')
+    let last = first
+    for (let frame = 1; frame <= 90; frame++) {
+      const next = step(5000 + frame * 1000 / 60, frame < 7 ? .1 : 0, false)
+      if (Math.abs(next - last) > .011 || next > .1) throw Error('Jump on reversal')
+      last = next
+    }
+    if (last !== 0) throw Error('Camera did not return to rest')
+  })
+  await page.evaluate(() => {
+    const {vertices, indices, parts} = BooModel.build()
+    if (!vertices.every(Number.isFinite)) throw Error('Invalid model coordinates')
+    const eyes = parts.filter(p => p.name === 'eye')
+    if (eyes.length !== 2) throw Error('Missing eye')
+    const [far, near] = eyes.map(p => indices[p.first] * BooModel.stride)
+    if (vertices[far] >= 0 || vertices[near] <= 0) throw Error('Eyes on the same side')
+    for (const name of ['upper mandible', 'lower mandible']) {
+      const {first, count} = parts.find(p => p.name === name)
+      const tip = indices[first + count - 2] * BooModel.stride
+      if (vertices[tip+2] <= vertices[near+2]) throw Error('Bill must extend beyond the eyes')
+      // A row extending past the last cross section leaves a floating edge.
+      for (let i = first; i < first + count; i++) {
+        const v = indices[i] * BooModel.stride
+        if (vertices[v+1] !== vertices[tip+1]) continue
+        if (Math.hypot(vertices[v], vertices[v+2] - vertices[tip+2]) > .001) {
+          throw Error(name + ' has an open tip')
+        }
+      }
+    }
+    // Check the calibrated pupil before the neck tilts towards the viewer.
+    for (const [view,x,y] of [[0,205,172],[1,293,177],[2,338,177]]) {
+      const {focus} = referencePose(view)
+      if (Math.hypot(focus[0]+313.5-x,focus[1]+232-y) > .001) throw Error('Pupil drift in view ' + view)
+    }
+    // Velocity on the two sides of the camera change must agree.
+    const step = .00001
+    const poses = [-step,0,step].map(offset => cameraPose(.13+offset))
+    for (const read of [p => p.yaw, p => p.focus[0], p => p.focus[1], p => p.weights[1]]) {
+      const [a,b,c] = poses.map(read)
+      const jump = Math.abs((c-b)-(b-a))/step
+      if (jump > .5) throw Error('Discontinuous turn at the middle portrait')
+    }
+    const side = cameraPose(0), front = cameraPose(.255)
+    if (side.focus[0] >= 0 || front.focus[0] <= 0) throw Error('Head did not turn')
+    const close = cameraFrame(.445, 627, 1280, cameraPose(.445))
+    if (close.center !== 1 || Math.abs(close.scale - 7.06) > .05) throw Error('Eye zoom changed')
+  })
+  const initial = await sample(0)
+  // No overspill from the studio or the mesh below the breast.
+  assert(await page.locator('.lens').evaluate(lens => {
+    const ctx = window.readLens()
+    const clear = (x, y) => ctx.getImageData(x, y, 1, 1).data[3] === 0
+    const portrait = document.querySelector('.portrait').getBoundingClientRect()
+    const below = portrait.bottom - lens.getBoundingClientRect().top + portrait.height * .05
+    return clear(0, 0) && (below >= lens.height || clear(lens.width/2, below))
+  }))
+  const glance = await sample(.15)
+  const turn = await sample(.27)
+  assert(initial.pupil > 4 && glance.x > initial.x && glance.pupil >= initial.pupil)
+  assert(turn.pupil > initial.pupil && turn.opacity === 1)
+  const approach = await sample(.39)
+  const close = await sample(.52)
+  assert(approach.pupil > turn.pupil && close.pupil > approach.pupil)
+  assert(close.detail && Math.abs(close.x-width/2) <= 1 && close.opacity === 1 && !close.demo)
+  const iris = await sample(.64)
+  assert(iris.detail && !iris.lens && iris.stars === 1 && !iris.demo)
+  const burst = await sample(.75)
+  assert(burst.stars === 1 && !burst.demo)
+  // Measure the trails at the viewport edges, including the last rows
+  // that used to fade to black as the editor came into view.
+  const edges = () => page.locator('.starlight').evaluate(sky => {
+    const ctx = sky.getContext('2d')
+    const {width:w, height:h} = sky
+    const lit = (x,y,width,height) => {
+      const pixels = ctx.getImageData(x,y,width,height).data
+      let bright = 0
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i+2] * pixels[i+3] > 64 * 255) bright++
+      }
+      return bright
+    }
+    return [lit(0,0,w,8), lit(0,h-8,w,8), lit(0,0,8,h), lit(w-8,0,8,h)]
+  })
+  const trails = await edges()
+  assert(trails.every(n => n > 20), 'Insufficient stars at viewport edges: ' + trails)
+  const transition = await sample(.83)
+  assert(!transition.lens && !transition.detail && transition.stars > 0 && transition.stars < 1)
+  assert(transition.demo > 0 && transition.demo < 1)
+  const settled = await sample(1)
+  assert(settled.interactive && !settled.lens && !settled.detail && !settled.stars && settled.demo === 1)
+  const box = await page.locator('#note').boundingBox()
+  assert(box.y > 0 && box.y+box.height <= 844)
+  await page.locator('#note').fill('Run it again')
+  assert.equal(await page.locator('output[for=note]').textContent(),'3 words')
+  await page.locator('#note').blur()
+  assert.deepEqual(await sample(.75), burst)
+  assert.deepEqual(await edges(), trails)
+  assert.deepEqual(await sample(.52), close)
+  assert.deepEqual(await sample(.15), glance)
+  assert.deepEqual(await sample(0), initial)
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.waitForSelector('.scene:not(.moving)')
+  const reduced = await sample(.7)
+  assert(await page.locator('.boo').isVisible())
+  assert(!reduced.lens && !reduced.detail && !reduced.stars && reduced.demo === 1)
+  assert(await page.evaluate(() => document.body.dispatchEvent(new WheelEvent('wheel',{
+    deltaMode:1, deltaY:3, bubbles:true, cancelable:true
+  }))))
+  await page.close()
+}
+
+async function check() {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM, args:['--enable-unsafe-swiftshader']})
+  try {
+    if (process.argv.includes('--cards')) await cards(browser)
+    const page = await browser.newPage({ reducedMotion:'reduce' })
+    await load(page)
+    for (const width of [1440,1024,768,390,320]) {
+      await page.setViewportSize({width,height:800})
+      await layout(page)
+    }
+    await page.locator('.hamburger').click()
+    await page.locator('#menu a[href="#code"]').click()
+    assert(await page.locator('#menu').isHidden())
+    await demo(page)
+    await page.goto(origin+'/docs.html')
+    await layout(page)
+    await page.setViewportSize({width:1280,height:800})
+    await layout(page)
+    await page.goto(origin)
+    await demo(page)
+    await page.close()
+    await motion(browser, 1280, false)
+    await motion(browser, 390, true)
+    assert.deepEqual(errors, [])
+    console.log('BooCode desktop and mobile checks passed')
+  } finally {
+    await browser.close()
+  }
+}
+
+check().catch(error => { console.error(error); process.exitCode = 1 })

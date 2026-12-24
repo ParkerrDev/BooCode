@@ -1,0 +1,35 @@
+  proc report_action(key) {
+    if key == 15 || key == 73 { return workspace_reply(put(out, 0, "back")); }
+    if key == 7 { return workspace_reply(put(out, 0, "reports")); }
+    if key != 0 { return workspace_reply(put(out, 0, "ignore")); }
+    let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+    if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "ignore")); }
+    if workspace_key(hit, put(name, 0, "reports-back")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    if workspace_key(hit, put(name, 0, "reports-reload")) == 1 { return workspace_reply(put(out, 0, "reports")); }
+    if workspace_key(hit, put(name, 0, "reports-next")) == 1 {
+      reports_start = reports_start + reports_size;
+      return workspace_reply(put(out, 0, "redraw"));
+    }
+    if workspace_key(hit, put(name, 0, "reports-prev")) == 1 {
+      reports_start = reports_start - reports_size;
+      if reports_start < 0 { reports_start = 0; }
+      return workspace_reply(put(out, 0, "redraw"));
+    }
+    let dismiss_id = workspace_id(hit, put(name, 0, "dismiss-report-"));
+    var id = dismiss_id;
+    if dismiss_id == 0 { id = workspace_id(hit, put(name, 0, "report-")); }
+    if id < 1 { return workspace_reply(put(out, 0, "ignore")); }
+    let r = row_of(reports_table, column(reports_table, put(name, 0, "id")), id);
+    if r < reports_start || r >= reports_start + reports_size { fail("unknown report"); }
+    let count = report_number(r, put(name, 0, "occurrences"));
+    if dismiss_id > 0 {
+      if report_can_dismiss(r) == 0 { return workspace_reply(put(out, 0, "ignore")); }
+      op = putnum(out, put(out, 0, "dismiss-report "), id);
+      return workspace_reply(putnum(out, put(out, op, " "), count));
+    }
+    op = putnum(out, put(out, 0, "diagnose "), id);
+    op = putnum(out, put(out, op, " "), count);
+    op = putnum(out, put(out, op, " "), report_number(r, put(name, 0, "last_seen")));
+    op = putnum(out, put(out, op, " "), report_number(r, put(name, 0, "pid")));
+    return workspace_reply(putnum(out, put(out, op, " "), report_number(r, put(name, 0, "status"))));
+  }

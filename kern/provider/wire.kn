@@ -1,0 +1,82 @@
+# Wire fields are decoded once per line. Only a confirmed answer survives EOF.
+layout Text { start: i64, length: i64 }
+layout Value { start: i64, length: i64, kind: u8 }
+layout Delta { type: Text, text: Text }
+layout Counts {
+  input_tokens: u64, cache_read_input_tokens: u64, cache_creation_input_tokens: u64,
+  output_tokens: u64, present: u64
+}
+layout Message { usage: Counts, content: Value }
+layout Stream { type: Text, delta: Delta, message: Message }
+layout Outcome { interrupted: Value, exitCode: i64 }
+# OpenCode run JSON lines. Only input and output make a step measurable.
+layout OpenCache { read: u64, write: u64 }
+layout OpenTokens { input: u64, output: u64, reasoning: u64, cache: OpenCache, present: u64 }
+layout OpenInput { path: Value, filePath: Text, present: u64 }
+layout OpenExit { exit: i64, present: u64 }
+layout OpenMetadata { exit: i64, metadata: OpenExit, present: u64 }
+layout OpenState { status: Text, input: OpenInput, metadata: OpenMetadata }
+layout OpenPart {
+  state: OpenState, tool: Text, callID: Text, id: Text,
+  reason: Text, text: Text, tokens: OpenTokens, cost: Value, present: u64
+}
+
+layout Event {
+  type: Text, subtype: Text, event: Stream, result: Text, is_error: Value,
+  model: Text, message: Message, tool_use_result: Outcome, usage: Counts,
+  total_cost_usd: Value, modelUsage: Value, part: OpenPart, present: u64
+}
+layout Model {
+  name: Text, inputTokens: u64, cacheReadInputTokens: u64, cacheCreationInputTokens: u64,
+  outputTokens: u64, costUSD: Value, present: u64
+}
+layout Args { file_path: Text }
+layout Part { type: Text, name: Text, id: Text, input: Args, tool_use_id: Text, is_error: Value }
+layout Activity { key: Text, name: Text, detail: Text, state: i64 }
+
+# Inbound Codex messages
+layout Turn { id: Text, status: Text }
+layout Response { thread: Turn, turn: Turn, model: Text }
+layout Tokens { inputTokens: u64, cachedInputTokens: u64, outputTokens: u64, reasoningOutputTokens: u64, present: u64 }
+layout Usage { last: Tokens, total: Tokens }
+layout Change { type: Text }
+layout Action { type: Text, path: Text, kind: Change }
+layout Item {
+  type: Text, id: Text, text: Text, status: Text, exitCode: i64,
+  success: Value, error: Value, commandActions: Value, changes: Value,
+  tool: Text, server: Text, namespace: Text, path: Text, present: u64
+}
+layout Params { threadId: Text, turnId: Text, turn: Turn, delta: Text, item: Item, tokenUsage: Usage }
+layout Notice { id: Value, method: Text, params: Params, result: Response, present: u64 }
+
+# Outbound messages, encoded with jsonwrite at the pipe
+layout Client { name: Text, title: Text, version: Text }
+layout Info { clientInfo: Client }
+layout Hello { id: i64, method: Text, params: Info }
+layout Ready { method: Text }
+layout ThreadArgs { cwd: Text, ephemeral: Value, sandbox: Text, approvalPolicy: Text, model: Value, config: Value }
+layout StartThread { id: i64, method: Text, params: ThreadArgs }
+layout Prompt { type: Text, text: Text }
+layout TurnArgs { threadId: Text, input: Value, effort: Value, serviceTier: Text, present: u64 }
+layout LocalImage { type: Text, path: Text }
+layout Quoted { v: Text }
+layout Attachment { bytes: u32, mime: Text, name: Text, path: Text }
+layout StartTurn { id: i64, method: Text, params: TurnArgs }
+layout Denial { code: i64, message: Text }
+layout Reject { id: Value, error: Denial }
+
+# Grok agent stdio. A null id, result or error is distinct from an absent key.
+layout GrokUpdate { sessionUpdate: Text, content: Delta, status: Text, title: Text, toolCallId: Text, rawInput: Value }
+layout GrokOptions { kind: Text, optionId: Text }
+layout GrokParams { sessionId: Text, update: Value, toolCall: Value, options: Value, present: u64 }
+layout GrokEvent { id: Value, method: Text, params: GrokParams, result: Value, error: Value, present: u64 }
+layout GrokResult { protocolVersion: u64, sessionId: Text, stopReason: Text, message: Text }
+layout GrokClient { name: Text, version: Text }
+layout GrokArgs {
+  protocolVersion: u32, clientCapabilities: Value, clientInfo: GrokClient,
+  cwd: Text, mcpServers: Value, sessionId: Text, prompt: Value, present: u64
+}
+layout GrokRequest { jsonrpc: Text, id: u32, method: Text, params: GrokArgs }
+layout GrokChoice { outcome: Text, optionId: Text, present: u64 }
+layout GrokDecision { outcome: GrokChoice }
+layout GrokResponse { jsonrpc: Text, id: Value, result: GrokDecision, error: Denial, present: u64 }

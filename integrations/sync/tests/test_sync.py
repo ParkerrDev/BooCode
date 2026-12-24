@@ -189,6 +189,8 @@ class McpClients(unittest.TestCase):
             shim.chmod(0o755)
             spec = {"command": "/bin/sh", "args": ["run.sh"]}
             old = mcp.which
+            chosen = mcp.PREFERENCES_FILE
+            mcp.PREFERENCES_FILE = Path(tmp) / "config" / "preferences.json"
             mcp.which = lambda name: str(shim) if name == "mcp-lazy" else old(name)
             try:
                 wrapped = mcp.lazy("tool", {}, "claude", spec)
@@ -198,8 +200,13 @@ class McpClients(unittest.TestCase):
                 self.assertEqual(mcp.lazy("tool", {"lazy": False}, "claude", spec), spec)
                 remote = {"url": "https://example.invalid/mcp"}
                 self.assertEqual(mcp.lazy("web", {}, "claude", remote), remote)
+                mcp.start_lazily(False)
+                self.assertEqual(mcp.lazy("tool", {}, "claude", spec), spec)
+                mcp.start_lazily(True)
+                self.assertEqual(mcp.lazy("tool", {}, "claude", spec), wrapped)
             finally:
                 mcp.which = old
+                mcp.PREFERENCES_FILE = chosen
 
     def test_registration_before_and_after_authentication(self):
         machine = core.Machine("test", "linux", {})

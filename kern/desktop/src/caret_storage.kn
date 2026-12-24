@@ -1,0 +1,18 @@
+  # Scratch for the current field query, in 64ths relative to the field.
+  var field_left;
+  var field_right;
+  var field_top;
+  var field_bottom;
+  var field_view;
+  var field_step;
+  var field_scroll;
+  var field_origin;
+  var field_baseline;
+  var newline_width:f32;
+  var hit_side;
+  var prior_first;
+  var focus_first;
+  var focus_stop;
+  # Indexed by stable pane number, independent of tree and tab order.
+  words prompt_scroll[5];
+  words prompt_manual[5];

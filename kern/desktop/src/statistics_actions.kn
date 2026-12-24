@@ -1,0 +1,37 @@
+  proc usage_open() {
+    return workspace_reply(put(out, 0, "usage 30 0"));
+  }
+
+  # Tab and paging changes reuse the same snapshot. Only a range request
+  # opens the store again, retaining the selected tab on success.
+  proc usage_action(key) {
+    if key == 15 || key == 85 { return workspace_reply(put(out, 0, "back")); }
+    if key != 0 { return workspace_reply(put(out, 0, "ignore")); }
+    let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+    if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "ignore")); }
+    if workspace_key(hit, put(name, 0, "close")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    let span = workspace_id(hit, put(name, 0, "range-"));
+    if span > 0 {
+      let end = putnum(out, put(out, 0, "usage "), span);
+      return workspace_reply(putnum(out, put(out, end, " "), usage_tab));
+    }
+    var i = 0;
+    while i < 4 {
+      if workspace_key(hit, putnum(name, put(name, 0, "section-"), i)) == 1 {
+        usage_tab = i;
+        usage_start = 0;
+        return workspace_reply(put(out, 0, "redraw"));
+      }
+      i = i + 1;
+    }
+    if workspace_key(hit, put(name, 0, "usage-next")) == 1 {
+      usage_start = usage_start + usage_size;
+      return workspace_reply(put(out, 0, "redraw"));
+    }
+    if workspace_key(hit, put(name, 0, "usage-prev")) == 1 {
+      usage_start = usage_start - usage_size;
+      if usage_start < 0 { usage_start = 0; }
+      return workspace_reply(put(out, 0, "redraw"));
+    }
+    return workspace_reply(put(out, 0, "ignore"));
+  }

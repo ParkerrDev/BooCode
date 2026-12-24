@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Build the Kern desktop window and compare its whole layout, and the width
+# of every measured text, with what Rune laid out for each frozen sample.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+cd "$here"
+compare_desktop_scenes() {
+  local scene status=0
+  for scene in chat-black chat-light compact-black split-black edited-black tail-black previous-black next-black grid-light unequal-light clamped-light history-black tabs-black zoom-black draft-black empty-light welcome-black; do
+    python3 -B compare.py "$1" "reference/$scene.kn" "reference/$scene.boxes.kn" || status=1
+  done
+  return "$status"
+}
+
+if [[ ${1:-} == --arm-scenes ]]; then
+  work=$(mktemp -d "${TMPDIR:-/var/tmp}/p3-scenes.XXXXXXXX")
+  trap 'rm -r "$work"' EXIT
+  python3 -B markdown_budget_test.py --arm
+  export KERN="$here/../arm_check.py"
+  programs="$work/desktop/build"
+  python3 -B build.py --out "$programs"
+  timeout 60s python3 -B presentation_test.py --program "$programs/outbox"
+  timeout 45s python3 -B launch_test.py "$programs/launch"
+  "$KERN" build ../watch/preview.kn --include ../watch --io --opt -o "$programs/preview-wire"
+  timeout 60s python3 -B preview_wire_test.py "$programs/preview-wire"
+  timeout 45s python3 -B transfer_test.py "$programs/transfer"
+  timeout 45s python3 -B limits_page_test.py "$programs/limits-page"
+  compare_desktop_scenes "$programs/desktop"
+  exit 0
+fi
+if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+  python3 -B words.py
+  python3 -B search_reference.py
+  python3 -B rewind_reference.py
+  python3 -B ime_reference.py | cmp - reference/ime/events.kn
+  python3 -B navigation_reference.py | cmp - reference/navigation/keys.kn
+  python3 -B preview_reference.py | cmp - reference/preview/live.kn
+  python3 -B reply_reference.py | cmp - reference/reply/actions.kn
+fi
+python3 build.py
+python3 -B ../projects/build.py build/projects
+python3 -B ../sync/build.py build/sync
+../watch/build.sh "$here/build"
+python3 -B ../send/build.py build/durable
+python3 -B ../accounts/build.py build/accounts
+"$KERN" build ../limits/report.kn --io --include ../limits -o build/limits-report
+"$KERN" build ../limits/live.kn --io --spawn --include ../limits -o build/limits-live
+python3 -B search_build.py
+python3 -B rewind_build.py
+python3 -B picker_build.py
+python3 -B ../statistics/build.py build/statistics
+"$KERN" build ../recovery/session.kn --io --files --include "$KERN_TREE" -o build/session
+status=0
+timeout 60s python3 -B presentation_test.py || status=1
+compare_desktop_scenes build/desktop || status=1
+timeout 60s python3 -B font_test.py || status=1
+timeout 60s python3 -B geometry_test.py || status=1
+timeout 60s python3 -B caret_test.py || status=1
+timeout 80s python3 -B navigation_test.py || status=1
+mixed=()
+if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then mixed+=(--rust); fi
+timeout 90s python3 -B mixed_test.py "${mixed[@]}" || status=1
+python3 -B hit_test.py || status=1
+python3 -B input_test.py || status=1
+timeout 60s python3 -B ime_test.py || status=1
+timeout 60s python3 -B clause_test.py "${mixed[@]}" || status=1
+timeout 40s python3 -B surrounding_test.py || status=1
+timeout 40s python3 -B reconvert_test.py || status=1
+timeout 60s python3 -B undo_test.py || status=1
+timeout 90s python3 -B reply_test.py || status=1
+timeout 60s python3 -B grapheme_test.py || status=1
+timeout 120s python3 -B word_test.py || status=1
+timeout 40s python3 -B live_test.py || status=1
+timeout 40s python3 -B drag_test.py || status=1
+timeout 40s python3 -B history_test.py || status=1
+timeout 40s python3 -B history_transfer_test.py || status=1
+timeout 40s python3 -B paint_test.py || status=1
+timeout 40s python3 -B keyboard_test.py || status=1
+timeout 40s python3 -B pointer_test.py || status=1
+timeout 40s python3 -B viewport_test.py || status=1
+timeout 40s python3 -B workspace_test.py || status=1
+timeout 55s python3 -B panes_test.py || status=1
+timeout 45s python3 -B launch_test.py || status=1
+timeout 60s python3 -B project_test.py || status=1
+timeout 60s python3 -B revision_test.py || status=1
+timeout 45s python3 -B recovery_test.py || status=1
+timeout 30s python3 -B transfer_test.py || status=1
+timeout 45s python3 -B delivery_change_test.py || status=1
+timeout 90s python3 -B delivery_test.py || status=1
+timeout 60s python3 -B markdown_budget_test.py || status=1
+timeout 90s python3 -B outbox_test.py || status=1
+timeout 60s python3 -B queue_test.py || status=1
+timeout 60s python3 -B preview_wire_test.py || status=1
+timeout 65s python3 -B preview_test.py || status=1
+work_args=()
+if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then work_args+=(--rust); fi
+timeout 75s python3 -B work_test.py "${work_args[@]}" || status=1
+timeout 55s python3 -B catalog_test.py || status=1
+timeout 45s python3 -B draft_peer_test.py || status=1
+timeout 40s python3 -B harness_test.py || status=1
+timeout 60s python3 -B picker_test.py || status=1
+timeout 60s python3 -B handoff_test.py || status=1
+timeout 75s python3 -B search_test.py || status=1
+timeout 90s python3 -B rewind_test.py || status=1
+timeout 90s python3 -B rewind_final_test.py || status=1
+timeout 60s python3 -B sent_test.py || status=1
+timeout 60s python3 -B statistics_test.py || status=1
+(
+  cd ../..
+  rust=()
+  if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
+    cargo build --locked --offline --bin omarchycode || exit 1
+    rust+=("${CARGO_TARGET_DIR:-target}/debug/omarchycode")
+  fi
+  timeout 120s python3 -B kern/desktop/diagnose_test.py "${rust[@]}" || exit 1
+  timeout 120s python3 -B kern/desktop/reports_test.py "${rust[@]}"
+) || status=1
+timeout 30s python3 -B limits_page_test.py build/limits-page || status=1
+timeout 60s python3 -B limits_test.py || status=1
+timeout 60s python3 -B limits_profiles_test.py || status=1
+timeout 60s python3 -B live_limits_test.py || status=1
+python3 -B compare_test.py || status=1
+python3 -B state_test.py || status=1
+exit $status

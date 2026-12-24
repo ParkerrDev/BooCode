@@ -38,10 +38,12 @@ impl Form {
 
 impl Studio {
     pub fn github_composing(&self) -> bool {
-        self.panel == Some(Panel::Github) && self.github.form.is_some()
+        self.panel == Some(Panel::Github)
+            && (self.github.form.is_some() || self.github.editor.is_some())
     }
 
     pub fn cancel_github(&mut self) {
+        self.github.editor = None;
         self.github.form = None;
         self.name.clear();
         self.field.clear();
@@ -282,7 +284,7 @@ mod tests {
         let mut rt = crate::tests::workspace(&dir, 1)?;
         rt.paste("Unsent task");
         rt.frame(0.);
-        click(&mut rt, "github")?;
+        rt.update(|s, tx| s.show(crate::Panel::Github, tx));
         rt.update(|s, _| s.github_result(super::super::tests::response(s)));
         rt.frame(0.);
         click(&mut rt, "gh-item-32")?;

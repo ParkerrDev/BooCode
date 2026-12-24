@@ -1,0 +1,479 @@
+  # 1 split, 2 child, 3 close, 4 new, 5 fork, 6 select. The store
+  # validates the complete order and the fork version while locked.
+  proc workspace_request(kind, r, id, version) {
+    let count = tb_rows[st_panes];
+    if kind == 7 { return workspace_reply(put(out, 0, "reload")); }
+    if kind >= 8 && kind <= 11 { return workspace_focus(kind - 8); }
+    if kind < 1 || (kind > 6 && kind != 17) { return workspace_reply(put(out, 0, "pass")); }
+    if kind == 6 && pane_by_id(id) >= 0 { return workspace_focus(pane_by_id(id)); }
+    if (kind == 1 || kind == 2) && count == 4 { return workspace_reply(put(out, 0, "full")); }
+    if kind == 3 && count == 1 { return workspace_reply(put(out, 0, "last")); }
+    if (kind == 3 || kind == 4 || kind == 6 || (kind == 5 && count == 4)) && cb[draft_cell(r)] > 0 {
+      return workspace_reply(put(out, 0, "draft"));
+    }
+    if kind == 17 {
+      op = put(out, 0, "message");
+    } else { op = putnum(out, put(out, 0, "change "), kind); }
+    op = putnum(out, put(out, op, " "), r + 1);
+    op = putnum(out, put(out, op, " "), id);
+    op = putnum(out, put(out, op, " "), version);
+    op = putnum(out, put(out, op, " "), active_row() + 1);
+    var i = 0;
+    while i < count {
+      op = putnum(out, put(out, op, " "), pane_thread(i));
+      i = i + 1;
+    }
+    return workspace_reply(op);
+  }
+
+  proc follow_request(r, action_) {
+    let position = follow_position[r];
+    if position == 0 || (action_ == 67 && position == 1) ||
+       (action_ == 68 && position == outbox_count[r]) {
+      return workspace_reply(put(out, 0, "ignore"));
+    }
+    let end = putnum(out, put(out, 0, "queued "), action_);
+    let slot_ = putnum(out, put(out, end, " "), r + 1);
+    return workspace_reply(putnum(out, put(out, slot_, " "), position - 1));
+  }
+
+  proc follow_action(key) {
+    if key == 0 {
+      let hit = pick(f32(load32(packet, 8)), f32(load32(packet, 12)));
+      if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "pass")); }
+      if workspace_key(hit, put(name, 0, "draft-commit")) == 1 { return workspace_reply(put(out, 0, "amend")); }
+      if workspace_key(hit, put(name, 0, "draft-cancel")) == 1 { return workspace_reply(put(out, 0, "back")); }
+    }
+    if key == 15 { return workspace_reply(put(out, 0, "back")); }
+    if key == 13 { return workspace_reply(put(out, 0, "amend")); }
+    return workspace_reply(put(out, 0, "pass"));
+  }
+
+  proc workspace_click(x, y) {
+    let hit = pick(f32(x), f32(y));
+    if hit < 0 || nrole[hit] != 1 { return workspace_reply(put(out, 0, "pass")); }
+    if workspace_key(hit, put(name, 0, "find")) == 1 { return search_open(); }
+    if workspace_key(hit, put(name, 0, "usage")) == 1 { return usage_open(); }
+    if workspace_key(hit, put(name, 0, "inbox")) == 1 { return workspace_reply(put(out, 0, "reports")); }
+    let r = active_row();
+    if workspace_key(hit, put(name, 0, "settings")) == 1 || workspace_key(hit, put(name, 0, "settings-bar")) == 1 ||
+       workspace_key(hit, put(name, 0, "providers")) == 1 { return workspace_reply(put(out, 0, "harness")); }
+    let switch_id = workspace_id(hit, put(name, 0, "harness-switch-"));
+    if switch_id > 0 { return harness_switch(switch_id); }
+    if workspace_key(hit, put(name, 0, "prompts")) == 1 { return shelf_request(r, 0); }
+    if workspace_key(hit, put(name, 0, "split")) == 1 { return workspace_request(1, r, 0, 0); }
+    if workspace_key(hit, put(name, 0, "delegate")) == 1 { return workspace_request(2, r, 0, 0); }
+    if workspace_key(hit, put(name, 0, "new")) == 1 || workspace_key(hit, put(name, 0, "new-bar")) == 1 {
+      return workspace_request(4, r, 0, 0);
+    }
+    if workspace_key(hit, put(name, 0, "reload")) == 1 { return workspace_request(7, r, 0, 0); }
+    let thread = workspace_id(hit, put(name, 0, "thread-"));
+    if thread > 0 { return workspace_request(6, r, thread, 0); }
+    var i = 0;
+    while i < tb_rows[st_panes] {
+      let number_ = pane_number(i);
+      let pos = putnum(name, put(name, 0, "pane-"), number_);
+      if workspace_key(hit, put(name, pos, "/send")) == 1 {
+        if im_ticket > 0 { return workspace_reply(put(out, 0, "ignore")); }
+        return workspace_reply(putnum(out, put(out, 0, "delivery 0 "), i + 1));
+      }
+      if workspace_key(hit, put(name, pos, "/queue-next")) == 1 { return follow_request(i, 65); }
+      if workspace_key(hit, put(name, pos, "/queue-up")) == 1 { return follow_request(i, 67); }
+      if workspace_key(hit, put(name, pos, "/queue-down")) == 1 { return follow_request(i, 68); }
+      if workspace_key(hit, put(name, pos, "/queue-edit")) == 1 { return follow_request(i, 69); }
+      if workspace_key(hit, put(name, pos, "/queue-withdraw")) == 1 { return follow_request(i, 70); }
+      let command = workspace_id(hit, put(name, pos, "/delivery-"));
+      if command >= 1 && command <= 8 {
+        let end = putnum(out, put(out, 0, "delivery "), command);
+        return workspace_reply(putnum(out, put(out, end, " "), i + 1));
+      }
+      if workspace_key(hit, put(name, pos, "/model")) == 1 { return picker_open(i); }
+      if workspace_key(hit, put(name, pos, "/providers")) == 1 { return workspace_reply(put(out, 0, "harness")); }
+      if workspace_key(hit, put(name, pos, "/prompts")) == 1 { return shelf_request(i, 0); }
+      if workspace_key(hit, put(name, pos, "/save-draft")) == 1 {
+        if im_ticket > 0 { return workspace_reply(put(out, 0, "ignore")); }
+        return shelf_request(i, 1);
+      }
+      if workspace_key(hit, put(name, pos, "/close")) == 1 { return workspace_request(3, i, 0, 0); }
+      i = i + 1;
+    }
+    let current = workspace_id(hit, put(name, 0, "live-tools-"));
+    if current > 0 { return current_calls(current, 0); }
+    let back = workspace_id(hit, put(name, 0, "live-older-tools-"));
+    if back > 0 { return current_calls(back, -1); }
+    let forward = workspace_id(hit, put(name, 0, "live-newer-tools-"));
+    if forward > 0 { return current_calls(forward, 1); }
+    let tools = workspace_id(hit, put(name, 0, "tools-"));
+    if tools > 0 { return calls_action(tools, 0); }
+    let older = workspace_id(hit, put(name, 0, "older-tools-"));
+    if older > 0 { return calls_action(older, -1); }
+    let newer = workspace_id(hit, put(name, 0, "newer-tools-"));
+    if newer > 0 { return calls_action(newer, 1); }
+    let rewind_id = workspace_id(hit, put(name, 0, "rewind-"));
+    if rewind_id > 0 { return rewind_open(pane_by_id(rewind_id)); }
+    let copied = workspace_id(hit, put(name, 0, "copy-"));
+    if copied > 0 {
+      let row_ = row_of(st_messages, msg_col(put(name, 0, "id")), copied);
+      if row_ < 0 { fail("unknown copy target"); }
+      return workspace_reply(putnum(out, put(out, 0, "copy-message "), row_ + 19));
+    }
+    var kind = 5;
+    var id = workspace_id(hit, put(name, 0, "fork-"));
+    if id <= 0 {
+      kind = 17;
+      id = workspace_id(hit, put(name, 0, "edit-"));
+    }
+    if id <= 0 { return workspace_reply(put(out, 0, "pass")); }
+    let row_ = row_of(st_messages, msg_col(put(name, 0, "id")), id);
+    if row_ < 0 { fail("unknown fork target"); }
+    let owner = int_cell(st_messages, row_, msg_col(put(name, 0, "thread")));
+    let version = int_cell(st_messages, row_, msg_col(put(name, 0, "version")));
+    let pane = pane_by_id(owner);
+    if pane < 0 { fail("unknown fork pane"); }
+    return workspace_request(kind, pane, id, version);
+  }
+
+  proc workspace_action() {
+    calls_pending = 0;
+    let key = load32(packet, 4);
+    if rewind_table >= 0 { return rewind_action(key); }
+    if key == 40 {
+      if workspace_key(0, put(name, 0, "workspace")) == 0 ||
+         find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
+      return reply_pick(load32(packet, 8), load32(packet, 12));
+    }
+    if key == 41 {
+      if load32(packet, 8) == reply_pending { reply_pending = 0; }
+      return workspace_reply(put(out, 0, "cancelled"));
+    }
+    if picker_table >= 0 { return picker_action(key); }
+    if limit_clock >= 0 { return limits_action(key); }
+    if key == 16 {
+      if revision_depth > 0 || (shelf_rows >= 0 && sent_table < 0 && shelf_edit == 0) {
+        return workspace_reply(put(out, 0, "limit"));
+      }
+      return shelf_capacity(load32(packet, 8));
+    }
+    if key == 19 {
+      let warning = editor_warning;
+      editor_warning = 0;
+      return workspace_reply(putnum(out, put(out, 0, "warning "), warning));
+    }
+    if follow_table >= 0 { return follow_action(key); }
+    if search_table >= 0 { return search_action(key); }
+    if usage_table >= 0 { return usage_action(key); }
+    if reports_table >= 0 { return report_action(key); }
+    if harness_table >= 0 { return harness_action(key); }
+    if revision_table >= 0 { return revision_action(key); }
+    if shelf_rows >= 0 { return shelf_action(key); }
+    if find_table(put(name, 0, "activation")) < 0 { return workspace_reply(put(out, 0, "pass")); }
+    if key >= 65 && key <= 70 { return follow_request(active_row(), key); }
+    if key == 71 {
+      let slot_ = load32(packet, 8);
+      if slot_ == 0 { return rewind_open(active_row()); }
+      return rewind_open(slot_-1);
+    }
+    if key == 60 { return search_open(); }
+    if key == 50 { return picker_open(active_row()); }
+    if key == 85 { return usage_open(); }
+    if key == 73 { return workspace_reply(put(out, 0, "reports")); }
+    if key == 76 { return workspace_reply(put(out, 0, "limits")); }
+    if key == 72 { return workspace_reply(put(out, 0, "harness")); }
+    if key == 13 && im_ticket > 0 { return workspace_reply(put(out, 0, "ignore")); }
+    if key == 13 { return shelf_request(active_row(), 1); }
+    if key == 14 { return shelf_request(active_row(), 0); }
+    if key == 12 {
+      var i = 0;
+      while i < tb_rows[st_panes] {
+        if cb[draft_cell(i)] > 0 { return workspace_reply(put(out, 0, "draft")); }
+        i = i + 1;
+      }
+      return workspace_reply(put(out, 0, "clean"));
+    }
+    if key == 0 { return workspace_click(load32(packet, 8), load32(packet, 12)); }
+    if key == 5 || key == 6 { fail("workspace target required"); }
+    return workspace_request(key, active_row(), 0, 0);
+  }
+
+  # Private handover between two native renderers. Four panes share the
+  # same 256 KiB draft budget. Store offsets plus one so zero follows tail.
+  proc export_session() {
+    store32(out, 4, tb_rows[st_panes]);
+    store32(out, 8, win(put(name, 0, "width")));
+    store32(out, 12, win(put(name, 0, "height")));
+    store32(out, 16, win(put(name, 0, "rail")));
+    store32(out, 20, i64(to_bits(shares[1])));
+    store32(out, 24, i64(to_bits(shares[2])));
+    store32(out, 28, win(put(name, 0, "expanded")));
+    store64(out, 32, u64(pane_thread(active_row())));
+    op = 40;
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      let cell = draft_cell(r);
+      let n = cb[cell];
+      if n + op + 28 > 262296 { fail("too much editor state"); }
+      store64(out, op, u64(pane_thread(r)));
+      store64(out, op + 8, u64(offsets[r] + 1));
+      store32(out, op + 16, anchors[r]);
+      store32(out, op + 20, carets[r]);
+      store32(out, op + 24, n);
+      copybytes(out, op + 28, ar, ca[cell], n);
+      op = op + 28 + n;
+      r = r + 1;
+    }
+    store32(out, 0, op);
+    return flush();
+  }
+
+  # Poll and send read just one editor without crossing the worker pipe.
+  # Same 48-byte descriptor as transfer mode 5, followed by one draft.
+  proc export_editor(r,project,parent) {
+    if r < 0 || r >= tb_rows[st_panes] {
+      store32(out,0,0);
+      op = 4;
+      return flush();
+    }
+    var room = len(drafts);
+    var i = 0;
+    while i < tb_rows[st_panes] {
+      if i != r { room = room-cb[draft_cell(i)]; }
+      i = i+1;
+    }
+    let cell = draft_cell(r);
+    let n = cb[cell];
+    if n > room { fail("too much editor text"); }
+    var b = 0;
+    if is_null(st_panes,r,parent) == 0 { b = int_cell(st_panes,r,parent); }
+    store32(out,0,48+n);
+    store64(out,4,u64(int_cell(st_panes,r,project)));
+    store64(out,12,u64(pane_thread(r)));
+    store64(out,20,u64(b));
+    store32(out,28,pane_number(r));
+    store32(out,32,anchors[r]);
+    store32(out,36,carets[r]);
+    store32(out,40,48);
+    store32(out,44,n);
+    store32(out,48,room);
+    copybytes(out,52,ar,ca[cell],n);
+    op = 52+n;
+    return flush();
+  }
+
+  # Private recovery rows use the same P T B S A C N protocol as session.
+  # Only local editors are included. No transcript is sent to recovery.
+  proc export_editors() {
+    let project = column(st_panes, put(name, 0, "project"));
+    let parent = column(st_panes, put(name, 0, "parent"));
+    let selected = load32(packet,4);
+    if selected > 0 { return export_editor(selected-1,project,parent); }
+    op = putnum(out, 4, tb_rows[st_panes]);
+    out[op] = 10;
+    op = op + 1;
+    var r = 0;
+    while r < tb_rows[st_panes] {
+      let cell = draft_cell(r);
+      let n = cb[cell];
+      var b = 0;
+      if is_null(st_panes, r, parent) == 0 { b = int_cell(st_panes, r, parent); }
+      if op + n + 160 > len(out) { fail("too much editor text"); }
+      op = putnum(out, op, int_cell(st_panes, r, project));
+      op = putnum(out, put(out, op, " "), pane_thread(r));
+      op = putnum(out, put(out, op, " "), b);
+      op = putnum(out, put(out, op, " "), pane_number(r));
+      op = putnum(out, put(out, op, " "), anchors[r]);
+      op = putnum(out, put(out, op, " "), carets[r]);
+      op = putnum(out, put(out, op, " "), n);
+      out[op] = 10;
+      copybytes(out, op + 1, ar, ca[cell], n);
+      op = op + 1 + n;
+      r = r + 1;
+    }
+    store32(out, 0, op - 4);
+    return flush();
+  }
+
+  # Common 40-byte editor header in out. The pane number is one-based.
+  proc editor_owner(p, r) {
+    if r < 0 || r >= tb_rows[st_panes] { return 0; }
+    let project = column(st_panes, put(name,0,"project"));
+    let parent = column(st_panes, put(name,0,"parent"));
+    var b = 0;
+    if is_null(st_panes,r,parent) == 0 { b = int_cell(st_panes,r,parent); }
+    if bitcast_i64(load64(out,p)) != int_cell(st_panes,r,project) ||
+       bitcast_i64(load64(out,p+8)) != pane_thread(r) || bitcast_i64(load64(out,p+16)) != b {
+      return 0;
+    }
+    return 1;
+  }
+
+  proc install_draft(r, p, n, anchor, caret) {
+    let cell = draft_cell(r);
+    copybytes(ar,base_ap,out,p,n);
+    ca[cell] = base_ap;
+    cb[cell] = n;
+    base_ap = base_ap+n;
+    anchors[r] = anchor;
+    carets[r] = caret;
+    clear_edits(r);
+    return 0;
+  }
+
+  # Event 104 carries the complete private session reply in out.
+  # Check every owner, selection and byte budget before the first edit.
+  proc check_recovered(end) {
+    if end == 0 { return put(out,0,"Empty recovery reply."); }
+    var p = 0;
+    var last = 0;
+    var added = 0;
+    while p < end {
+      if end-p < 40 { return put(out,0,"Short private editor header."); }
+      let slot_ = load32(out,p+24);
+      if slot_ <= last || slot_ > tb_rows[st_panes] { return put(out,0,"Invalid private pane order."); }
+      last = slot_;
+      let r = slot_-1;
+      if editor_owner(p,r) == 0 || cb[draft_cell(r)] != 0 {
+        return put(out,0,"Wrong private editor.");
+      }
+      let anchor = load32(out,p+28);
+      let caret = load32(out,p+32);
+      let n = load32(out,p+36);
+      p = p+40;
+      added = added+n;
+      if fits_edit(-1,added) == 0 {
+        return put(out,0,"Saved drafts exceed the desktop text limit.");
+      }
+      if n == 0 || n > end-p || anchor > n || caret > n || findbyte(out,p,n,0) != p+n {
+        return put(out,0,"Invalid saved draft or selection.");
+      }
+      if utf8(out,p,n) != p+n || utf8(out,p,anchor) != p+anchor || utf8(out,p,caret) != p+caret {
+        return put(out,0,"Cannot decode saved draft or selection.");
+      }
+      p = p+n;
+    }
+    return 0;
+  }
+
+  proc restore_batch(end) {
+    let error_n = check_recovered(end);
+    if error_n != 0 {
+      out[error_n] = 10;
+      write(1,out,0,error_n+1);
+      return 0;
+    }
+    var p = 0;
+    while p < end {
+      let r = load32(out,p+24)-1;
+      let n = load32(out,p+36);
+      install_draft(r,p+40,n,load32(out,p+28),load32(out,p+32));
+      p = p+40+n;
+    }
+    return 1;
+  }
+
+  proc restore_editor(slot_, anchor, caret) {
+    if slot_ < 1 || slot_ > tb_rows[st_panes] { fail("invalid recovery pane"); }
+    let r = slot_ - 1;
+    let cell = draft_cell(r);
+    let n = load32(packet, 16);
+    if cb[cell] != 0 || n == 0 || anchor > n || caret > n ||
+       utf8(drafts, 0, anchor) != anchor || utf8(drafts, 0, caret) != caret {
+      fail("invalid recovered editor");
+    }
+    copybytes(ar, base_ap, drafts, 0, n);
+    ca[cell] = base_ap;
+    cb[cell] = n;
+    base_ap = base_ap + n;
+    anchors[r] = anchor;
+    carets[r] = caret;
+    return 1;
+  }
+
+  proc take_state(at, n) {
+    var got = 0;
+    while got < n {
+      let received = read(0, out, at + got, n - got);
+      if received == 0 { fail("incomplete workspace state"); }
+      got = got + received;
+    }
+    return 0;
+  }
+
+  proc resume_editor(at, n) {
+    let r = pane_by_id(bitcast_i64(load64(out, at)));
+    if r < 0 {
+      if n != 0 { fail("A removed pane has an unsent draft. Clear it before reloading."); }
+      return 0;
+    }
+    let saved_offset = bitcast_i64(load64(out, at + 8));
+    let anchor = load32(out, at + 16);
+    let caret = load32(out, at + 20);
+    if anchor > n || caret > n || saved_offset < 0 || saved_offset > 1099511627777 {
+      fail("invalid editor position");
+    }
+    let s = at + 28;
+    if utf8(out, s, n) != s + n || utf8(out, s, anchor) != s + anchor || utf8(out, s, caret) != s + caret {
+      fail("invalid editor boundary");
+    }
+    if base_ap + n > len(rf) { fail("drafts do not fit in the replacement window"); }
+    let cell = draft_cell(r);
+    copybytes(ar, base_ap, out, s, n);
+    ca[cell] = base_ap;
+    cb[cell] = n;
+    base_ap = base_ap + n;
+    anchors[r] = anchor;
+    carets[r] = caret;
+    offsets[r] = saved_offset - 1;
+    return 0;
+  }
+
+  proc resume_window() {
+    let width_ = load32(out, 8);
+    let height_ = load32(out, 12);
+    let rail = load32(out, 16);
+    let zoom = load32(out, 28);
+    if width_ < 320000 || width_ > 16384000 || height_ < 240000 || height_ > 16384000 ||
+       rail < 210000 || rail > 384000 || zoom > 1 { fail("invalid workspace geometry"); }
+    ca[cell_at(st_window, 0, column(st_window, put(name, 0, "width")))] = width_;
+    ca[cell_at(st_window, 0, column(st_window, put(name, 0, "height")))] = height_;
+    ca[cell_at(st_window, 0, column(st_window, put(name, 0, "rail")))] = rail;
+    var i = 1;
+    while i <= 2 {
+      let bits = load32(out, 16 + 4 * i);
+      if bits < 1041865114 || bits > 1062836634 { fail("invalid saved split"); }
+      shares[i] = from_bits32(u64(bits));
+      i = i + 1;
+    }
+    let t = find_table(put(name, 0, "activation"));
+    if t < 0 { fail("expected writable workspace"); }
+    var focus = int_cell(t, 0, column(t, put(name, 0, "thread")));
+    if focus == 0 {
+      focus = bitcast_i64(load64(out, 32));
+      if pane_by_id(focus) >= 0 && tb_rows[st_panes] > 1 {
+        ca[cell_at(st_window, 0, column(st_window, put(name, 0, "expanded")))] = zoom;
+      }
+    }
+    let active = pane_by_id(focus);
+    if active >= 0 { ca[cell_at(st_window, 0, column(st_window, put(name, 0, "pane")))] = pane_number(active); }
+    return 0;
+  }
+
+  proc resume_session() {
+    take_state(0, 4);
+    let end = load32(out, 0);
+    if end < 40 || end > 262296 { fail("invalid workspace size"); }
+    take_state(4, end - 4);
+    resume_window();
+    var remaining = load32(out, 4);
+    if remaining < 1 || remaining > 4 { fail("invalid workspace pane count"); }
+    var at = 40;
+    while remaining > 0 {
+      if at + 28 > end { fail("missing workspace editor"); }
+      let n = load32(out, at + 24);
+      if at + 28 + n > end { fail("truncated workspace editor"); }
+      resume_editor(at, n);
+      at = at + 28 + n;
+      remaining = remaining - 1;
+    }
+    if at != end { fail("unexpected workspace data"); }
+    return 0;
+  }

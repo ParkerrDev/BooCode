@@ -1,15 +1,24 @@
-use rune::{Color, El, icon};
-pub fn brand(size: f32, accent: Color) -> El {
-    const LOGO: &str = include_str!("icon.svg");
-    static MARK: std::sync::LazyLock<Option<rune::OwnedIcon>> = std::sync::LazyLock::new(|| {
-        let fill = LOGO.split_once("fill=\"")?.1.split_once('"')?.0;
-        let mask = LOGO.replacen(fill, "currentColor", 1);
-        rune::Icon::from_restricted_svg("BooCode", &mask).ok()
-    });
-    static ORIGINAL: rune::Icon = rune::Icon::svg("BooCode", LOGO);
-    if let Some(mark) = MARK.as_ref() {
-        icon(mark, size).color(accent)
-    } else {
-        icon(&ORIGINAL, size)
-    }
+use rune::{Color, El, Pixels, TextStyle, el, row, text};
+use std::sync::OnceLock;
+
+/// The same mark appears in the sidebar and on the phone. The wordmark follows
+/// the active theme and uses the interface font on both platforms.
+pub fn brand(height: f32, name: Option<Color>) -> El {
+    static BOO: OnceLock<Pixels> = OnceLock::new();
+    let pixels =
+        BOO.get_or_init(|| Pixels::from_rgba(192, 192, include_bytes!("boo.rgba").to_vec()));
+    let mark = el().w(height).h(height).pixels(pixels);
+    let Some(color) = name else {
+        return mark.label_static("BooCode");
+    };
+    row()
+        .center_y()
+        .gap(6.)
+        .label_static("BooCode")
+        .child(mark)
+        .child(
+            text("BooCode")
+                .font(TextStyle::new(height / 2., 600.))
+                .color(color),
+        )
 }

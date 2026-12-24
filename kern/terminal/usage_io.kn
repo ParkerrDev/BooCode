@@ -1,0 +1,177 @@
+  # Accept the five tables from the desktop's usage-page projection.
+  # Decode in the Rewind scratch buffer. Publish text and field offsets
+  # together only after all tables and the reader exit have been checked.
+  proc usage_line(n) {
+    if usage_pos+n>=usage_end || rw_result[usage_pos+n]!=10 ||
+       cmpbytes(rw_result,usage_pos,page_text,0,n)!=0 { return 0; }
+    usage_pos=usage_pos+n+1;
+    return 1;
+  }
+
+  proc usage_digit(b) {
+    if b>=48 && b<=57 { return b-48; }
+    if b>=97 && b<=102 { return b-87; }
+    return -1;
+  }
+
+  # The store emits UTF-8 plus JSON escapes for ASCII controls.
+  # Controls occupy a space in labels and never reach the terminal.
+  proc usage_name(k,limit) {
+    let start=usage_pos+1;
+    var p=start;
+    var q=start;
+    while p<usage_end && rw_result[p]!=34 && q-start<=limit {
+      var b=rw_result[p]; p=p+1;
+      if b<32 { return 0; }
+      if b==92 {
+        if p>=usage_end { return 0; }
+        b=rw_result[p]; p=p+1;
+        if b==117 {
+          if p+4>usage_end || rw_result[p]!=48 || rw_result[p+1]!=48 ||
+             rw_result[p+2]<48 || rw_result[p+2]>49 || usage_digit(rw_result[p+3])<0 { return 0; }
+          p=p+4; b=32;
+        } else {
+          if b==98 || b==102 || b==110 || b==114 || b==116 { b=32; }
+          else { if b!=92 && b!=34 { return 0; } }
+        }
+      }
+      rw_result[q]=b; q=q+1;
+    }
+    if p>=usage_end || q-start>limit || utf8(rw_result,start,q-start)!=q { return 0; }
+    usage_value[k]=start; usage_size[k]=q-start;
+    usage_pos=p+1;
+    return 1;
+  }
+
+  proc usage_cell(index,limit,optional) {
+    let k=usage_stage+index;
+    usage_size[k]=0;
+    if usage_pos>=usage_end { return 0; }
+    if rw_result[usage_pos]==126 && optional==1 {
+      usage_value[k]= -1;
+      usage_pos=usage_pos+1;
+      return 1;
+    }
+    if limit>0 {
+      if rw_result[usage_pos]!=34 { return 0; }
+      return usage_name(k,limit);
+    }
+    let p=usage_pos;
+    while usage_pos<usage_end && usage_pos-p<19 &&
+          rw_result[usage_pos]>=48 && rw_result[usage_pos]<=57 { usage_pos=usage_pos+1; }
+    if usage_pos==p { return 0; }
+    try let v=parse64(rw_result,p,usage_pos-p) else { return 0; }
+    if v<0 || v>1048576000000000000 { return 0; }
+    usage_value[k]=v;
+    return 1;
+  }
+
+  proc usage_row(start,count,names,optional) {
+    var i=0;
+    while i<count {
+      if i>0 || start==0 {
+        if usage_pos>=usage_end || rw_result[usage_pos]!=32 { return 0; }
+        usage_pos=usage_pos+1;
+      }
+      var limit=0;
+      if i<names { limit=4096; }
+      if i==1 && names==2 { limit=200; }
+      if names==1 && i==0 { limit=16; }
+      if usage_cell(start+i,limit,bit(shr(optional,i),1))==0 { return 0; }
+      i=i+1;
+    }
+    return usage_line(0);
+  }
+
+  proc usage_groups(start,cap) {
+    if usage_line(put(page_text,0,"provider model replies tokens cost unpriced unreported"))==0 { return -1; }
+    var count=0;
+    while usage_pos<usage_end && rw_result[usage_pos]!=125 && count<cap {
+      let r=start+count*7;
+      if usage_row(r,7,2,26)==0 { return -1; }
+      if cap==64 {
+        if usage_value[usage_stage+r+1]!= -1 ||
+           usage_value[usage_stage+r+3]>usage_value[usage_stage+9] ||
+           usage_value[usage_stage+r+4]>usage_value[usage_stage+10] { return -1; }
+      }
+      count=count+1;
+    }
+    if usage_line(put(page_text,0,"}"))==0 { return -1; }
+    return count;
+  }
+
+  proc usage_tables(days) {
+    usage_pos=0;
+    usage_stage=2616-usage_base;
+    if usage_line(put(page_text,0,"table usage {"))==0 ||
+       usage_line(put(page_text,0,"threads replies unreported unpriced input cached created output reasoning tokens cost savings"))==0 ||
+       usage_row(0,12,0,4080)==0 || usage_line(put(page_text,0,"}"))==0 ||
+       usage_line(put(page_text,0,"table first_context {"))==0 ||
+       usage_line(put(page_text,0,"count average"))==0 ||
+       usage_row(12,2,0,2)==0 || usage_row(14,2,0,2)==0 ||
+       usage_line(put(page_text,0,"}"))==0 || usage_line(put(page_text,0,"table timeline {"))==0 ||
+       usage_line(put(page_text,0,"period rows tokens cost"))==0 { return 0; }
+    var i=0;
+    var peak=0;
+    while i<days {
+      let r=16+i*4;
+      if usage_row(r,4,1,12)==0 { return 0; }
+      let tokens=usage_value[usage_stage+r+2];
+      if tokens>peak { peak=tokens; }
+      i=i+1;
+    }
+    if usage_line(put(page_text,0,"}"))==0 || usage_line(put(page_text,0,"table by_provider {"))==0 { return 0; }
+    let providers=usage_groups(376,64);
+    if providers<0 || usage_line(put(page_text,0,"table by_model {"))==0 { return 0; }
+    let models=usage_groups(824,256);
+    if models<0 || usage_pos!=usage_end { return 0; }
+    copybytes(usage_text,0,rw_result,0,usage_end);
+    usage_base=usage_stage;
+    usage_days=days; usage_peak=peak;
+    usage_providers=providers; usage_models=models;
+    usage_top=0;
+    return 1;
+  }
+
+  proc usage_receive() {
+    usage_end=0;
+    while usage_end<=len(usage_text) {
+      let got=rw_read(usage_end,len(usage_text)+1);
+      if got<0 { return 0; }
+      if got==0 { return 1; }
+      usage_end=usage_end+got;
+    }
+    return 0;
+  }
+
+  proc usage_read(days) {
+    let stop=rw_path_arg(0,0);
+    if stop<1 { return 0; }
+    var n=stop;
+    while n>0 && rw_spec[n-1]!=47 { n=n-1; }
+    if n<1 || n+10>4095 { return 0; }
+    n=rw_path_arg(rw_next(put(rw_spec,n,"statistics")),1);
+    if n<0 { return 0; }
+    n=rw_next(put(rw_spec,n,"usage-page"));
+    if days==24 { n=rw_next(put(rw_spec,n,"day")); }
+    if days==7 { n=rw_next(put(rw_spec,n,"week")); }
+    if days==30 { n=rw_next(put(rw_spec,n,"month")); }
+    if days==90 { n=rw_next(put(rw_spec,n,"quarter")); }
+    # Only the host supplies wall time. It sees no query, report or labels.
+    store32(frame,0,4294967293); store32(frame,4,0);
+    write(1,frame,0,8);
+    var i=0;
+    while i<8 {
+      let got=read(0,frame,i,8-i);
+      if got==0 { fail("terminal: clock unavailable"); }
+      i=i+got;
+    }
+    let stamp=bitcast_i64(load64(frame,0));
+    if stamp<0 || stamp>=2145916800 { return 0; }
+    n=rw_next(putnum(rw_spec,n,stamp));
+    try let clock_=monotonic() else { return 0; }
+    rw_end=clock_+10000000000;
+    try let pid=spawn(rw_spec,n,80,rw_fds) else { return 0; }
+    if rw_finish(pid,usage_receive())==0 { return 0; }
+    return usage_tables(days);
+  }

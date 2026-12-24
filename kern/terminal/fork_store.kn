@@ -1,0 +1,212 @@
+  # Operation 1 or 2 forks through a user or assistant row. A resend
+  # (3) or regeneration (4) stops before the corresponding prompt.
+  proc fork_number(at) { return bitcast_i64(load64(arena,at)); }
+
+  proc fork_validate(mode,thread,off,n) {
+    let role=br_cell(br_messages,2,br_anchor);
+    var label=put(br_literal,0,"user");
+    if mode==2 || mode==4 { label=put(br_literal,0,"assistant"); }
+    let old=fork_number(32);
+    let provider=fork_number(40);
+    let prior_n=fork_number(48);
+    if br_is(role,label)==0 || br_id(br_threads,br_origin)!=thread ||
+       br_int(br_threads,1,br_origin)!=fork_number(0) ||
+       br_version(br_context,thread)!=fork_number(8) ||
+       br_equal(br_cell(br_messages,3,br_anchor),off+n,old)==0 ||
+       br_equal(br_cell(br_threads,4,br_origin),off+n+old,provider)==0 {
+      fail("Conversation changed. Review it again.");
+    }
+    if mode<3 {
+      if fork_number(16)!=0 || fork_number(24)!=0 { fail("Unexpected prompt reference."); }
+      return 0;
+    }
+    let prompt=br_until+1;
+    let id=br_id(br_messages,prompt);
+    if id!=fork_number(16) || br_version(br_versions,id)!=fork_number(24) ||
+       br_prompt_n!=prior_n || cmpbytes(arena,br_prompt,arena,off+n+old+provider,prior_n)!=0 {
+      fail("The prompt changed. Review it again.");
+    }
+    # File verification can fetch bytes after the last transaction
+    # row. Only the manifest hash and count belong to the retry proof.
+    let frame_end=arena_used;
+    let files_=arch_list(br_attachments,id);
+    arena_used=frame_end;
+    if files_<0 || files_!=br_count || (files_==0 && number_arg(6)>4) || (files_>0 && number_arg(6)<=4) ||
+       (files_>0 && cmpbytes(arch_hash,0,arena,off+n+old+provider+prior_n,64)!=0) {
+      fail("Retry files changed. Review the prompt again.");
+    }
+    return 0;
+  }
+
+  # Include the full request, exact transaction bytes, pane order and
+  # proposed thread ID. The retry prompt is deliberately absent from
+  # the public transaction, so a transaction-only digest would miss it.
+  proc fork_blocks(at,end) {
+    var part_at=at;
+    while part_at<end {
+      var n=end-part_at;
+      if n>131072 { n=131072; }
+      let at_hash=arena_used;
+      if send_digest(part_at,n)!=at_hash { fail("Invalid branch digest."); }
+      part_at=part_at+n;
+    }
+    return 0;
+  }
+
+  # Only a random identifier belongs in shared history. A review uses
+  # a fixed placeholder so the preview and confirmation stamps agree.
+  proc fork_receipt() {
+    tx_row(put(want,0,"retry_receipts"),4,br_thread);
+    br_copy(br_threads,4,br_origin);
+    var tip=0;
+    if br_message_id!=br_max(br_messages) { tip=br_message_id; }
+    tx_integer(tip);
+    var width_=32;
+    if arch_count>0 { width_=96; }
+    tx_byte(2); tx_byte(width_);
+    let end=put(arena,arena_used,"00000000000000000000000000000000");
+    if arch_count==0 { return end; }
+    copybytes(arena,end,arch_hash,0,64);
+    return end+64;
+  }
+
+  proc fork_issue(start,n) {
+    if random_id()==0 { fail("Cannot identify the retry."); }
+    var off=start+n-32;
+    if arch_count>0 { off=off-64; }
+    var i=0;
+    while i<16 {
+      arena[off+i*2]=hex(head[i]/16);
+      arena[off+i*2+1]=hex(head[i]%16);
+      i=i+1;
+    }
+    # Reseal after replacing the final fixed-width field. No other
+    # payload bytes or operation offsets move.
+    tx_frame(start,n,0);
+    write(1,arena,off,32);
+    return 0;
+  }
+
+  proc fork_schema() {
+    let directory=open(path,dir_n);
+    let size=put(path,dir_n,"/retry_receipts.ktb");
+    if regular(size)==0 {
+      install_schema(directory,size,put(query,0,"thread provider tip receipt"),4);
+    } else {
+      try sync(directory) else { fail("Cannot sync the receipt table."); }
+    }
+    close(directory);
+    return 0;
+  }
+
+  proc fork_publish(confirm,request,start,n,count,thread,mode) {
+    let end=arena_used;
+    if end>len(arena)-16384 { fail("Branch exceeds review capacity."); }
+    fork_blocks(0,request);
+    fork_blocks(start,n+start);
+    tx_integer(request);
+    tx_integer(n);
+    tx_integer(mode);
+    tx_integer(thread);
+    let root=send_digest(end,arena_used-end);
+    if confirm==1 && cmpbytes(arena,root,arena,request,64)!=0 {
+      fail("Branch changed. Review the current history.");
+    }
+    store64(head,0,u64(br_thread));
+    store64(head,8,u64(thread));
+    write(1,head,0,16);
+    var p=0;
+    while p<=count {
+      store64(head,0,u64(picks[p]));
+      write(1,head,0,8);
+      p=p+1;
+    }
+    write(1,arena,root,64);
+    if confirm==0 { return 0; }
+    if mode>=3 { fork_issue(start,n); }
+    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Branch cancelled."); }
+    if mode>=3 { fork_schema(); }
+    publish_frame(start,n);
+    head[0]=1;
+    write(1,head,0,1);
+    return 0;
+  }
+
+  # Local Ctrl+O and Ctrl+W can change the visible panes without a
+  # shared write. Check the saved order separately from the proposed one.
+  proc fork_layout(panes) {
+    check_panes(panes,br_threads);
+    if tab_rows[panes]!=fork_number(56) || tab_rows[panes]>4 { fail("Saved panes changed."); }
+    var i=0;
+    while i<tab_rows[panes] {
+      if integer_at(panes,1,i)!=fork_number(64+i*8) { fail("Saved panes moved."); }
+      i=i+1;
+    }
+    while i<4 {
+      if fork_number(64+i*8)!=0 { fail("Unexpected pane reference."); }
+      i=i+1;
+    }
+    let count=argc()-10;
+    i=0;
+    while i<count {
+      let id=number_arg(8+i);
+      if id<1 || br_find(br_threads,id)<0 { fail("Missing branch pane."); }
+      var j=0;
+      while j<i {
+        if picks[j]==id { fail("Repeated branch pane."); }
+        j=j+1;
+      }
+      picks[i]=id; i=i+1;
+    }
+    return count;
+  }
+
+  proc terminal_fork(confirm) {
+    if argc()<11 || argc()>13 { fail("Open one to three panes before branching."); }
+    let slot_=number_arg(3);
+    let id=number_arg(4);
+    let version=number_arg(5);
+    var mode=number_arg(6);
+    var extra=0;
+    if mode>4 { extra=64; mode=mode-2; }
+    let n=number_arg(7);
+    if slot_<1 || slot_>argc()-10 || id<1 || version<0 || mode<1 || mode>4 ||
+       n<1 || n>2097152 { fail("Invalid branch request."); }
+    if read_up_to(0,96)!=96 { fail("Incomplete branch header."); }
+    let old=fork_number(32);
+    let provider=fork_number(40);
+    let prompt=fork_number(48);
+    if old<0 || old>2097152 || provider<1 || provider>512 || prompt<0 || prompt>131072 ||
+       (mode<3 && prompt!=0) || (mode>=3 && prompt==0) { fail("Invalid branch lengths."); }
+    let request=96+n+old+provider+prompt+extra;
+    let bytes_=request-96+confirm*64;
+    if read_up_to(0,bytes_)!=bytes_ { fail("Incomplete branch text."); }
+    quiet_delivery();
+    let start=arena_used;
+    if confirm==1 { begin_linked_write(); } else { read_lock(); log_load(); }
+    br_check_tail(start);
+    br_load();
+    verify_identity();
+    let panes=panes_table();
+    let count=fork_layout(panes);
+    let thread=picks[slot_-1];
+    if br_find(br_live,thread)>=0 { fail("Wait for the active turn."); }
+    var verb=0;
+    var receipts= -1;
+    if mode>=3 {
+      verb=1;
+      receipts=profile_image(put(want,0,"retry_receipts"),put(query,0,"thread provider tip receipt"),5);
+    }
+    br_plan(verb,id,version,0,1,96,n);
+    fork_validate(mode,thread,96,n);
+    picks[count]=br_thread;
+    plan_layout(panes,count+1);
+    if mode>=3 {
+      if receipts>=0 && lookup(receipts,br_thread)>=0 { fail("Retry identity already used."); }
+      arena_used=fork_receipt();
+    }
+    let frame_start=tx_finish();
+    let size=arena_used-frame_start;
+    tx_frame(frame_start,size,1);
+    return fork_publish(confirm,request,frame_start,size,count,thread,mode);
+  }

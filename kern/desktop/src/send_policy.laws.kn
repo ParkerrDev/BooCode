@@ -1,0 +1,5 @@
+law invalid(s) = (main(s) == -1) == (s < 0 || s > 9)
+law copy(s) req 0 <= s <= 9 = (main(s)%2 == 1) == (s == 0)
+law hold(s) req 0 <= s <= 9 = (main(s)/2%2 == 1) == (1 <= s <= 6)
+law sync(s) req 0 <= s <= 9 = (main(s)/4%2 == 1) == (s != 7 && s != 8)
+law reconcile(s) req 0 <= s <= 9 = (main(s)/8 == 1) == (s == 7)

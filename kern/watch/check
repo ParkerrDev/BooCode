@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+source "$here/../env.sh"
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/p3-watch.XXXXXXXX")
+trap 'rm -r "$work"' EXIT
+if [[ $# == 1 && $1 == --arm ]]; then
+  export SLOP="$here/../arm_check.py"
+elif (( $# )); then
+  echo "usage: kern/watch/check [--arm]" >&2
+  exit 64
+fi
+"$here/build.sh" "$work"
+STORE_TMP="$work" timeout 75s python3 -B "$here/compare.py" "$work/store" "$KERN_TREE"

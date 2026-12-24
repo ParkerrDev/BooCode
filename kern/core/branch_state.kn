@@ -1,0 +1,46 @@
+  # Declare before the native table includes. One call per transaction.
+  var br_threads;
+  var br_messages;
+  var br_models;
+  var br_folders;
+  var br_effort;
+  var br_speed;
+  var br_branches;
+  var br_merges;
+  var br_versions;
+  var br_context;
+  var br_revisions;
+  var br_prompts;
+  var br_transfers;
+  var br_details;
+  var br_sent;
+  var br_quotes;
+  var br_attachments;
+  var br_turns;
+  var br_live;
+  buf br_columns[128];
+  buf br_literal[64];
+
+  # Decisions use row numbers until the transaction writer needs a key.
+  var br_origin;
+  var br_anchor;
+  var br_until;
+  var br_second;
+  var br_through;
+  var br_stop;
+  var br_action;
+  var br_edit;
+  var br_edit_n;
+  var br_title;
+  var br_title_n;
+  var br_message_id;
+  var br_file_id;
+  words br_sorted[65536];
+  words br_aux[65536];
+
+  # Result for the caller. Retry files are rows in br_attachments.
+  var br_thread;
+  var br_prompt;
+  var br_prompt_n;
+  var br_count;
+  words br_files[100];

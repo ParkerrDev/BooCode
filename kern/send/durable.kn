@@ -1,0 +1,369 @@
+  # At most one window may have an outstanding release on a thread.
+  # The live descriptor covers release through completion. After a crash
+  # another slot must also check for a durable unresolved release.
+  proc peer_conflict(mode,w) {
+    if mode==terminal && w==window { return 0; }
+    let prefix=put(path,directory_n,"/send.");
+    copybytes(path,prefix,workspace_id,0,32);
+    var middle=put(path,prefix+32,".desktop.");
+    if mode==1 { middle=put(path,prefix+32,".terminal."); }
+    let n=put(path,putnum(path,middle,w),".ktb");
+    if safe(n)==0 { return 0; }
+    if metadata[4]>16777216 { fail("send: oversized peer snapshot"); }
+    reset_table();
+    if load(n)!=0 { fail("send: peer read"); }
+    scope_check(w,mode);
+    var r=1;
+    while r<tab_rows[0] {
+      if value(7,r)==2 && value(6,r)==thread { return 1; }
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc claim_thread() {
+    let prefix=put(path,directory_n,"/send.");
+    copybytes(path,prefix,workspace_id,0,32);
+    let suffix=putnum(path,put(path,prefix+32,".thread."),thread);
+    let n=put(path,suffix,".lock");
+    var how=1;
+    if safe(n)==1 { how=0; }
+    try let fd=create(path,n,how,384) else { fail("send: cannot open thread lock"); }
+    if safe(n)!=1 { fail("send: missing thread lock"); }
+    if acquire(fd)==0 { return 0; }
+    var w=1;
+    while w<=16 {
+      if peer_conflict(0,w)==1 || peer_conflict(1,w)==1 {
+        close(fd);
+        return 0;
+      }
+      w=w+1;
+    }
+    claim[p]=fd+1;
+    return 1;
+  }
+
+  proc new_ticket() {
+    let n=put(literal,0,"/dev/urandom");
+    let fd=open(literal,n);
+    var used=0;
+    while used<16 {
+      let got=read(fd,random_bytes,used,16-used);
+      if got==0 { fail("send: no ticket entropy"); }
+      used=used+got;
+    }
+    close(fd);
+    let end=put(alphabet,0,"0123456789abcdef");
+    var i=0;
+    while i<16 {
+      let b=random_bytes[i];
+      tickets[p*32+i*2]=alphabet[b/end];
+      tickets[p*32+i*2+1]=alphabet[b%end];
+      i=i+1;
+    }
+    var j=1;
+    while j<=4 {
+      if j!=p && phase[j]==4 && cmpbytes(tickets,p*32,tickets,j*32,32)==0 {
+        fail("send: ticket collision");
+      }
+      j=j+1;
+    }
+    return 0;
+  }
+
+  # Retire the accepted prompt and pause siblings in the same checkpoint.
+  proc interrupt_job() {
+    idle();
+    pause();
+    return put(response,0,"interrupted");
+  }
+
+  proc apply_receipt(missing) {
+    if missing==1 {
+      recover(1);
+      unresolved[p]=0;
+      return put(response,0,"recovered");
+    }
+    if arg1==0 || arg1>digest_count || arg1==after { return put(response,0,"invalid"); }
+    let n=acknowledge();
+    if unresolved[p]==1 {
+      # Only the original live process can continue a running queue.
+      unresolved[p]=0;
+      idle();
+      pause();
+      return put(response,0,"reconciled");
+    }
+    if bound_mode==1 && is(header,verb,"settle-lost") && phase[p]==5 {
+      return interrupt_job();
+    }
+    return n;
+  }
+
+  proc receipt() {
+    let job=base+1;
+    if phase[p]!=4 || key!=token[p] || size!=32 ||
+       cmpbytes(incoming,0,tickets,32*p,32)!=0 ||
+       route!=destination[job] || after!=previous[job] { return put(response,0,"stale"); }
+    if is(header,verb,"absent") {
+      if arg1!=0 { return put(response,0,"invalid"); }
+      return apply_receipt(1);
+    }
+    return apply_receipt(0);
+  }
+
+  # A restored hold and a newer editor checkpoint can both be present.
+  # Park the old text for explicit review, without a delivery target.
+  proc shelve() {
+    if key!=draft_version[p] || arg1!=version[p] { return put(response,0,"stale"); }
+    if phase[p]!=0 || count[p]>=9 || classify(base)!=1 { return put(response,0,"blocked"); }
+    copy_row(base+1,base);
+    put_back(0);
+    idle();
+    clear_draft();
+    return put(response,0,"paused");
+  }
+
+  # Attach only to the row actually admitted by start. The draft remains
+  # ordinary text on refusal. No authorization is carried across restart.
+  proc queue_files() {
+    if bound_mode!=1 || terminal!=1 || route<1 || route>digest_count || after>digest_count ||
+       size!=65 || incoming[64]<1 || incoming[64]>100 || phase[p]==4 ||
+       (phase[p]==0 && count[p]==0) || (phase[p]<4 && phase[p]>0 && following[p]==0) {
+      return put(response,0,"invalid");
+    }
+    copybytes(arena,0,incoming,0,64);
+    if valid_hex(0,64)==0 { return put(response,0,"invalid"); }
+    var i=0;
+    while i<count[p] {
+      let r=base+2+i;
+      if attachment_n[r]>0 && cmpbytes(attachment_id,r*64,incoming,0,64)==0 {
+        return put(response,0,"duplicate");
+      }
+      i=i+1;
+    }
+    let result=start(0);
+    if is(response,result,"queued") {
+      let dst=base+1+count[p];
+      attachment_n[dst]=incoming[64];
+      copybytes(attachment_id,dst*64,incoming,0,64);
+    }
+    return result;
+  }
+
+  proc durable_event() {
+    if now<clock_ms { return put(response,0,"clock"); }
+    clock_ms=now;
+    if is(header,verb,"open") { return event(); }
+    if thread==0 || thread!=identity[p] { return put(response,0,"scope"); }
+    if bound_mode==1 && is(header,verb,"interrupted") {
+      # A committed launch with no verified terminal row must neither
+      # advance the queue nor put an accepted prompt back in the editor.
+      if phase[p]!=5 || key!=token[p] { return put(response,0,"stale"); }
+      return interrupt_job();
+    }
+    if bound_mode==1 && is(header,verb,"finish-watch") { return finish_watch(); }
+    if phase[p]==5 && issued[p]==2 && (is(header,verb,"done") || is(header,verb,"error")) {
+      return put(response,0,"receipt");
+    }
+    if bound_mode==1 && is(header,verb,"shelve") { return shelve(); }
+    if bound_mode==1 && (is(header,verb,"settle") || is(header,verb,"settle-watch") ||
+                         is(header,verb,"settle-lost")) {
+      return settle();
+    }
+    if is(header,verb,"confirm") || is(header,verb,"absent") {
+      if bound_mode==1 { return put(response,0,"receipt"); }
+      return receipt();
+    }
+    if is(header,verb,"ack") || is(header,verb,"reject") { return put(response,0,"receipt"); }
+    if unresolved[p]==1 && !is(header,verb,"view") && !is(header,verb,"edit") {
+      return put(response,0,"uncertain");
+    }
+    if is(header,verb,"queue-files") { return queue_files(); }
+    if is(header,verb,"discard") {
+      if key!=version[p] || arg1>=count[p] { return put(response,0,"stale"); }
+      if size!=0 || gate[p]!=0 || attachment_n[base+2+arg1]!=0 { return put(response,0,"invalid"); }
+      if queued_timer()==1 { idle(); }
+      remove(arg1);
+      pause();
+      return put(response,0,"discarded");
+    }
+    if is(header,verb,"start") || is(header,verb,"retry") || is(header,verb,"release") {
+      if route>digest_count || after>digest_count { return put(response,0,"target"); }
+    }
+    if is(header,verb,"release") && phase[p]==3 && gate[p]==0 && key==token[p] && size==0 {
+      if claim_thread()==0 { return put(response,0,"conflict"); }
+      let result=event();
+      if phase[p]==4 { new_ticket(); issued[p]=0; }
+      return result;
+    }
+    return event();
+  }
+
+  proc identifier() {
+    if is(header,verb,"intern") {
+      var id=0-1;
+      if size==64 {
+        copybytes(arena,0,incoming,0,64);
+        id=intern(0,64);
+      }
+      return emit(putnum(response,put(response,0,"handle "),id));
+    }
+    if is(header,verb,"digest") {
+      let n=put(response,0,"digest ");
+      if key==0 || key>digest_count || size!=0 { return emit(put(response,n,"-")); }
+      copybytes(response,n,digests,key*64,64);
+      return emit(n+64);
+    }
+    let n=put(response,0,"ticket ");
+    if thread!=identity[p] || phase[p]!=4 || key!=token[p] || size!=0 {
+      return emit(put(response,n,"-"));
+    }
+    copybytes(response,n,tickets,p*32,32);
+    return emit(n+32);
+  }
+
+  # Read the draft and decide recovery at the same revision. The
+  # incoming editor is only a comparison, never an edit or a release.
+  proc attach_view() {
+    let n=length[base];
+    if n>0 && size>0 && (n!=size || cmpbytes(body,offset(base),incoming,0,n)!=0) {
+      return reply(put(response,0,"draft-conflict"),1);
+    }
+    if phase[p]==4 {
+      if n>0 && size==0 { return reply(put(response,0,"restore-release"),1); }
+      return reply(put(response,0,"reconcile"),1);
+    }
+    if n>0 && size==0 { return reply(put(response,0,"restore"),1); }
+    return reply(put(response,0,"ready"),1);
+  }
+
+  # Only bind and attach+ allocate. A failed inspection exposes no sibling rows.
+  proc binding() {
+    let attaching=is(header,verb,"attach+");
+    if (!attaching && size!=0) || key!=0 || arg1!=0 || route!=0 || after!=0 {
+      fail("send: invalid binding query");
+    }
+    if attaching && (utf8(incoming,0,size)!=size || findbyte(incoming,0,size,0)!=size) {
+      fail("send: invalid editor text");
+    }
+    let vacant=is(header,verb,"vacant");
+    if (vacant && thread!=0) || (!vacant && thread==0) { fail("send: invalid binding thread"); }
+    var found=0;
+    var free_pane=0;
+    var i=1;
+    while i<=4 {
+      let id=identity[slot[i]];
+      if id==thread { found=i; }
+      if id==0 && free_pane==0 { free_pane=i; }
+      if vacant && id!=0 { return emit(put(response,0,"busy")); }
+      i=i+1;
+    }
+    if vacant { return emit(put(response,0,"empty")); }
+    if found==0 && is(header,verb,"inspect") { return emit(put(response,0,"empty")); }
+    if found==0 && free_pane==0 { return emit(put(response,0,"full")); }
+    if now<clock_ms { fail("send: binding clock regressed"); }
+    clock_ms=now;
+    pane=found;
+    if found==0 { pane=free_pane; }
+    p=slot[pane];
+    base=(p-1)*12;
+    if found==0 {
+      let result=open_pane();
+      if !is(response,result,"opened") { fail("send: invalid pane binding"); }
+      checkpoint();
+    }
+    if attaching { return attach_view(); }
+    return reply(put(response,0,"view"),1);
+  }
+
+  # The two length fields on a refreshed target event describe the
+  # digests at the end of the body. Register both or neither.
+  proc bind_target() {
+    if route!=64 || (after!=0 && after!=64) || size<route+after { return 0; }
+    let payload=size-route-after;
+    if payload>0 && !is(header,verb,"queue-files") { return 0; }
+    copybytes(arena,0,incoming,payload,route+after);
+    let prior=digest_count;
+    let dest=intern(0,route);
+    let pred=intern(route,after);
+    if dest<1 || pred<0 {
+      digest_count=prior;
+      return 0;
+    }
+    route=dest;
+    after=pred;
+    size=payload;
+    return 1;
+  }
+
+  proc process_event() {
+    if bound_mode==1 {
+      if is(header,verb,"bind") || is(header,verb,"attach+") || is(header,verb,"inspect") || is(header,verb,"vacant") {
+        return binding();
+      }
+    }
+    if is(header,verb,"dispatch") || is(header,verb,"probe") { return envelope(); }
+    if is(header,verb,"intern") || is(header,verb,"digest") || is(header,verb,"ticket") {
+      return identifier();
+    }
+    # An event with a trailing plus returns the post-event rows together
+    # with its status at one clock value and one publication boundary.
+    var refresh=0;
+    if bound_mode==1 && verb>1 && header[verb-1]==43 {
+      verb=verb-1;
+      if thread==0 || identity[p]!=thread || is(header,verb,"close") ||
+         is(header,verb,"open") || is(header,verb,"move") {
+        fail("send: invalid refresh scope");
+      }
+      if is(header,verb,"start") || is(header,verb,"release") ||
+         is(header,verb,"retry") || is(header,verb,"queue-files") {
+        if bind_target()==0 { return reply(put(response,0,"target"),1); }
+      } else {
+        if route!=0 || after!=0 { return reply(put(response,0,"invalid"),1); }
+      }
+      refresh=1;
+    }
+    let prior=serial;
+    let old_token=token[p];
+    let old_phase=phase[p];
+    let result=durable_event();
+    # The reply is the publication boundary. Release is never visible
+    # before the ticket, target, text and sibling bindings are durable.
+    if prior!=serial || old_token!=token[p] || (old_phase!=phase[p] && (old_phase==4 || phase[p]==4)) ||
+       is(response,result,"closed") || is(response,result,"moved") {
+      checkpoint();
+    }
+    if claim[p]!=0 && phase[p]<4 {
+      close(claim[p]-1);
+      claim[p]=0;
+    }
+    return reply(result,refresh);
+  }
+
+  proc main() {
+    if argc()==6 {
+      let option=arg(5,header);
+      if is(header,option,"bound-ui") { desktop_ui=1; }
+      if is(header,option,"bound-panel") { desktop_ui=1; panel_mode=1; }
+      if desktop_ui==0 && !is(header,option,"bound") { return 64; }
+      bound_mode=1;
+    } else {
+      if argc()!=5 { return 64; }
+    }
+    crc_init();
+    reserve();
+    if is(client_name,client_n,"terminal") { terminal=1; }
+    var i=1;
+    while i<=4 { slot[i]=i; i=i+1; }
+    restart();
+    var n=putnum(response,put(response,0,"ready "),window);
+    i=1;
+    while i<=4 {
+      n=number_field(n,identity[i]);
+      i=i+1;
+    }
+    emit(n);
+    while read_event()==1 { process_event(); }
+    close(directory_fd);
+    return 0;
+  }

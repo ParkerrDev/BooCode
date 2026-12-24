@@ -1,0 +1,232 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "working_tree": "Local changes on master",
+  "T3": "3cc5aa270d81899ec1b9820df9de7791886d0f6f",
+  "rust": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "sha256": {
+    "linux-x86_64": {
+      "desktop": "2a2592dcacbb0b07d5592228e4fcfdae19b0927643676a6d6b1d1b0b74ced872",
+      "cli": "8ad2a77f775d8c3952d588d6ac690b5bf635e4bc667051ec54a3c0f9baf1babd",
+      "package": "2b6394fd0dcbba859f8de28f422090b46a9930f8dce2ce6f94f0dd62a738bc33",
+      "voice": "330f1f0b4206cd238bdd3f45a4ac2e83ce0c512c062af9eb1c42372d18c49807",
+      "read-here": "7ab8c670ab44385308ea72798533ed4898ca05cc2857c9ed95704454949b3684",
+      "read-aloud": "e4d1d926c0ec4d6ee49384fe45bb2b0659cd155de43265a077757bcb2a2be49e",
+      "organize": "c3d6f0109172bfd45c30f5d13e69eecc48bb9f4e65af0868d69ffefcd724c31f"
+    },
+    "macos-aarch64": {
+      "desktop": "62c4dbc170970dd9d1647306e43a977d47e54210aeba6aa008185043f867cae8",
+      "cli": "e1a5621040adcde4f82ed83feeb513b32f7d91503d6ae33efa45aaa103f312dd",
+      "package": "78b4cc8e5f0d1086b9d9673d026504af772c8dae95881fbff221ee6194402562",
+      "voice": "939dde155e974278c65f1014119a6ab434a622707a6744006c7dff9e26ddba8d",
+      "read-here": "15298de3e10d9f4d32142bb440cc5298c1027128675d1372c1f08672eb8d5626",
+      "read-aloud": "80144b0a0a584f8eac55a5dd6cdd03376e6c20f4e14d7d5f5800b486ac32e7de",
+      "organize": "bf6cc790fc7480d58c0874c76cccdb82c24d5a13bdc7a94c5e0662815ff41547"
+    },
+    "organize-threads": "3306305f90acda90900e35aa6f06130ce5cfbbd05cc68bb82605137bb3eada0e"
+  },
+  "organizer": {
+    "cli": "bin/check-agents ~/.local/bin/p3code --desktop --history",
+    "fixture": "Four Codex processes with a loopback Responses server. 4,096 messages per pane. One release trial including polling.",
+    "organize_to_focused_draft_ms": 86.04,
+    "find_ms": 120.63,
+    "local_model": "qwen4-35b-a3b-geode-q4i",
+    "local_check": "bin/check-brainshell ~/.local/bin/p3code --desktop --analysis",
+    "local_result": "Preview returned, no labels applied"
+  },
+  "speech": {
+    "linux_command": "p3code-desktop --check-voice",
+    "mac_command": "~/Applications/Tasto.app/Contents/MacOS/omarchycode-desktop --check-voice",
+    "method": "Five calls per host. The local voice generates a temporary audio file from the same two sentences at each speed. Timings include starting the voice and polling for completion. Excludes discovery, playback and output hardware.",
+    "linux-x86_64": {
+      "voice": "Piper · en-GB · OpenAir",
+      "samples": {
+        "0.75×": {
+          "ms": [
+            795,
+            553,
+            947,
+            906,
+            1027
+          ],
+          "bytes": [
+            248364,
+            243756,
+            249900,
+            246316,
+            244268
+          ],
+          "median_ms": 906
+        },
+        "1×": {
+          "ms": [
+            593,
+            594,
+            958,
+            976,
+            887
+          ],
+          "bytes": [
+            194092,
+            199724,
+            192044,
+            197164,
+            197164
+          ],
+          "median_ms": 887
+        },
+        "1.25×": {
+          "ms": [
+            523,
+            553,
+            855,
+            1141,
+            704
+          ],
+          "bytes": [
+            166444,
+            167468,
+            170540,
+            169516,
+            167980
+          ],
+          "median_ms": 704
+        },
+        "1.5×": {
+          "ms": [
+            826,
+            674,
+            724,
+            845,
+            573
+          ],
+          "bytes": [
+            135212,
+            138796,
+            135212,
+            138284,
+            138284
+          ],
+          "median_ms": 724
+        }
+      }
+    },
+    "macos-aarch64": {
+      "voice": "macOS",
+      "samples": {
+        "0.75×": {
+          "ms": [
+            760,
+            750,
+            803,
+            762,
+            760
+          ],
+          "bytes": [
+            200024,
+            200024,
+            200024,
+            200024,
+            200024
+          ],
+          "median_ms": 760
+        },
+        "1×": {
+          "ms": [
+            735,
+            735,
+            735,
+            735,
+            750
+          ],
+          "bytes": [
+            182200,
+            182200,
+            182200,
+            182200,
+            182200
+          ],
+          "median_ms": 735
+        },
+        "1.25×": {
+          "ms": [
+            735,
+            735,
+            735,
+            747,
+            735
+          ],
+          "bytes": [
+            148586,
+            148586,
+            148586,
+            148586,
+            148586
+          ],
+          "median_ms": 735
+        },
+        "1.5×": {
+          "ms": [
+            742,
+            750,
+            735,
+            732,
+            731
+          ],
+          "bytes": [
+            128828,
+            128828,
+            128828,
+            128828,
+            128828
+          ],
+          "median_ms": 735
+        }
+      }
+    }
+  },
+  "branches": {
+    "platform": "Linux-7.3.6-17-omarchy-x86_64-with-glibc2.44",
+    "load": [
+      11.861328125,
+      11.84423828125,
+      8.494140625
+    ],
+    "messages": 1000,
+    "bytes_per_message": 256,
+    "median_ms": 5.781633,
+    "p95_ms": 7.27426,
+    "samples_ms": [
+      6.205286,
+      7.516898,
+      5.88167,
+      5.752632,
+      6.626624,
+      5.743556,
+      5.728573,
+      5.557313,
+      5.643038,
+      6.455185,
+      5.823685,
+      5.819886,
+      6.922292,
+      6.284136,
+      5.452527,
+      5.377553,
+      5.18417,
+      5.109322,
+      5.166277,
+      5.269068,
+      5.754368,
+      4.744842,
+      6.427251,
+      5.114009,
+      6.494803,
+      6.404391,
+      5.688741,
+      7.27426,
+      6.466503,
+      5.808898
+    ]
+  }
+}

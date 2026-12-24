@@ -1,0 +1,317 @@
+  # A ticket captures a specific directed selection in one live renderer.
+  # Every ordinary edit, selection or layout command retires it, even
+  # when the command would restore the same offsets or pane number.
+  proc im_begin(key, slot_, a, b, n) {
+    let r = active_row();
+    if im_ticket != 0 || im_serial >= 4294967295 || n != 0 ||
+       slot_ != pane_number(r) || a != anchors[r] || b != carets[r] ||
+       active_field() < 0 || pane_thread(r) <= 0 || drag_axis != 0 ||
+       workspace_key(0, put(name, 0, "workspace")) == 0 ||
+       find_table(put(name, 0, "activation")) < 0 { return 0; }
+    let cell = draft_cell(r);
+    let size_ = cb[cell];
+    if size_ > len(im_display) { return 0; }
+    copybytes(gb_text, 0, ar, ca[cell], size_);
+    if field_range(size_, lesser(a,b), greater(a,b)) == 0 { return 0; }
+    if key == 103 {
+      if ime_reconvert(size_,lesser(a,b),greater(a,b),18,0,im_n) == 0 { return 0; }
+      let start = load32(ime_feed,0);
+      let x = start+load32(ime_feed,8);
+      let y = start+load32(ime_feed,12);
+      if field_range(size_,x,y) == 0 { return 0; }
+      anchors[r] = x;
+      carets[r] = y;
+      reset_column(r);
+      edit_run[r] = 0;
+    }
+    im_serial = im_serial + 1;
+    im_ticket = im_serial;
+    im_row = r;
+    im_thread = pane_thread(r);
+    im_anchor = anchors[r];
+    im_focus = carets[r];
+    im_start = lesser(im_anchor,im_focus);
+    im_stop = greater(im_anchor,im_focus);
+    return im_ticket;
+  }
+
+  proc im_reset(event, n) {
+    # The most recent two-face layout may contain uncommitted text.
+    if im_n > 0 {
+      var p = 0;
+      while p < mixed_size {
+        mixed_bytes[p] = 0;
+        p = p+1;
+      }
+      mixed_size = 0;
+      mixed_status = 0;
+    }
+    if ime_step(im_n, event, n, 0, 2) == 1 {
+      var i = 0;
+      while i < im_size {
+        im_display[i] = 0;
+        ar[base_ap+i] = 0;
+        i = i + 1;
+      }
+    }
+    im_count = 0;
+    im_size = 0;
+    im_n = ime_step(im_n, event, n, 0, 0);
+    if event != 0 { im_ticket = 0; }
+    return 0;
+  }
+
+  proc im_floor(n, p) {
+    if p >= n { return ime_floor(n, p, -1, -1, -1); }
+    var back = -1;
+    var prior = -1;
+    if p > 0 { back = im_input[p-1]; }
+    if p > 1 { prior = im_input[p-2]; }
+    return ime_floor(n, p, im_input[p], back, prior);
+  }
+
+  # Scan from the full prefix. A composition can join the grapheme
+  # before it (a mark), or after it (a joiner or regional indicator).
+  proc im_boundary(n, at, up_) {
+    var p = 0;
+    while p < at {
+      let stop = gb_scan(p, n, 18, 1);
+      if stop > at && up_ == 0 { return p; }
+      p = stop;
+    }
+    return p;
+  }
+
+  # Validated UTF-8 followed by packed u32 (start, end, target) triples.
+  # Return the first target index, one based, or zero for cursor fallback.
+  proc ime_parts(n, a, b, count) {
+    im_count = 0;
+    if n <= 0 || n > len(im_input) || count < 0 ||
+       count > (len(im_input)-n)/12 || count > len(im_parts)/12 { return 0; }
+    var selected = 0;
+    var i = 0;
+    while i < count && selected >= 0 {
+      let p = n+12*i;
+      let x = load32(im_input,p);
+      let y = load32(im_input,p+4);
+      var left = -1;
+      var right = -1;
+      if x < n { left = im_input[x]; }
+      if y < n { right = im_input[y]; }
+      selected = ime_take(n,i+1,selected,load32(im_input,p+8),x,y,left,right);
+      i = i+1;
+    }
+    if count > 0 && selected >= 0 {
+      im_count = count;
+      copybytes(im_parts,0,im_input,n,count*12);
+      return selected;
+    }
+    while im_count < 3 && im_count < len(im_parts)/12 {
+      let start = ime_clause(n,a,b,im_count,0);
+      if start < 0 { return 0; }
+      let p = im_count*12;
+      store32(im_parts,p,start);
+      store32(im_parts,p+4,ime_clause(n,a,b,im_count,1));
+      store32(im_parts,p+8,ime_clause(n,a,b,im_count,2));
+      im_count = im_count+1;
+    }
+    return 0;
+  }
+
+  # Map each mark-relative byte to the containing display grapheme once.
+  proc im_edges() {
+    var p = im_left;
+    var i = 0;
+    while i <= im_n {
+      let stop = gb_scan(p,im_size,18,1);
+      while i <= im_n && im_start+i <= stop {
+        im_lo[i] = p;
+        im_hi[i] = stop;
+        if im_start+i == p { im_hi[i] = p; }
+        if im_start+i == stop { im_lo[i] = stop; }
+        i = i+1;
+      }
+      p = stop;
+    }
+    return 0;
+  }
+
+  proc im_mark(x, y, n, count) {
+    if n > 16384 || (x == 4294967295 && y != x) || (y == 4294967295 && x != y) { return 0; }
+    let cell = draft_cell(im_row);
+    let size_ = cb[cell] - (im_stop - im_start) + n;
+    if n > 0 && (size_ > len(im_display) || base_ap + size_ + 65536 > len(rf)) { return 0; }
+    im_reset(0, n);
+    if im_n == 0 { return 1; }
+    im_size = size_;
+    copybytes(im_display, 0, ar, ca[cell], im_start);
+    copybytes(im_display, im_start, im_input, 0, n);
+    copybytes(im_display, im_start+n, ar, ca[cell]+im_stop, cb[cell]-im_stop);
+    copybytes(gb_text, 0, im_display, 0, size_);
+    let a = im_floor(n, x);
+    let b = im_floor(n, y);
+    im_left = im_boundary(size_, im_start, 0);
+    im_edges();
+    im_cursor = im_lo[b];
+    im_right = im_hi[n];
+    im_target = 0;
+    im_end = 0;
+    # This desktop pin exposes only forward cursor targets.
+    let selected = ime_parts(n, lesser(a,b), b, count);
+    if selected > 0 {
+      let p = (selected-1)*12;
+      im_target = im_lo[load32(im_parts,p)];
+      im_end = im_hi[load32(im_parts,p+4)];
+    } else {
+      if a < b {
+        im_target = im_lo[a];
+        im_end = im_hi[b];
+      }
+    }
+    return 1;
+  }
+
+  proc im_clauses_out() {
+    store32(out,0,im_count);
+    write(1,out,0,4);
+    if im_count > 0 { write(1,im_parts,0,im_count*12); }
+    return 0;
+  }
+
+  # Rune drops CR before LF and preserves a lone CR. Preflight the
+  # entire edit before clearing the projection or disturbing history.
+  proc im_commit(n) {
+    if ime_step(im_n, 1, n, 0, 1) != 1 { return 0; }
+    if n == 0 { im_reset(1, 0); return 1; }
+    var used = 0;
+    var kind = 1;
+    var i = 0;
+    while i < n {
+      let c = im_input[i];
+      if c == 13 || c == 10 { kind = 0; }
+      if c != 13 || i + 1 == n || im_input[i+1] != 10 {
+        im_input[used] = c;
+        used = used + 1;
+      }
+      i = i + 1;
+    }
+    let r = im_row;
+    let cell = draft_cell(r);
+    let size_ = cb[cell] - (im_stop - im_start) + used;
+    if size_ > len(im_display) || base_ap + size_ + used + 65536 > len(rf) ||
+       fits_edit(r, size_) == 0 { return 0; }
+    var result = 2;
+    if used == im_stop - im_start && cmpbytes(ar, ca[cell]+im_start, im_input, 0, used) == 0 {
+      result = 1;
+    }
+    im_reset(1, n);
+    let s = base_ap + size_;
+    copybytes(ar, s, im_input, 0, used);
+    replace_range(r, 11, s, used, kind);
+    copybytes(gb_text, 0, ar, ca[cell], size_);
+    let pos = im_boundary(size_, carets[r], 1);
+    if pos != carets[r] {
+      anchors[r] = pos;
+      carets[r] = pos;
+      if result == 2 {
+        store32(changes, change_at[r*129+edit_cursor[r]-1]+24, pos);
+      }
+    }
+    return result;
+  }
+
+  # GTK positions count Unicode scalars. Convert both endpoints in one
+  # pass over validated UTF-8, before changing the current projection.
+  proc im_scalars(x, y, n, count) {
+    if n > 16384 { return 0; }
+    if x == 4294967295 && y == x { return im_mark(x,y,n,count); }
+    if x > n || y > n { return 0; }
+    var at = 0;
+    var index = 0;
+    var a = -1;
+    var b = -1;
+    while at < n {
+      if im_input[at] < 128 || im_input[at] >= 192 {
+        if index == x { a = at; }
+        if index == y { b = at; }
+        index = index+1;
+      }
+      at = at+1;
+    }
+    if index == x { a = n; }
+    if index == y { b = n; }
+    if a < 0 || b < 0 { return 0; }
+    return im_mark(a,b,n,count);
+  }
+
+  # GTK sends disjoint Pango runs. Compact in place before Rune reads
+  # the triples. The low three bits encode PangoUnderline, bit 3 a background.
+  proc im_pango(n, count) {
+    var i = 0;
+    var kept = 0;
+    var end_ = 0;
+    while i < count {
+      let p = n+12*i;
+      let a = load32(im_input,p);
+      let b = load32(im_input,p+4);
+      let style_ = load32(im_input,p+8);
+      if a < end_ || a >= b || style_ > 15 { return -1; }
+      end_ = b;
+      if a < n && style_ != 0 {
+        let q = n+12*kept;
+        var target_ = 0;
+        if style_ >= 8 || style_ == 2 || style_ == 6 { target_ = 1; }
+        store32(im_input,q,a);
+        store32(im_input,q+4,lesser(n,b));
+        store32(im_input,q+8,target_);
+        kept = kept+1;
+      }
+      i = i+1;
+    }
+    return kept;
+  }
+
+  proc im_event(key, ticket, x, y, n) {
+    if key == 55 || key == 103 { return im_begin(key, ticket, x, y, n); }
+    var size_ = n;
+    var count = 0;
+    if key == 99 || key == 151 {
+      if n < 4 { return 0; }
+      count = load32(im_input,n-4);
+      if count > len(im_parts)/12 || count*12+4 > n { return 0; }
+      size_ = n-count*12-4;
+    }
+    if ticket == 0 || ticket != im_ticket || active_row() != im_row ||
+       pane_thread(im_row) != im_thread || anchors[im_row] != im_anchor ||
+       carets[im_row] != im_focus || utf8(im_input, 0, size_) != size_ ||
+       findbyte(im_input, 0, size_, 0) != size_ { return 0; }
+    if key == 151 {
+      count = im_pango(size_,count);
+      if count < 0 { return 0; }
+    }
+    if key == 94 || key == 99 || key == 151 { return im_scalars(x,y,size_,count); }
+    if key == 56 { return im_mark(x, y, n, 0); }
+    if y != 0 { return 0; }
+    if key == 57 && x == 0 { return im_commit(n); }
+    if key != 58 || n != 0 || x > 1 { return 0; }
+    # Undo and redo close the typing group only for a visible mark.
+    if x == 1 && im_n > 0 { edit_run[im_row] = 0; }
+    im_reset(6, 0);
+    return 1;
+  }
+
+  proc im_ranges() {
+    var i = 0;
+    while i < 24 { out[i] = 0; i = i + 1; }
+    if im_n > 0 && load32(packet, 4) == 0 && load32(packet, 8) == 0 &&
+       load32(packet, 12) == 0 && load32(packet, 16) == 0 {
+      store32(out, 0, im_start);
+      store32(out, 4, im_start+im_n);
+      store32(out, 8, im_left);
+      store32(out, 12, im_right);
+      store32(out, 16, im_target);
+      store32(out, 20, im_end);
+    }
+    write(1, out, 0, 24);
+    return 0;
+  }

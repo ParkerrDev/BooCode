@@ -1,0 +1,86 @@
+{
+  "date": "2026-12-12",
+  "base": "027573e58b858273ff70f3e712f6cfa9b5a5bc59",
+  "worktree": "Local master with project naming formats and verified draft recovery.",
+  "tests": {
+    "rust_passed": 366,
+    "ignored": 4,
+    "bend": 2,
+    "ignored_passed_separately": 4
+  },
+  "commands": [
+    "python3 -B tests/action_naming.py ~/.local/bin/p3code --trials 20",
+    "python3 -B tests/terminal_learning.py ~/.local/bin/p3code",
+    "python3 -B tests/action_learning_desktop.py ~/.local/bin/p3code target/audit/naming-demo --naming",
+    "python3 -B tests/naming_model.py ~/.local/bin/p3code",
+    "bin/check-website-ui",
+    "bin/goal --benchmarks"
+  ],
+  "methods": [
+    "Omarchy and macOS used installed release binaries and temporary projects. The macOS installer tested a disposable upgrade and rollback before installation.",
+    "The terminal check ran on both systems. Interactive Rune clicks ran on Omarchy. Each desktop rendered 45 screens.",
+    "A separate Omarchy run used the local model on port 8082 after warmup. The first cold request timed out during startup. A preliminary answer omitted a repeated word, so the final benchmark records rejected teaching examples and asks for more inputs. See website/naming.json for every scored answer."
+  ],
+  "verified": [
+    "Matches 9 held-out requests and skips 10 negative controls per project",
+    "At most 8 automatic follow-up checks, scoped to thread and route",
+    "Two different inputs required and ambiguous rules held back",
+    "Wrong revision, stale menu, stale grant, mismatched number and replay rejected",
+    "Correction, two Undo steps and counterexample recovery",
+    "No fixture provider calls or changes to project files during local reuse"
+  ],
+  "limits": [
+    "No ranking by calibrated confidence",
+    "Three English request families and one rule per project folder and family",
+    "Direct model prompts use explicit format instructions. Exact match after trimming, extra markup counts as a miss. Model timings include Python bridge overhead.",
+    "Repeated trials use the same phrases. No claim of population accuracy."
+  ],
+  "sha256": {
+    "installed_linux": {
+      "omarchycode": "85cbe489c5bdc7e284360684f9a32a0861773de21229597baa7a1cfe5e944a7a",
+      "omarchycode-desktop": "05ed41cc04cbbe14dcc22792aa14f7d5eaf2d6f121dde6926c125ea42a73b815",
+      "omarchycode-remote": "ffacd91cd69c2e64e33dd1ed2294384853441963f64f722aff4b488f265675db"
+    },
+    "installed_mac": {
+      "omarchycode": "34489a5b9c0a50c052b10a43a2a5f4e60ac0bd72fcffab9aa63af47224bee0ac",
+      "omarchycode-desktop": "c0805d3202c98fb9492ab64e19824aa4a87526f5078929ca7920e9b2fb89aa3e",
+      "omarchycode-remote": "900087fb77946f60daa64811d3fb4e2da971554f24fd847a668ca0e967f3d9b5"
+    },
+    "sources": {
+      "src/schema.sql": "65b98289eb4de2b56e524af0ea00fc0cb49b07a964bb1f2443c8c36ded02ec58",
+      "src/brain.rs": "a5205b7d14069cbe1b957c109b625eef72aab21f0703408665c43f8332090a4f",
+      "src/brain/naming.rs": "1e565848ef24d768617a3071e61b5641ee518be9e673c514b80a20836499ffa8",
+      "src/brain/intent.rs": "1e762a9cd467e62654d25f5b43b4366b8368d7fb3a835f9430210ed5469066ff",
+      "src/brain/learning.rs": "ee19c7f1b02ac7759abb447682356e006f161f5fdf42174a0df21b248579d03d",
+      "src/brain/suggest.rs": "80995fe6110d615c42ee92259a3f24850002a358ac5b02337b00560d120d51ef",
+      "src/brain/commands.rs": "10fd4632d0d104bc112472aa0a86b54cbdf098bce5d3bae94552737acbd4bfc7",
+      "src/brain/menu.rs": "f9fea786d161f5d609e46e26718f3b3f24371479413a19404090c1c7b6969420",
+      "src/brain/reduction.rs": "730b10b196cf889d4cd070d1a1805c3df3edfce752063c17f7062d5c40517fb9",
+      "desktop/src/samples.rs": "1faff086c9bb40774713c4f0669f3b08f0f264a73b0499c59aed02469e62a54a",
+      "desktop/src/actions.rs": "06ace2ec12ec55f23eacc1045a4e33480318b3319ebc80d1da4f66cf95edaf4a",
+      "desktop/src/actions/draft.rs": "c1a9ae78efb513635e21a26f08ab947c4d44d92128fd1349677ac32bda9c3aa8",
+      "desktop/src/actions/learning.rs": "c27f658244a118c1a6337d5d3b04e46535ebd301cf0f86a8d0c2b1a35152aac4",
+      "tests/action_learning.py": "6e4823360c714b04bf01c7735c380193101f95c359fc169f9b4ee90327a9d550",
+      "tests/action_naming.py": "42a4878cd6643da44cd5fca58b2d4651ac389dcbd83c0e112e4de4465bb2d2c9",
+      "tests/naming_model.py": "00e0087cf2852e5673ecb8b21101e0546d6af1df3289d6d0c8cd29f67440ccf8",
+      "tests/terminal_learning.py": "4e4d2efa3edab3d135cf29497336229055fcb0bacad729d523e090391685c6b6",
+      "tests/action_learning_desktop.py": "860084df7a481b338cfd3625578a5ac125880678239c4c735dd3e59d86b4db32",
+      "bin/apple-stage": "f1bc5a0a496fc9df4df2b321184ee7f69368ba12a1b87bdad18236c13990b943",
+      "bin/check-mac": "6f946b55b4fa5b7f13ef11403d670673e177ac318705d5c1d7c2036c6b852277",
+      "bin/test": "97b5efa93c82a23e8196569c182bbb5e47adefead803565ad06a107c83af07b7",
+      "bin/goal": "d1bc51aa8747a2b96bcb14749b2f501ec526a946a76335739464e34f3a73ebea",
+      "tests/goal.py": "af4666a60b2ee109883ae73d8664fafd82f5a1cb8d591de9fa843c42e869f4af",
+      "website/naming.json": "875bd85deacc72322d8f1d0cf74099bfbdfafd73078ae01168efbb0c9dd7d72e",
+      "website/index.html": "6d385df16a9417c22408ef90e72622be7ea8b94bfae48838a3bc13f1d5b312bc",
+      "website/style.css": "5a539d46d049138172e025fee0883304c162335f5193a2a39a8cd51d1c4a5167",
+      "website/site.js": "31c56740b4de5d4bb09b14da8e05f90e9c5c9a44be4115005e6a39cc02b0f24a",
+      "website/docs.html": "959bcbb0a50596ef9d5c13e6b1ac745b7061a902bf595383ba8386f3e7a0000f",
+      "tests/website.cjs": "fb1f8150d1a01d841a2fe8d733c10d2dc7d5696d16f79bf316d38174fea39281",
+      "bin/check-website": "d852f64a33a7c9f31dd6e9d11141323e67524e7468a29dedc6fd1b7b2adc4250",
+      "src/brain/naming/history.rs": "ee8b98c59a50c070643678eb3ae5dd3fa41120cdc7948d68fcf7a8902a908058",
+      "src/brain/naming/program.rs": "a8af40e8a6b5fb2c17cd0d40e7d6ad71f31788dbefa2fcb518ccfad1dfd73048",
+      "src/brain/naming/reuse.rs": "c5e5177b7f9b8c00c4bd8b8824801b9b2abec2f88142ececd52d62509d4123d4",
+      "src/brain/naming/tests.rs": "5afc5a2b3f3b403ba62d2742d5cd317d17b63a95c011fe1c5b9c6b94e6d68bf7"
+    }
+  }
+}

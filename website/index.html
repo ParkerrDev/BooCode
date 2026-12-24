@@ -138,7 +138,7 @@
         </div>
       </div>
       <div class="learn-foot">
-        <span id="loop-caption" aria-live="polite">When the script changes, Action Shell Engine tests it against the original.</span>
+        <span id="loop-caption" aria-live="polite">When the script changes, pBrain tests it against the original.</span>
         <a href="docs.html#example" class="text-link">Try the example <svg class="icon" aria-hidden="true"><use href="icons.svg#diagonal"/></svg></a>
       </div>
       <div class="name-studio" data-switch>
@@ -202,7 +202,7 @@
       <div class="wrap">
         <div class="eyebrow">The workspace</div>
         <h2>Four panes. <em>One project.</em></h2>
-        <p>Ask one agent to fix a bug and another to review it. Keep both conversations open on your desktop or in the terminal. Check in from your iPhone.</p>
+        <p>Ask one agent to fix a bug and another to review it. Keep both conversations open on your Mac or Omarchy desktop, switch to the terminal, or check in from your iPhone.</p>
         <div class="tour" data-switch>
           <div class="switch" role="group" aria-label="Workspace screenshots">
             <button aria-pressed="true" aria-controls="panes">Agents</button>
@@ -275,6 +275,40 @@
       </div>
     </section>
 
+    <section id="usage" class="wrap chapter">
+      <div class="usage-copy">
+        <div class="eyebrow">Settings › Usage</div>
+        <h2>How much can<br> I <em>still use?</em></h2>
+        <p>Check which account has room for another run and when its limit resets. Switch to Cost or Tokens to see where your usage went.</p>
+        <a class="text-link" href="docs.html#usage">Read your usage report <svg class="icon" aria-hidden="true"><use href="icons.svg#diagonal"/></svg></a>
+      </div>
+      <div class="usage-example" data-switch>
+        <div class="usage-top">
+          <div class="switch" role="group" aria-label="Example usage report">
+            <button aria-pressed="true" aria-controls="usage-limits">Limits</button>
+            <button aria-pressed="false" aria-controls="usage-cost">Cost</button>
+            <button aria-pressed="false" aria-controls="usage-tokens">Tokens</button>
+          </div>
+          <small>Sample data</small>
+        </div>
+        <div id="usage-limits">
+          <h3>Codex <span>5-hour window</span></h3>
+          <div class="usage-line"><strong>Personal</strong><span>72% left</span><meter aria-label="Personal remaining" max="100" value="72">72%</meter><small>Resets in 3h 12m</small></div>
+          <div class="usage-line"><strong>Work</strong><span>18% left</span><meter aria-label="Work remaining" max="100" value="18">18%</meter><small>Resets in 42m</small></div>
+        </div>
+        <div id="usage-cost" hidden>
+          <h3>Reported cost <span>Last 7 days</span></h3>
+          <div class="usage-line"><strong>Claude Code</strong><span>$6.40</span><small>Cost reported by the provider</small></div>
+          <div class="usage-line"><strong>Codex</strong><span>Unpriced</span><small>Tokens reported without a dollar amount</small></div>
+        </div>
+        <div id="usage-tokens" hidden>
+          <h3>1.2M tokens <span>Last 7 days</span></h3>
+          <div class="usage-line"><strong>Claude Code</strong><span>900K</span><meter aria-label="Claude Code share" value="75" max="100">75%</meter><small>75% of reported tokens</small></div>
+          <div class="usage-line"><strong>Codex</strong><span>300K</span><meter aria-label="Codex share" value="25" max="100">25%</meter><small>25% of reported tokens</small></div>
+        </div>
+      </div>
+    </section>
+
     <section class="band" id="model">
       <div class="wrap chapter">
         <div class="eyebrow">Choosing an Action</div>
@@ -343,12 +377,11 @@
         <div class="eyebrow">Self-improvement</div>
         <h2>What changes <em>after a run?</em></h2>
         <p>A new instruction has to work on tasks the model hasn’t seen. Inspect the results before you apply it and undo the change later.</p>
-        <div class="loops" role="table" aria-label="The five improvement loops">
+        <div class="loops" role="table" aria-label="The four improvement loops">
           <div class="loop" role="row"><span role="columnheader">Loop</span><span role="columnheader">Watches</span><span role="columnheader">Proposes</span><span role="columnheader">Proof</span><span role="columnheader">You</span></div>
           <div class="loop" role="row"><strong role="rowheader"><svg class="icon" aria-hidden="true"><use href="icons.svg#bolt"/></svg>Actions</strong><span role="cell" data-label="Watches">Tasks you repeat</span><span role="cell" data-label="Proposes">A local script</span><span role="cell" data-label="Proof">Two runs with different inputs</span><span role="cell" data-label="You">Approve each run</span></div>
           <div class="loop" role="row"><strong role="rowheader"><svg class="icon" aria-hidden="true"><use href="icons.svg#book"/></svg>Skills</strong><span role="cell" data-label="Watches">The reply you choose</span><span role="cell" data-label="Proposes">A project rule or an edit</span><span role="cell" data-label="Proof"><a href="#skill-timing">18 new requests</a></span><span role="cell" data-label="You">Review, save or undo</span></div>
           <div class="loop" role="row"><strong role="rowheader"><svg class="icon" aria-hidden="true"><use href="icons.svg#flask"/></svg>Instructions</strong><span role="cell" data-label="Watches">Its own prompt rules</span><span role="cell" data-label="Proposes">A reworded rule</span><span role="cell" data-label="Proof">Tasks held back from tuning</span><span role="cell" data-label="You">Apply or undo</span></div>
-          <div class="loop" role="row"><strong role="rowheader"><svg class="icon" aria-hidden="true"><use href="icons.svg#eye"/></svg>The app</strong><span role="cell" data-label="Watches">T3 Code and Herdr commits</span><span role="cell" data-label="Proposes">A port, with risks and tests</span><span role="cell" data-label="Proof">Local checks before the push</span><span role="cell" data-label="You">One approval</span></div>
           <div class="loop" role="row"><strong role="rowheader"><svg class="icon" aria-hidden="true"><use href="icons.svg#bug"/></svg>Crashes</strong><span role="cell" data-label="Watches">Crash reports and failed CI runs</span><span role="cell" data-label="Proposes">A repair task in the right project</span><span role="cell" data-label="Proof">Reproduce, fix, test</span><span role="cell" data-label="You">Send the draft</span></div>
         </div>
         <section id="pick-example" aria-labelledby="pick-title" hidden>
@@ -458,7 +491,6 @@
         <div class="feature"><svg class="icon" aria-hidden="true"><use href="icons.svg#gauge"/></svg><strong>Plan value</strong><span>Compare the API cost of your T3 usage with what you pay after credits.</span></div>
         <div class="feature"><svg class="icon" aria-hidden="true"><use href="icons.svg#chart"/></svg><strong>Model scores</strong><span>Compare intelligence, speed and price by model and effort.</span></div>
         <div class="feature"><svg class="icon" aria-hidden="true"><use href="icons.svg#flask"/></svg><strong>Experiments</strong><span>It tests rewrites of its own instructions on unseen tasks.</span></div>
-        <div class="feature"><svg class="icon" aria-hidden="true"><use href="icons.svg#eye"/></svg><strong>Upstream reviews</strong><span>Review proposed changes from T3 Code and Herdr before a port.</span></div>
         <div class="feature"><svg class="icon" aria-hidden="true"><use href="icons.svg#bug"/></svg><strong>Crash repair</strong><span>Review a repair draft before sending it to an agent.</span></div>
         <div class="feature"><svg class="icon" aria-hidden="true"><use href="icons.svg#verify"/></svg><strong>Proved invariants</strong><span>Bend checks rules for edits, queued messages, device sync and turn ownership.</span></div>
         <div class="feature"><svg class="icon" aria-hidden="true"><use href="icons.svg#branch"/></svg><strong>Conversation branches</strong><span>Edit either side of a chat and try a new reply on a branch.</span></div>
@@ -475,7 +507,7 @@
         <span>Panes and terminal <strong>Herdr</strong></span>
         <span>Self-written skills <strong>Hermes Agent</strong></span>
         <span>Provider range <strong>OpenCode</strong></span>
-        <span>Shared Actions <strong>Action Shell Engine</strong></span>
+        <span>Shared Actions <strong>pBrain</strong></span>
       </div>
     </section>
     <div class="bench" id="benchmarks">
@@ -546,7 +578,7 @@
       </section>
       <section class="wrap chapter outcomes" id="replay" data-switch>
         <div class="eyebrow">Action benchmarks</div><h2>419 tasks skipped <em>the model.</em></h2>
-        <p>All 419 local replays passed. Across 720 file requests, Action Shell Engine used <strong>46% fewer tokens</strong> than Qwen alone. The slowest 5% of requests took longer.</p>
+        <p>All 419 local replays passed. Across 720 file requests, pBrain used <strong>46% fewer tokens</strong> than Qwen alone. The slowest 5% of requests took longer.</p>
         <div class="switch" role="group" aria-label="Action benchmark">
           <button aria-controls="quality" aria-pressed="true">Outcomes</button>
           <button aria-controls="latency" aria-pressed="false">Latency</button>
@@ -560,21 +592,21 @@
           <div class="plots">
             <div class="plot">
               <h3>Model calls</h3>
-              <div class="series"><span>Action Shell Engine + Qwen</span><b>301</b><progress aria-label="Action Shell Engine + Qwen, Model calls" max="720.0" value="301.0"></progress></div>
+              <div class="series"><span>pBrain + Qwen</span><b>301</b><progress aria-label="pBrain + Qwen, Model calls" max="720.0" value="301.0"></progress></div>
               <div class="series"><span>Qwen alone</span><b>720</b><progress aria-label="Qwen alone, Model calls" max="720.0" value="720.0"></progress></div>
               <div class="series"><span>With memory</span><b>720</b><progress aria-label="With memory, Model calls" max="720.0" value="720.0"></progress></div>
               <div class="series"><span>Memory + skill</span><b>720</b><progress aria-label="Memory + skill, Model calls" max="720.0" value="720.0"></progress></div>
             </div>
             <div class="plot">
               <h3>Total tokens</h3>
-              <div class="series"><span>Action Shell Engine + Qwen</span><b>31,854</b><progress aria-label="Action Shell Engine + Qwen, Total tokens" max="77028.0" value="31854.0"></progress></div>
+              <div class="series"><span>pBrain + Qwen</span><b>31,854</b><progress aria-label="pBrain + Qwen, Total tokens" max="77028.0" value="31854.0"></progress></div>
               <div class="series"><span>Qwen alone</span><b>58,914</b><progress aria-label="Qwen alone, Total tokens" max="77028.0" value="58914.0"></progress></div>
               <div class="series"><span>With memory</span><b>67,869</b><progress aria-label="With memory, Total tokens" max="77028.0" value="67869.0"></progress></div>
               <div class="series"><span>Memory + skill</span><b>77,028</b><progress aria-label="Memory + skill, Total tokens" max="77028.0" value="77028.0"></progress></div>
             </div>
             <div class="plot">
               <h3>Verified outcomes</h3>
-              <div class="series"><span>Action Shell Engine + Qwen</span><b>443 / 720</b><progress aria-label="Action Shell Engine + Qwen, Verified outcomes" max="720" value="443.0"></progress></div>
+              <div class="series"><span>pBrain + Qwen</span><b>443 / 720</b><progress aria-label="pBrain + Qwen, Verified outcomes" max="720" value="443.0"></progress></div>
               <div class="series"><span>Qwen alone</span><b>394 / 720</b><progress aria-label="Qwen alone, Verified outcomes" max="720" value="394.0"></progress></div>
               <div class="series"><span>With memory</span><b>147 / 720</b><progress aria-label="With memory, Verified outcomes" max="720" value="147.0"></progress></div>
               <div class="series"><span>Memory + skill</span><b>140 / 720</b><progress aria-label="Memory + skill, Verified outcomes" max="720" value="140.0"></progress></div>
@@ -586,21 +618,21 @@
           <div class="plots">
             <div class="plot">
               <h3>Median request</h3>
-              <div class="series"><span>Action Shell Engine + Qwen</span><b>2.26 ms</b><progress aria-label="Action Shell Engine + Qwen, Median request" max="615.862" value="2.25909"></progress></div>
+              <div class="series"><span>pBrain + Qwen</span><b>2.26 ms</b><progress aria-label="pBrain + Qwen, Median request" max="615.862" value="2.25909"></progress></div>
               <div class="series"><span>Qwen alone</span><b>415.99 ms</b><progress aria-label="Qwen alone, Median request" max="615.862" value="415.994"></progress></div>
               <div class="series"><span>With memory</span><b>569.83 ms</b><progress aria-label="With memory, Median request" max="615.862" value="569.828"></progress></div>
               <div class="series"><span>Memory + skill</span><b>615.86 ms</b><progress aria-label="Memory + skill, Median request" max="615.862" value="615.862"></progress></div>
             </div>
             <div class="plot">
               <h3>95th percentile</h3>
-              <div class="series"><span>Action Shell Engine + Qwen</span><b>856.8 ms</b><progress aria-label="Action Shell Engine + Qwen, 95th percentile" max="856.811" value="856.811"></progress></div>
+              <div class="series"><span>pBrain + Qwen</span><b>856.8 ms</b><progress aria-label="pBrain + Qwen, 95th percentile" max="856.811" value="856.811"></progress></div>
               <div class="series"><span>Qwen alone</span><b>651.8 ms</b><progress aria-label="Qwen alone, 95th percentile" max="856.811" value="651.81"></progress></div>
               <div class="series"><span>With memory</span><b>705.6 ms</b><progress aria-label="With memory, 95th percentile" max="856.811" value="705.649"></progress></div>
               <div class="series"><span>Memory + skill</span><b>786.9 ms</b><progress aria-label="Memory + skill, 95th percentile" max="856.811" value="786.939"></progress></div>
             </div>
             <div class="plot">
               <h3>Time for 240 requests</h3>
-              <div class="series"><span>Action Shell Engine + Qwen</span><b>63.0 s</b><progress aria-label="Action Shell Engine + Qwen, Time for 240 requests" max="150.233" value="62.9989"></progress></div>
+              <div class="series"><span>pBrain + Qwen</span><b>63.0 s</b><progress aria-label="pBrain + Qwen, Time for 240 requests" max="150.233" value="62.9989"></progress></div>
               <div class="series"><span>Qwen alone</span><b>108.2 s</b><progress aria-label="Qwen alone, Time for 240 requests" max="150.233" value="108.161"></progress></div>
               <div class="series"><span>With memory</span><b>135.7 s</b><progress aria-label="With memory, Time for 240 requests" max="150.233" value="135.713"></progress></div>
               <div class="series"><span>Memory + skill</span><b>150.2 s</b><progress aria-label="Memory + skill, Time for 240 requests" max="150.233" value="150.233"></progress></div>
@@ -612,27 +644,27 @@
           <div class="plots">
             <div class="plot">
               <h3>Median request</h3>
-              <div class="series"><span>Action Shell Engine + tools</span><b>0.32 ms</b><progress aria-label="Action Shell Engine + tools, Median request" max="3.35412" value="0.31583"></progress></div>
+              <div class="series"><span>pBrain + tools</span><b>0.32 ms</b><progress aria-label="pBrain + tools, Median request" max="3.35412" value="0.31583"></progress></div>
               <div class="series"><span>Tools alone</span><b>2.35 ms</b><progress aria-label="Tools alone, Median request" max="3.35412" value="2.3484"></progress></div>
               <div class="series"><span>With memory</span><b>3.07 ms</b><progress aria-label="With memory, Median request" max="3.35412" value="3.07044"></progress></div>
               <div class="series"><span>Memory + skill</span><b>3.35 ms</b><progress aria-label="Memory + skill, Median request" max="3.35412" value="3.35412"></progress></div>
             </div>
             <div class="plot">
               <h3>95th percentile</h3>
-              <div class="series"><span>Action Shell Engine + tools</span><b>4.67 ms</b><progress aria-label="Action Shell Engine + tools, 95th percentile" max="14.7784" value="4.67268"></progress></div>
+              <div class="series"><span>pBrain + tools</span><b>4.67 ms</b><progress aria-label="pBrain + tools, 95th percentile" max="14.7784" value="4.67268"></progress></div>
               <div class="series"><span>Tools alone</span><b>5.33 ms</b><progress aria-label="Tools alone, 95th percentile" max="14.7784" value="5.33407"></progress></div>
               <div class="series"><span>With memory</span><b>14.78 ms</b><progress aria-label="With memory, 95th percentile" max="14.7784" value="14.7784"></progress></div>
               <div class="series"><span>Memory + skill</span><b>11.10 ms</b><progress aria-label="Memory + skill, 95th percentile" max="14.7784" value="11.1044"></progress></div>
             </div>
             <div class="plot">
               <h3>Tool calls</h3>
-              <div class="series"><span>Action Shell Engine + tools</span><b>174</b><progress aria-label="Action Shell Engine + tools, Tool calls" max="720" value="174"></progress></div>
+              <div class="series"><span>pBrain + tools</span><b>174</b><progress aria-label="pBrain + tools, Tool calls" max="720" value="174"></progress></div>
               <div class="series"><span>Tools alone</span><b>720</b><progress aria-label="Tools alone, Tool calls" max="720" value="720"></progress></div>
               <div class="series"><span>With memory</span><b>720</b><progress aria-label="With memory, Tool calls" max="720" value="720"></progress></div>
               <div class="series"><span>Memory + skill</span><b>720</b><progress aria-label="Memory + skill, Tool calls" max="720" value="720"></progress></div>
             </div>
           </div>
-          <p class="finding">With local wc and grep utilities, Action Shell Engine ran <strong>546 of 720</strong> requests from saved Actions. All four setups passed every check. The test supplied the operation and used no model.</p>
+          <p class="finding">With local wc and grep utilities, pBrain ran <strong>546 of 720</strong> requests from saved Actions. All four setups passed every check. The test supplied the operation and used no model.</p>
         </div>
         <div id="selector" hidden>
           <div class="plots">
@@ -1289,7 +1321,7 @@
           <p>E3 Code at b572d1ce and BooCode ran in fresh, offline homes in the same 132 × 38 terminal. The first launch in each pair alternated. We pressed Ctrl+K, typed “ocprobe” and appended λ. Timings include terminal emulation. E3’s time and memory include T3 Code 0.1.16. A running server could change the result. For both apps we sampled idle CPU for one second, starting 250 ms after the last character.</p>
           <a href="e3-original.jsonl" download>Download E3 runs before the update ↓</a>
           <p>In the earlier Nightly and Herdr tests, the clocks stopped at a visible heading or terminal prompt.</p>
-          <p>December 12, 2026 · Intel Core i9-14900HX · Linux 7.3.6. BooCode (tested under its previous name, BooCode), T3 Code Nightly 0.1.9-nightly.20261110.4491 and Herdr 0.9.5. Ten alternating warm starts per app, isolated profiles after setup, empty workspaces and no agent requests. Other work ran on the host.</p>
+          <p>December 12, 2026 · Intel Core i9-14900HX · Linux 7.3.6. BooCode (tested under its previous name, pBrainCode), T3 Code Nightly 0.1.9-nightly.20261110.4491 and Herdr 0.9.5. Ten alternating warm starts per app, isolated profiles after setup, empty workspaces and no agent requests. Other work ran on the host.</p>
           <p>The Nightly test includes the isolated launcher. We polled for a mapped window, then checked screenshots for each app’s workspace heading at 1580 × 980. This includes capture overhead. One warmup per app. T3 Code launched from its mounted AppImage.</p>
           <p>Herdr timing starts before sandbox launch and ends at the first pane header or Bash prompt. We timed one additional character after typing seven. The 132 × 38 pseudo-terminal did not answer capability queries, so Herdr’s startup includes its wait. Two warmups per app. These endpoints differ from desktop rendering and model speed.</p>
           <p>The T1 Code 0.0.24 comparison ran separately on December 11. We timed how long it took to see a Ctrl+K query in the terminal from launch and from typing the query. Idle CPU was below the one-second sample’s resolution for BooCode.</p>
@@ -1732,7 +1764,7 @@
   </main>
   <footer><div class="wrap bar">
     <a href="./" class="brand" aria-label="BooCode"><img src="images/boo.svg" width="40" height="40" alt="">BooCode</a>
-    <a href="#benchmarks">Benchmarks</a><a href="#code">Workspace</a><a href="docs.html">Docs</a>
+    <a href="#benchmarks">Benchmarks</a><a href="#code">Workspace</a><a href="#usage">Usage</a><a href="docs.html">Docs</a>
     <a class="top" href="#overview" aria-label="Back to top"><svg class="icon"><use href="icons.svg#up"/></svg></a>
   </div></footer>
   <dialog aria-label="Enlarged image"><button class="close" aria-label="Close image"><svg class="icon"><use href="icons.svg#close"/></svg></button><img alt=""></dialog>
