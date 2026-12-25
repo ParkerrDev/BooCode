@@ -1,0 +1,525 @@
+{"case":0,"in":["","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":1,"in":[" ","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":2,"in":["openai","gpt-5"],"out":"=ok"}
+{"case":3,"in":["OpenAI","gpt-5"],"out":"=ok"}
+{"case":4,"in":["Open AI","gpt-5"],"out":"=ok"}
+{"case":5,"in":["  x  ","gpt-5"],"out":"=ok"}
+{"case":6,"in":["a_b","gpt-5"],"out":"=ok"}
+{"case":7,"in":["a.b","gpt-5"],"out":"=ok"}
+{"case":8,"in":["(x)","gpt-5"],"out":"=ok"}
+{"case":9,"in":["a-b","gpt-5"],"out":"=ok"}
+{"case":10,"in":["a/b","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":11,"in":["a\tb","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":12,"in":["a　b","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":13,"in":[" ","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":14,"in":[" x","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":15,"in":["　","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":16,"in":["日本","gpt-5"],"out":"=ok"}
+{"case":17,"in":["١٢٣","gpt-5"],"out":"=ok"}
+{"case":18,"in":["Ⅳ","gpt-5"],"out":"=ok"}
+{"case":19,"in":["½","gpt-5"],"out":"=ok"}
+{"case":20,"in":["ǅ","gpt-5"],"out":"=ok"}
+{"case":21,"in":["ͅ","gpt-5"],"out":"=ok"}
+{"case":22,"in":["̀","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":23,"in":["a‍","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":24,"in":["a\u0000","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":25,"in":["𑷠","gpt-5"],"out":"=ok"}
+{"case":26,"in":["𖿴","gpt-5"],"out":"=ok"}
+{"case":27,"in":["ʕ","gpt-5"],"out":"=ok"}
+{"case":28,"in":["😀","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":29,"in":["x+y","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":30,"in":["a:b","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":31,"in":[" ","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":32,"in":["été","gpt-5"],"out":"=ok"}
+{"case":33,"in":["_","gpt-5"],"out":"=ok"}
+{"case":34,"in":["openai",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":35,"in":["openai","a"],"out":"=ok"}
+{"case":36,"in":["openai","gpt-5"],"out":"=ok"}
+{"case":37,"in":["openai","claude-opus-5-5"],"out":"=ok"}
+{"case":38,"in":["openai","a..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":39,"in":["openai","a.b"],"out":"=ok"}
+{"case":40,"in":["openai",".a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":41,"in":["openai","-a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":42,"in":["openai","_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":43,"in":["openai","a:/b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":44,"in":["openai","a:b/c"],"out":"=ok"}
+{"case":45,"in":["openai","a#b@c+d"],"out":"=ok"}
+{"case":46,"in":["openai","é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":47,"in":["openai","a é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":48,"in":["openai","A1"],"out":"=ok"}
+{"case":49,"in":["openai","1a"],"out":"=ok"}
+{"case":50,"in":["openai","a b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":51,"in":["openai","a\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":52,"in":["openai","models/gemini-2.5-pro"],"out":"=ok"}
+{"case":53,"in":["openai","a."],"out":"=ok"}
+{"case":54,"in":["openai","a.."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":55,"in":["openai","a:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":56,"in":["openai","a:"],"out":"=ok"}
+{"case":57,"in":["openai",":a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":58,"in":["openai","a//b"],"out":"=ok"}
+{"case":59,"in":["openai","a١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":60,"in":["openai","a~b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":61,"in":["openai","a,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":62,"in":["openai","a[1m]"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":63,"in":["openai","a%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":64,"in":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","m"],"out":"=ok"}
+{"case":65,"in":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé","m"],"out":"=ok"}
+{"case":66,"in":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","m"],"out":"=ok"}
+{"case":67,"in":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé","m"],"out":"=ok"}
+{"case":68,"in":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","m"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":69,"in":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé","m"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":70,"in":["p","mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"],"out":"=ok"}
+{"case":71,"in":["p","mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"],"out":"=ok"}
+{"case":72,"in":["p","mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":73,"in":[{"hex":"ff"},"m"],"out":"!"}
+{"case":74,"in":["p",{"hex":"ff"}],"out":"!"}
+{"case":75,"in":[{"hex":"fe"},"m"],"out":"!"}
+{"case":76,"in":["p",{"hex":"fe"}],"out":"!"}
+{"case":77,"in":[{"hex":"80"},"m"],"out":"!"}
+{"case":78,"in":["p",{"hex":"80"}],"out":"!"}
+{"case":79,"in":[{"hex":"bf"},"m"],"out":"!"}
+{"case":80,"in":["p",{"hex":"bf"}],"out":"!"}
+{"case":81,"in":[{"hex":"618062"},"m"],"out":"!"}
+{"case":82,"in":["p",{"hex":"618062"}],"out":"!"}
+{"case":83,"in":[{"hex":"c080"},"m"],"out":"!"}
+{"case":84,"in":["p",{"hex":"c080"}],"out":"!"}
+{"case":85,"in":[{"hex":"c1bf"},"m"],"out":"!"}
+{"case":86,"in":["p",{"hex":"c1bf"}],"out":"!"}
+{"case":87,"in":[{"hex":"c2"},"m"],"out":"!"}
+{"case":88,"in":["p",{"hex":"c2"}],"out":"!"}
+{"case":89,"in":[{"hex":"c27f"},"m"],"out":"!"}
+{"case":90,"in":["p",{"hex":"c27f"}],"out":"!"}
+{"case":91,"in":[{"hex":"e08080"},"m"],"out":"!"}
+{"case":92,"in":["p",{"hex":"e08080"}],"out":"!"}
+{"case":93,"in":[{"hex":"e09fbf"},"m"],"out":"!"}
+{"case":94,"in":["p",{"hex":"e09fbf"}],"out":"!"}
+{"case":95,"in":[{"hex":"eda080"},"m"],"out":"!"}
+{"case":96,"in":["p",{"hex":"eda080"}],"out":"!"}
+{"case":97,"in":[{"hex":"edbfbf"},"m"],"out":"!"}
+{"case":98,"in":["p",{"hex":"edbfbf"}],"out":"!"}
+{"case":99,"in":[{"hex":"e697"},"m"],"out":"!"}
+{"case":100,"in":["p",{"hex":"e697"}],"out":"!"}
+{"case":101,"in":[{"hex":"f08fbfbf"},"m"],"out":"!"}
+{"case":102,"in":["p",{"hex":"f08fbfbf"}],"out":"!"}
+{"case":103,"in":[{"hex":"f09fa6"},"m"],"out":"!"}
+{"case":104,"in":["p",{"hex":"f09fa6"}],"out":"!"}
+{"case":105,"in":[{"hex":"f4908080"},"m"],"out":"!"}
+{"case":106,"in":["p",{"hex":"f4908080"}],"out":"!"}
+{"case":107,"in":[{"hex":"f5808080"},"m"],"out":"!"}
+{"case":108,"in":["p",{"hex":"f5808080"}],"out":"!"}
+{"case":109,"in":[{"hex":"f888808080"},"m"],"out":"!"}
+{"case":110,"in":["p",{"hex":"f888808080"}],"out":"!"}
+{"case":111,"in":[{"hex":"782f3132ff"},"m"],"out":"!"}
+{"case":112,"in":["p",{"hex":"782f3132ff"}],"out":"!"}
+{"case":113,"in":["߿","m"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":114,"in":["p","߿"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":115,"in":["ࠀ","m"],"out":"=ok"}
+{"case":116,"in":["p","ࠀ"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":117,"in":["퟿","m"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":118,"in":["p","퟿"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":119,"in":["￿","m"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":120,"in":["p","￿"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":121,"in":["𐀀","m"],"out":"=ok"}
+{"case":122,"in":["p","𐀀"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":123,"in":["􏿿","m"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":124,"in":["p","􏿿"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":125,"in":["(x)a:b","a,bmodels/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":126,"in":["😀ͅ😀̀","a:/bclaude-opus-5-5a:b/c:a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":127,"in":["a\tbétéⅣʕ","a..a:/bclaude-opus-5-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":128,"in":["Ⅳ_ǅ𖿴","a ba//bgpt-5a..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":129,"in":[" ","a:/ba//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":130,"in":["","a,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":131,"in":["a‍été١٢٣","a:/a:a.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":132,"in":["","A1éa..ba#b@c+d"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":133,"in":["","claude-opus-5-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":134,"in":["OpenAIa/b x日本","a..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":135,"in":[" ١٢٣𖿴",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":136,"in":["Open AI𑷠😀","A1-a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":137,"in":["","a#b@c+da\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":138,"in":["","a#b@c+d.aa~ba//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":139,"in":["OpenAIa:b","A1models/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":140,"in":["a:b　","a#b@c+dgpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":141,"in":[" xa_b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":142,"in":["","a:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":143,"in":["a\tb😀","-aclaude-opus-5-5a:"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":144,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":145,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":146,"in":["日本𑷠Ⅳ","a:/bA1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":147,"in":["a.ba:b日本openai","-aaa b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":148,"in":["ʕx+ya_b١٢٣",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":149,"in":["","models/gemini-2.5-proa%bé"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":150,"in":["̀openai ","a:/b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":151,"in":["a\u0000","a:/éa..a é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":152,"in":["","a..ba:b/c1a.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":153,"in":["a\u0000a:b(x)𑷠",":a1aa%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":154,"in":["ͅa\u0000",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":155,"in":["_","1a"],"out":"=ok"}
+{"case":156,"in":["","a#b@c+d"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":157,"in":["","a\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":158,"in":["a.bⅣ日本",".a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":159,"in":["a.b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":160,"in":[" x","a:a:/ba,ba"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":161,"in":["","a..:a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":162,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":163,"in":["ǅ　ǅ","a#b@c+da//ba ba\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":164,"in":["a\u0000Open AI½","a:a,ba%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":165,"in":["a　b 😀","a[1m]"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":166,"in":["","a:/bclaude-opus-5-5a:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":167,"in":["𖿴","1aé"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":168,"in":["ʕ","a,ba:/ba#b@c+da:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":169,"in":["日本　a\u0000OpenAI","a#b@c+da"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":170,"in":["̀  x  ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":171,"in":[" ","A1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":172,"in":["　a\tbⅣ","a#b@c+da~ba,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":173,"in":["_OpenAIopenai","a%ba.."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":174,"in":["a\u0000","claude-opus-5-5amodels/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":175,"in":["(x)",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":176,"in":["été̀a/b","éa:/a.a.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":177,"in":["a:b","a\u0000éa\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":178,"in":["x+y(x)_","a١a[1m]a[1m]"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":179,"in":["a_b","models/gemini-2.5-proa[1m]"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":180,"in":["","-aa.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":181,"in":["a.bopenai","éa.ba"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":182,"in":["ͅ",".a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":183,"in":["̀x+y日本a.b","1aa[1m]a:"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":184,"in":["","gpt-5a١a:/ba."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":185,"in":["a:b a/ba　b","a١a\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":186,"in":["x+y",":a_aa//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":187,"in":["ʕ😀̀","éa."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":188,"in":["(x)",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":189,"in":["a:b ","a,baa١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":190,"in":["","a b-aclaude-opus-5-5_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":191,"in":["Open AI",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":192,"in":["","a~b.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":193,"in":["١٢٣a　b été",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":194,"in":["","a:A1a:/a//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":195,"in":["ǅ a/b x","a é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":196,"in":["","a:b/cA1a..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":197,"in":["𖿴 ̀","_aa.."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":198,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":199,"in":[" 𑷠x+y","a//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":200,"in":["(x)١٢٣a/b","a١:aa#b@c+dmodels/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":201,"in":["𑷠a-bx+yͅ","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":202,"in":["x+y  x  ","a.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":203,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":204,"in":["̀  x   ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":205,"in":["","a:/A1models/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":206,"in":["a/bOpen AI_ͅ","a:/-agpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":207,"in":["a_b  x  (x) ","a[1m]claude-opus-5-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":208,"in":["a:b١٢٣été","1a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":209,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":210,"in":["été ʕ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":211,"in":[" x½a_b","aa:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":212,"in":["a‍̀",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":213,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":214,"in":["x+y","a b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":215,"in":["　a.ba-bǅ","a.._aa:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":216,"in":["١٢٣","a#b@c+déa:b/ca:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":217,"in":[" xͅ😀",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":218,"in":["a.b𑷠a　b","_aa éa:a[1m]"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":219,"in":["","_aa:b/cclaude-opus-5-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":220,"in":["","models/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":221,"in":["  x  ",":aa:/b1a:a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":222,"in":["𑷠 x","a//bmodels/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":223,"in":["ǅ日本a\tb","a ba#b@c+dA1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":224,"in":["OpenAIͅ","_a-a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":225,"in":["　","a ba//ba:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":226,"in":["̀a:b日本",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":227,"in":["_","models/gemini-2.5-proa//ba,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":228,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":229,"in":["a:ba　b",".aa[1m]1aa"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":230,"in":["","a,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":231,"in":["","a..a#b@c+d"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":232,"in":["","a~baa:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":233,"in":["","a%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":234,"in":["١٢٣","a:aa,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":235,"in":[" ǅǅ","a.a.a.."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":236,"in":["a.bʕ日本a:b","a,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":237,"in":["a:bⅣ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":238,"in":["ͅͅ(x)","a:"],"out":"=ok"}
+{"case":239,"in":["日本a\tba/b","a:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":240,"in":["a_bOpen AI","a//bA1"],"out":"=ok"}
+{"case":241,"in":["   x  openai","a١aa\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":242,"in":["OpenAI_日本","a.b:aa:b/c"],"out":"=ok"}
+{"case":243,"in":["a-b","a:a bmodels/gemini-2.5-proa..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":244,"in":["a_ba\u0000x+y","a[1m]a:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":245,"in":[" a\u0000","gpt-5a ba//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":246,"in":["𖿴","aa ba%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":247,"in":["a:b 𖿴","a..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":248,"in":["a　b　",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":249,"in":["日本OpenAI𑷠",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":250,"in":["  x  ١٢٣ǅ𖿴","_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":251,"in":["　","a.ba%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":252,"in":[" ","a éa.é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":253,"in":[" ½ʕ","_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":254,"in":["𑷠","models/gemini-2.5-pro"],"out":"=ok"}
+{"case":255,"in":["x+ỳͅ","é:aa:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":256,"in":["  x  ","a é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":257,"in":["","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":258,"in":["ͅ","-aa:/.aa%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":259,"in":["","a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":260,"in":[" ½日本x+y",":aéa:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":261,"in":["𖿴ǅ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":262,"in":["a-b(x)","1aa%ba\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":263,"in":["a/b̀",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":264,"in":[" été","a%ba:/ba.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":265,"in":["","_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":266,"in":["openai",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":267,"in":["","claude-opus-5-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":268,"in":["日本a‍(x)",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":269,"in":["̀😀x+y١٢٣",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":270,"in":["😀","a:/a#b@c+da١a١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":271,"in":["a‍","a١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":272,"in":["","_amodels/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":273,"in":["ͅǅǅ",":aclaude-opus-5-5_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":274,"in":["  x  openai😀a\u0000","a:/ba.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":275,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":276,"in":["OpenAIͅͅa　b","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":277,"in":["̀","-aagpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":278,"in":["Open AI",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":279,"in":["a　b　 ½","a é.aa١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":280,"in":["Open AI ","a é_a1a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":281,"in":["ⅣOpen AI","a١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":282,"in":[" ","a١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":283,"in":["𖿴OpenAI𑷠openai",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":284,"in":["  x  ","models/gemini-2.5-pro"],"out":"=ok"}
+{"case":285,"in":["a\tb",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":286,"in":["Ⅳ","a:/a..ba~b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":287,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":288,"in":["_a-b","a..-a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":289,"in":["١٢٣","a//ba%b.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":290,"in":["a-b xa_b","gpt-5A1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":291,"in":["a.bⅣ(x)(x)","aA1a,ba:"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":292,"in":["","a١a:b/c.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":293,"in":["a:bʕ x","a١a//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":294,"in":["","a:/bé.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":295,"in":["a　b a\tb","a١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":296,"in":[" Ⅳ","a:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":297,"in":["","a.:a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":298,"in":["Open AIa-ba/b","a:/ba:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":299,"in":["ʕ","_aa~ba:/ba,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":300,"in":["Ⅳ","a\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":301,"in":["a-b","models/gemini-2.5-proa..A1A1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":302,"in":["_　 x ","a éa~b_aa%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":303,"in":["١٢٣","a:b/ca:/a%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":304,"in":["𑷠a\u0000 xa:b","a~ba:gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":305,"in":["̀١٢٣ʕ","a\u0000.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":306,"in":["a‍a　bOpen AIopenai","gpt-5a..a\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":307,"in":["","a#b@c+da%b1aa..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":308,"in":["😀a_bͅOpenAI","a:b/ca..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":309,"in":["","a.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":310,"in":["",".a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":311,"in":["日本","a..a,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":312,"in":["étéa\u0000ʕ","a:b/ca#b@c+d"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":313,"in":["","a.a١a:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":314,"in":["x+y","A1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":315,"in":["ͅǅx+y","a:a é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":316,"in":[" 😀a/b","a._a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":317,"in":["","a."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":318,"in":["ͅ_a_b日本","a,ba//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":319,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":320,"in":["  xa-ba\tb",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":321,"in":["　 xͅ😀","a:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":322,"in":["a\u0000̀日本","a~ba\u0000a:b/ca,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":323,"in":["x+y","claude-opus-5-5a éa..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":324,"in":["","a,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":325,"in":["ʕ日本","a:b/c:aA1"],"out":"=ok"}
+{"case":326,"in":["a/b",":a1a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":327,"in":["","models/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":328,"in":["a　b","a%ba//ba\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":329,"in":["a\u0000ͅ  x  ","a:a١-a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":330,"in":["日本𑷠a\u0000a‍","1a1aa~ba\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":331,"in":["  a\tb","a b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":332,"in":["̀a-b  x  OpenAI",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":333,"in":["١٢٣ʕ a.b","a%bé"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":334,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":335,"in":["𑷠_Ⅳ","a[1m]a é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":336,"in":[" ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":337,"in":["  x  ʕ Ⅳ","aA1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":338,"in":["a.ba.b",":aa//b:aa..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":339,"in":["̀̀ x x","a//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":340,"in":["　étéété","a.ba é-a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":341,"in":["a　b","a..a..ba١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":342,"in":["　a/bopenai","A1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":343,"in":["ʕ","a:a#b@c+da..a:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":344,"in":["a　bété(x)","a%ba:/.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":345,"in":["a‍日本openaia\tb","a:/:aa,ba é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":346,"in":["(x)١٢٣_","models/gemini-2.5-proa[1m]models/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":347,"in":["a\u0000 xǅ","a١a:/bA1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":348,"in":["ǅͅa/b","a[1m]"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":349,"in":["a.b日本","gpt-5"],"out":"=ok"}
+{"case":350,"in":["(x)  x  ","a:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":351,"in":[" ","-a_a-aa é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":352,"in":["̀𖿴a-ba.b","1amodels/gemini-2.5-proa éa é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":353,"in":["ǅa_ba　b","a.ba:"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":354,"in":["😀a　b","_aa:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":355,"in":["日本a.b  x  ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":356,"in":["","aa"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":357,"in":[" x ","1aa é_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":358,"in":["","a.ba..ba."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":359,"in":["","a.claude-opus-5-5a..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":360,"in":["日本a-b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":361,"in":["١٢٣Ⅳ","a~b.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":362,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":363,"in":["　𑷠̀",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":364,"in":["openai  x  a_b日本",".a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":365,"in":["a‍","a:a~ba:a[1m]"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":366,"in":["ʕ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":367,"in":["a_b_été",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":368,"in":["　½Ⅳǅ","_aa[1m]a١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":369,"in":["😀","models/gemini-2.5-proé"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":370,"in":["😀ǅ  ","a~ba#b@c+da:/ba..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":371,"in":["a-b　a　b","a%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":372,"in":["日本",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":373,"in":["١٢٣a/ba.b","a..ba[1m]a\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":374,"in":["","a\u00001aa%ba."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":375,"in":["","claude-opus-5-5.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":376,"in":[" a/b١٢٣","a:/a:"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":377,"in":["a.bx+ya.b","models/gemini-2.5-proa#b@c+d"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":378,"in":["a‍",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":379,"in":["OpenAI𑷠OpenAIa.b","-a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":380,"in":["a‍","a.ba ba..A1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":381,"in":[" (x)",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":382,"in":["_","a.a.."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":383,"in":["😀","A1a١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":384,"in":["","a//ba[1m]a%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":385,"in":["١٢٣١٢٣ ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":386,"in":["",".a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":387,"in":["a\tb","a.."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":388,"in":["a_bété","_aa é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":389,"in":["","a%ba b1a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":390,"in":["OpenAI","a."],"out":"=ok"}
+{"case":391,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":392,"in":["","A1a//baa[1m]"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":393,"in":["a/bopenai","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":394,"in":[" x","é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":395,"in":["a\u0000a　b Open AI","a:/-aa~b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":396,"in":["étéʕOpenAI","1aa.a:b/c"],"out":"=ok"}
+{"case":397,"in":["_","1aa:b/c"],"out":"=ok"}
+{"case":398,"in":["a\u0000 (x)𖿴","a//ba:models/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":399,"in":["a_bx+ya-b","a:/models/gemini-2.5-proaa:/b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":400,"in":["","a//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":401,"in":["a　b","a..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":402,"in":["","a.a:/b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":403,"in":["","a[1m]a."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":404,"in":["   ͅ","a~b1amodels/gemini-2.5-proa,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":405,"in":["a:b̀a‍a_b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":406,"in":[" OpenAI ","a,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":407,"in":[" a.b　  x  ","a.bclaude-opus-5-5a..ba\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":408,"in":["","a١:a_aa"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":409,"in":["  a-b","a émodels/gemini-2.5-pro:a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":410,"in":["a-b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":411,"in":["a/b","a,ba%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":412,"in":["(x)Ⅳa　b","a..a é1a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":413,"in":["😀",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":414,"in":["","_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":415,"in":["ͅa.ba‍ ","a..ba%bA1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":416,"in":["  x  ","a..ba~bclaude-opus-5-5a:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":417,"in":["ͅͅa\u0000",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":418,"in":["a/b😀a\tb　","claude-opus-5-5a:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":419,"in":["a‍١٢٣Ⅳa　b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":420,"in":["a‍openai𑷠日本","-a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":421,"in":["ͅa\tb","a//ba."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":422,"in":["a/b","a:/bA1a%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":423,"in":["","a.a//ba,bgpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":424,"in":["","1a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":425,"in":["Ⅳ","a émodels/gemini-2.5-pro1a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":426,"in":["a-ba\tb","a:b/cA1"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":427,"in":[" a‍","a:b/ca."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":428,"in":["a-b𑷠","gpt-5"],"out":"=ok"}
+{"case":429,"in":["a\u0000a/b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":430,"in":["","a b:aa..gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":431,"in":["openai😀","a١"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":432,"in":["a‍","a bclaude-opus-5-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":433,"in":["ǅa-bʕ","_aa ba..b.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":434,"in":["","a.bmodels/gemini-2.5-proA1_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":435,"in":["","a:a\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":436,"in":["a‍a-b̀😀",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":437,"in":["","a~ba"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":438,"in":[" ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":439,"in":["été日本𑷠",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":440,"in":["","a..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":441,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":442,"in":["½",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":443,"in":["a/ba\u0000a:b　",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":444,"in":["a/ba　b","a..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":445,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":446,"in":["(x)a-b日本","claude-opus-5-5"],"out":"=ok"}
+{"case":447,"in":["_a　b","aa#b@c+d"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":448,"in":["ǅ","a\u0000:a1a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":449,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":450,"in":["Ⅳ","models/gemini-2.5-proa\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":451,"in":["Open AIa-b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":452,"in":[" a.b a\u0000","a:/:a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":453,"in":["OpenAI(x)OpenAI ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":454,"in":["_","a//bmodels/gemini-2.5-pro"],"out":"=ok"}
+{"case":455,"in":["OpenAI (x)OpenAI","gpt-5a#b@c+da,ba.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":456,"in":["OpenAI xa_bété",":a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":457,"in":["a/b𑷠 ","-aa:/ba,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":458,"in":["","a~ba.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":459,"in":["ͅa:b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":460,"in":["a-b a-b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":461,"in":[" 日本 ","claude-opus-5-5a%b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":462,"in":["ǅ̀a‍a　b","a.a:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":463,"in":["ͅ","a ba%ba[1m]"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":464,"in":["","a.ba:/claude-opus-5-5.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":465,"in":["  xǅͅ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":466,"in":["ǅ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":467,"in":["  x  a/b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":468,"in":["Ⅳété","a:/:a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":469,"in":["a/b a:b  x  ","a١aa,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":470,"in":["a/b","a//ba éa,ba é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":471,"in":["ͅ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":472,"in":["a:b","a:"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":473,"in":["ͅopenai",":aa\u0000a~b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":474,"in":[" Open AI𖿴","a~ba[1m]_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":475,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":476,"in":["_½","a:/bmodels/gemini-2.5-proa:/bé"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":477,"in":["","a.._aa,ba.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":478,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":479,"in":["openai ","a"],"out":"=ok"}
+{"case":480,"in":["a:b  x  　",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":481,"in":["日本x+yʕ x",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":482,"in":["","a::aéclaude-opus-5-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":483,"in":["_",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":484,"in":["Open AI","models/gemini-2.5-pro.aa//ba é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":485,"in":["a　bʕ",".amodels/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":486,"in":["_١٢٣😀","1a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":487,"in":["Ⅳa\u0000","a\u0000aa.."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":488,"in":["̀a-b½Ⅳ","a..bA1a[1m]"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":489,"in":["  x  𖿴","a:/a\u0000a%ba~b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":490,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":491,"in":["OpenAIa:ba\tb","_aa.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":492,"in":["OpenAIʕ日本_","a b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":493,"in":["","a//ba#b@c+d"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":494,"in":["a‍ 　a\tb","a//ba..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":495,"in":["","a,ba.a\u0000"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":496,"in":["","a,ba:"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":497,"in":[" ","a:/:a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":498,"in":["","A1a[1m]a.ba:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":499,"in":["　x+yx+yʕ",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":500,"in":["a.b","claude-opus-5-5models/gemini-2.5-proa~ba:"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":501,"in":["x+y 　","a//ba:a.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":502,"in":["",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":503,"in":["OpenAIa-b  x  Open AI","1a-aa:a é"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":504,"in":["Open AIa-ba-b",""],"out":"=Invalid provider name or model ID in preferences"}
+{"case":505,"in":["","claude-opus-5-5_a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":506,"in":["a_b","a\u0000a%b:a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":507,"in":["(x)𖿴a/b","a١gpt-5a\u0000gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":508,"in":["̀","a:/ba,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":509,"in":["日本","a ba١a..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":510,"in":[" a:b","a..a:-a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":511,"in":["𖿴été(x)̀",":a-aa..models/gemini-2.5-pro"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":512,"in":["a\u0000𖿴","a,bgpt-5.a"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":513,"in":[" ͅ ½","a.ba~ba.."],"out":"=Invalid provider name or model ID in preferences"}
+{"case":514,"in":["𖿴","a:/bclaude-opus-5-5a:/"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":515,"in":["_١٢٣a:b","a.ba1aa:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":516,"in":["a-bx+yǅǅ","a:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":517,"in":["","a:b/c"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":518,"in":["a‍ǅa/bʕ","a:a,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":519,"in":["","a.b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":520,"in":["",".aa..b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":521,"in":["a　bétéx+y𑷠","gpt-5"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":522,"in":["日本","a,b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":523,"in":["openai　","-aa:a//b"],"out":"=Invalid provider name or model ID in preferences"}
+{"case":524,"in":["̀½","-a"],"out":"=Invalid provider name or model ID in preferences"}

@@ -1,0 +1,21 @@
+{"case":0,"in":["openai","gpt-5","-"],"out":"=ok"}
+{"case":1,"in":["openai","gpt-5","="],"out":"=Invalid model preset"}
+{"case":2,"in":["openai","gpt-5","=high"],"out":"=ok"}
+{"case":3,"in":["openai","gpt-5","=low"],"out":"=ok"}
+{"case":4,"in":["openai","gpt-5","=xhigh"],"out":"=ok"}
+{"case":5,"in":["openai","gpt-5","=High"],"out":"=Invalid model preset"}
+{"case":6,"in":["openai","gpt-5","=é"],"out":"=Invalid model preset"}
+{"case":7,"in":["openai","gpt-5","=max-1"],"out":"=Invalid model preset"}
+{"case":8,"in":["openai","gpt-5","=low "],"out":"=Invalid model preset"}
+{"case":9,"in":["openai","gpt-5","=a1"],"out":"=Invalid model preset"}
+{"case":10,"in":["openai","gpt-5","=abcdefghijklmnop"],"out":"=ok"}
+{"case":11,"in":["openai","gpt-5","=abcdefghijklmnopq"],"out":"=Invalid model preset"}
+{"case":12,"in":["openai","gpt-5","=low{"],"out":"=Invalid model preset"}
+{"case":13,"in":["openai","gpt-5","=`low"],"out":"=Invalid model preset"}
+{"case":14,"in":["openai","gpt-5","=lo w"],"out":"=Invalid model preset"}
+{"case":15,"in":["openai","gpt-5","x"],"out":"-"}
+{"case":16,"in":["openai","gpt-5",""],"out":"-"}
+{"case":17,"in":["","gpt-5","-"],"out":"=Invalid model preset"}
+{"case":18,"in":["openai","a..b","=high"],"out":"=Invalid model preset"}
+{"case":19,"in":["openai","a:/b","-"],"out":"=Invalid model preset"}
+{"case":20,"in":[{"hex":"ff"},"m","-"],"out":"!"}

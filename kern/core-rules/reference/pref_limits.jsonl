@@ -1,0 +1,12 @@
+{"case":0,"in":["0","0","0","0","0"],"out":"=ok"}
+{"case":1,"in":["1024","0","0","0","0"],"out":"=ok"}
+{"case":2,"in":["1025","0","0","0","0"],"out":"=Too many model preferences"}
+{"case":3,"in":["0","1024","0","0","0"],"out":"=ok"}
+{"case":4,"in":["0","1025","0","0","0"],"out":"=Too many model preferences"}
+{"case":5,"in":["0","0","256","0","0"],"out":"=ok"}
+{"case":6,"in":["0","0","257","0","0"],"out":"=Too many model preferences"}
+{"case":7,"in":["0","0","0","256","0"],"out":"=ok"}
+{"case":8,"in":["0","0","0","257","0"],"out":"=Too many model preferences"}
+{"case":9,"in":["0","0","0","0","8"],"out":"=ok"}
+{"case":10,"in":["0","0","0","0","9"],"out":"=Too many model presets"}
+{"case":11,"in":["1025","0","0","0","9"],"out":"=Too many model preferences"}
