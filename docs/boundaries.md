@@ -66,14 +66,18 @@ checkout. Work that has no implementation contributes no lines.
 | Files | Class | Purpose |
 | --- | --- | --- |
 | `kern/*/reference/*` | Dev tool | Frozen inputs, outputs, font metrics and imported tables for comparisons with Rust. |
-| `kern/*.kn` | Slop | Application source, including the desktop layout, domain rules and native storage. |
+| `kern/*.kn`, `kern/*.metl` | Slop | Application source, including the desktop layout, domain rules and native storage. |
 | `kern/desktop/window.py`, `kern/desktop/host.py`, `kern/desktop/paint.py`, `kern/desktop/gtk_ime.py`, `kern/desktop/ime.py` | Slop host | GTK, input methods, drawing and renderer transport. |
 | `kern/desktop/catalog.py`, `kern/desktop/diagnose.py`, `kern/desktop/project_form.py`, `kern/desktop/recovery.py`, `kern/desktop/reply.py`, `kern/desktop/revision.py`, `kern/desktop/rewind.py`, `kern/desktop/search.py` | Slop host | Workspace pages, message actions and private sessions. |
 | `kern/desktop/limits.py`, `kern/desktop/codex_limits.py`, `kern/desktop/picker.py`, `kern/desktop/handoff.py`, `kern/desktop/harness.py`, `kern/desktop/usage.py` | Slop host | Provider settings and asynchronous usage displays. |
 | `kern/desktop/delivery.py`, `kern/desktop/delivery_editor.py`, `kern/desktop/delivery_preview.py`, `kern/desktop/delivery_review.py`, `kern/desktop/delivery_wire.py`, `kern/desktop/grok_review.py`, `kern/desktop/outbox.py`, `kern/desktop/preview.py`, `kern/desktop/queue_page.py` | Slop host | Send scheduling, previews, queues and permission controls. |
-| `kern/check`, `kern/verify`, `kern/*/check`, `kern/env.sh`, `kern/store/refresh`, `kern/watch/build.sh`, `kern/*.py` | Dev tool | Build the port, compare it with Rust, refresh fixtures and inventory Rune calls. |
+| `kern/check`, `kern/verify`, `kern/*/check`, `kern/package`, `kern/env.sh`, `kern/store/refresh`, `kern/watch/build.sh`, `kern/*.py` | Dev tool | Build the port, compare it with Rust, refresh fixtures and inventory Rune calls. |
 | `kern/store/.gitattributes` | Dev tool | Treat binary table fixtures as binary data in Git. |
-| `kern/desktop/.gitignore` | Packaging | Keep local desktop builds out of version control. |
+| `kern/desktop/.gitignore`, `kern/desktop-window/.gitignore` | Packaging | Keep local desktop builds out of version control. |
+| `kern/desktop-window/host/window.c` | Platform binding | The GTK window for the earlier desktop port. |
+| `kern/provider-runs/fake/*`, `kern/provider-runs/serde/*`, `kern/provider-runs/transcripts/*` | Proof | Stand-in providers and recorded runs for comparisons with Rust. |
+| `kern/assets/rune/*` | Packaging | The Inter fonts used by the port, with their license. |
+| `harness/*` | Dev tool | Plans, lanes and prompts for the agents that write the port. |
 | `kern/rune-needs.md`, `kern/rune-needs/usage.txt` | Documentation | Rune features and their use in the Rust desktop. |
 
 ## Runs while BooCode is in use
