@@ -1,9 +1,9 @@
 //! Saved words: prompts, drafts, earlier versions and branches.
-use super::{Style, tools::pane, viewport};
+use super::{Style, apple::Item, tools::pane, viewport};
 use crate::{Page, Query, State, net::DraftOperation};
 use rune::{El, TextEdit, Tx, col, row, text};
 
-impl Style {
+impl Style<'_> {
     fn insert_row(&self, key: String, body: &str, idx: usize) -> El {
         text(body.chars().take(320).collect::<String>())
             .key(key)
@@ -24,24 +24,25 @@ impl Style {
             })
     }
 
-    fn draft_controls(&self, s: &State) -> El {
-        let mut tools = row().w_full().gap(8.).flex_wrap();
-        if s.ws.control && s.ws.project_drafts {
-            tools = tools.child(self.button("project-drafts", "Project drafts", false, |s| {
-                s.saved_prompts(DraftOperation::List(0));
-            }));
-            if !s.draft.text.trim().is_empty() {
-                let label = if s.selected().is_empty() {
-                    "Save for later"
-                } else {
-                    "Save text only"
-                };
-                tools = tools.child(self.button("save-draft", label, true, |s| {
-                    s.saved_prompts(DraftOperation::Save(s.draft.text.clone()));
-                }));
-            }
+    fn draft_controls(&self, s: &State) -> Option<El> {
+        if !s.ws.control || !s.ws.project_drafts {
+            return None;
         }
-        tools
+        let mut tools = vec![Item::new("project-drafts", "Project drafts", |s, _| {
+            s.saved_prompts(DraftOperation::List(0));
+        })];
+        if !s.draft.text.trim().is_empty() {
+            let label = if s.selected().is_empty() {
+                "Save for later"
+            } else {
+                "Save text only"
+            };
+            let save = Item::new("save-draft", label, |s, _| {
+                s.saved_prompts(DraftOperation::Save(s.draft.text.clone()));
+            });
+            tools.push(save.when("main", true));
+        }
+        Some(self.buttons("tool/drafts", tools))
     }
 
     pub fn draft_editor(&self, s: &State) -> El {
@@ -62,41 +63,39 @@ impl Style {
             .edit_id
             .as_ref()
             .filter(|id| s.shelf.rows.iter().any(|row| &row.id == *id));
-        let copy = self
-            .button("copy-draft", "Save a copy", original.is_none(), |s| {
-                s.saved_prompts(DraftOperation::Copy(s.shelf.editor.text.clone()));
-            })
-            .disabled(disabled);
+        let copy = Item::new("copy-draft", "Save a copy", |s, _| {
+            s.saved_prompts(DraftOperation::Copy(s.shelf.editor.text.clone()));
+        })
+        .when("main", original.is_none())
+        .when("off", disabled);
         let mut editor = col().w_full().grow(1.).gap(12.).child(edit);
         if s.shelf.discarding {
             return editor.child(self.discard_warning());
         }
-        let mut actions = row().gap(8.).flex_wrap().child(copy);
+        let mut actions = vec![copy];
         if let Some(id) = original.cloned() {
-            let save = self
-                .button("commit-draft", "Save changes", true, move |s| {
-                    if s.page == Page::DraftEditor && s.shelf.edit_id.as_ref() == Some(&id) {
-                        s.saved_prompts(DraftOperation::Edit(
-                            id.clone(),
-                            s.shelf.editor.text.clone(),
-                        ));
-                    }
-                })
-                .disabled(disabled);
-            actions = actions.child(save);
+            let save = Item::new("commit-draft", "Save changes", move |s, _| {
+                if s.page == Page::DraftEditor && s.shelf.edit_id.as_ref() == Some(&id) {
+                    s.saved_prompts(DraftOperation::Edit(
+                        id.clone(),
+                        s.shelf.editor.text.clone(),
+                    ));
+                }
+            });
+            actions.push(save.when("main", true).when("off", disabled));
         } else {
             editor = editor.child(
                 self.note("Original version missing from this page. Save a copy to keep both."),
             );
         }
-        editor.child(actions)
+        editor.child(self.buttons("tool/ends", actions))
     }
 
     fn discard_warning(&self) -> El {
-        let stay = self.button("keep-unsaved", "Keep editing", true, |s| {
+        let stay = Item::new("keep-unsaved", "Keep editing", |s, _| {
             s.shelf.discarding = false;
         });
-        let leave = self.button("leave-unsaved", "Discard", false, |s| {
+        let leave = Item::new("leave-unsaved", "Discard", |s, _| {
             if s.page == Page::DraftEditor && s.shelf.discarding && !s.busy {
                 s.page = s.close_editor();
             }
@@ -105,7 +104,7 @@ impl Style {
             .w_full()
             .gap(6.)
             .child(self.note("This edit could not be saved on your phone. Discard your changes?"))
-            .child(row().gap(8.).flex_wrap().child(stay).child(leave))
+            .child(self.buttons("tool/ends", vec![stay.when("main", true), leave]))
     }
 
     fn draft_row(&self, s: &State, idx: usize, draft: &crate::net::Draft) -> El {
@@ -253,6 +252,25 @@ impl Style {
 
     pub fn catalog(&self, s: &State) -> El {
         let list = self.prompt_results(s);
+        let all = |s: &mut State| {
+            s.request(Query::Catalog(s.thread, s.search.text.clone()));
+        };
+        if self.native.is_some() {
+            let field = Item::still("search", "Find a prompt").hears(|s, text, _| {
+                s.search = TextEdit::new(text);
+            });
+            let field = self.typed(field, "search", &s.search.text);
+            let whole = Item::new("search-all", "Search all", move |s, _| all(s));
+            return col()
+                .w_full()
+                .grow(1.0)
+                .shrink()
+                .gap(10.0)
+                .children(self.draft_controls(s))
+                .child(self.search("tool/search", &field))
+                .child(self.buttons("tool/ends", vec![whole]))
+                .child(list);
+        }
         let search = self
             .field(&s.search, "search", "Find a prompt")
             .shrink()
@@ -266,14 +284,12 @@ impl Style {
             .grow(1.0)
             .shrink()
             .gap(10.0)
-            .child(self.draft_controls(s))
+            .children(self.draft_controls(s))
             .child(row().w_full().gap(8.0).child(search).child(self.button(
                 "search-all",
                 "Search all",
                 false,
-                |s| {
-                    s.request(Query::Catalog(s.thread, s.search.text.clone()));
-                },
+                all,
             )))
             .child(list)
     }
@@ -372,56 +388,43 @@ impl Style {
                     .max_len(max)
                     .on_edit(|s: &mut State| &mut s.edits),
             );
-        if message.is_some_and(|m| m.edited) {
-            page = page.child(
-                self.button("history", "Earlier versions", false, move |s| {
-                    s.request(Query::Earlier(id, version, 1));
-                })
-                .w_full(),
-            );
-        }
+        let mut actions = vec![Item::new("fork", "Branch", move |s, _| {
+            s.request(Query::Fork(id, version, s.edits.text.clone(), false));
+        })];
         let user = message.is_some_and(|m| m.role == "user");
-        let mut actions = row().w_full().gap(8.).flex_wrap().child(self.button(
-            "fork",
-            "Branch",
-            false,
-            move |s| {
-                s.request(Query::Fork(id, version, s.edits.text.clone(), false));
-            },
-        ));
         if user || unchanged {
-            actions = actions.child(self.button(
-                "retry",
-                if user {
-                    "Resend on branch"
-                } else {
-                    "Regenerate on branch"
-                },
-                false,
-                move |s| {
-                    s.request(Query::Fork(id, version, s.edits.text.clone(), true));
-                },
-            ));
+            let again = if user {
+                "Resend on branch"
+            } else {
+                "Regenerate on branch"
+            };
+            actions.push(Item::new("retry", again, move |s, _| {
+                s.request(Query::Fork(id, version, s.edits.text.clone(), true));
+            }));
         }
-        page.child(actions).child(
-            self.button("save", "Save", true, move |s| {
-                s.request(Query::Edit(id, version, s.edits.text.clone()));
-            })
-            .w_full()
-            .disabled(unchanged || s.edits.text.trim().is_empty()),
-        )
+        if message.is_some_and(|m| m.edited) {
+            actions.push(Item::new("history", "Earlier versions", move |s, _| {
+                s.request(Query::Earlier(id, version, 1));
+            }));
+        }
+        page = page.child(self.buttons("tool/ends", actions));
+        let save = Item::new("save", "Save", move |s, _| {
+            s.request(Query::Edit(id, version, s.edits.text.clone()));
+        });
+        let off = unchanged || s.edits.text.trim().is_empty();
+        page.child(self.last(save.when("off", off)))
     }
 
     pub fn earlier(&self, id: i64, version: i64, prior: &crate::net::Revision) -> El {
         let depth = prior.depth;
-        let mut navigation = row().w_full().gap(8.0);
+        let mut navigation = Vec::new();
         if depth < prior.total {
-            navigation = navigation.child(self.button("older", "Older", false, move |s| {
+            navigation.push(Item::new("older", "Older", move |s, _| {
                 s.request(Query::Earlier(id, version, depth.saturating_add(1)));
             }));
         }
         if depth > 1 {
-            navigation = navigation.child(self.button("newer", "Newer", false, move |s| {
+            navigation.push(Item::new("newer", "Newer", move |s, _| {
                 s.request(Query::Earlier(id, version, depth.saturating_sub(1)));
             }));
         }
@@ -440,6 +443,6 @@ impl Style {
                         .color(self.text),
                 ),
             ))
-            .child(navigation)
+            .child(self.buttons("tool/ends", navigation))
     }
 }

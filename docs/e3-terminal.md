@@ -47,12 +47,16 @@ the T3 server entry point included in the archive. Do not run a separate
 server on the host. Give the script a new directory name.
 
 ```sh
-cargo build --release --locked -p omarchycode
+cargo build --release --locked -p omarchycode -p omarchycode-terminal
 work=$(mktemp -d)/e3
 bin/prepare-e3 "$work" /path/to/t3.AppImage
 "$work/env/bin/python" bin/bench-e3 "$work" target/release/omarchycode "$work/trials.jsonl"
 bin/input-results "$work/trials.jsonl" --terminal
 ```
+
+The runner follows the terminal of December 24 now, which is the program
+`omarchycode-terminal`. The runs below are from the one before it, so
+`--verify` reports a different runner until they are measured again.
 
 Use `bin/input-results website/e3-original.jsonl --terminal --verify` to
 check the [recorded runs](../website/e3-original.jsonl) against the [tested

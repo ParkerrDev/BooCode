@@ -44,13 +44,16 @@ pub fn hue(name: &str) -> Color {
         .bytes()
         .take(128)
         .fold(0_u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b)));
-    Color::srgb(match hash % 6 {
+    Color::srgb(match hash % 9 {
         0 => 0x0056_c8ab,
         1 => 0x00a7_95f7,
         2 => 0x0070_b2fb,
         3 => 0x00f0_ac75,
         4 => 0x00e4_8bad,
-        _ => 0x0088_c576,
+        5 => 0x0088_c576,
+        6 => 0x00e2_c55c,
+        7 => 0x00ee_7f74,
+        _ => 0x004f_c3dc,
     })
 }
 

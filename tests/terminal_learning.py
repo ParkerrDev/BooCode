@@ -1,50 +1,40 @@
 """Confirm that local teaching commands in the TUI never reach the provider."""
 from pathlib import Path
-import fcntl
 import json
-import os
-import pty
-import select
-import struct
-import subprocess
+import re
 import sys
 import tempfile
-import termios
-import time
 
 from action_learning import ASK, Project
+from terminal import ENTER, Session
 
 
-def wait_for(master, marker):
-    seen = bytearray()
-    end = time.monotonic()+8
-    while time.monotonic()<end:
-        if select.select([master], [], [], .1)[0]:
-            seen.extend(os.read(master, 16384))
-            if marker in seen:
-                return
-    raise RuntimeError(f'Expected {marker!r} in {seen[-420:]!r}')
+def terminal(project, commands, marker='Demo'):
+    """Each command is written in the message box, and its answer waited for."""
+    session = Session(project.root/'state', 45, 160, [project.thread], project.env, project.project,
+                      [project.binary, 'tui'])
 
+    def plain(words):
+        return re.sub(r'[\s│]+', '', words)
 
-def terminal(project, commands, marker=b'Demo  /  1'):
-    master, slave = pty.openpty()
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 45, 160, 0, 0))
-    job = subprocess.Popen([project.binary, 'tui', project.thread], cwd=project.project,
-                           env=dict(project.env, TERM='xterm-256color'),
-                           stdin=slave, stdout=slave, stderr=slave)
-    os.close(slave)
+    def written(screen):
+        """The message box is the last frame on the page."""
+        return plain(screen.text().rpartition('╭')[2])
+
+    def answered(response):
+        return lambda screen: '/brain' not in written(screen) and plain(response) in plain(screen.text())
     try:
-        wait_for(master, marker)
+        session.sees(marker)
         for command, response in commands:
-            os.write(master, f'/brain {command}\r'.encode())
-            wait_for(master, response.encode())
-        os.write(master,b'\x11')
-        assert job.wait(timeout=5)==0
+            # The space ends the search for a command that the slash began.
+            session.send(f'/brain {command} '.encode())
+            session.sees(lambda screen: plain(f'/brain {command}') in written(screen))
+            session.send(ENTER)
+            session.sees(answered(response))
+        session.quit()
+        session.restored()
     finally:
-        if job.poll() is None:
-            job.terminate()
-            job.wait(timeout=5)
-        os.close(master)
+        session.close()
 
 
 def check(project):
@@ -86,12 +76,13 @@ def check(project):
     rule = 'Read the release notes before editing the changelog.'
     saved = json.loads(project.cli('brain','learn',project.thread,'skill','review',rule,'--consent'))
     terminal(project, [(f"skill use review {saved['revision']} --consent", "Skill loaded.")])
-    layout = json.loads((project.root/'state/terminal-1.json').read_text())
-    assert layout['drafts'][project.thread]['draft']==f'Project skill · review\n{rule}\n\n'
+    seat = project.root/f'state/seats/thread-{project.thread}.json'
+    kept = seat.read_text()
+    assert json.loads(kept)['draft']==f'Project skill · review\n{rule}\n\n'
     assert (project.root/'calls').read_text().splitlines()==['call']*5
     assert len(json.loads(project.cli('messages',project.thread)))==10
-    terminal(project, [], b'Read the release notes')
-    assert json.loads((project.root/'state/terminal-1.json').read_text())['drafts']==layout['drafts']
+    terminal(project, [], 'Read the release notes')
+    assert seat.read_text()==kept
     assert (project.root/'calls').read_text().splitlines()==['call']*5
     print('PASS project skill saved and restored as an unsent terminal draft')
     print('PASS terminal issue keys and bold reply review')

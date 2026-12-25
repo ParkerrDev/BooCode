@@ -35,12 +35,18 @@ impl State {
         self.ws.machine(ids::slot(id))
     }
 
-    /// The folder for threads without a project.
+    /// The one place on its computer where a new thread has no project.
+    pub fn scratch(&self, project: i64) -> bool {
+        let machine = self.machine_of(project);
+        self.ws.desk.loose == Some(project) || machine.is_some_and(|m| m.loose == Some(project))
+    }
+
+    /// Every place that stands for no project, that one too.
     pub fn loose(&self, project: i64) -> bool {
-        self.ws.desk.loose == Some(project)
-            || self
-                .machine_of(project)
-                .is_some_and(|m| m.loose == Some(project))
+        let machine = self.machine_of(project);
+        self.scratch(project)
+            || self.ws.desk.chats.contains(&project)
+            || machine.is_some_and(|m| m.chats.contains(&project))
     }
 
     /// The computer a page is about, or none for the pages about all.

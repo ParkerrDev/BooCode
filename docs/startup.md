@@ -22,6 +22,12 @@ the first pane's provider and thread number or T1's new-thread label.
 It excludes the package download. Two warmups per app precede ten measured
 runs each. Order alternates each round. Filesystem caches stay warm.
 
+Since December 24 the terminal is the program `omarchycode-terminal`, which
+draws only what changed. The test reads its words off a small terminal screen
+and waits for `Ask anything` in the message box, then for the command search.
+The time to follow the screen counts against BooCode. T1 Code is still read
+from its bytes. The numbers on this page are from the earlier terminal.
+
 These markers represent different UI states. This measures time to those
 markers only. It establishes no ranking for input readiness, provider
 latency, rendering, real projects or any other fork.
@@ -32,7 +38,7 @@ From the repository root, with Rust, Python 3, npm and Bubblewrap installed,
 run the following in a shell.
 
 ```sh
-cargo build --locked --release -p omarchycode
+cargo build --locked --release -p omarchycode -p omarchycode-terminal
 bench=$(mktemp -d)
 (
   cd "$bench"

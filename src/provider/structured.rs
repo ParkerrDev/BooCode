@@ -77,8 +77,8 @@ fn request(req: &Request) -> Result<Call> {
         .watch
         .as_ref()
         .map_or_else(|| "test".to_owned(), |watch| watch.turn.clone());
-    let text = req.watch.as_ref().map_or_else(
-        || std::borrow::Cow::Borrowed(req.text.as_str()),
+    let text = req.watch.as_ref().map_or(
+        std::borrow::Cow::Borrowed(req.text.as_str()),
         crate::turn::Watch::provider_prompt,
     );
     let mut body = json!({"version":1,"id":id,"op":"turn","text":text});

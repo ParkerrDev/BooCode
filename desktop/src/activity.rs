@@ -2,10 +2,8 @@
 //! works on what, and every command an agent runs, with a way to stop it.
 use crate::{
     Action, Panel, Studio,
-    controls::{CAPTION, Icon, LABEL, TITLE, button, scroll, small, tool},
-    expert::Shown,
+    controls::{CAPTION, Icon, LABEL, button, small, tool},
     frame::Frame,
-    settings::Display,
     theme::Colors,
     threads::clock::working,
 };
@@ -108,38 +106,8 @@ pub fn meter(share: f32, ink: Color, c: Colors) -> El {
 }
 
 impl Studio {
-    pub fn activity_open(&self) -> bool {
-        self.display.activity.0 && !self.display.inspector && !self.extend.beside()
-    }
-
-    /// The panel on the right that is open, closed when it is pressed again.
-    pub fn activity_toggle(&self) -> El {
-        let c = self.data.colors;
-        let open = self.activity_open();
-        let working = self.jobs.len();
-        let label = match working {
-            0 => "Activity".to_owned(),
-            1 => "Activity, 1 agent working".into(),
-            n => format!("Activity, {n} agents working"),
-        };
-        button("activity", label.clone(), c, self.activity_action(!open))
-            .checked(open)
-            .w(28.)
-            .h(28.)
-            .px(0.)
-            .center()
-            .help(label)
-            .fill(if open { c.tint } else { Color::TRANSPARENT })
-            .child(Icon::Pulse.draw(16., c.muted))
-    }
-
-    pub fn activity_action(&self, open: bool) -> Action {
-        Action::Display(Display {
-            activity: Shown(open),
-            lab: Shown(false),
-            inspector: false,
-            ..self.display
-        })
+    fn activity_open(&self) -> bool {
+        self.side_tab() == Some(crate::side::Tab::Activity)
     }
 
     pub fn activity_input(&mut self, input: Input) {
@@ -190,12 +158,7 @@ impl Studio {
 
     pub fn activity_panel(&self, frame: Frame) -> El {
         let c = self.data.colors;
-        let title = row()
-            .center_y()
-            .gap(8.)
-            .child(Icon::Pulse.draw(16., c.muted))
-            .child(text("Activity").font(TITLE).color(c.text).grow(1.))
-            .child(self.talk_button("activity-chat"));
+        let chat = self.talk_button("activity-chat");
         let mut body = col().w_full().gap(10.).pb(16.);
         if let Some(seen) = &self.activity.seen {
             body = body
@@ -206,27 +169,7 @@ impl Studio {
         } else {
             body = body.child(text("Reading…").font(CAPTION).color(c.muted).px(6.));
         }
-        self.side_frame("activity-panel", frame, title, body)
-    }
-
-    /// A panel right of the conversation: a title, and what scrolls below.
-    pub fn side_frame(&self, key: &str, frame: Frame, title: El, body: El) -> El {
-        let head = frame
-            .band(row())
-            .center_y()
-            .px(6.)
-            .pr(frame.trailing + 6.)
-            .h(crate::frame::HEIGHT)
-            .child(title.grow(1.));
-        row().h_full().child(self.edge(true)).child(
-            col()
-                .key(key.to_owned())
-                .w(self.splits.inspector() - 5.)
-                .h_full()
-                .px(8.)
-                .child(head)
-                .child(scroll(format!("{key}-list")).child(body)),
-        )
+        self.side_frame("activity-panel", frame, Some(chat), body)
     }
 
     pub fn framed(&self, title: &str) -> El {

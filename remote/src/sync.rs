@@ -1,4 +1,5 @@
 mod alerts;
+pub(crate) mod back;
 mod catalog;
 pub(crate) mod drafts;
 mod interface;
@@ -39,6 +40,7 @@ pub fn routes() -> Router<Shared> {
         .route(drafts::PATH, post(drafts::exchange))
         .route(alerts::PATH, post(alerts::exchange))
         .route(threads::PATH, post(threads::exchange))
+        .route(back::PATH, post(back::meet))
         .route(links::PATH, get(links::offers).post(links::exchange))
         .layer(DefaultBodyLimit::max(catalog::REQUEST_LIMIT))
 }
@@ -231,6 +233,20 @@ impl Peer {
         bail!("Too many sync response chunks")
     }
 
+    /// A request with this computer's key on it.
+    pub(crate) fn open(&self, path: &str, body: Option<(&str, Vec<u8>)>) -> Result<RequestBuilder> {
+        let at = self.origin.join(path)?;
+        let request = match body {
+            Some((mime, data)) => self
+                .client
+                .post(at)
+                .header(header::CONTENT_TYPE, mime)
+                .body(data),
+            None => self.client.get(at),
+        };
+        Ok(request.header(header::AUTHORIZATION, self.auth.clone()))
+    }
+
     pub(crate) async fn post<T: DeserializeOwned>(
         &self,
         path: &str,
@@ -241,6 +257,21 @@ impl Peer {
             .post(self.origin.join(path)?)
             .header(header::CONTENT_TYPE, "application/json")
             .body(serde_json::to_vec(body)?);
+        self.request(request, catalog::REQUEST_LIMIT).await
+    }
+
+    /// Trade a code for a key and say which computer this one is.
+    pub(crate) async fn introduce(
+        &self,
+        claim: &crate::link::Claim,
+        own: &str,
+    ) -> Result<crate::link::Grant> {
+        let request = self
+            .client
+            .post(self.origin.join(crate::link::PAIR)?)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(crate::grants::COMPUTER, own)
+            .body(serde_json::to_vec(claim)?);
         self.request(request, catalog::REQUEST_LIMIT).await
     }
 

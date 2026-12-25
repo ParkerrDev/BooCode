@@ -14,7 +14,7 @@ fn a_closed_pane_leaves_no_gap_in_the_numbers() -> Result<()> {
     assert_eq!(numbers(&rt), [1, 3]);
     assert_eq!(rt.state.place(3), 2, "the third is now the second");
     assert_eq!(rt.state.pane_at(2), Some(3));
-    click(&mut rt, "split")?;
+    crate::check::act(&mut rt, crate::Action::Split);
     assert_eq!(numbers(&rt), [1, 3, 2], "a new pane comes last");
     assert_eq!(rt.state.place(2), 3);
     Ok(())
@@ -50,7 +50,7 @@ fn panes_hold_threads_of_different_projects_and_say_so() -> Result<()> {
     let rocket = store.project("Rocket", &[folder.to_string_lossy().into_owned()])?;
     let now = store.snapshot()?;
     rt.update(|s, _| s.data.overview.projects = now.projects);
-    click(&mut rt, "split")?;
+    crate::check::act(&mut rt, crate::Action::Split);
     let first = rt.state.pane(1).context("first")?.target.project;
     click(&mut rt, "pane-2/project-pick")?;
     click(&mut rt, &format!("project-pick-{rocket}"))?;

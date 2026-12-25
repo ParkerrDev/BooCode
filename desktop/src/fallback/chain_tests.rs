@@ -66,6 +66,29 @@ fn dragging_a_provider_makes_the_order_the_users_own() -> Result<()> {
     Ok(())
 }
 
+/// The catalog is read again while a provider is held, which ranks them anew.
+#[test]
+fn a_reading_during_a_drag_does_not_change_what_is_dragged() -> Result<()> {
+    let (_dir, mut rt) = chain()?;
+    let before = pools(&rt.state);
+    let (x, y) = rt.find("link-2-grip").context("grip")?;
+    rt.pointer_down(x, y);
+    rt.pointer_move(x, y - 30.);
+    rt.pointer_move(x, y - 56.);
+    rt.frame(0.);
+    rt.state.selector.available.clear();
+    rt.state.selector.defaults.clear();
+    assert_eq!(pools(&rt.state), before, "the rows stay while one is held");
+    rt.pointer_up(x, y - 56.);
+    wait_until(&mut rt, |s| {
+        s.data.fallback.settings.mode == Mode::Manual && !s.busy()
+    })?;
+    let after = pools(&rt.state);
+    assert_eq!(after.get(1), before.get(2));
+    assert_eq!(after.get(2), before.get(1));
+    Ok(())
+}
+
 #[test]
 fn a_provider_can_be_left_out_and_taken_back() -> Result<()> {
     let (_dir, mut rt) = chain()?;

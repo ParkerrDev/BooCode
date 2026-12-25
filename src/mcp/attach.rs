@@ -166,13 +166,14 @@ impl Attachment {
         Value::Array(all)
     }
 
-    /// `OpenCode` adds this to its settings for a server of its own. A server
-    /// that is already up never sees it.
-    pub(crate) fn opencode(&self, cmd: &mut Command) {
-        const INLINE: &str = "OPENCODE_CONFIG_CONTENT";
-        if std::env::var_os(INLINE).is_some() {
-            return;
-        }
+    /// The names of the servers this brings.
+    pub(crate) fn names(&self) -> Vec<&str> {
+        let own = self.others.iter().map(|(_, name, _)| name.as_str());
+        std::iter::once(NAME).chain(own).collect()
+    }
+
+    /// What `OpenCode` adds to its settings for this run.
+    pub(crate) fn opencode(&self) -> Value {
         let env: serde_json::Map<String, Value> = self
             .variables()
             .into_iter()
@@ -190,9 +191,7 @@ impl Attachment {
             };
             all.insert(name.clone(), entry);
         }
-        let settings = json!({"mcp": {"servers": all}});
-        cmd.env(INLINE, settings.to_string());
-        flag(cmd, "--standalone");
+        json!({"mcp": {"servers": all}})
     }
 
     /// Antigravity reads the file of every folder it is given. The thread
@@ -211,6 +210,16 @@ impl Attachment {
         // One that is shared was started for another thread.
         flag(cmd, "--no-server");
         Ok(())
+    }
+}
+
+/// `OpenCode` adds these to its settings for a server of its own. A server that
+/// is already up never sees them.
+pub(crate) fn opencode_settings(cmd: &mut Command, settings: &Value) {
+    const INLINE: &str = "OPENCODE_CONFIG_CONTENT";
+    if std::env::var_os(INLINE).is_none() {
+        cmd.env(INLINE, settings.to_string());
+        flag(cmd, "--standalone");
     }
 }
 

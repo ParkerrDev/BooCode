@@ -1,7 +1,7 @@
 //! The composer's model slider: a short row of saved model and effort pairs.
 mod editor;
 mod suggest;
-mod view;
+pub mod view;
 use crate::{Change, Panel, Studio, picker::Choice};
 pub use omarchycode::interface::{MAX_PRESETS, Preset};
 use omarchycode::ladder::Strategy;
@@ -412,10 +412,11 @@ impl Studio {
         }
         let list = self.presets();
         let end = list.len().saturating_sub(1);
-        let index = self.preset_index(&list).map_or_else(
-            || if by > 0 { 0 } else { end },
-            |at| at.saturating_add_signed(by).min(end),
-        );
+        let index = self
+            .preset_index(&list)
+            .map_or(if by > 0 { 0 } else { end }, |at| {
+                at.saturating_add_signed(by).min(end)
+            });
         self.pick_preset(index);
     }
 

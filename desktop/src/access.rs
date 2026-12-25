@@ -1,4 +1,4 @@
-//! How far this thread's agents go: the shield in the composer, the questions
+//! How far this thread's agents go: the levels to choose from, the questions
 //! about commands that run as root, and the password they need once.
 use crate::{
     Action, Studio,
@@ -62,42 +62,21 @@ pub fn about(reach: Reach) -> &'static str {
     }
 }
 
-fn mark(reach: Reach) -> Icon {
+pub fn mark(reach: Reach) -> Icon {
     match reach {
         Reach::Project => Icon::Folder,
-        Reach::Computer => Icon::Shield,
+        Reach::Computer => Icon::ShieldOff,
         Reach::Sudo => Icon::Key,
     }
 }
 
 impl Studio {
     /// The level of the thread a pane shows.
-    fn pane_reach(&self, pane: &Pane) -> Reach {
+    pub fn pane_reach(&self, pane: &Pane) -> Reach {
         pane.target
             .thread
             .and_then(|id| self.data.histories.get(&id))
             .map_or(self.data.reach, |h| h.reach)
-    }
-
-    /// The button in the composer. Its icon says the level, in the same gray as
-    /// its neighbours.
-    pub fn access_trigger(&self, pane: &Pane) -> El {
-        let c = self.data.colors;
-        let reach = self.pane_reach(pane);
-        let n = pane.number;
-        let show = crate::layout::PaneAction::Show(crate::Panel::Access);
-        button(
-            format!("pane-{n}/access"),
-            format!("Access: {}", name(reach)),
-            c,
-            Action::InPane(n, show),
-        )
-        .px(0.)
-        .w(28.)
-        .h(28.)
-        .center()
-        .help(format!("{}: {}", name(reach), about(reach)))
-        .child(mark(reach).draw(16., c.muted))
     }
 
     pub fn access_panel(&self, width: f32) -> El {
@@ -129,8 +108,15 @@ impl Studio {
         self.attach(
             card.child(self.default_line(now)),
             format!("pane-{}/access", self.active.number),
-            (Side::Top, Align::Center, 6.),
+            self.access_side(),
         )
+    }
+
+    /// Up from the prompt: under its end at first, among its tools after.
+    fn access_side(&self) -> (Side, Align, f32) {
+        let end = self.unsent(&self.active);
+        let align = if end { Align::End } else { Align::Center };
+        (Side::Top, align, 6.)
     }
 
     fn level_row(&self, reach: Reach, on: bool) -> El {

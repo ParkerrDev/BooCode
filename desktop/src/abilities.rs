@@ -3,13 +3,14 @@
 use crate::{
     Action, Event, Panel, Studio,
     controls::{CAPTION, Icon, LABEL, TITLE, button},
-    settings::rows::{Line, card, heading, jump, outline, section},
+    settings::rows::{Line, card, heading, jump, outline, section, toggle},
     suggest,
 };
 use omarchycode::{
     Profile, Reach,
-    abilities::{Abilities, Server, Skill},
+    abilities::{Abilities, Origin, Server, Skill},
     helpers::HELPERS,
+    tools::{self, Kind, Tool},
 };
 use rune::{El, TextEdit, col, row, text, text_input};
 use std::{
@@ -45,6 +46,8 @@ pub struct State {
 #[derive(Clone)]
 pub enum Input {
     Show(String),
+    /// Start the agent with this one, or without.
+    Use(Tool, bool),
 }
 
 fn tag(word: &'static str, tone: rune::Color, c: crate::theme::Colors) -> El {
@@ -119,8 +122,63 @@ impl Studio {
     pub fn abilities_input(&mut self, input: Input) {
         match input {
             Input::Show(name) => self.abilities.shown = Some(name),
+            Input::Use(tool, on) => {
+                self.use_tool(tool, on);
+                return;
+            }
         }
         self.read_abilities_page();
+    }
+
+    fn use_tool(&mut self, tool: Tool, on: bool) {
+        if on {
+            self.data.tools_off.remove(&tool);
+        } else {
+            self.data.tools_off.insert(tool.clone());
+        }
+        let Some(worker) = &self.worker else { return };
+        let sent = worker.task(move |store| {
+            let result = store.set_tools(&[(tool, on)]);
+            let error = result.err().map(|e| e.to_string());
+            Event::Then(
+                true,
+                Box::new(move |s: &mut Studio, _| {
+                    if error.is_some() {
+                        s.note = error;
+                    }
+                    s.refresh();
+                }),
+            )
+        });
+        if let Err(error) = sent {
+            self.note = Some(error.to_string());
+        }
+    }
+
+    /// The tool of the agent behind a provider, when it can go without it.
+    fn tool(&self, provider: &str, kind: Kind, name: &str) -> Option<Tool> {
+        let profile = self.data.profiles.iter().find(|p| p.name == provider)?;
+        tools::optional(&profile.command).then(|| Tool {
+            agent: profile.command.clone(),
+            kind,
+            name: name.to_owned(),
+        })
+    }
+
+    /// Whether a skill is left out when this provider's agent starts.
+    pub fn skill_off(&self, provider: &str, name: &str) -> bool {
+        !self.data.tools_off.is_empty()
+            && self
+                .tool(provider, Kind::Skill, name)
+                .is_some_and(|tool| self.data.tools_off.contains(&tool))
+    }
+
+    fn tool_switch(&self, kind: Kind, name: &str) -> Option<El> {
+        let tool = self.tool(&self.abilities_provider(), kind, name)?;
+        let on = !self.data.tools_off.contains(&tool);
+        let key = format!("use-{kind:?}-{name}").to_ascii_lowercase();
+        let act = Action::Abilities(Input::Use(tool, !on));
+        Some(toggle(&key, name, on, self.data.colors, act))
     }
 
     pub fn read_abilities_page(&mut self) {
@@ -264,12 +322,12 @@ impl Studio {
             if server.project {
                 marks = marks.child(tag("Project", c.muted, c));
             }
-            let (word, tone) = if server.on {
-                ("On", c.signal)
-            } else {
-                ("Off", c.muted)
-            };
-            marks = marks.child(tag(word, tone, c));
+            let choice = self.tool_switch(Kind::Server, &server.name);
+            marks = marks.child(match choice.filter(|_| server.on) {
+                Some(choice) => choice,
+                None if server.on => tag("On", c.signal, c),
+                None => tag("Off", c.muted, c),
+            });
             let key = format!("server-{}", server.name);
             rows.push(Line::new(&key, &server.name, &server.runs).show(c, marks));
         }
@@ -411,6 +469,10 @@ impl Studio {
                 c,
                 Action::Suggest(suggest::Input::Skill(skill.name.clone())),
             ))
+            .children(
+                self.tool_switch(Kind::Skill, &skill.name)
+                    .filter(|_| skill.origin == Origin::Personal),
+            )
     }
 
     fn learned_line(&self) -> El {

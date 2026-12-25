@@ -69,35 +69,6 @@ impl From<&Pane> for SavedPane {
 }
 
 impl SavedPane {
-    // A saved countdown only restores private text. No timer or permission to run survives a restart.
-    fn snapshot(app: &Studio, pane: &Pane, releasing: Option<i64>) -> Result<Self> {
-        let mut saved = Self::from(pane);
-        let Some(job) = pane
-            .target
-            .thread
-            .filter(|id| Some(*id) != releasing)
-            .and_then(|id| app.jobs.get(&id))
-            .filter(|job| job.hold.is_some())
-        else {
-            return Ok(saved);
-        };
-        let input = &job.input;
-        if input.delivery.is_some() || pane.composing() {
-            saved.queue.restore(input.clone());
-        } else {
-            let prefix = omarchycode::Citation::prefix(&input.quotes)?;
-            input
-                .original_prompt()
-                .strip_prefix(&prefix)
-                .context("Cannot recover the original quoted draft")?
-                .clone_into(&mut saved.draft);
-            saved.quotes.clone_from(&input.quotes);
-            saved.files.clone_from(&input.files);
-            saved.organizer = input.organizer;
-        }
-        Ok(saved)
-    }
-
     fn restore(self, app: &Studio) -> Pane {
         let provider = self
             .target
@@ -317,15 +288,8 @@ impl Studio {
     }
 
     pub fn save_workspace(&self) -> Result<()> {
-        self.save_before_dispatch(None)
-    }
-
-    pub fn save_before_dispatch(&self, releasing: Option<i64>) -> Result<()> {
         let workspace = Workspace {
-            open: self
-                .panes()
-                .map(|pane| SavedPane::snapshot(self, pane, releasing))
-                .collect::<Result<Vec<_>>>()?,
+            open: self.panes().map(SavedPane::from).collect(),
             parked: self.drafts.iter().map(SavedPane::from).collect(),
             focus: self.active.number,
             zoom: self.expanded,

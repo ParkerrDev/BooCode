@@ -62,7 +62,7 @@ fn window(s: &Statistics) -> String {
 }
 
 fn share(part: f64, whole: f64) -> Option<f64> {
-    (whole > 0.).then(|| part / whole)
+    (whole > 0.).then_some(part / whole)
 }
 
 fn float(n: u64) -> f64 {

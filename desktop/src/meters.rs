@@ -65,13 +65,12 @@ impl Studio {
         let mut cell = col().gap(6.).child(line);
         if let Some(value) = limit.used.and_then(|value| value.to_f32()) {
             let amount = value.clamp(0., 100.);
-            let color = if value >= 100. { c.error } else { c.signal };
             let bar = row()
                 .h(4.)
                 .w_full()
                 .radius(2.)
                 .fill(c.text.alpha(0.11))
-                .child(el().w(0.).grow(amount).h(4.).radius(2.).fill(color))
+                .child(el().w(0.).grow(amount).h(4.).radius(2.).fill(c.signal))
                 .child(el().w(0.).grow(100. - amount));
             cell = cell.child(bar);
         }

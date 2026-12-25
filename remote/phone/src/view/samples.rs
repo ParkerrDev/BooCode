@@ -1,25 +1,19 @@
-//! Pictures of every page with made-up data, light and dark, for a person to
-//! look at: `BOOCODE_PHONE_SAMPLES=DIR cargo test -p omarchycode-phone samples`.
+//! Every page with made-up data: for the pictures in `pictures`, and for the
+//! simulator, where an app built with `samples` opens on `BOOCODE_SCENE`.
+#[cfg(test)]
+mod pictures;
+
 use crate::{
     Page, State,
-    aside::{Look, Section, Sheet, Tab},
+    aside::{Section, Sheet, Tab},
     fleet::{Fleet, Place},
     home::Home,
     net::{Gateway, Workspace},
     pocket::{Desk, Model, Pulls, Task, Usage},
-    view,
 };
-use anyhow::{Context, Result, ensure};
-use rune::{
-    Env, Runtime, TextEdit, Tx,
-    render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png},
-};
-use std::{collections::BTreeSet, path::Path};
-
-const FONT: &[&[u8]] = &[include_bytes!(
-    "../../../../desktop/assets/InterVariable.ttf"
-)];
-const SIZE: (f32, f32) = (430., 932.);
+use anyhow::{Context, Result};
+use rune::{TextEdit, Tx};
+use std::collections::BTreeSet;
 
 fn workspace(s: &mut State) -> Result<()> {
     s.ws = serde_json::from_str(include_str!("samples/workspace.json"))?;
@@ -39,8 +33,8 @@ fn workspace(s: &mut State) -> Result<()> {
         secret: String::new(),
         port: 0,
         certificate: String::new(),
-        name: "strixy".into(),
-        addresses: vec!["strixy.local".into()],
+        name: "Studio".into(),
+        addresses: vec!["studio.local".into()],
     })));
     Ok(())
 }
@@ -67,7 +61,7 @@ fn two(s: &mut State, place: Place) -> Result<()> {
         true
     });
     let mut here = std::mem::take(&mut s.ws);
-    here.desk.computer = "strixy".into();
+    here.desk.computer = "Studio".into();
     let Some(Gateway::Fleet(fleet)) = &mut s.gateway else {
         return Ok(());
     };
@@ -90,9 +84,9 @@ fn talk(s: &mut State) -> Result<()> {
     Ok(())
 }
 
-type Scene = (&'static str, fn(&mut State) -> Result<()>);
+pub type Scene = (&'static str, fn(&mut State) -> Result<()>);
 
-const SCENES: [Scene; 25] = [
+pub const SCENES: [Scene; 25] = [
     ("welcome", |s| {
         s.page = Page::Connect;
         s.gateway = None;
@@ -213,50 +207,40 @@ const SCENES: [Scene; 25] = [
     }),
 ];
 
-fn draw(dir: &Path, scene: &Scene, look: Look, gpu: &Gpu) -> Result<()> {
-    let mut state = State::initial();
-    state.page = Page::Projects;
-    workspace(&mut state)?;
-    state.aside.look = look;
-    (scene.1)(&mut state)?;
-    let mut rt = Runtime::new(state, view::screen, SIZE, Env::new(look == Look::Dark, 2.));
-    rt.set_safe_area([59., 0., 34., 0.]);
-    for _ in 0..3 {
-        rt.frame(0.1);
-    }
-    let target = Offscreen::new(&gpu.device, 860, 1864);
-    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
-    renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
-    let pixels = target.read(&gpu.device);
-    let shade = if look == Look::Dark { "dark" } else { "light" };
-    let name = format!("{}-{shade}.png", scene.0);
-    write_png(&dir.join(name), 860, 1864, &pixels)?;
-    Ok(())
+/// Made-up data, and the page this scene is about.
+pub fn set(s: &mut State, wanted: &str) -> Result<()> {
+    let (_, scene) = SCENES
+        .iter()
+        .find(|(name, _)| *name == wanted)
+        .context("no such scene")?;
+    s.page = Page::Projects;
+    workspace(s)?;
+    scene(s)
 }
 
-#[test]
-fn every_page_draws_in_light_and_dark() -> Result<()> {
-    let _fonts = rune::text::with_fonts(FONT, ("Inter", "Liberation Mono"));
-    let Some(dir) = std::env::var_os("BOOCODE_PHONE_SAMPLES") else {
-        // Without a folder every page is still laid out.
-        for (name, set) in SCENES {
-            let mut state = State::initial();
-            state.page = Page::Projects;
-            workspace(&mut state)?;
-            set(&mut state)?;
-            let mut rt = Runtime::new(state, view::screen, SIZE, Env::new(true, 3.));
-            rt.frame(0.);
-            ensure!(!rt.state.busy, "{name} asked for something");
-        }
-        return Ok(());
+/// Open on the scene the simulator was asked for.
+#[cfg(all(feature = "samples", not(test)))]
+pub fn open(s: &mut State) -> Result<()> {
+    let wanted = std::env::var("BOOCODE_SCENE").ok();
+    set(s, wanted.as_deref().unwrap_or("threads"))
+}
+
+/// Another scene in the open app: `boocode://scene/chat`, or `chat.dark`.
+#[cfg(all(feature = "samples", not(test)))]
+pub fn turn(s: &mut State, wanted: &str) {
+    let (scene, look) = wanted.split_once('.').unwrap_or((wanted, ""));
+    let mut fresh = State::initial();
+    fresh.aside.lively = true;
+    std::mem::swap(&mut fresh.native, &mut s.native);
+    std::mem::swap(&mut fresh.worker, &mut s.worker);
+    std::mem::swap(&mut fresh.aside.worker, &mut s.aside.worker);
+    fresh.aside.look = match look {
+        "dark" => crate::aside::Look::Dark,
+        "light" => crate::aside::Look::Light,
+        _ => crate::aside::Look::System,
     };
-    let dir = Path::new(&dir);
-    std::fs::create_dir_all(dir)?;
-    let gpu = Gpu::try_new(Gpu::instance(), None).map_err(anyhow::Error::msg)?;
-    for scene in &SCENES {
-        for look in [Look::Light, Look::Dark] {
-            draw(dir, scene, look, &gpu)?;
-        }
+    if let Err(error) = set(&mut fresh, scene) {
+        fresh.error = error.to_string();
     }
-    Ok(())
+    *s = fresh;
 }

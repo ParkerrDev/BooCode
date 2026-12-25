@@ -98,6 +98,7 @@ impl Store {
         let mut plan:Vec<Proposal>=self.db()?.prepare("SELECT t.id,t.title,coalesce(g.name,''),
             coalesce((SELECT substr(body,1,512) FROM messages WHERE thread=t.id AND role='user' ORDER BY id LIMIT 1),t.title),t.project
             FROM threads t LEFT JOIN thread_groups g ON g.thread=t.id WHERE t.status!='running'
+            AND coalesce(t.source,'') NOT GLOB 'away:*'
             AND EXISTS(SELECT 1 FROM messages WHERE thread=t.id AND role='user')
             AND NOT EXISTS(SELECT 1 FROM messages m JOIN organization_plans p ON p.message=m.id WHERE m.thread=t.id)
             ORDER BY t.project,t.id DESC LIMIT 4097")?

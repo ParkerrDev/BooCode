@@ -57,6 +57,12 @@ impl Studio {
         tx.animated();
     }
 
+    /// "2/5", once there is a task.
+    pub fn tasks_word(&self, thread: i64) -> Option<String> {
+        let list = self.thread_tasks(thread);
+        (!list.is_empty()).then(|| format!("{}/{}", done(list), list.len()))
+    }
+
     /// One per thread, with how many of its tasks are done.
     pub fn tasks_button(&self, pane: &Pane) -> Option<El> {
         let thread = pane.target.thread?;
@@ -65,12 +71,12 @@ impl Studio {
         }
         let c = self.data.colors;
         let list = self.thread_tasks(thread);
+        // Without a task it waits in the thread's details.
+        if list.is_empty() && !self.tasks_open(thread) {
+            return None;
+        }
         let done = done(list);
-        let label = if list.is_empty() {
-            "Tasks".to_owned()
-        } else {
-            format!("Tasks, {done} of {} done", list.len())
-        };
+        let label = format!("Tasks, {done} of {} done", list.len());
         let mut face = button(
             format!("pane-{}/tasks-open", pane.number),
             label.clone(),

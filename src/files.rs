@@ -228,6 +228,22 @@ pub(crate) fn readable(data: &[u8]) -> Option<&str> {
 }
 
 impl DraftFile {
+    /// The file itself, to send it to another computer.
+    /// # Errors
+    /// Rejects a file that is no longer kept.
+    pub fn content(&self, store: &Store) -> Result<Vec<u8>> {
+        let found = store
+            .db()?
+            .query_row(
+                "SELECT content FROM draft_files WHERE token=?1
+                 UNION ALL SELECT content FROM attachments WHERE source=?1 LIMIT 1",
+                [&self.token],
+                |r| r.get(0),
+            )
+            .optional()?;
+        found.ok_or_else(|| Error::Invalid(format!("Remove or reattach {}", self.name)))
+    }
+
     /// What the file says, when it is text short enough to check for passwords.
     pub(crate) fn text(&self, db: &Connection) -> Result<Option<String>> {
         if self.mime != "text/plain" || self.bytes > MAX_CHECKED {

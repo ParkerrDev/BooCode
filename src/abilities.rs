@@ -93,6 +93,12 @@ fn listed(profile: &Profile) -> Vec<Skill> {
 }
 
 impl Profile {
+    /// The names of the servers in the agent's own settings, on or off.
+    pub(crate) fn own_servers(&self, folder: &Path) -> Vec<String> {
+        let all = servers::read(self, folder);
+        all.into_iter().map(|s| s.name).collect()
+    }
+
     /// What this account's agent offers in `folder`. It starts the agent's
     /// own list request where there is one, so call it on a worker thread.
     #[must_use]

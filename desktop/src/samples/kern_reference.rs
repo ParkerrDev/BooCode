@@ -168,7 +168,7 @@ fn state(rt: &Runtime<Studio>, size: (f32, f32), theme: &str) -> Result<String> 
         milli(s.splits.rail()),
         milli(s.splits.inspector()),
         i64::from(s.sidebar),
-        i64::from(s.display.inspector),
+        i64::from(s.display.side.open),
         i64::from(s.display.recent),
         i64::from(s.display.compact),
         cell(Some(theme))?,

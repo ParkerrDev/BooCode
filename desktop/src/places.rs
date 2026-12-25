@@ -12,6 +12,7 @@ use rune::{
     Align, DragPayload, El, PayloadHover, PayloadHoverPhase, PointerEvent, Side, Tx, col, el, row,
     text,
 };
+use std::{cell::RefCell, collections::BTreeMap};
 
 /// Projects the menu lists before it scrolls.
 const LISTED: f32 = 9.;
@@ -44,9 +45,20 @@ pub struct State {
     order: Vec<u8>,
     menu: Option<u8>,
     aim: Option<(u8, Aim)>,
+    /// How wide each pane is drawn.
+    wide: RefCell<BTreeMap<u8, f32>>,
 }
 
 impl State {
+    pub fn measure(&self, number: u8, width: f32) {
+        self.wide.borrow_mut().insert(number, width);
+    }
+
+    /// Whether a pane is at least this wide.
+    pub fn fits(&self, number: u8, width: f32) -> bool {
+        self.wide.borrow().get(&number).is_none_or(|w| *w >= width)
+    }
+
     pub fn set(&mut self, order: Vec<u8>) {
         self.order = order;
     }
@@ -235,9 +247,7 @@ impl Studio {
     /// The color a project keeps on every pane that shows it.
     pub fn project_tone(&self, id: i64) -> rune::Color {
         let c = self.data.colors;
-        let projects = &self.data.overview.projects;
-        let found = projects.iter().find(|p| p.id == id);
-        found
+        self.any_project(id)
             .filter(|p| !self.scratch(p))
             .map_or(c.muted, |p| tone(&p.name, c))
     }
@@ -273,7 +283,11 @@ impl Studio {
                     .h(17.)
                     .gap(5.)
                     .center_y()
-                    .children(self.project_words(pane.target.project)),
+                    .children(self.project_words(pane.target.project))
+                    .children(
+                        // Before the first message it is under the prompt.
+                        (!self.unsent(pane)).then(|| self.device_mark(self.runs_on(pane).0).pl(3.)),
+                    ),
             )
             .child(
                 row()

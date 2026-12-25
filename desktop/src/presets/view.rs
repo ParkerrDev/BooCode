@@ -57,7 +57,7 @@ fn drag_stop(d: &Drag, count: usize) -> (usize, f32) {
     (nearest, position)
 }
 
-pub(super) fn f32_from(n: usize) -> f32 {
+pub(crate) fn f32_from(n: usize) -> f32 {
     u16::try_from(n).map_or(f32::MAX, f32::from)
 }
 

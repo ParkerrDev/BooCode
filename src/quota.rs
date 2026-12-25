@@ -317,6 +317,11 @@ pub fn groups(
             .find(|p| !account.added && p.name == account.name);
         let mut seen = own.map_or_else(|| account.clone(), read);
         seen.command.clone_from(&account.command);
+        // The providers do not say what resets Claude Code has seen.
+        if seen.credits.is_none() {
+            seen.credits = account.credits;
+            seen.credit_expires.clone_from(&account.credit_expires);
+        }
         place(&mut groups, seen);
     }
     for provider in providers.iter().take(64) {

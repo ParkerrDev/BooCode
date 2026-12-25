@@ -1,9 +1,9 @@
 # Delegate work to another provider
 
-In a desktop thread, choose **Delegate** (Ctrl+D or Cmd+D). Select **Recent
-context** or **Task only**, optionally enter a new branch for an isolated
-worktree, then select an enabled provider or account. The new pane opens
-with an empty draft. Write the task and send it when ready.
+To carry on with another model, pick it in the model picker. Delegating is for
+an agent that hands a part of its work to a second one: with BooCode's tools,
+or with `boocode delegate` in a shell. Ctrl+D does it in the terminal. The
+desktop has no button for it.
 
 The worktree starts at the selected folder's committed HEAD. Uncommitted
 files stay in the original checkout. Select one folder before creating a
@@ -11,9 +11,8 @@ worktree in a multi-folder project. Leaving the branch blank shares files.
 A worktree separates edits. Both agents still run as your OS user.
 
 **Add reply to parent draft** appends the last successful child reply,
-preserving any unsent text. Review it before sending. If the reply has
-changed, reload it before collecting. In the terminal, Ctrl+D opens the
-existing provider picker with shared files. Use the CLI for more options.
+preserving any unsent text. In the terminal, Ctrl+D opens the provider
+picker with shared files. Use the CLI for more options.
 
 ## On iPhone
 

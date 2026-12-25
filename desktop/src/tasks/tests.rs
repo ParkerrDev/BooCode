@@ -127,13 +127,15 @@ fn the_list_stands_beside_the_conversation() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (mut rt, id) = desk(&dir)?;
     let button = "pane-1/tasks-open";
-    let (left, _) = rt.find(button).context("The button is missing")?;
-    assert!(left > 700., "it sits at the right");
     assert!(
-        rt.find("pane-1/tasks").is_none(),
+        rt.find("pane-1/tasks").is_none() && rt.find(button).is_none(),
         "an empty list stays away"
     );
-    click(&mut rt, button)?;
+    click(&mut rt, "details")?;
+    click(&mut rt, "details-tasks")?;
+    assert!(!rt.state.top.details, "the details stay open");
+    let (left, _) = rt.find(button).context("The button is missing")?;
+    assert!(left > 700., "it sits at the right");
     click(&mut rt, super::ADD)?;
     rt.paste("Fix the phone");
     rt.frame(0.);
@@ -167,7 +169,7 @@ fn a_split_window_keeps_the_list_over_the_prompt() -> Result<()> {
     plan(&Store::at(dir.path())?, id, &["Read the code"])?;
     rt.update(|s, _| s.reload());
     wait_until(&mut rt, |s| s.data.tasks.contains_key(&id))?;
-    click(&mut rt, "split")?;
+    crate::check::act(&mut rt, crate::Action::Split);
     assert!(rt.find(&format!("tasks-fold-{id}")).is_some());
     assert!(rt.find(super::ADD).is_none(), "it starts folded");
     click(&mut rt, "pane-1/tasks-open")?;

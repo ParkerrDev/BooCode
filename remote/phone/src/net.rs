@@ -671,6 +671,11 @@ impl Gateway {
     }
 
     pub fn execute(&self, query: Query) -> Result<Reply> {
+        ensure!(!crate::SAMPLES, "Made-up data only.");
+        self.answer(query)
+    }
+
+    fn answer(&self, query: Query) -> Result<Reply> {
         if let Self::Fleet(fleet) = self {
             return fleet.execute(query);
         }

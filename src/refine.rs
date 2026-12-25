@@ -288,6 +288,7 @@ impl Store {
             link_pulls: false,
             session: crate::run::Session::New,
             control: None,
+            without: crate::tools::Withheld::default(),
             lean: crate::harness::supports(&profile.command),
             reach: crate::harness::Reach::Project,
             command: None,

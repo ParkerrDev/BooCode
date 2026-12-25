@@ -22,7 +22,7 @@ impl ToolState {
         }
     }
 
-    pub(super) fn stored(self) -> &'static str {
+    pub(crate) fn stored(self) -> &'static str {
         match self {
             Self::Completed => "completed",
             Self::Failed => "failed",

@@ -122,6 +122,7 @@ fn record(dest: &Path) -> Result<()> {
             link_pulls: false,
             session: crate::run::Session::Resume,
             control: None,
+            without: crate::tools::Withheld::default(),
             lean: false,
             reach: crate::harness::Reach::Project,
             command: None,

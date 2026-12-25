@@ -3,7 +3,7 @@
 //! the provider's own, or a time measured here. Estimates carry a "≈".
 use crate::{
     Action, Studio,
-    controls::{CAPTION, Icon, LABEL, TITLE, scroll, small},
+    controls::{CAPTION, Icon, LABEL},
     frame::Frame,
     harness::tokens,
     settings::Display,
@@ -13,7 +13,7 @@ use omarchycode::{
     meter::{Compaction, Metrics, ModelRequest, ReplyMeter, speed},
     statistics::Tokens,
 };
-use rune::{Color, El, TextStyle, col, el, row, text};
+use rune::{El, TextStyle, col, el, row, text};
 use serde::{Deserialize, Serialize};
 
 const FIGURE: TextStyle = TextStyle::new(22., 600.);
@@ -125,71 +125,19 @@ fn totals(metrics: &Metrics) -> Totals {
 }
 
 impl Studio {
-    /// What stands right of the conversation: workspace details or the numbers.
-    pub fn side_panel(&self, frame: Frame, available: f32, chat: bool) -> Option<El> {
-        if !chat || available < 655. + self.splits.inspector() {
-            return None;
-        }
-        let panel = if let Some(own) = self.extension_side(frame) {
-            own.key("extension-side")
-        } else if self.activity_open() {
-            self.activity_panel(frame).key("activity-side")
-        } else if self.display.inspector {
-            self.inspector_view(frame).key("inspector-panel")
-        } else if self.lab_open() {
-            self.lab_panel(frame).key("lab-side")
-        } else if self.expert_open() {
-            self.expert_panel(frame).key("expert-side")
-        } else {
-            return None;
-        };
-        Some(self.paced(panel, rune::Transition::move_edge(rune::Edge::Trailing)))
-    }
-
-    /// Expert mode takes the workspace panel's place while it is on.
+    /// Expert mode adds a line of numbers under each reply.
     pub fn expert_action(&self, on: bool) -> Action {
         Action::Display(Display {
             expert: Shown(on),
-            lab: Shown(self.display.lab.0 && !on),
-            activity: Shown(self.display.activity.0 && !on),
-            inspector: self.display.inspector && !on,
             ..self.display
         })
-    }
-
-    pub fn expert_toggle(&self) -> El {
-        let c = self.data.colors;
-        let on = self.display.expert.0 && !self.lab_open();
-        let label = if on {
-            "Turn off expert mode"
-        } else {
-            "Turn on expert mode"
-        };
-        small("expert", label, Icon::Gauge, c, self.expert_action(!on))
-            .checked(on)
-            .fill(if on { c.tint } else { Color::TRANSPARENT })
-    }
-
-    /// Room for the panel beside the thread. Workspace details take its place while open.
-    fn expert_open(&self) -> bool {
-        self.display.expert.0 && !self.display.inspector && self.active.target.thread.is_some()
     }
 
     fn metrics(&self, thread: i64) -> Option<&Metrics> {
         self.data.histories.get(&thread).map(|h| &h.metrics)
     }
 
-    fn expert_panel(&self, frame: Frame) -> El {
-        let c = self.data.colors;
-        let title = frame
-            .band(row())
-            .center_y()
-            .gap(8.)
-            .px(6.)
-            .pr(frame.trailing + 6.)
-            .h(crate::frame::HEIGHT)
-            .child(Icon::Gauge.draw(16., c.muted))
-            .child(text("Expert").font(TITLE).color(c.text).grow(1.));
+    pub fn expert_panel(&self, frame: Frame) -> El {
         let empty = Metrics::default();
         let thread = self.active.target.thread.unwrap_or_default();
         let metrics = self.metrics(thread).unwrap_or(&empty);
@@ -202,15 +150,7 @@ impl Studio {
             .child(self.used(metrics))
             .child(self.compacted(metrics))
             .child(self.requests(metrics));
-        row().h_full().child(self.edge(true)).child(
-            col()
-                .key("expert-panel")
-                .w(self.splits.inspector() - 5.)
-                .h_full()
-                .px(8.)
-                .child(title)
-                .child(scroll("expert-info").child(body)),
-        )
+        self.side_frame("expert-panel", frame, None, body)
     }
 
     fn section(&self, title: &str) -> El {

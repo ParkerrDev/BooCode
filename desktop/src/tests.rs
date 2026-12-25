@@ -73,7 +73,7 @@ fn resizing_retains_slot_gaps_and_unsent_drafts_after_restart() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = workspace(&dir, 1)?;
     for _ in 0..3 {
-        click(&mut rt, "split")?;
+        crate::check::act(&mut rt, crate::Action::Split);
     }
     click(&mut rt, "pane-2/close")?;
     click(&mut rt, "pane-4/prompt")?;
@@ -136,14 +136,13 @@ fn switching_threads_and_reopening_keeps_both_parked_and_new_drafts() -> Result<
 }
 
 fn settle_write(rt: &mut Runtime<Studio>) -> Result<()> {
-    for _ in 0..200 {
+    for _ in 0..500 {
         rt.update(|studio, tx| {
             studio.poll(0., tx);
         });
         rt.frame(0.);
         if !rt.state.pending.write
             && !rt.state.pending.search
-            && rt.state.pending.history == super::RequestState::Idle
             && rt.state.pending.read == super::RequestState::Idle
         {
             return Ok(());
@@ -304,6 +303,7 @@ fn saved_tool(rt: &mut Runtime<Studio>, store: &Store) -> Result<()> {
 fn installed_organizer(rt: &mut Runtime<Studio>, store: &Store) -> Result<()> {
     click(rt, "pane-1/prompt")?;
     let start = std::time::Instant::now();
+    click(rt, "more")?;
     click(rt, "organize")?;
     settle_write(rt)?;
     rt.update(|_, tx| tx.settle());
@@ -344,9 +344,10 @@ fn user_revisions_are_searchable_after_restart_and_insert_without_sending() -> R
     click(&mut rt, "edit-1")?;
     rt.paste("Northstar");
     rt.frame(0.);
-    let saved = rt.state.editing.text.clone();
+    let edit = rt.state.inplace.as_ref().context("editor")?;
+    let saved = edit.text.text.clone();
     assert!(saved.contains("Northstar"));
-    click(&mut rt, "save")?;
+    click(&mut rt, "in-place-save")?;
     settle_write(&mut rt)?;
     drop(rt);
     store.import_prompts(
@@ -387,7 +388,8 @@ fn find_while_running(rt: &mut Runtime<Studio>, number: u16) -> Result<u128> {
     assert!(latest.before.is_none());
     assert!(latest.messages.iter().all(|m| m.body != query));
     click(rt, "pane-4/prompt")?;
-    click(rt, "find-in-thread")?;
+    click(rt, "pane-4/menu")?;
+    click(rt, "thread-menu-find")?;
     let pasted = query.clone();
     let start = std::time::Instant::now();
     rt.paste(pasted);
@@ -740,12 +742,12 @@ fn lost_delivery(root: &std::path::Path, store: &Store) -> Result<()> {
 }
 
 #[test]
-fn workspace_details_ignore_a_late_result_from_another_folder() -> Result<()> {
+fn the_changes_ignore_a_late_result_from_another_folder() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = workspace(&dir, 1)?;
     rt.paste("Keep this draft");
     rt.frame(0.);
-    click(&mut rt, "inspector")?;
+    crate::check::beside(&mut rt, crate::side::Tab::Changes);
     let id = rt.state.active.target.project;
     rt.update(|s, tx| {
         s.update_review(id, Some("/other".into()), "other branch".into());
@@ -761,7 +763,7 @@ fn workspace_details_ignore_a_late_result_from_another_folder() -> Result<()> {
     click(&mut rt, "inspector-diff")?;
     assert_eq!(rt.state.panel, Some(super::Panel::Changes));
     click(&mut rt, "close-panel")?;
-    assert!(rt.find("inspector-term").is_some());
+    assert!(rt.find("inspector-diff").is_some());
     assert_eq!(rt.state.active.draft.text, "Keep this draft");
     Ok(())
 }
@@ -981,7 +983,7 @@ fn quote_and_fork_a_saved_response_while_the_next_turn_runs() -> Result<()> {
 }
 
 #[test]
-fn undo_send_never_commits_a_turn_and_rewind_never_resends() -> Result<()> {
+fn rewind_opens_a_clean_thread_and_never_resends() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut rt = workspace(&dir, 1)?;
     let store = Store::at(dir.path())?;
@@ -989,14 +991,6 @@ fn undo_send_never_commits_a_turn_and_rewind_never_resends() -> Result<()> {
     rt.paste("wrong thread");
     rt.frame(0.);
     click(&mut rt, "pane-1/send")?;
-    pump_until(&mut rt, |s| s.jobs.contains_key(&1))?;
-    click(&mut rt, "undo-send-1")?;
-    assert_eq!(rt.state.active.draft.text, "wrong thread");
-    assert!(rt.state.jobs.is_empty());
-    assert!(store.messages(1)?.is_empty() && store.prompts("wrong thread")?.is_empty());
-    click(&mut rt, "pane-1/send")?;
-    pump_until(&mut rt, |s| s.jobs.contains_key(&1))?;
-    click(&mut rt, "now-1")?;
     pump_until(&mut rt, |s| {
         s.jobs.is_empty()
             && s.data

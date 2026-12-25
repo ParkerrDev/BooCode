@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-const FACTS: &str = "SELECT t.id,s.pinned,s.settled,s.archived,s.snoozed,s.wake,
+const FACTS: &str = "SELECT t.id,s.settled,s.archived,s.snoozed,s.wake,
  coalesce(s.unread,0),s.started,
  EXISTS(SELECT 1 FROM bs_permissions p WHERE p.thread=t.id AND p.decision IS NULL),
  coalesce((SELECT at FROM message_times WHERE message=(SELECT max(id) FROM messages WHERE thread=t.id)),
@@ -30,7 +30,6 @@ const FACTS: &str = "SELECT t.id,s.pinned,s.settled,s.archived,s.snoozed,s.wake,
     reason = "Independent facts, each read from its own column"
 )]
 pub struct Facts {
-    pub pinned: Option<i64>,
     pub settled: Option<i64>,
     pub archived: Option<i64>,
     pub snoozed: Option<i64>,
@@ -59,20 +58,19 @@ impl Facts {
         Ok((
             r.get(0)?,
             Self {
-                pinned: r.get(1)?,
-                settled: r.get(2)?,
-                archived: r.get(3)?,
-                snoozed: r.get(4)?,
-                wake: r.get(5)?,
-                unread: r.get(6)?,
-                started: r.get(7)?,
-                approval: r.get(8)?,
-                active: r.get(9)?,
-                pull: r.get(10)?,
-                issues: r.get(11)?,
-                side: r.get(12)?,
-                replied: r.get(13)?,
-                blank: r.get(14)?,
+                settled: r.get(1)?,
+                archived: r.get(2)?,
+                snoozed: r.get(3)?,
+                wake: r.get(4)?,
+                unread: r.get(5)?,
+                started: r.get(6)?,
+                approval: r.get(7)?,
+                active: r.get(8)?,
+                pull: r.get(9)?,
+                issues: r.get(10)?,
+                side: r.get(11)?,
+                replied: r.get(12)?,
+                blank: r.get(13)?,
             },
         ))
     }
@@ -93,8 +91,6 @@ impl Facts {
 #[derive(Clone, Debug, Default)]
 pub struct Sidebar {
     pub threads: BTreeMap<i64, Facts>,
-    /// Pinned projects and when they were pinned.
-    pub pins: BTreeMap<i64, i64>,
     /// What each project or thread folder has checked out.
     pub places: BTreeMap<String, Place>,
     /// Seconds between this computer's clock and UTC.
@@ -127,10 +123,6 @@ impl Store {
             .prepare(FACTS)?
             .query_map([], Facts::read)?
             .collect::<rusqlite::Result<_>>()?;
-        let pins = tx
-            .prepare("SELECT project,pinned FROM project_pins LIMIT 2048")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
         let mut roots: BTreeSet<String> = tx
             .prepare("SELECT DISTINCT path FROM thread_folders LIMIT 512")?
             .query_map([], |r| r.get(0))?
@@ -149,7 +141,6 @@ impl Store {
         })?;
         Ok(Sidebar {
             threads,
-            pins,
             places,
             offset,
         })

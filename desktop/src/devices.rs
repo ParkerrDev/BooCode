@@ -12,7 +12,7 @@ use crate::{
 use omarchycode::Store;
 use omarchycode_remote::{Client, Report, SyncProfile, clients, revoke};
 use rune::{El, TextEdit, Tx, col, el, row, text};
-pub use status::here;
+pub use status::{asleep, here};
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -49,6 +49,8 @@ pub enum Input {
     Rename(Option<i64>),
     SaveName(i64),
     Allow(i64, &'static str),
+    /// Whether a computer may use the threads here, or only syncs.
+    Uses(i64, bool),
     List,
     Confirm(Option<i64>),
     Revoke(i64),
@@ -164,6 +166,10 @@ impl Studio {
             }
             Input::Allow(id, scope) => self.device_task("Changing access…", move |store| {
                 omarchycode_remote::set_scope(store, id, scope)?;
+                listed(store)
+            }),
+            Input::Uses(id, on) => self.device_task("Changing access…", move |store| {
+                omarchycode_remote::set_uses(store, id, on)?;
                 listed(store)
             }),
             Input::List => self.read_devices(),
@@ -289,6 +295,8 @@ impl PanelState {
             id,
             scope: scope.into(),
             granted: scope.into(),
+            uses: scope == "sync",
+            computer: None,
             name: name.map(Into::into),
             created,
             seen,

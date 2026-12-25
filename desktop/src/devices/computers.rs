@@ -3,7 +3,7 @@
 use super::{Response, Studio};
 use crate::{Action, Event, Panel};
 use anyhow::Result;
-use omarchycode::Store;
+use omarchycode::{Store, away::Copies};
 pub use omarchycode_remote::Computer;
 use omarchycode_remote::{Conflict, Report, Resolve, SyncProfile};
 use rune::{TextEdit, Tx};
@@ -50,8 +50,9 @@ pub struct Computers {
     pub problem: Option<String>,
     pub code: TextEdit,
     pub name: TextEdit,
-    /// Whether the toolbar's list is open.
+    /// Whether the list is open, and the pane whose button it opened from.
     pub menu: bool,
+    pub over: Option<u8>,
 }
 
 #[derive(Clone)]
@@ -63,20 +64,25 @@ pub enum Act {
     Rename(String),
     Auto(String, bool),
     Remove(Option<String>),
-    Forget(String),
+    /// Also takes the copies of its threads away when true.
+    Forget(String, bool),
     Sync(String, Resolve),
     SyncAll,
     Check,
     Menu(bool),
+    /// The list, over a pane's own button.
+    Over(u8),
     Manage,
 }
 
 pub enum Contact {
     Reached(Reach),
     Synced(Result<Report, Failure>),
-    Joined(Result<Computer, String>),
-    /// Whether the other computer was told, or why not.
-    Left(Result<(), String>),
+    /// The computer, and why it cannot use the threads here if it cannot.
+    Joined(Result<Computer, String>, Result<(), String>),
+    /// Whether the other computer was told, or why not, and the copies that
+    /// are left if its own were removed.
+    Left(Result<(), String>, Option<Result<Copies, String>>),
 }
 
 pub enum Failure {
@@ -263,7 +269,7 @@ impl Studio {
                 self.change_computer(&id, |c| c.auto = on);
             }
             Act::Remove(id) => state.removing = id,
-            Act::Forget(id) => self.forget_computer(id),
+            Act::Forget(id, copies) => self.forget_computer(id, copies),
             Act::Sync(id, how) => self.sync_computer(&id, how),
             Act::SyncAll => {
                 let ids: Vec<_> = state.list.iter().map(|c| c.id.clone()).collect();
@@ -272,14 +278,22 @@ impl Studio {
             }
             Act::Check => self.check_computers(),
             Act::Manage => self.manage_computers(tx),
-            Act::Menu(open) => {
-                state.menu = open;
-                if open {
-                    self.reread_computers();
-                    self.fresh_code();
-                    self.check_computers();
-                }
+            Act::Menu(open) => self.show_computers(open, None),
+            Act::Over(pane) => {
+                let open = !(state.menu && state.over == Some(pane));
+                self.show_computers(open, Some(pane));
             }
+        }
+    }
+
+    fn show_computers(&mut self, open: bool, over: Option<u8>) {
+        self.close_menus();
+        let state = &mut self.devices.computers;
+        (state.menu, state.over) = (open, over);
+        if open {
+            self.reread_computers();
+            self.fresh_code();
+            self.check_computers();
         }
     }
 
@@ -323,9 +337,14 @@ impl Studio {
         state.problem = None;
         state.joining = true;
         self.contact("", "Pairing…", move |store| {
-            Contact::Joined(
-                omarchycode_remote::join_computer(store, &code).map_err(|e| join_error(&e)),
-            )
+            let joined =
+                omarchycode_remote::join_computer(store, &code).map_err(|e| join_error(&e));
+            // Both can use each other's threads once the other one can reach
+            // this one too.
+            let back = joined.as_ref().map_or(Ok(()), |computer| {
+                SyncProfile::inspect(&computer.path).and_then(|p| p.invite_back(store))
+            });
+            Contact::Joined(joined, back.map_err(|e| explain(&e.to_string())))
         });
     }
 
@@ -345,7 +364,7 @@ impl Studio {
                                 "Choose a private sync profile created by boocode remote pair."
                                     .to_owned()
                             });
-                        s.contacted(String::new(), Contact::Joined(found));
+                        s.contacted(String::new(), Contact::Joined(found, Ok(())));
                     }
                     Ok(None) => (),
                     Err(e) => s.devices.computers.problem = Some(e.to_string()),
@@ -420,21 +439,33 @@ impl Studio {
         }
     }
 
-    fn forget_computer(&mut self, id: String) {
+    fn forget_computer(&mut self, id: String, copies: bool) {
+        let theirs = if copies {
+            self.copies_from(&id)
+        } else {
+            Vec::new()
+        };
+        if let Some(why) = self.copies_in_use(&theirs) {
+            self.note = Some(why.into());
+            return;
+        }
         let ours = self
             .store
             .as_ref()
             .zip(self.devices.computers.get(&id))
             .is_some_and(|(store, c)| owned(store.directory(), &c.path));
-        if !ours {
-            self.contacted(id, Contact::Left(Ok(())));
+        if !ours && !copies {
+            self.contacted(id, Contact::Left(Ok(()), None));
             return;
         }
-        self.profile_task(&id, "Removing…", |_, profile| {
-            let told = profile.and_then(|p| p.leave()).map_err(|e| e.to_string());
+        let device = id.clone();
+        self.profile_task(&id, "Removing…", move |store, profile| {
+            let leave = || profile.and_then(|p| p.leave()).map_err(|e| e.to_string());
+            let told = if ours { leave() } else { Ok(()) };
             // Already revoked there, so there is nothing left to tell it.
             let gone = matches!(&told, Err(e) if e.contains("rejected this key"));
-            Contact::Left(if gone { Ok(()) } else { told })
+            let left = copies.then(|| crate::guests::removed(store, |s| s.remove_copies(&device)));
+            Contact::Left(if gone { Ok(()) } else { told }, left)
         });
     }
 
@@ -449,8 +480,15 @@ impl Studio {
                 self.synced(&id, result);
                 self.sync_waiting();
             }
-            Contact::Joined(result) => self.joined(result),
-            Contact::Left(told) => self.left(&id, told.is_ok()),
+            Contact::Joined(result, back) => self.joined(result, back),
+            Contact::Left(told, copies) => {
+                self.left(&id, told.is_ok());
+                match copies {
+                    Some(Ok(copies)) => self.copies_gone(&self.copies_from(&id), copies),
+                    Some(Err(error)) => self.note = Some(error),
+                    None => (),
+                }
+            }
         }
     }
 
@@ -491,7 +529,7 @@ impl Studio {
         }
     }
 
-    fn joined(&mut self, result: Result<Computer, String>) {
+    fn joined(&mut self, result: Result<Computer, String>, back: Result<(), String>) {
         let state = &mut self.devices.computers;
         state.joining = false;
         let added = result.and_then(|computer| {
@@ -507,6 +545,14 @@ impl Studio {
                 state.reach.insert(id.clone(), Reach::Here(true));
                 self.discard_profile(old);
                 self.sync_computer(&id, Resolve::Stop);
+                if let Some(store) = &self.store {
+                    // The way back comes in where phones do.
+                    self.devices.door = omarchycode_remote::door(store).unwrap_or_default();
+                }
+                if let Err(why) = back {
+                    let name = self.computer_name(&id);
+                    self.note = Some(format!("You can use {name} from here. {why}"));
+                }
             }
             Err(error) => state.problem = Some(error),
         }
@@ -539,6 +585,8 @@ impl Studio {
             return;
         }
         self.discard_profile(Some(computer.path));
+        let paired = format!("You can use {} from here.", computer.name);
+        self.note.take_if(|note| note.starts_with(&paired));
         if let Some(store) = &self.store
             && let Err(error) = omarchycode_remote::forget_elsewhere(store, id)
         {

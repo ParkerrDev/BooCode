@@ -52,13 +52,9 @@ fn right_click(rt: &mut Runtime<Studio>, id: &str) -> Result<()> {
 }
 
 #[test]
-fn the_menu_pins_settles_and_undoes() -> Result<()> {
+fn the_menu_settles_and_undoes() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let (store, mut rt) = desk(&dir, 2)?;
-    right_click(&mut rt, "thread-1")?;
-    click(&mut rt, "thread-menu-pin")?;
-    pump_until(&mut rt, |s| s.facts(1).is_some_and(|f| f.pinned.is_some()))?;
-    ensure!(rt.find("pinned-heading").is_some(), "no pinned section");
+    let (_store, mut rt) = desk(&dir, 2)?;
     right_click(&mut rt, "thread-2")?;
     click(&mut rt, "thread-menu-settle")?;
     pump_until(&mut rt, |s| s.facts(2).is_some_and(|f| f.settled.is_some()))?;
@@ -67,8 +63,6 @@ fn the_menu_pins_settles_and_undoes() -> Result<()> {
     click(&mut rt, "thread-undo-action")?;
     pump_until(&mut rt, |s| s.facts(2).is_some_and(|f| f.settled.is_none()))?;
     ensure!(rt.find("thread-2").is_some());
-    let saved = store.sidebar()?;
-    ensure!(saved.threads.get(&1).is_some_and(|f| f.pinned.is_some()));
     Ok(())
 }
 
@@ -172,29 +166,6 @@ fn deleting_a_running_thread_stops_its_agent_first() -> Result<()> {
 }
 
 #[test]
-fn a_pinned_project_moves_to_the_top() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let (store, mut rt) = desk(&dir, 1)?;
-    let second = store.project("Atlas", &[dir.path().to_string_lossy().into_owned()])?;
-    rt.update(|s, _| s.refresh());
-    pump_until(&mut rt, |s| s.data.overview.projects.len() == 2)?;
-    ensure!(
-        rt.find(&format!("project-{second}")).is_none(),
-        "a project without threads is not folded away"
-    );
-    click(&mut rt, "other-projects")?;
-    right_click(&mut rt, &format!("project-{second}"))?;
-    ensure!(rt.find("project-menu").is_some());
-    click(&mut rt, "thread-menu-project-pin")?;
-    pump_until(&mut rt, |s| s.data.sidebar.pins.contains_key(&second))?;
-    rt.settle_all();
-    rt.frame(0.);
-    let y = |rt: &Runtime<Studio>, id: i64| rt.find(&format!("project-{id}")).map(|p| p.1);
-    ensure!(y(&rt, second) < y(&rt, 1), "pinned project is not first");
-    Ok(())
-}
-
-#[test]
 fn projects_without_threads_can_be_removed_one_by_one_or_together() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (store, mut rt) = desk(&dir, 1)?;
@@ -288,5 +259,100 @@ fn a_thread_can_start_outside_every_project() -> Result<()> {
     click(&mut rt, "thread-1")?;
     click(&mut rt, "scratch")?;
     ensure!(rt.state.active.target.project == target.project);
+    Ok(())
+}
+
+#[test]
+fn a_draft_left_behind_waits_in_the_list() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, mut rt) = desk(&dir, 1)?;
+    let other = store.thread(1, "Echo", None)?;
+    store.rename_thread(other, "Another")?;
+    rt.update(|s, _| s.refresh());
+    pump_until(&mut rt, |s| s.thread(other).is_some())?;
+    let other = format!("thread-{other}");
+    let blank = crate::Target::blank(1);
+    rt.update(|s, tx| s.select(blank, tx));
+    rt.paste("Sketch the hinge\nand more");
+    rt.frame(0.);
+    click(&mut rt, "thread-1")?;
+    ensure!(rt.find("draft-0").is_some(), "the draft is not listed");
+    rt.paste("Half a reply");
+    rt.frame(0.);
+    click(&mut rt, &other)?;
+    ensure!(rt.state.waiting_draft(1).as_deref() == Some("Half a reply"));
+    click(&mut rt, "draft-0")?;
+    ensure!(rt.state.active.draft.text == "Sketch the hinge\nand more");
+    ensure!(rt.state.active.target == blank);
+    click(&mut rt, &other)?;
+    let at = rt.state.drafts.iter().position(|p| p.target == blank);
+    let at = at.context("the draft is gone")?;
+    click(&mut rt, &format!("draft-drop-{at}"))?;
+    ensure!(rt.state.drafts.iter().all(|p| p.target != blank));
+    Ok(())
+}
+
+#[test]
+fn threads_without_a_project_stand_under_chats() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (store, mut rt) = desk(&dir, 1)?;
+    let home = store.scratch()?;
+    let id = store.thread(home, "Echo", None)?;
+    store.rename_thread(id, "Plan the weekend")?;
+    rt.update(|s, _| s.refresh());
+    pump_until(&mut rt, |s| s.thread(id).is_some())?;
+    ensure!(rt.find("chats").is_some() && rt.find(&format!("project-{home}")).is_none());
+    ensure!(rt.state.project_name(home) == "Chat");
+    click(&mut rt, "chats")?;
+    ensure!(
+        rt.find(&format!("thread-{id}")).is_none(),
+        "the heading does not fold"
+    );
+    Ok(())
+}
+
+/// Branches are what tells threads of one project apart, so a card names the
+/// one checked out in the project's folder as well as a worktree's.
+#[test]
+fn a_card_names_the_branch_of_every_checkout() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(workspace(&dir, 2)?);
+    let store = Store::at(dir.path())?;
+    let (main, tree) = (dir.path().join("lamp"), dir.path().join("lamp-hinge"));
+    let linked = main.join(".git/worktrees/lamp-hinge");
+    std::fs::create_dir_all(&linked)?;
+    std::fs::create_dir_all(&tree)?;
+    std::fs::write(main.join(".git/HEAD"), "ref: refs/heads/master\n")?;
+    std::fs::write(linked.join("HEAD"), "ref: refs/heads/fix/hinge\n")?;
+    let pointer = format!("gitdir: {}\n", linked.display());
+    std::fs::write(tree.join(".git"), pointer)?;
+    let roots = [&main, &tree].map(|p| p.display().to_string());
+    let project = store.project("Lamp", &roots)?;
+    let threads = [
+        store.thread(project, "Echo", None)?,
+        store.thread(project, "Echo", None)?,
+    ];
+    let [plain, apart] = threads;
+    store.set_folder(apart, tree.to_str())?;
+    for id in threads {
+        store.rename_thread(id, &format!("Lamp {id}"))?;
+    }
+    let mut rt = live_runtime(&store);
+    pump_until(&mut rt, |s| s.thread_place(apart).is_some())?;
+    rt.settle_all();
+    rt.frame(0.);
+    let branch = |id| rt.state.thread_place(id).map(|p| p.branch.as_str());
+    ensure!(branch(plain) == Some("master") && branch(apart) == Some("fix/hinge"));
+    let all = rt.elements();
+    for id in threads {
+        let card = format!("thread-{id}");
+        let card = all.iter().find(|e| e.key.as_deref() == Some(card.as_str()));
+        let [x, y, w, h] = card.context("no card")?.rect;
+        let inside = |[bx, by, bw, bh]: [f32; 4]| {
+            bw > 20. && bx >= x && by >= y && bx + bw <= x + w && by + bh <= y + h
+        };
+        let mut named = all.iter().filter(|e| e.key.as_deref() == Some("branch"));
+        ensure!(named.any(|e| inside(e.rect)), "no branch on {id}");
+    }
     Ok(())
 }

@@ -4,7 +4,7 @@ umask 077
 cd "$(dirname "$0")"
 root="$HOME/.local"
 bin="$root/bin"
-names=(omarchycode omarchycode-desktop omarchycode-remote)
+names=(omarchycode omarchycode-desktop omarchycode-remote omarchycode-terminal)
 for name in "${names[@]}"; do
   for prefix in boocode p3code; do
     alias_path="$bin/$prefix${name#omarchycode}"
@@ -12,6 +12,8 @@ for name in "${names[@]}"; do
       [[ -L "$alias_path" && "$(readlink "$alias_path")" == "$name" ]]
     fi
   done
+  # Installs from before the terminal app have no such file yet.
+  if [[ $name == omarchycode-terminal && ! -e "$bin/$name" && ! -L "$bin/$name" ]]; then continue; fi
   [[ -f "$bin/$name" && ! -L "$bin/$name" && -O "$bin/$name" ]]
 done
 scratch=$(mktemp -d "$bin/.p3code.XXXXXXXX")
@@ -94,8 +96,9 @@ mkdir -m700 "$scratch/state"
 export TASTO_HOME="$scratch/state"
 ./omarchycode-desktop --check-ui
 ./omarchycode --version
+./omarchycode-terminal --help > /dev/null
 for name in "${names[@]}"; do
-  ln "$bin/$name" "$scratch/$name.old"
+  if [[ -e "$bin/$name" ]]; then ln "$bin/$name" "$scratch/$name.old"; fi
   install -m755 "$name" "$scratch/$name"
 done
 rollback() {
@@ -109,7 +112,9 @@ rollback() {
     fi
   done
   for name in "${names[@]}"; do
-    if [[ ! "$scratch/$name.old" -ef "$bin/$name" ]]; then
+    if [[ ! -e "$scratch/$name.old" ]]; then
+      rm -f "$bin/$name"
+    elif [[ ! "$scratch/$name.old" -ef "$bin/$name" ]]; then
       mv -f "$scratch/$name.old" "$bin/$name"
     fi
   done

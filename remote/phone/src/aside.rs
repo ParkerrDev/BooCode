@@ -171,13 +171,13 @@ pub struct Aside {
 impl State {
     /// A message is written on the whole screen.
     pub fn writing(&self) -> bool {
-        self.aside.large && self.held.is_none()
+        self.aside.large
     }
 
     pub fn write_large(&mut self, tx: &mut Tx) {
         self.aside.large = true;
         let first = self.page == Page::Start;
-        tx.focus(if first { "first" } else { "draft" }, false);
+        self.focus(if first { "first" } else { "draft" }, tx);
     }
 
     /// Back to the small field. Says whether it was large.
@@ -242,7 +242,7 @@ impl State {
     }
 
     fn line_up(&mut self, change: bool, query: Query) {
-        if self.gateway.is_some() && self.aside.waiting.len() < WAITING {
+        if self.gateway.is_some() && !crate::SAMPLES && self.aside.waiting.len() < WAITING {
             self.aside.waiting.push_back((change, query));
             self.next_aside();
         }
@@ -377,7 +377,7 @@ impl State {
             Sheet::Rename(id) => {
                 let title = self.ws.threads.iter().find(|t| t.id == id);
                 self.aside.name = TextEdit::new(title.map_or("", |t| &t.title));
-                tx.focus("rename", false);
+                self.focus("rename", tx);
             }
             _ => (),
         }
@@ -398,7 +398,6 @@ impl State {
             }
         };
         match &act {
-            Act::Pin(on) => set(Flag::Pinned, *on),
             Act::Settle(on) => set(Flag::Settled, *on),
             Act::Archive(on) => set(Flag::Archived, *on),
             Act::Unread(on) => set(Flag::Unread, *on),
@@ -444,7 +443,7 @@ impl State {
     }
 
     /// The models of the computer this page is about.
-    fn ask_models(&mut self) {
+    pub fn ask_models(&mut self) {
         let about = if self.page == Page::Start {
             let empty = ids::joined(self.aside.computer.unwrap_or_default(), 0);
             self.aside.project.unwrap_or(empty)
@@ -478,7 +477,7 @@ impl State {
         if self.aside.models.is_empty() && !self.aside.waiting.iter().any(asked) {
             self.ask_models();
         }
-        tx.focus("first", false);
+        self.focus("first", tx);
     }
 
     /// Start the new thread in this project, on what its computer offers.
@@ -577,10 +576,7 @@ impl State {
         }
         match next {
             Next::Send => {
-                self.hold_send();
-                if let Some(held) = &self.held {
-                    self.send_now(held.started);
-                }
+                self.send_draft();
                 tx.scroll_to_bottom("messages");
             }
             Next::Files => self.page = Page::Files,

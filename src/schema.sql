@@ -842,3 +842,32 @@ CREATE TABLE IF NOT EXISTS leftovers(
  id INTEGER PRIMARY KEY CHECK(id=1),
  at INTEGER NOT NULL, found TEXT NOT NULL
 );
+-- What an agent has of its own and does not get in BooCode.
+CREATE TABLE IF NOT EXISTS tools_off(
+ agent TEXT NOT NULL CHECK(length(agent)<=64),
+ kind TEXT NOT NULL CHECK(kind IN ('server','skill')),
+ name TEXT NOT NULL CHECK(length(name)<=256),
+ PRIMARY KEY(agent,kind,name)
+);
+-- How new work from T3 Code keeps arriving. `without` holds the providers
+-- whose threads were left out.
+CREATE TABLE IF NOT EXISTS t3_follow(
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ active INTEGER NOT NULL CHECK(active IN (0,1)),
+ since TEXT NOT NULL DEFAULT '',
+ without TEXT NOT NULL DEFAULT '[]'
+);
+-- Imported threads that were deleted here, so they do not come back.
+CREATE TABLE IF NOT EXISTS t3_gone(source TEXT PRIMARY KEY);
+-- The title T3 Code last had, to tell its new one from the person's own.
+CREATE TABLE IF NOT EXISTS t3_titles(source TEXT PRIMARY KEY, title TEXT NOT NULL);
+-- Threads of T3 Code that hold a thread of this workspace: the copies this
+-- app made there, and the original once a copy took its place. `mark` is what
+-- the thread here said when that copy was complete. There is no reference, so
+-- a copy of a thread that was deleted here does not come back as a new one.
+CREATE TABLE IF NOT EXISTS t3_copies(
+ there TEXT PRIMARY KEY, thread INTEGER NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('sent','current','old','archived')),
+ mark TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS t3_copies_by_thread ON t3_copies(thread);

@@ -1,6 +1,6 @@
 //! The `agent-browser` program: a thin frontend over the library.
 
-use std::io::{self, BufReader, Write};
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -94,7 +94,7 @@ fn mcp() -> Result<()> {
         socket_dir: paths::socket_dir(),
         audit: Audit::new(paths::state_dir()?.join("audit.log")),
     };
-    server.serve(BufReader::new(io::stdin().lock()), io::stdout().lock())?;
+    server.serve(io::stdin().lock(), io::stdout().lock())?;
     Ok(())
 }
 

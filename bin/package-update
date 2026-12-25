@@ -6,7 +6,7 @@ stage=$(mktemp -d "$PWD/target/update.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 case "$platform" in
   linux-x86_64)
-    for name in omarchycode omarchycode-desktop omarchycode-remote; do
+    for name in omarchycode omarchycode-desktop omarchycode-remote omarchycode-terminal; do
       install -m755 "target/release/$name" "$stage/$name"
     done
     cargo build --locked --release --manifest-path integrations/Cargo.toml \
@@ -16,7 +16,7 @@ case "$platform" in
     install -m644 integrations/browser/extension/{confirm.html,confirm.js,icon.png,manifest.json,page.mjs,worker.js} "$stage/extension"
     # The rest of the bundle, laid out as it is installed.
     install -Dm755 -t "$stage/tools/bin" integrations/target/release/{keep,agent-browser}
-    (cd integrations && cp -r --parents enable agent-browser/{extension/dist,shared.py,workspace.py,skill} \
+    (cd integrations && cp -R --parents enable agent-browser/{extension/dist,shared.py,workspace.py,skill} \
       keep/{skill,plugin} boocode/skill "$stage/tools")
     install -m755 bin/update-linux "$stage/install"
     install -m755 bin/refresh-watchers "$stage/refresh-watchers"

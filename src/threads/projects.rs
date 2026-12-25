@@ -77,7 +77,7 @@ impl Store {
                 "Stop the agents in this project before removing it",
             )?;
             let others: i64 = db.query_row(
-                "SELECT count(*) FROM projects WHERE id<>?",
+                "SELECT count(*) FROM projects WHERE id<>? AND coalesce(source,'') NOT GLOB 'away:*'",
                 [project],
                 |r| r.get(0),
             )?;
@@ -87,20 +87,23 @@ impl Store {
     }
 
     /// Take every project without a conversation out of this workspace, except
-    /// `keep` and pinned ones, and say how many went.
+    /// `keep`, and say how many went.
     /// # Errors
     /// Leaves everything in place when any part fails.
     pub fn remove_empty_projects(&self, keep: i64) -> Result<usize> {
         self.write(|db| {
             let found = db
                 .prepare(
-                    "SELECT id FROM projects p WHERE id<>?
-                     AND NOT EXISTS(SELECT 1 FROM threads WHERE project=p.id)
-                     AND NOT EXISTS(SELECT 1 FROM project_pins WHERE project=p.id)",
+                    "SELECT id FROM projects p WHERE id<>? AND coalesce(source,'') NOT GLOB 'away:*'
+                     AND NOT EXISTS(SELECT 1 FROM threads WHERE project=p.id)",
                 )?
                 .query_map([keep], |r| r.get::<_, i64>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            let left: i64 = db.query_row("SELECT count(*) FROM projects", [], |r| r.get(0))?;
+            let left: i64 = db.query_row(
+                "SELECT count(*) FROM projects WHERE coalesce(source,'') NOT GLOB 'away:*'",
+                [],
+                |r| r.get(0),
+            )?;
             let all = i64::try_from(found.len()).map_err(|_| Error::Invalid("Too many".into()))?;
             // An unknown `keep` must not leave the workspace without a project.
             let skip = usize::from(all >= left);

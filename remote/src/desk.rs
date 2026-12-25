@@ -2,7 +2,7 @@
 //! pull requests, task lists and models.
 use crate::{
     Shared,
-    api::blocking,
+    api::{blocking, ours},
     pocket::{
         Act, Choose, Desk, Fact, Flag, Limits, Model, Organize, Pull, Pulls, Quota, Share, Speed,
         Spend, Task, TaskChange, TaskEdit, Usage,
@@ -14,7 +14,7 @@ use axum::{
     http::StatusCode,
 };
 use omarchycode::{
-    Profile, Result, Snapshot, Store, Target, Thread,
+    Profile, Result, Snapshot, Store, Target,
     choices::{self, Choice},
     github::forge::{Item, Kind, Phase, Rollup, Scope, Verdict},
     quota,
@@ -51,7 +51,6 @@ fn first_line(body: &str) -> String {
 
 fn fact(f: omarchycode::threads::Facts, now: i64) -> Fact {
     let flags = [
-        (Flag::Pinned, f.pinned.is_some()),
         (Flag::Settled, f.settled.is_some()),
         (Flag::Archived, f.archived.is_some()),
         (Flag::Asleep, f.asleep(now)),
@@ -72,8 +71,12 @@ fn fact(f: omarchycode::threads::Facts, now: i64) -> Fact {
     }
 }
 
-fn facts(store: &Store, threads: &[Thread], now: i64) -> Result<BTreeMap<i64, Fact>> {
-    let all = store.sidebar()?.threads.into_iter();
+fn facts(store: &Store, data: &Snapshot, now: i64) -> Result<BTreeMap<i64, Fact>> {
+    let bar = store.sidebar()?;
+    // A copy is for the person at this computer, not for its phones.
+    let copies = store.copies()?.threads;
+    let all = bar.threads.into_iter();
+    let all = all.filter(|(id, _)| !copies.contains_key(id));
     let mut facts: BTreeMap<i64, Fact> = all.map(|(id, f)| (id, fact(f, now))).collect();
     for (id, body) in store.troubles()? {
         if let Some(fact) = facts.get_mut(&id) {
@@ -90,10 +93,21 @@ fn facts(store: &Store, threads: &[Thread], now: i64) -> Result<BTreeMap<i64, Fa
             fact.tasks = u32::try_from(list.len()).unwrap_or(u32::MAX);
         }
     }
-    for thread in threads {
-        if let (Some(fact), Some(model)) = (facts.get_mut(&thread.id), &thread.model) {
-            fact.model = Some(omarchycode::names::model_name(model));
-        }
+    let roots: BTreeMap<i64, &String> = data
+        .projects
+        .iter()
+        .filter_map(|p| Some((p.id, p.roots.first()?)))
+        .collect();
+    for thread in &data.threads {
+        let Some(fact) = facts.get_mut(&thread.id) else {
+            continue;
+        };
+        fact.model = thread.model.as_deref().map(omarchycode::names::model_name);
+        let folder = thread.folder.as_ref();
+        fact.branch = folder
+            .or(roots.get(&thread.project).copied())
+            .and_then(|root| bar.places.get(root))
+            .map(|place| place.branch.chars().take(120).collect());
     }
     Ok(facts)
 }
@@ -115,9 +129,10 @@ pub(crate) fn desk(store: &Store, data: &Snapshot) -> Result<Desk> {
         computer: crate::phone::computer().unwrap_or_default(),
         addresses: crate::phone::addresses(),
         now,
-        threads: facts(store, &data.threads, now)?,
+        threads: facts(store, data, now)?,
         commands,
         loose: loose.map(|p| p.id),
+        chats: store.loose_projects(&data.projects),
     })
 }
 
@@ -292,6 +307,7 @@ fn list(store: &Store, thread: i64) -> Result<Vec<Task>> {
 }
 
 pub async fn tasks(State(state): State<Shared>, Path(id): Path<i64>) -> Reply<Vec<Task>> {
+    ours(&state, id).await?;
     blocking(&state, move |store| list(&store, id))
         .await
         .map(Json)
@@ -301,6 +317,7 @@ pub async fn change_tasks(
     State(state): State<Shared>,
     Json(input): Json<TaskEdit>,
 ) -> Reply<Vec<Task>> {
+    ours(&state, input.thread).await?;
     blocking(&state, move |store| {
         let edit = |edit: Edit| store.edit_tasks(&[edit], By::Person);
         match input.change {
@@ -332,9 +349,9 @@ pub async fn change_tasks(
 
 pub async fn organize(State(state): State<Shared>, Json(input): Json<Organize>) -> Reply<()> {
     let id = input.id;
+    ours(&state, id).await?;
     blocking(&state, move |store| {
         let mark = match input.act {
-            Act::Pin(on) => Mark::Pin(on),
             Act::Settle(on) => Mark::Settle(on),
             Act::Archive(on) => Mark::Archive(on),
             Act::Unread(on) => Mark::Unread(on),
@@ -447,6 +464,9 @@ pub async fn models(State(state): State<Shared>) -> Reply<Vec<Model>> {
 }
 
 pub async fn choose(State(state): State<Shared>, Json(input): Json<Choose>) -> Reply<i64> {
+    if let Some(thread) = input.thread {
+        ours(&state, thread).await?;
+    }
     blocking(&state, move |store| {
         let target = Target {
             project: input.project,

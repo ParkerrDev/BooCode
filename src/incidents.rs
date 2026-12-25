@@ -86,6 +86,44 @@ fn record(
          params![fingerprint,source,component,symptom,pid,thread],|r|r.get(0))?)
 }
 
+/// Whose program crashed.
+fn source(file: &str, executable: &str) -> &'static str {
+    if matches!(
+        file,
+        "boocode"
+            | "boocode-desktop"
+            | "boocode-remote"
+            | "boocode-terminal"
+            | "p3code"
+            | "p3code-desktop"
+            | "p3code-remote"
+            | "p3code-terminal"
+            | "tasto"
+            | "tasto-desktop"
+            | "tasto-remote"
+            | "tasto-terminal"
+            | "pbraincode"
+            | "omarchycode"
+            | "omarchycode-desktop"
+            | "pbraincode-desktop"
+            | "omarchycode-remote"
+            | "pbraincode-remote"
+            | "omarchycode-terminal"
+            | "pbraincode-terminal"
+            | "omarchycode-browser"
+            | "omarchycode-chat"
+            | "mcp-lazy"
+    ) {
+        "BooCode"
+    } else if executable.starts_with("/usr/bin/omarchy-")
+        || executable.starts_with("/usr/share/omarchy/")
+    {
+        "Omarchy"
+    } else {
+        "Application"
+    }
+}
+
 impl Store {
     pub(crate) fn capture_turn_failures(&self, thread: i64, status: &str, tool_failed: bool) {
         if status == "failed" {
@@ -123,35 +161,7 @@ impl Store {
             .and_then(|s| s.to_str())
             .unwrap_or("Application");
         let name = label(file);
-        let source = if matches!(
-            file,
-            "boocode"
-                | "boocode-desktop"
-                | "boocode-remote"
-                | "p3code"
-                | "p3code-desktop"
-                | "p3code-remote"
-                | "tasto"
-                | "tasto-desktop"
-                | "tasto-remote"
-                | "pbraincode"
-                | "omarchycode"
-                | "omarchycode-desktop"
-                | "pbraincode-desktop"
-                | "omarchycode-remote"
-                | "pbraincode-remote"
-                | "omarchycode-browser"
-                | "omarchycode-chat"
-                | "mcp-lazy"
-        ) {
-            "BooCode"
-        } else if executable.starts_with("/usr/bin/omarchy-")
-            || executable.starts_with("/usr/share/omarchy/")
-        {
-            "Omarchy"
-        } else {
-            "Application"
-        };
+        let source = source(file, executable);
         self.write(|db| {
             let id = record(
                 db,

@@ -15,6 +15,7 @@ pub(super) enum Sort {
     Delete,
     Agent,
     Plan,
+    Note,
     Other,
 }
 
@@ -33,6 +34,7 @@ impl Sort {
             "Delete file" => Self::Delete,
             "Subagent" | "subagent" | "Agent" | "Task" | "task" => Self::Agent,
             "TodoWrite" | "todowrite" | "Update plan" => Self::Plan,
+            omarchycode::NOTE => Self::Note,
             _ => Self::Other,
         }
     }
@@ -48,12 +50,13 @@ impl Sort {
             Self::Delete => Icon::Trash,
             Self::Agent => Icon::People,
             Self::Plan => Icon::Organize,
+            Self::Note => Icon::Sparkle,
             Self::Other => Icon::Sliders,
         }
     }
 
     pub fn groups(self) -> bool {
-        !matches!(self, Self::Agent | Self::Plan | Self::Other)
+        !matches!(self, Self::Agent | Self::Plan | Self::Note | Self::Other)
     }
 
     fn verb(self, running: bool) -> &'static str {
@@ -78,6 +81,7 @@ impl Sort {
             (Self::Delete, true) => "Deleting",
             (Self::Agent, _) => "Subagent",
             (Self::Plan, _) => "Updated the plan",
+            (Self::Note, _) => "Said",
             (Self::Other, _) => "Used",
         }
     }
@@ -123,6 +127,7 @@ impl Sort {
             Self::Delete => "Delete",
             Self::Agent => "Subagent",
             Self::Plan => "Plan",
+            Self::Note => "Said",
             Self::Other => "Tool",
         }
     }
@@ -151,7 +156,7 @@ pub(super) fn many(sort: Sort, n: usize) -> String {
         Sort::Edit => format!("Made {n} edits"),
         Sort::Create => format!("Wrote {n} files"),
         Sort::Delete => format!("Deleted {n} files"),
-        Sort::Agent | Sort::Plan | Sort::Other => format!("Used {n} tools"),
+        Sort::Agent | Sort::Plan | Sort::Note | Sort::Other => format!("Used {n} tools"),
     }
 }
 

@@ -7,14 +7,14 @@ pub use pages::does_row;
 
 use crate::{
     Action, Studio,
-    controls::{Icon, LABEL, button, small},
+    controls::{Icon, LABEL, button},
     theme::Colors,
 };
 use omarchycode::{
     extensions::{Extension, Place, View},
     routines::{Job, Routine},
 };
-use rune::{Color, El, TextEdit, Tx, col, el, row, text};
+use rune::{Color, El, TextEdit, Tx, col, el, text};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
@@ -437,7 +437,7 @@ impl Studio {
                 }
             }
             Input::Side(which) => {
-                self.extend.side = which.filter(|w| self.extend.side.as_ref() != Some(w));
+                self.extend.side = which;
             }
             other => self.extend_settings(other, tx),
         }
@@ -472,60 +472,34 @@ impl Studio {
     }
 
     /// What opens the panels that stand beside the conversation.
-    pub fn extension_toggles(&self) -> Vec<El> {
-        let c = self.data.colors;
+    /// Their panels, as tabs of the side panel.
+    pub fn extension_tabs(&self) -> Vec<El> {
         let beside =
             |p: &omarchycode::extensions::Panel| matches!(p.place, Place::Side | Place::Top);
         self.extend
             .panels(beside)
             .map(|((id, at), panel)| {
-                let open = self.extend.side.as_ref() == Some(&(id.clone(), at));
-                button(
-                    format!("panel-{id}-{at}"),
-                    panel.title.clone(),
-                    c,
-                    Action::Extend(Input::Side(Some((id, at)))),
-                )
-                .checked(open)
-                .w(28.)
-                .h(28.)
-                .px(0.)
-                .center()
-                .help(panel.title.clone())
-                .fill(if open { c.tint } else { Color::TRANSPARENT })
-                .child(icon(&panel.icon).draw(16., c.muted))
+                let which = Some((id.clone(), at));
+                let open = self.extend.side == which;
+                // Pressing the open tab again changes nothing.
+                let which = which.filter(|_| !open).or_else(|| self.extend.side.clone());
+                let action = Action::Extend(Input::Side(which));
+                let key = format!("panel-{id}-{at}");
+                self.side_part(key, &panel.title, icon(&panel.icon), (action, open))
             })
             .collect()
     }
 
     pub fn extension_side(&self, frame: crate::frame::Frame) -> Option<El> {
-        let c = self.data.colors;
         let which = self.extend.side.as_ref()?;
-        let (_, panel) = self.extend.panels(|_| true).find(|(w, _)| w == which)?;
-        let title = row()
-            .center_y()
-            .gap(8.)
-            .child(icon(&panel.icon).draw(16., c.muted))
-            .child(
-                text(panel.title.clone())
-                    .font(crate::controls::TITLE)
-                    .color(c.text)
-                    .grow(1.),
-            )
-            .child(small(
-                "extension-close",
-                "Close",
-                Icon::X,
-                c,
-                Action::Extend(Input::Side(None)),
-            ));
+        self.extend.panels(|_| true).find(|(w, _)| w == which)?;
         let body = col()
             .w_full()
             .gap(10.)
             .pb(16.)
             .px(4.)
             .child(self.extension_rows(which));
-        Some(self.side_frame("extension-panel", frame, title, body))
+        Some(self.side_frame("extension-panel", frame, None, body))
     }
 
     /// Panels that stand in a page: over the prompt, on a new thread or at

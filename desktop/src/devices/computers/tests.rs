@@ -280,3 +280,15 @@ fn a_computer_a_phone_added_shows_up_in_an_open_window() -> Result<()> {
     omarchycode_remote::add_computer(here.path(), next)?;
     pump_until(&mut rt, |s| s.devices.computers.list.len() == 1)
 }
+
+#[test]
+fn the_form_says_that_pairing_lets_the_other_one_in() -> Result<()> {
+    let here = tempfile::tempdir()?;
+    let mut rt = desk(&here)?;
+    click(&mut rt, "computer-add")?;
+    assert!(rt.find("computer-door").is_some());
+    rt.update(|s, _| s.devices.door.on = true);
+    rt.frame(0.);
+    assert!(rt.find("computer-door").is_none());
+    Ok(())
+}

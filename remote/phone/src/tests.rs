@@ -261,53 +261,60 @@ fn phone_with_draft() -> Result<Runtime<State>> {
 }
 
 #[test]
-fn undo_preserves_whitespace_and_ignores_a_stale_release() -> Result<()> {
+fn a_message_goes_at_once_and_stays_typed_until_it_arrives() -> Result<()> {
     let mut rt = phone_with_draft()?;
     tap(&mut rt, "send")?;
-    let started = rt.state.held.as_ref().context("Missing hold")?.started;
-    assert!(!rt.state.busy && rt.find("send-now").is_some());
-    let last_tick = started
-        .checked_add(Duration::from_millis(2999))
-        .context("Instant overflow")?;
-    rt.update(|s, tx| {
-        assert!(s.poll_send(last_tick, tx));
-    });
-    assert_eq!(rt.state.held.as_ref().map(|h| h.seconds), Some(1));
-    tap(&mut rt, "undo-send")?;
+    assert!(rt.state.busy);
     assert_eq!(rt.state.draft.text, "  café 👋\n  ");
-    assert!(!rt.state.busy && rt.find("draft").is_some());
-    tap(&mut rt, "send")?;
-    rt.update(|s, _| s.send_now(started));
-    assert!(!rt.state.busy && rt.state.held.is_some());
-    tap(&mut rt, "undo-send")?;
+    let item = rt.state.pending();
+    rt.update(|s, tx| {
+        s.gateway = None;
+        s.accept(Reply::Sent(4, item), tx);
+    });
+    assert_eq!(rt.state.draft.text, "");
     Ok(())
 }
 
 #[test]
-fn interrupted_sends_cannot_resume_after_a_change_of_context() -> Result<()> {
-    let changes: [fn(&mut State, &mut Tx); 7] = [
-        |s, tx| s.attention(false, tx),
-        |s, _| s.disconnect(),
-        |s, _| s.ws.control = false,
-        |s, _| s.thread = 7,
-        |s, _| s.draft = TextEdit::new("edited"),
-        |s, _| s.transcript.running = true,
-        |s, _| s.page = Page::Tree,
+fn nothing_is_sent_where_it_may_not_go() -> Result<()> {
+    let changes: [fn(&mut State); 4] = [
+        |s| s.ws.control = false,
+        |s| s.gateway = None,
+        |s| s.transcript.running = true,
+        |s| s.page = Page::Tree,
     ];
     for change in changes {
         let mut rt = phone_with_draft()?;
-        tap(&mut rt, "send")?;
-        let started = rt.state.held.as_ref().context("Missing hold")?.started;
-        let deadline = started
-            .checked_add(send_grace::SEND_GRACE)
-            .context("Instant overflow")?;
-        rt.update(|s, tx| {
-            change(s, tx);
-            s.poll_send(deadline, tx);
-            s.send_now(started);
+        rt.update(|s, _| {
+            change(s);
+            s.send_draft();
         });
-        assert!(!rt.state.busy && rt.state.held.is_none());
+        assert!(!rt.state.busy);
+        assert_eq!(rt.state.draft.text, "  café 👋\n  ");
     }
+    Ok(())
+}
+
+#[test]
+fn send_now_stops_the_agent_and_then_sends_the_first_in_line() -> Result<()> {
+    let mut rt = active_chat()?;
+    tap(&mut rt, "queue")?;
+    tap(&mut rt, "send-now")?;
+    assert!(rt.state.busy && rt.state.queue().context("queue")?.running);
+    rt.update(|s, tx| {
+        s.busy = false;
+        let stopping = Transcript {
+            stopping: true,
+            delivery: Some(target(1)),
+            ..Transcript::default()
+        };
+        s.accept(Reply::Messages(4, 0, stopping), tx);
+    });
+    assert!(!rt.state.busy && rt.state.queue().context("waiting")?.running);
+    finish(&mut rt, 1, false);
+    assert!(rt.state.busy);
+    let body = "  café 👋\n  ".to_owned().into();
+    assert!(rt.state.matches_front(&body, target(1)));
     Ok(())
 }
 
@@ -333,7 +340,7 @@ fn desktop_only_commands_never_enter_the_mobile_run_queue() -> Result<()> {
     for command in ["  /brain ask", "/github review"] {
         rt.update(|s, _| s.draft = TextEdit::new(command));
         tap(&mut rt, "send")?;
-        assert!(rt.state.held.is_none() && !rt.state.busy);
+        assert!(!rt.state.busy);
         assert!(rt.state.error.contains("computer"));
         assert_eq!(rt.state.draft.text, command);
     }
@@ -369,7 +376,7 @@ fn finish(rt: &mut Runtime<State>, turn: u8, success: bool) {
 }
 
 #[test]
-fn automatic_refresh_keeps_queue_and_undo_responsive() -> Result<()> {
+fn automatic_refresh_keeps_the_queue_responsive() -> Result<()> {
     let mut rt = active_chat()?;
     let due = Instant::now()
         .checked_sub(Duration::from_secs(3))
@@ -423,17 +430,19 @@ fn phone_queue_reorders_and_withdraws_without_stopping_the_provider() -> Result<
 }
 
 #[test]
-fn queue_countdown_preserves_new_typing_even_if_the_body_matches() -> Result<()> {
+fn the_next_in_line_goes_without_the_new_typing_even_if_they_match() -> Result<()> {
     let mut rt = active_chat()?;
     tap(&mut rt, "queue")?;
     rt.update(|s, _| s.draft = TextEdit::new("  café 👋\n  "));
     finish(&mut rt, 1, true);
-    let started = rt.state.held.as_ref().context("countdown")?.started;
-    tap(&mut rt, "undo-send")?;
+    assert!(rt.state.busy && rt.state.queue().context("queue")?.running);
+    let body: files::Pending = "  café 👋\n  ".to_owned().into();
+    rt.update(|s, tx| {
+        s.gateway = None;
+        s.accept(Reply::Delivered(4, body, target(1), target(2)), tx);
+    });
+    assert!(rt.state.queues.is_empty());
     assert_eq!(rt.state.draft.text, "  café 👋\n  ");
-    assert!(!rt.state.queue().context("queue")?.running);
-    rt.update(|s, _| s.send_now(started));
-    assert!(!rt.state.busy);
     Ok(())
 }
 
@@ -472,7 +481,7 @@ fn failed_foreign_or_interrupted_turns_cannot_auto_send() -> Result<()> {
             rt.update(|s, tx| s.attention(false, tx));
         }
         finish(&mut rt, turn, success);
-        assert!(!rt.state.busy && rt.state.held.is_none());
+        assert!(!rt.state.busy);
         assert!(!rt.state.queue().context("paused queue")?.running);
     }
     Ok(())
@@ -482,11 +491,10 @@ fn failed_foreign_or_interrupted_turns_cannot_auto_send() -> Result<()> {
 fn navigating_between_threads_pauses_and_separates_their_queues() -> Result<()> {
     let mut rt = active_chat()?;
     tap(&mut rt, "queue")?;
-    finish(&mut rt, 1, true);
     rt.update(|s, _| s.gateway = None);
     tap(&mut rt, "back")?;
     tap(&mut rt, "thread-7")?;
-    assert!(rt.state.queue().is_none() && rt.state.held.is_none());
+    assert!(rt.state.queue().is_none());
     tap(&mut rt, "back")?;
     tap(&mut rt, "thread-4")?;
     assert!(!rt.state.queue().context("restored")?.running);
@@ -574,7 +582,8 @@ fn phone_attachment_picker_keeps_snapshots_and_undo_returns_the_whole_draft() ->
     assert_eq!(std::fs::read(upload.dir.join(&file.digest))?, b"before");
     tap(&mut rt, "back")?;
     tap(&mut rt, "send")?;
-    tap(&mut rt, "undo-send")?;
+    assert!(rt.state.busy);
+    rt.state.busy = false;
     assert_eq!(rt.state.pending(), original);
     rt.frame(0.25);
     tap(&mut rt, "attach")?;
@@ -760,7 +769,7 @@ fn editing_a_followup_keeps_the_composer_and_waits_for_resume() -> Result<()> {
     rt.paste("supplement");
     finish(&mut rt, 1, true);
     rt.frame(0.);
-    assert!(rt.state.held.is_none());
+    assert!(!rt.state.busy);
     tap(&mut rt, "queue-save")?;
     assert!(rt.state.page == Page::Outbox);
     let queue = rt.state.queue().context("queue")?;
@@ -771,9 +780,9 @@ fn editing_a_followup_keeps_the_composer_and_waits_for_resume() -> Result<()> {
     assert_eq!(rt.state.draft.text, "my current draft");
     rt.state.queues.get_mut(&4).context("queue")?.running = true;
     finish(&mut rt, 1, true);
-    let held = rt.state.held.as_ref().context("countdown")?;
-    assert_eq!(held.item.text(), changed);
-    assert!(rt.state.matches_front(&held.item, target(1)));
+    assert!(rt.state.busy);
+    let sent = changed.to_owned().into();
+    assert!(rt.state.matches_front(&sent, target(1)));
     Ok(())
 }
 
@@ -823,7 +832,7 @@ fn followup_rejects_old_saves_and_keeps_edits_on_storage_error() -> Result<()> {
             .text(),
         "retry"
     );
-    assert!(rt.state.transcript.running && rt.state.held.is_none());
+    assert!(rt.state.transcript.running && !rt.state.busy);
     Ok(())
 }
 
@@ -869,7 +878,7 @@ fn private_text_and_files_recover_only_in_the_right_thread_and_clear_on_ack() ->
     restored.chat(4);
     assert_eq!(restored.draft.text, " \nCafé 🦜\n ");
     assert_eq!(restored.selected().len(), 1);
-    assert!(restored.held.is_none() && restored.queues.is_empty());
+    assert!(!restored.busy && restored.queues.is_empty());
     let pending = restored.pending();
     let mut app = Runtime::new(restored, view::screen, (390., 844.), Env::new(true, 3.));
     app.update(|s, tx| s.sent(91, &pending, tx));
@@ -1024,5 +1033,6 @@ fn leaving_an_edit_requires_confirmation_when_the_archive_is_unreadable() -> Res
 }
 
 mod agents;
+mod native;
 mod paired;
 mod send_recovery;

@@ -5,7 +5,7 @@ lets phones in only after you turn it on.
 
 ## Connect a phone
 
-1. On the computer, press the **devices** button at the top right. The code is there.
+1. On the computer, press the **devices** button at the bottom left. The code is there.
 2. In BooCode on the phone, tap **Scan code** and point it at the screen.
 
 The same code is under **Settings > Sharing & access**. After you turned
@@ -381,22 +381,43 @@ The desktop can pair without a file. On the host, open **Settings > Sharing &
 access** and create a code under **Sync a computer**. On the other computer,
 open **Settings > Environments > Add environment**, paste the code and choose
 **Pair**. BooCode saves the grant in an owner-only file under `devices` in its
-workspace folder and syncs once. **Choose profile file** adds a profile made
+workspace folder and syncs once. It also gives the host a way back, so each
+computer can use the threads of the other. Without it, only the one that pasted
+the code can. **Choose profile file** adds a profile made
 with the command above instead and leaves that file in place.
 
 Each paired computer shows whether it answered, when it last synced and what
 to do about a failure. **Sync now** starts one exchange. Its details hold the
 name, addresses, removal and **Sync automatically**, which is off at first and
 syncs every five minutes while BooCode is open. The devices button in the
-toolbar shows the same state. **Remove environment** ends the grant on the
-host too. If the host cannot be reached, revoke the grant there by hand.
+toolbar shows the same state. **Remove environment** ends this computer's access to the
+host, there as well. If the host cannot be reached, revoke it there by hand. The
+host keeps its access to this computer until you revoke it here. When you opened
+threads of the host, you choose whether their copies stay. Copies with something
+unsent cannot go.
 
 On the host, **Authorized clients** lists each device with its access, when it
 last connected and when it paired. Rename a device, or lower a phone from
 control to view and back. A phone that paired for view must pair again to gain
 control. Select **Revoke** and then **Revoke access** to block future requests
-from one device. This leaves other devices and copies of data already
-exchanged alone. Starting the gateway still uses the CLI.
+from one device. For a computer that ends both directions: this one forgets it
+and its key as well, so nothing is sent there. Other devices and copies of data
+already exchanged stay. Starting the gateway still uses the CLI.
+
+### Use the threads of a paired computer
+
+A code from this version lets the other computer sync and use the threads here:
+read them, send, stop, answer requests and start new ones. Each computer in
+**Authorized clients** has two choices, **Sync only** and **Sync and threads**.
+A computer paired by an older version only syncs until you choose the second.
+
+A thread runs where its files are. The other computer keeps a copy to read,
+which follows along while BooCode is open there. Accounts, sign-ins, files,
+rules and the access of a thread are never sent. An agent started from
+elsewhere has the same reach as one started here, so choose **Sync and threads**
+only for computers that are yours.
+
+### Set up by hand
 
 For manual setup on the second computer, use a private copy of the same
 key and the server's private HTTPS origin.

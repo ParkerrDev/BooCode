@@ -1,5 +1,5 @@
 //! The first page: scan a code once, or wait for the computer from last time.
-use super::{Room, Style, logo};
+use super::{Room, Style, apple::Item, logo};
 use crate::{Invite, State, net::Gateway};
 use rune::{
     Align, Color, El, LineCap, Shape, ShapeGradient as Gradient, canvas, col, el, row, text,
@@ -47,7 +47,7 @@ const STARS: [(f32, f32, f32); 11] = [
     (-39., 46., 1.),
 ];
 
-impl Style {
+impl Style<'_> {
     /// The mark over a blue horizon, with orbits and a few stars.
     fn sky(&self, width: f32) -> El {
         let blue = if self.dark {
@@ -163,6 +163,10 @@ impl Style {
             return list.child(self.pulse(10., self.blue)).h(114.);
         }
         let quiet = |key: &str, name: &str, action: fn(&mut State, &mut rune::Tx)| {
+            if self.native.is_some() {
+                let item = Item::new(key, name, action).titled().with("style", "plain");
+                return self.single(&format!("wide/{key}"), 44., item);
+            }
             let words = self.words(name, 15., 400.).color(self.muted);
             let line = el().w_full().h(1.).fill(self.muted.alpha(0.6));
             self.press(key, name, action)

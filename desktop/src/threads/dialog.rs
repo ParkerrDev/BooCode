@@ -56,9 +56,12 @@ impl Asked {
     pub(super) fn empty(count: usize) -> Self {
         let count = u32::try_from(count).unwrap_or(u32::MAX);
         Self {
-            title: format!("Remove {}?", counted(count, "empty project", "empty projects")),
+            title: format!(
+                "Remove {}?",
+                counted(count, "empty project", "empty projects")
+            ),
             lines: vec![
-                "Every project without a thread leaves the list. Pinned ones and the open one stay.".into(),
+                "Every project without a thread leaves the list. The open one stays.".into(),
                 "The folders and their files stay as they are.".into(),
             ],
             verb: "Remove",
@@ -100,8 +103,11 @@ fn consequences(removal: &Removal, queued: u32) -> Vec<String> {
 impl Studio {
     /// The open menu, when its row is on screen, and the question before a delete.
     pub fn thread_popups(&self, page: El, rows: bool, (width, height): (f32, f32)) -> El {
-        let menu = self.thread_menu().or_else(|| self.project_menu());
-        page.children(menu.filter(|_| rows))
+        let menu = self
+            .thread_menu()
+            .or_else(|| self.blank_menu())
+            .or_else(|| self.project_menu());
+        page.children(menu.filter(|_| rows || self.top.menu.is_some()))
             .children(self.delete_scrim(width, height))
             .children(self.delete_dialog(width, height))
     }

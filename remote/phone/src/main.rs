@@ -10,6 +10,7 @@ mod link;
 #[path = "../../live.rs"]
 mod live;
 mod look;
+mod native;
 mod net;
 mod outbox;
 #[path = "../../pocket.rs"]
@@ -17,9 +18,9 @@ mod pocket;
 mod queue_file;
 mod recovery;
 mod review;
+mod send;
 #[path = "../../../src/send_grace.rs"]
 mod send_grace;
-mod unsend;
 #[path = "../../upload.rs"]
 mod upload;
 mod vault;
@@ -34,6 +35,13 @@ use std::{
     collections::{BTreeMap, VecDeque},
     time::{Duration, Instant},
 };
+
+/// The app shows made-up data and never asks a computer. Tests build every
+/// feature, and still need an app that asks.
+const SAMPLES: bool = cfg!(all(feature = "samples", not(test)));
+
+#[cfg(all(feature = "samples", target_os = "ios", not(target_abi = "sim")))]
+compile_error!("samples are for the simulator: this app would never connect");
 
 #[derive(Default, Clone, Copy, PartialEq)]
 enum Page {
@@ -83,7 +91,6 @@ struct State {
     key: TextEdit,
     draft: TextEdit,
     files: files::Files,
-    held: Option<unsend::Held>,
     queues: BTreeMap<i64, outbox::Queue>,
     queue_edit: Option<outbox::Edit>,
     queue_file: queue_file::Archive,
@@ -105,6 +112,7 @@ struct State {
     busy: bool,
     error: String,
     refresh: Option<Instant>,
+    native: native::Native,
 }
 
 impl State {
@@ -120,6 +128,11 @@ impl State {
     }
 
     fn scan(&mut self, url: &str, _: &mut Tx) {
+        #[cfg(all(feature = "samples", not(test)))]
+        if let Some(scene) = url.trim().strip_prefix("boocode://scene/") {
+            view::samples::turn(self, scene);
+            return;
+        }
         if self.busy || !self.key.text.is_empty() {
             return;
         }
@@ -162,7 +175,7 @@ impl State {
     }
 
     fn connect(&mut self) {
-        if self.busy {
+        if self.busy || SAMPLES {
             return;
         }
         if let Some(invite) = self.invitation.take() {
@@ -200,12 +213,19 @@ impl State {
         self.aside.lively = true;
         self.aside.range = 1;
         self.aside.look = look::load();
+        #[cfg(all(feature = "samples", not(test)))]
+        if let Err(error) = view::samples::open(self) {
+            self.error = error.to_string();
+        }
+        if SAMPLES {
+            return;
+        }
         self.busy = true;
         self.worker.request((), Gateway::recall);
     }
 
     fn request(&mut self, q: Query) {
-        if self.busy {
+        if self.busy || SAMPLES {
             return;
         }
         let queued = matches!(&q, Query::Upload(send) if send.queued);
@@ -214,11 +234,9 @@ impl State {
                 q,
                 Query::Messages(_, 0) | Query::Queued(..) | Query::Decision(_)
             ))
-            || self.held.is_some()
         {
             self.pause_queue();
         }
-        self.held = None;
         if let Some(connection) = self.gateway.clone() {
             self.busy = true;
             self.error.clear();
@@ -245,7 +263,6 @@ impl State {
     }
 
     fn reset_transcript(&mut self) {
-        self.held = None;
         self.refresh = None;
         self.before = 0;
         self.newer.clear();
@@ -259,7 +276,7 @@ impl State {
     fn refresh_running(&mut self) {
         // A foreground request supersedes this read. Keep the queue controls
         // responsive and the refresh timer intact if that happens.
-        if let Some(connection) = self.gateway.clone() {
+        if let Some(connection) = self.gateway.clone().filter(|_| !SAMPLES) {
             let page = if self.page == Page::Agents {
                 Query::Projects
             } else {
@@ -291,7 +308,6 @@ impl State {
             return;
         }
         self.pause_queue();
-        self.held = None;
         self.error.clear();
         if self.prior.take().is_some() {
             return;
@@ -384,9 +400,6 @@ impl State {
         }
         self.launch(tx);
         self.advance_queue();
-        if self.held.is_some() {
-            tx.wake_after(Duration::from_secs(1));
-        }
         // The list stands over the message while the agent works on it.
         let doing = self.aside.tasks.iter().any(|t| t.state == "doing");
         if self.transcript.running || doing {
@@ -576,8 +589,9 @@ impl State {
     }
 
     fn poll(&mut self, tx: &mut Tx) -> bool {
+        let asked = self.poll_native(tx);
         let beside = self.poll_aside(tx);
-        self.poll_page(tx) || beside
+        self.poll_page(tx) || beside || asked
     }
 
     /// Try a computer that did not answer again while the app is open.
@@ -609,9 +623,6 @@ impl State {
             }
             return true;
         }
-        if self.held.is_some() {
-            return self.poll_send(Instant::now(), tx);
-        }
         if let Some(at) = self.refresh
             && matches!(self.page, Page::Chat | Page::Agents)
             && !self.busy
@@ -633,6 +644,8 @@ fn main() {
     let mut spec = AppSpec::new("BooCode", (440.0, 956.0), State::initial, view::screen);
     spec.families = ("System Font", "ui-monospace");
     spec.setup = Some(|state, waker| {
+        let wake = waker.clone();
+        boocode_native::start(move || wake());
         state.worker.set_waker(waker.clone());
         state.aside.worker.set_waker(waker);
         state.begin_session();
@@ -644,7 +657,7 @@ fn main() {
         .on_open_url(State::scan)
         .on_focus(State::attention)
         .on_visibility(State::attention)
-        .on_network_change(|s, _, _| s.interrupt_send())
+        .on_network_change(|s, _, _| s.pause_queue())
         .on_key_capture(State::escape_send)
         .run();
 }

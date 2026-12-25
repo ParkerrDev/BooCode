@@ -1,7 +1,7 @@
 //! What each paired computer is working on. A computer tells the others the
 //! names and states of its latest threads, never what was said in them.
 use super::{Peer, Shared, Store, blocking, identity, state::Identity};
-use crate::grants::{database, digest, workspace};
+use crate::grants::{caller, database, digest, workspace};
 use anyhow::{Result, ensure};
 use axum::{
     Json,
@@ -33,6 +33,11 @@ pub struct Away {
     pub status: String,
     /// Unix seconds of its last message or tool.
     pub active: Option<i64>,
+    /// It belongs to no project.
+    #[serde(default)]
+    pub loose: bool,
+    #[serde(default)]
+    pub branch: Option<String>,
 }
 
 /// One computer's latest threads.
@@ -72,11 +77,21 @@ fn own_name() -> String {
     short(host.strip_suffix(".local").unwrap_or(host))
 }
 
-/// The threads worked on last here. Side threads, archived ones and those
+/// The threads worked on last here. Side threads, those put away and those
 /// nobody wrote in stay out.
 fn latest(store: &Store) -> Result<Vec<Away>> {
     let now = store.snapshot()?;
-    let facts = store.sidebar()?.threads;
+    let omarchycode::threads::Sidebar {
+        threads: facts,
+        places,
+        ..
+    } = store.sidebar()?;
+    let loose = store.loose_projects(&now.projects);
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|t| i64::try_from(t.as_secs()).ok())
+        .unwrap_or_default();
     let mut found: Vec<Away> = now
         .threads
         .iter()
@@ -84,13 +99,19 @@ fn latest(store: &Store) -> Result<Vec<Away>> {
         .filter_map(|t| {
             let known = facts.get(&t.id)?;
             let project = now.projects.iter().find(|p| p.id == t.project)?;
-            (!known.blank && known.archived.is_none()).then(|| Away {
+            let root = t.folder.as_ref().or(project.roots.first());
+            let away = known.archived.is_some() || known.settled.is_some() || known.asleep(time);
+            (!known.blank && !away).then(|| Away {
                 id: t.id,
                 title: short(&t.title),
                 project: short(&project.name),
                 provider: short(&t.provider),
                 status: t.status.clone(),
                 active: known.active,
+                loose: loose.contains(&project.id),
+                branch: root
+                    .and_then(|root| places.get(root))
+                    .map(|place| short(&place.branch)),
             })
         })
         .collect();
@@ -105,6 +126,9 @@ fn tidy(threads: Vec<Away>) -> Vec<Away> {
         project: short(&t.project),
         provider: short(&t.provider),
         status: short(&t.status),
+        // An older version says so in the name.
+        loose: t.loose || t.project.starts_with("No project"),
+        branch: t.branch.as_deref().map(short),
         ..t
     };
     threads.into_iter().take(MOST).map(clean).collect()
@@ -128,15 +152,24 @@ fn keep(store: &Store, list: Elsewhere, grant: Option<&str>) -> Result<()> {
     {
         return Ok(());
     }
-    let threads = serde_json::to_string(&tidy(list.threads))?;
+    let (name, threads) = (short(&list.name), tidy(list.threads));
+    let shown = elsewhere(store)?;
+    let shown = shown.iter().find(|e| e.device == list.device);
+    let same = shown.is_some_and(|e| e.name == name && e.threads == threads);
     let changed = db.execute(
         "INSERT INTO elsewhere(device,digest,name,threads,at) SELECT ?1,?2,?3,?4,unixepoch()
          WHERE EXISTS(SELECT 1 FROM elsewhere WHERE device=?1) OR (SELECT count(*) FROM elsewhere)<?5
          ON CONFLICT(device) DO UPDATE SET digest=excluded.digest,name=excluded.name,
          threads=excluded.threads,at=excluded.at",
-        params![list.device, grant, short(&list.name), threads, COMPUTERS],
+        params![
+            list.device,
+            grant,
+            name,
+            serde_json::to_string(&threads)?,
+            COMPUTERS
+        ],
     )?;
-    if changed > 0 {
+    if changed > 0 && !same {
         // Open windows read the workspace again when this file changes.
         std::fs::write(store.directory().join("changed"), b"")?;
     }
@@ -179,6 +212,27 @@ pub fn forget_elsewhere(store: &Store, device: &str) -> Result<()> {
     Ok(())
 }
 
+/// The computer a list is from: the one its key was given to. One that paired
+/// before that was kept only names itself, so what is known of others by the
+/// same name stays as it is.
+fn sender(store: &Store, grant: Option<&str>, from: String) -> Result<Option<String>> {
+    let Some(key) = grant else { return Ok(None) };
+    let Ok(known) = caller(store, key) else {
+        return Ok(None);
+    };
+    if known.computer.is_some() {
+        return Ok(known.computer);
+    }
+    let listed = crate::computers(store.directory())?;
+    let taken: bool = open(store)?.query_row(
+        "SELECT EXISTS(SELECT 1 FROM elsewhere WHERE device=?1 AND digest IS NOT ?2)
+         OR EXISTS(SELECT 1 FROM device_computers WHERE workspace=?1)",
+        params![from, key],
+        |r| r.get(0),
+    )?;
+    Ok((!taken && listed.iter().all(|c| c.id != from)).then_some(from))
+}
+
 pub(super) async fn exchange(
     State(s): State<Shared>,
     headers: HeaderMap,
@@ -189,13 +243,15 @@ pub(super) async fn exchange(
         ensure!(identity(&store)? == page.id, "Different workspace");
         let named = page.from.len() == 32 && page.from.bytes().all(|b| b.is_ascii_hexdigit());
         ensure!(named && page.from != workspace(&store)?, "Invalid computer");
-        let list = Elsewhere {
-            device: page.from,
-            name: page.name,
-            threads: page.threads,
-            ..Elsewhere::default()
-        };
-        keep(&store, list, grant.as_deref())?;
+        if let Some(device) = sender(&store, grant.as_deref(), page.from)? {
+            let list = Elsewhere {
+                device,
+                name: page.name,
+                threads: page.threads,
+                ..Elsewhere::default()
+            };
+            keep(&store, list, grant.as_deref())?;
+        }
         Ok::<_, anyhow::Error>(Reply {
             name: own_name(),
             threads: latest(&store)?,
@@ -206,7 +262,7 @@ pub(super) async fn exchange(
 }
 
 impl Peer {
-    pub(super) async fn sync_threads(&self, store: &Store, id: Identity) -> Result<()> {
+    pub(crate) async fn sync_threads(&self, store: &Store, id: Identity) -> Result<()> {
         let request = Exchange {
             id,
             from: workspace(store)?,

@@ -88,12 +88,26 @@ impl Studio {
     /// The menu for the thread whose row was right clicked, beside that row.
     pub fn thread_menu(&self) -> Option<El> {
         let t = self.thread(self.references.menu?)?;
+        if self.origin(t.id).is_some() {
+            return self.guest_menu(t);
+        }
         let groups = [
+            self.at_hand(t),
             self.triage(t),
             self.arrange(t),
             self.reach(t),
             self.remove(t),
         ];
+        let (from, place) = match self.top.menu {
+            Some(pane) => (
+                format!("pane-{pane}/menu"),
+                (Side::Bottom, Align::Start, 6.),
+            ),
+            None => (
+                format!("thread-row-{}", t.id),
+                (Side::Right, Align::Start, 6.),
+            ),
+        };
         let menu = self.menu("thread-menu", "Thread actions", 230., groups);
         let menu = match self.submenu(t) {
             Some(sub) => menu.child(sub),
@@ -103,10 +117,99 @@ impl Studio {
             self.attach(
                 menu.modal_tx(true, |s: &mut Self, _| s.close_thread_menus())
                     .modal_secondary_repost(true),
-                format!("thread-row-{}", t.id),
-                (Side::Right, Align::Start, 6.),
+                from,
+                place,
             ),
         )
+    }
+
+    /// The menu of a thread on another computer: what can be done from here.
+    fn guest_menu(&self, t: &Thread) -> Option<El> {
+        let pane = self.top.menu?;
+        let find = Action::Find(crate::find::Input::Open);
+        let items = vec![
+            Item::new("find", "Find in thread", find).hint(self.keys.label("find")),
+            self.split_item(),
+            self.popout_item(t.id),
+            Item::sub("copy", "Copy other", Sub::Copy),
+        ];
+        let remove = Action::Guest(crate::guests::Input::Remove(t.id));
+        let remove =
+            Item::new("forget", "Remove from this computer", remove).disabled(self.popped(t.id));
+        let menu = self
+            .menu("thread-menu", "Thread actions", 230., [items, vec![remove]])
+            .children(self.submenu(t));
+        Some(self.attach(
+            menu.modal_tx(true, |s: &mut Self, _| s.close_thread_menus()),
+            format!("pane-{pane}/menu"),
+            (Side::Bottom, Align::Start, 6.),
+        ))
+    }
+
+    /// The menu of a pane without a thread.
+    pub fn blank_menu(&self) -> Option<El> {
+        let pane = self.top.menu?;
+        if self.active.target.thread.is_some() {
+            return None;
+        }
+        let menu = self.menu(
+            "thread-menu",
+            "Pane actions",
+            230.,
+            [vec![
+                self.split_item(),
+                self.popout_pane(pane),
+                Self::shell_item(),
+            ]],
+        );
+        Some(self.attach(
+            menu.modal_tx(true, |s: &mut Self, _| s.close_thread_menus()),
+            format!("pane-{pane}/menu"),
+            (Side::Bottom, Align::Start, 6.),
+        ))
+    }
+
+    fn split_item(&self) -> Item {
+        Item::new("split", "Split pane", Action::Split)
+            .hint(self.keys.label("split"))
+            .disabled(!self.space())
+    }
+
+    fn popout_pane(&self, pane: u8) -> Item {
+        let action = self.popout_action(pane);
+        Item::new("popout", "Open in terminal", action).hint(self.keys.label("popout"))
+    }
+
+    /// Moves the thread to the terminal app, or back from there.
+    fn popout_item(&self, id: i64) -> Item {
+        let go = Action::Popout(crate::popout::Input::Thread(id));
+        match self.thread(id).filter(|_| self.popped(id)) {
+            Some(t) => Item::new("popout", "Bring back from terminal", Self::back_action(t)),
+            None => Item::new("popout", "Open in terminal", go).hint(self.keys.label("popout")),
+        }
+    }
+
+    fn shell_item() -> Item {
+        let shell = Action::Launch(crate::worker::App::Terminal);
+        Item::new("shell", "Open a shell here", shell)
+    }
+
+    /// What the title's menu has more than a row's: things to do with what is
+    /// on screen.
+    fn at_hand(&self, t: &Thread) -> Vec<Item> {
+        if self.top.menu.is_none() {
+            return Vec::new();
+        }
+        let find = Action::Find(crate::find::Input::Open);
+        let tree = Action::Show(crate::Panel::Tree);
+        vec![
+            Item::new("find", "Find in thread", find)
+                .hint(self.keys.label("find"))
+                .disabled(self.facts(t.id).is_some_and(|f| f.blank)),
+            Item::new("tree", "Branches and history", tree),
+            self.split_item(),
+            Self::shell_item(),
+        ]
     }
 
     fn menu<const N: usize>(
@@ -192,21 +295,14 @@ impl Studio {
         }
     }
 
-    /// Pin, snooze, settle and mark unread.
+    /// Snooze, settle and mark unread.
     fn triage(&self, t: &Thread) -> Vec<Item> {
         let (id, now) = (t.id, self.now());
         let Some(facts) = self.facts(id) else {
             return Vec::new();
         };
         let mark = |key, label, mark| Item::of(key, label, Input::Mark(id, mark));
-        let mut items = vec![
-            if facts.pinned.is_some() {
-                mark("pin", "Unpin", Mark::Pin(false))
-            } else {
-                mark("pin", "Pin", Mark::Pin(true))
-            }
-            .hint(shortcut("Shift P")),
-        ];
+        let mut items = Vec::new();
         if facts.asleep(now) {
             items.push(mark("snooze", "Wake", Mark::Wake));
         } else if !facts.approval {
@@ -228,8 +324,12 @@ impl Studio {
 
     /// Rename, group and move.
     fn arrange(&self, t: &Thread) -> Vec<Item> {
+        let rename = match self.top.menu {
+            Some(_) if self.others.is_empty() => Input::EditHere(t.id),
+            _ => Input::Edit(t.id, Field::Title),
+        };
         let mut items = vec![
-            Item::of("rename", "Rename…", Input::Edit(t.id, Field::Title)).hint("F2"),
+            Item::of("rename", "Rename…", rename).hint("F2"),
             Item::sub("group", "Group", Sub::Organize),
         ];
         if self.data.overview.projects.len() > 1 {
@@ -245,12 +345,15 @@ impl Studio {
         let id = t.id;
         let running = self.thread_running(id);
         let mut items = vec![
-            Item::of("beside", "Open in a new pane", Input::Beside(id))
-                .disabled(self.panes().any(|p| p.target.thread == Some(id)) || !self.space()),
             Item::of("fork", "Fork", Input::Fork(id))
                 .disabled(running || self.facts(id).is_none_or(|f| !f.replied)),
             Item::of("handoff", "Hand off…", Input::HandOff(id)).disabled(running),
         ];
+        if self.panes().all(|p| p.target.thread != Some(id)) {
+            let beside = Item::of("beside", "Open in a new pane", Input::Beside(id));
+            items.insert(0, beside.disabled(!self.space()));
+        }
+        items.insert(0, self.popout_item(id));
         if running {
             items.push(Item::of("stop", "Stop", Input::Stop(id)));
         }
@@ -395,7 +498,6 @@ impl Studio {
     pub fn project_menu(&self) -> Option<El> {
         let id = self.threads.project?;
         let project = self.data.overview.projects.iter().find(|p| p.id == id)?;
-        let pinned = self.data.sidebar.pins.contains_key(&id);
         let new = Item::of("project-new", "New thread", Input::NewIn(id));
         let tasks = Item::of("project-tasks", "Tasks", Input::ProjectTasks(id));
         let open = if project.roots.is_empty() {
@@ -413,11 +515,6 @@ impl Studio {
         };
         let mut last = vec![
             Item::of("project-rename", "Rename", Input::RenameProject(id)).hint("F2"),
-            Item::of(
-                "project-pin",
-                if pinned { "Unpin" } else { "Pin" },
-                Input::PinProject(id, !pinned),
-            ),
             Item::of(
                 "project-settings",
                 "Change folder…",

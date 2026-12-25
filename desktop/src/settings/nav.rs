@@ -9,7 +9,12 @@ use crate::{
 use rune::{El, Key, TextStyle, col, el, row, text, text_input};
 
 /// Each setting's page, title and the words that also find it.
-const INDEX: [(Page, &str, &str); 84] = [
+const INDEX: [(Page, &str, &str); 85] = [
+    (
+        Page::About,
+        "Factory reset",
+        "start over fresh first new wipe clean undo welcome",
+    ),
     (
         Page::Passwords,
         "Import passwords",

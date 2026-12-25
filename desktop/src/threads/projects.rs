@@ -1,7 +1,10 @@
 //! A project in the sidebar, as T3 Code draws one: its own icon, its whole
 //! name, and what can be done with it on hover, on a double click and in the
 //! menu. Nothing holds room for a button that is not there.
-use super::{Input, Reply};
+use super::{
+    Input, Reply,
+    rows::{Tone, counted},
+};
 use crate::{
     Action, Studio, Target,
     controls::{CAPTION, Icon, TITLE, button, small, turning},
@@ -99,11 +102,11 @@ impl Studio {
     /// The project's own icon, or its initials.
     pub fn project_mark(&self, id: i64, size: f32) -> El {
         let c = self.data.colors;
-        let projects = &self.data.overview.projects;
-        let Some(project) = projects.iter().find(|p| p.id == id) else {
+        let Some(project) = self.any_project(id) else {
             return monogram("Project", size, c);
         };
-        if self.scratch(project) {
+        let away = self.data.copies.loose.contains(&id);
+        if away || self.scratch(project) {
             return row()
                 .w(size)
                 .h(size)
@@ -161,10 +164,11 @@ impl Studio {
         let c = self.data.colors;
         let id = project.id;
         let threads = &self.data.overview.threads;
-        let count = threads
+        let listed: Vec<_> = threads
             .iter()
             .filter(|t| t.project == id && self.listed(t))
-            .count();
+            .collect();
+        let count = listed.len();
         let folds = used && count > 0;
         let hidden = folds && self.collapsed.contains(&id);
         let action = if folds {
@@ -177,6 +181,12 @@ impl Studio {
             .min_w(0.)
             .shrink()
             .help(project.name.clone())
+            .gap(6.)
+            .child(if folds {
+                turning(!hidden, 15., c.text)
+            } else {
+                el().w(15.)
+            })
             .child(self.project_mark(id, ICON))
             .child(
                 text(project.name.clone())
@@ -189,18 +199,56 @@ impl Studio {
         if folds {
             item = item.expanded(!hidden);
         }
-        if hidden {
-            item = item.child(turning(false, 11., c.muted)).child(
-                text(count.to_string())
-                    .key(format!("project-count-{id}"))
-                    .font(CAPTION)
-                    .color(c.muted),
-            );
+        if folds {
+            item = item
+                .child(
+                    text(count.to_string())
+                        .key(format!("project-count-{id}"))
+                        .font(CAPTION)
+                        .color(c.muted),
+                )
+                .child(el().grow(1.))
+                .children(self.project_states(&listed));
         }
         if Target::blank(id) == self.active.target {
             item = item.fill(c.tint);
         }
         Self::project_presses(item, id, !self.scratch(project))
+    }
+
+    /// How many of its threads wait for an answer, work, failed or are done.
+    fn project_states(&self, threads: &[&crate::Thread]) -> Vec<El> {
+        let c = self.data.colors;
+        let mut counts = [0_u32; 4];
+        for t in threads {
+            let facts = self.facts(t.id);
+            let at = if facts.is_some_and(|f| f.approval) {
+                0
+            } else if self.thread_running(t.id) {
+                1
+            } else if t.status == "failed" {
+                2
+            } else if facts.is_some_and(|f| f.unread) {
+                3
+            } else {
+                continue;
+            };
+            if let Some(n) = counts.get_mut(at) {
+                *n = n.saturating_add(1);
+            }
+        }
+        let shown = [
+            (Icon::Ask, Tone::Warning.ink(c), "need you"),
+            (Icon::Working, Tone::Info.ink(c), "working"),
+            (Icon::Alert, c.error, "failed"),
+            (Icon::Settle, Tone::Success.ink(c), "done"),
+        ];
+        counts
+            .into_iter()
+            .zip(shown)
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, (icon, ink, word))| counted(icon, n, ink).help(format!("{n} {word}")))
+            .collect()
     }
 
     /// Double-click or F2 renames, Delete asks, and the menu holds the rest.

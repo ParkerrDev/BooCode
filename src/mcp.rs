@@ -17,7 +17,7 @@ mod tasks;
 mod tests;
 mod threads;
 
-pub(crate) use attach::{Attachment, reaches};
+pub(crate) use attach::{Attachment, opencode_settings, reaches};
 pub use preferences::{Kind, PREFS, Pref};
 pub use projects::{PAGES, Show};
 pub(crate) use threads::now;

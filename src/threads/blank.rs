@@ -19,8 +19,7 @@ const BLANK: &str = "SELECT t.id FROM threads t WHERE t.status='idle' AND t.titl
  AND NOT EXISTS(SELECT 1 FROM github_links WHERE thread=t.id)
  AND NOT EXISTS(SELECT 1 FROM t3_work WHERE thread=t.id OR child=t.id)
  AND NOT EXISTS(SELECT 1 FROM t3_schedules WHERE thread=t.id)
- AND NOT EXISTS(SELECT 1 FROM conversation_branches WHERE thread=t.id OR root=t.id OR origin=t.id)
- AND NOT EXISTS(SELECT 1 FROM thread_state s WHERE s.thread=t.id AND s.pinned IS NOT NULL)";
+ AND NOT EXISTS(SELECT 1 FROM conversation_branches WHERE thread=t.id OR root=t.id OR origin=t.id)";
 /// Window files a client may hold.
 const SLOTS: u8 = 16;
 /// How long a thread stays blank before a sweep may take it. An agent or the
@@ -76,6 +75,10 @@ impl Store {
         let Ok(_guard) = self.lock(thread) else {
             return Ok(false);
         };
+        // Open in a terminal, or written in there.
+        if self.kept_threads()?.contains(&thread) {
+            return Ok(false);
+        }
         self.write(|db| {
             let empty = blank(db)?.contains(&thread);
             if empty {
@@ -104,7 +107,7 @@ impl Store {
         let Some((_, before)) = earlier else {
             return Ok(0);
         };
-        let mut kept = BTreeSet::new();
+        let mut kept = self.kept_threads()?;
         for client in ["desktop", "terminal"] {
             for slot in 1..=SLOTS {
                 let file = self.directory().join(format!("{client}-{slot}.json"));

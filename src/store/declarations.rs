@@ -15,8 +15,13 @@ fn legacy(version: i64, name: &str, actual: &str, expected: &str) -> bool {
     if version < 4 && name == "name_formats" {
         return actual == V3_FORMATS || actual == expected.replace(",'name-release'", "");
     }
-    if version >= 3 || !matches!(name, "remember" | "remember_edit") {
+    if !matches!(name, "remember" | "remember_edit") {
         return false;
+    }
+    let expected = &expected.replace(" AND coalesce(NEW.source,'') NOT GLOB 'away:*'", "");
+    if version >= 3 {
+        // Copies of threads on other computers were remembered too.
+        return actual == expected;
     }
     let guard = match version {
         0 => "",
@@ -31,26 +36,29 @@ fn position(name: &str) -> Option<usize> {
     OBJECTS.binary_search_by_key(&name, |&(key, _)| key).ok()
 }
 
-/// Missing objects can be added by the Rust upgrader. Unknown objects or
+/// Missing and earlier objects are replaced by the Rust upgrader. Unknown ones or
 /// changed definitions must never reach migrations or native conversion.
 pub(super) fn inspect(db: &Connection, version: i64) -> Result<bool> {
     let mut query =
         db.prepare("SELECT name, sql FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*'")?;
     let mut rows = query.query([])?;
     let mut seen = [false; OBJECTS.len()];
+    let mut complete = true;
     for _ in 0..=OBJECTS.len() {
         let Some(row) = rows.next()? else {
-            return Ok(seen.iter().all(|&present| present));
+            return Ok(complete && seen.iter().all(|&present| present));
         };
         let name = row.get_ref(0)?.as_str().map_err(|_| Error::Incompatible)?;
         let sql = row.get_ref(1)?.as_str().map_err(|_| Error::Incompatible)?;
         let index = position(name).ok_or(Error::Incompatible)?;
         let &(_, expected) = OBJECTS.get(index).ok_or(Error::Incompatible)?;
         let present = seen.get_mut(index).ok_or(Error::Incompatible)?;
-        if *present || (sql != expected && !legacy(version, name, sql, expected)) {
+        let same = sql == expected;
+        if *present || (!same && !legacy(version, name, sql, expected)) {
             return Err(Error::Incompatible);
         }
         *present = true;
+        complete &= same;
     }
     Err(Error::Incompatible)
 }

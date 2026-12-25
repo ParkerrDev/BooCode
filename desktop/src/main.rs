@@ -27,16 +27,20 @@ mod files;
 mod find;
 mod forge;
 mod frame;
+mod fresh;
 mod github;
 mod goals;
 mod grid;
+mod guests;
 mod habits;
 mod handoff;
 mod harness;
 mod identity;
 mod inbox;
 mod inline;
+mod inplace;
 mod inspector;
+mod instep;
 mod keep;
 mod keys;
 mod lab;
@@ -52,6 +56,7 @@ mod outbox;
 mod panels;
 mod picker;
 mod places;
+mod popout;
 mod popup;
 mod presets;
 mod profiles;
@@ -65,11 +70,13 @@ mod samples;
 mod search;
 mod session;
 mod settings;
+mod side;
 mod sidebar;
 mod speech;
 mod statistics;
 mod storage;
 mod story;
+mod strip;
 mod suggest;
 mod sync;
 mod talk;
@@ -86,10 +93,12 @@ mod tasks;
 mod tests;
 mod theme;
 mod threads;
+mod top;
 mod twofa;
 mod typed;
 mod typography;
 mod view;
+mod welcome;
 mod work;
 mod worker;
 
@@ -122,7 +131,6 @@ enum Panel {
     AddProfile,
     Settings,
     Navigation,
-    Delegate,
     Project,
     Folder,
     Models,
@@ -144,19 +152,18 @@ enum Panel {
     Inbox,
     Tree,
     Help,
-    Edit(i64, i64),
-    Queued(outbox::Edit),
     Quit,
     Discard,
     Update,
+    /// Whether to start over from nothing.
+    Fresh,
 }
 
 #[derive(Clone)]
 enum Action {
-    Queue(i64, u64, outbox::Input),
-    SaveQueued(outbox::Edit),
-    UndoSend(i64, std::thread::ThreadId),
-    SendNow(i64, std::thread::ThreadId),
+    Queue(i64, outbox::Tag, outbox::Input),
+    ShowQueue(i64),
+    InPlace(inplace::Input),
     Rewind(i64, String),
     Work(i64, Option<i64>),
     WorkRow(String),
@@ -171,6 +178,8 @@ enum Action {
     Reference(references::Input),
     Thread(threads::Input),
     Place(places::Input),
+    /// To the terminal app, or back from it.
+    Popout(popout::Input),
     Find(find::Input),
     Update(update::Input),
     Option(settings::OptionInput),
@@ -198,6 +207,7 @@ enum Action {
     Task(tasks::Input),
     Lab(lab::Input),
     Storage(storage::Input),
+    Welcome(welcome::Input),
     Activity(activity::Input),
     Talk(talk::Input),
     Typed(typed::Input),
@@ -209,12 +219,15 @@ enum Action {
     /// Lets the model follow the prompt, or stops that.
     Auto,
     Sync(sync::Input),
+    InStep(instep::Input),
     Control(bool),
     Keep(keep::Input),
     Twofa(twofa::Input),
     Habits(habits::Input),
     Device(devices::Input),
     Computers(devices::computers::Act),
+    /// Threads on a paired computer.
+    Guest(guests::Input),
     Files(recovery::Input),
     Dismiss,
     ToggleSidebar,
@@ -222,7 +235,8 @@ enum Action {
     Section(settings::Page),
     Display(settings::Display),
     Look(settings::Look),
-    Inspector,
+    /// The bar over the conversation and the panel beside it.
+    Bar(top::Input),
     New,
     ReadPage(i64, Option<i64>),
     Select(Target),
@@ -230,7 +244,6 @@ enum Action {
     Focus(u8),
     Close(u8),
     InPane(u8, PaneAction),
-    TaskOnly(bool),
     Collect(i64, i64, i64, i64),
     Choose(String),
     Fill(String),
@@ -238,10 +251,8 @@ enum Action {
     Submit,
     Undo(i64, i64),
     Redo(i64, i64),
-    Fork(bool),
     TreePage(i64),
     PastPage(i64),
-    History(u32),
     Copy(i64),
     Pick(picker::Input),
     Preset(presets::Input),
@@ -257,6 +268,7 @@ enum Action {
     Decide(i64, String, bool),
     Quit,
     ConfirmQuit,
+    Turn(fresh::Turn),
     Refresh,
     Preferences(omarchycode::Settings),
     Source(projects::Source),
@@ -275,7 +287,10 @@ struct Studio {
     threads: threads::State,
     update: update::State,
     accounts: accounts::Accounts,
+    welcome: welcome::State,
+    instep: instep::State,
     devices: devices::PanelState,
+    guests: guests::State,
     selector: picker::Selector,
     prefs: picker::Preferences,
     presets: presets::State,
@@ -290,11 +305,13 @@ struct Studio {
     active: Pane,
     others: BTreeMap<u8, Pane>,
     places: places::State,
+    popout: popout::State,
     expanded: bool,
     session: Option<session::Session>,
     splits: grid::Splits,
     library_ui: library::Library,
     drafts: Vec<Pane>,
+    top: top::State,
     shelf: drafts::Shelf,
     tree: branches::Tree,
     files_history: recovery::History,
@@ -306,14 +323,16 @@ struct Studio {
     name: TextEdit,
     profile_form: profiles::Form,
     review: Option<String>,
-    task_only: bool,
     github: github::Browser,
     forge: Box<forge::State>,
     inbox: inbox::Inbox,
     matches: Option<Vec<String>>,
     finding: Box<search::threads::State>,
     searching: search::State,
-    history: Option<omarchycode::Revision>,
+    /// A message being changed where it stands.
+    inplace: Option<inplace::InPlace>,
+    /// A thread whose whole line of waiting messages is in sight.
+    queue_open: Option<i64>,
     prior: Option<Panel>,
     note: Option<String>,
     sidebar: bool,
@@ -384,7 +403,6 @@ struct Pending {
     /// Presses that came while `write` was under way.
     later: Vec<Action>,
     search: bool,
-    history: RequestState,
     review: Option<i64>,
     quit: bool,
     sending: Option<unsend::Stage>,
@@ -438,6 +456,7 @@ fn main() -> anyhow::Result<()> {
 impl Studio {
     fn init() -> Self {
         let initial = std::env::var("OMARCHYCODE_DRAFT").unwrap_or_default();
+        let trouble = fresh::begin();
         let store = Store::open();
         if let Ok(s) = &store {
             // Before the list is read. It can wait for the next start.
@@ -447,6 +466,7 @@ impl Studio {
         }
         let mut app = Self::open(store, initial);
         app.library_ui.interactive = true;
+        app.note = trouble.or(app.note);
         if app.session.as_ref().is_some_and(|s| s.primary) {
             app.serve_phones();
         }
@@ -514,6 +534,9 @@ impl Studio {
         if self.panel == Some(Panel::Inbox) {
             self.open_inbox();
         }
+        if self.panel == Some(Panel::Welcome) {
+            self.open_welcome();
+        }
         if !self.ids().is_empty() {
             self.refresh();
         }
@@ -555,7 +578,7 @@ impl Studio {
             tx.animated();
         }
         changed |= self.dress(tx);
-        if self.display.inspector
+        if self.reviewing()
             && self.panel.is_none()
             && !self.review_matches()
             && self.pending.review.is_none()
@@ -587,10 +610,14 @@ impl Studio {
             | self.poll_upkeep(tx)
             | self.poll_activity(tx)
             | self.poll_extend(tx)
+            | self.poll_welcome(tx)
+            | self.poll_in_step(tx)
+            | self.poll_guests(tx)
+            | self.poll_popout(tx)
     }
 
     fn poll_turns(&mut self, tx: &mut Tx) -> bool {
-        self.release_sends(tx)
+        self.drive_queues()
             | self.drive_goals(tx)
             | self.drive_tasks(tx)
             | self.poll_threads(tx)
@@ -800,19 +827,32 @@ impl Studio {
     }
 
     fn show_display(&mut self, options: settings::Display) {
-        self.extend.leave_side();
         self.display = options;
         self.change_interface();
+    }
+
+    /// Only the thread's own actions keep the menu on a title open.
+    fn leave_title_menu(&mut self, action: &Action) {
+        let own = matches!(
+            action,
+            Action::Thread(_) | Action::Reference(_) | Action::Bar(_)
+        );
+        if !own && self.top.menu.is_some() {
+            self.close_thread_menus();
+        }
     }
 
     fn act(&mut self, action: Action, tx: &mut Tx) {
         if self.pending.quit {
             return;
         }
+        self.leave_title_menu(&action);
         let Some(action) = self.own_action(action, tx) else {
             return;
         };
-        if self.pending.write && !matches!(action, Action::UndoSend(..)) {
+        // Dragging a provider only draws, so it need not wait.
+        let draws = matches!(action, Action::Fallback(fallback::Input::Carry(..)));
+        if self.pending.write && !draws {
             return self.keep_for_later(action);
         }
         match action {
@@ -822,25 +862,23 @@ impl Studio {
             Action::Library(input) => self.library_input(input, tx),
             Action::Drafts(input) => self.draft_input(input, tx),
             Action::Account(event) => self.account_input(event, tx),
-            Action::Queue(id, version, input) => self.queue_input(id, version, input, tx),
-            Action::SaveQueued(edit) => self.save_queued_edit(edit, tx),
-            Action::UndoSend(id, worker) => self.undo_pressed(id, worker, tx),
-            Action::SendNow(id, worker) => self.now_pressed(id, worker),
+            Action::Queue(id, tag, input) => self.queue_input(id, tag, input, tx),
+            Action::ShowQueue(id) => self.queue_open = Some(id),
+            Action::InPlace(input) => self.in_place_input(input, tx),
             Action::ReloadActions => self.load_actions(),
             Action::ToggleSidebar => self.sidebar = !self.sidebar,
             Action::Fold(id) => self.fold_project(id),
             Action::Section(section) => self.go_to_section(section, tx),
             Action::Look(look) => self.apply_look(look),
             Action::Display(options) => self.show_display(options),
-            Action::Inspector => self.toggle_inspector(),
-            Action::New => self.select(Target::blank(self.active.target.project), tx),
+            Action::Bar(input) => self.bar_input(input, tx),
+            Action::New => self.select(self.blank_here(self.active.target.project), tx),
             Action::Select(target) => self.select(target, tx),
             Action::ReadPage(id, before) => self.read_page(id, before),
             Action::Split => self.split(None, self.data.default_provider(), tx),
             Action::Focus(number) => self.focus_pane(number, tx),
             Action::Close(number) => self.close_pane(number, tx),
             Action::InPane(slot, action) => self.pane_action(slot, action, tx),
-            Action::TaskOnly(choice) => self.task_only = choice,
             Action::Collect(parent, child, id, version) => {
                 self.write(Change::Collect(parent, child, id, version));
             }
@@ -871,12 +909,15 @@ impl Studio {
     fn own_action(&mut self, action: Action, tx: &mut Tx) -> Option<Action> {
         match action {
             Action::Storage(input) => self.storage_input(input, tx),
+            Action::Welcome(input) => self.welcome_input(input, tx),
             Action::Activity(input) => self.activity_input(input),
             Action::Talk(input) => self.talk_input(input, tx),
             Action::Typed(input) => self.typed_input(input, tx),
             Action::Refine(input) => self.refine_input(input, tx),
             Action::Extend(input) => self.extend_input(input, tx),
             Action::Market(input) => self.market_input(input, tx),
+            Action::Guest(input) => self.guest_input(input, tx),
+            Action::Popout(input) => self.popout_input(input, tx),
             Action::More(open) => {
                 self.close_menus();
                 self.notices.more = open;
@@ -903,7 +944,7 @@ impl Studio {
                 | Action::Display(_)
                 | Action::Fold(_)
                 | Action::ToggleSidebar
-                | Action::Inspector
+                | Action::Bar(_)
                 | Action::New
                 | Action::Select(_)
                 | Action::Focus(_)
@@ -960,10 +1001,8 @@ impl Studio {
             Action::Statistics(input) => self.statistics(input),
             Action::Undo(id, version) => self.write(Change::Revise(id, version, None)),
             Action::Redo(id, version) => self.write(Change::Redo(id, version)),
-            Action::Fork(resend) => self.fork(resend),
             Action::TreePage(after) => self.load_tree(after),
             Action::PastPage(id) => self.load_past(id),
-            Action::History(depth) => self.history_at(depth),
             Action::Copy(id) => self.copy_message(id, tx),
             Action::Scope(path) => self.write(Change::Scope(
                 self.active.target,
@@ -989,11 +1028,12 @@ impl Studio {
                     self.load_shown(tx);
                 }
             }
-            Action::Decide(id, ticket, allow) => self.write(Change::Decide(id, ticket, allow)),
+            Action::Decide(id, ticket, allow) => self.decide(id, ticket, allow),
             Action::Clear => self.note = None,
             Action::Preferences(settings) => self.prefer(settings, tx),
             Action::Quit => self.quit(tx),
             Action::ConfirmQuit => self.finish_quit(tx),
+            Action::Turn(turn) => self.turn(turn, tx),
             Action::Refresh => self.reload(),
             Action::Source(mode) => self.project_mode(mode, tx),
             Action::Browse => self.browse(tx),
@@ -1016,6 +1056,7 @@ impl Studio {
             Action::Lab(input) => self.write(Change::Lab(input)),
             Action::Auto => self.toggle_auto(tx),
             Action::Sync(input) => self.sync_input(input),
+            Action::InStep(input) => self.t3_link_input(input),
             Action::Reach(reach) => self.write(Change::Reach(reach)),
             Action::Control(on) => self.write(Change::Control(on)),
             _ => (),
@@ -1076,7 +1117,11 @@ impl Studio {
         if self.panel == Some(Panel::Discard) {
             return;
         }
-        if self.jobs.is_empty() && !self.form_open() && !self.forge.unsent() {
+        if self.jobs.is_empty()
+            && !self.form_open()
+            && !self.editing_unsaved()
+            && !self.forge.unsent()
+        {
             self.finish_quit(tx);
         } else {
             if self.panel != Some(Panel::Quit) {
@@ -1087,9 +1132,6 @@ impl Studio {
     }
 
     fn finish_quit(&mut self, tx: &mut Tx) {
-        for slot in layout::SLOTS {
-            self.restore_held(slot);
-        }
         self.finish_typing();
         if self.panel != Some(Panel::Discard)
             && self.store.is_some()
@@ -1114,15 +1156,24 @@ impl Studio {
         self.accounts.stop();
         self.forge.account.stop();
         self.pending.quit = true;
+        self.settle_post();
+        let away = &self.data.copies.threads;
+        // An agent on another computer works on without this window.
+        for (_, job) in self.jobs.extract_if(.., |id, _| away.contains_key(id)) {
+            job.leave();
+        }
         for job in self.jobs.values_mut().take(16) {
-            job.hold = None;
+            job.gate = None;
             job.stop();
         }
-        self.worker = None;
+        let open = self.worker.take().is_some();
         for (_, job) in std::mem::take(&mut self.jobs).into_iter().take(16) {
             if job.handle.join().is_err() {
                 self.note = Some("An agent stopped unexpectedly.".into());
             }
+        }
+        if open {
+            self.part_in_step();
         }
     }
 
@@ -1179,6 +1230,7 @@ impl Studio {
             Ok(done) => self.changed(done, tx),
             Err(error) => {
                 self.landed();
+                self.refused_in_place();
                 self.note = Some(error);
                 self.refresh();
             }
@@ -1275,6 +1327,12 @@ impl Studio {
         let Some(job) = self.jobs.remove(&id) else {
             return;
         };
+        if job.input.listens {
+            return self.listened(id, &job, error.is_none());
+        }
+        if job.input.way.stand() == omarchycode_remote::Stand::Arrived {
+            return self.answered(id, &job, error);
+        }
         let success = !job.stopping() && error.is_none() && job.live.turn.is_some();
         if let Some(text) = error.as_deref().filter(|_| !job.stopping())
             && self.continue_elsewhere(id, &job, text)
@@ -1286,7 +1344,7 @@ impl Studio {
         if !job.stopping() && !job.input.local() && goal.is_none() {
             self.post_turn(id, error.as_deref());
         }
-        self.advance_queue(id, success, tx);
+        self.turn_ended(id, success);
         let unsent = job.live.turn.is_none() && !job.input.local();
         let workspace = self.data.workspace;
         if let Some(error) = error
@@ -1398,6 +1456,7 @@ impl Studio {
         if !self.stays(&done) {
             self.panel = None;
         }
+        self.edited_in_place(&done);
         match done {
             Done::Open(id) => {
                 self.select(Target::blank(id), tx);
@@ -1413,7 +1472,6 @@ impl Studio {
             Done::Files(applied) => self.files_applied(applied),
             Done::Rewound(thread) => self.open_rewind(*thread, tx),
             Done::Branch(t, start) => self.open_branch(*t, start, tx),
-            Done::Delegated(t) => self.open_child(*t, tx),
             Done::Organizer(t) => self.open_organizer(*t, tx),
             Done::Collected(project, reply) => self.use_reply(project, &reply, tx),
             Done::Saved => (),
@@ -1446,7 +1504,7 @@ impl Studio {
             }
         }
         self.refresh();
-        if self.panel.is_none() {
+        if self.panel.is_none() && !self.writing_in_place() {
             self.focus_editor(tx);
         }
     }
@@ -1473,10 +1531,7 @@ impl Studio {
                 }
                 self.active.organizer = false;
                 self.reports.remove(&id);
-                let held = job.hold.is_some();
-                if held {
-                    tx.wake_after(unsend::GRACE);
-                }
+                let waits = job.gate.is_some();
                 self.jobs.insert(id, job);
                 self.find.invalidate(id);
                 if unchanged {
@@ -1487,8 +1542,8 @@ impl Studio {
                 self.active.target.parent = None;
                 self.follow(id, tx);
                 self.persist();
-                if held {
-                    self.save_hold(id);
+                if waits {
+                    self.dispatch(id);
                 } else if attached && let Err(error) = self.save_workspace() {
                     self.note = Some(error.to_string());
                 }

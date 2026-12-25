@@ -32,6 +32,8 @@ pub struct State {
     hops: BTreeMap<i64, u8>,
     /// A provider that is dragged: its place, the one it is over and how far.
     carry: Option<(usize, usize, f32)>,
+    /// The providers as they stood when the drag began.
+    held: Vec<String>,
     /// The providers the composer names, kept for a moment between frames.
     next: std::cell::RefCell<Option<chain::Next>>,
 }
@@ -319,6 +321,11 @@ impl Studio {
     /// The change for a send from the active pane: a plain start, or a move
     /// to another account first when this one is known to be out.
     pub fn send_change(&self, input: Submission) -> crate::Change {
+        // Which account answers there is chosen there.
+        if self.is_away(&self.active) {
+            let pane = &self.active;
+            return crate::Change::Start(pane.target, pane.provider.clone(), input);
+        }
         if let Some(change) = self.auto_change(&input) {
             return change;
         }
@@ -334,7 +341,7 @@ impl Studio {
     pub fn fallback_input(&mut self, input: Input, tx: &mut rune::Tx) {
         match input {
             Input::Refresh => self.refresh_order(tx),
-            Input::Carry(from, to, by) => self.fallback.carry = Some((from, to, by)),
+            Input::Carry(from, to, by) => self.carry_link(from, to, by),
             Input::Drop(from, to) => self.drop_link(from, to),
             Input::Strategy(strategy) => {
                 self.prefs.strategy = strategy;

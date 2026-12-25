@@ -38,6 +38,7 @@ pub use appearance::{
 mod icon;
 pub use icon::{install_icon, themed_icon};
 mod analysis;
+pub mod away;
 mod delegation;
 pub mod drafts;
 pub use delegation::{Child, ChildReply, Delegation};
@@ -74,8 +75,8 @@ pub mod notices;
 pub mod organize;
 pub mod tasks;
 pub use history::{
-    Activity, Attachment, ImportReport, Imported, PastWork, Schedule, Source, T3Preferences,
-    Unsupported,
+    Activity, Attachment, Follow, Followed, ImportReport, Imported, Parcel, PastWork,
+    Place as ParcelPlace, Schedule, Source, T3Preferences, Unsupported,
 };
 pub mod pools;
 mod provider;
@@ -88,10 +89,12 @@ pub mod quota;
 pub mod recovery;
 mod run;
 mod send_grace;
-pub use send_grace::{MAX_PROMPT_BYTES, SEND_GRACE, local_prompt};
+pub use send_grace::{MAX_PROMPT_BYTES, local_prompt};
 mod harness;
 mod scratch;
+pub mod seat;
 mod session;
+pub mod setup;
 pub use harness::{FirstRequest, LEAN_HARNESSES, Reach};
 pub mod statistics;
 mod store;
@@ -103,11 +106,12 @@ pub use tail::{Tail, Writer as TailWriter};
 pub mod thread_link;
 pub mod threads;
 mod timeline;
+pub mod tools;
 pub mod twofa;
 pub use timeline::TurnPreview;
 mod turn;
 mod work;
-pub use work::{Body, Edits, Tool, ToolState, Work};
+pub use work::{Body, Edits, NOTE, Tool, ToolState, Work};
 /// Linux user services: refresh watchers after the CLI is replaced.
 #[cfg(target_os = "linux")]
 pub mod services;

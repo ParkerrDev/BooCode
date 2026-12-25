@@ -72,6 +72,7 @@ pub struct Machine {
     pub project_drafts: bool,
     pub draft_edits: Option<u8>,
     pub loose: Option<i64>,
+    pub chats: BTreeSet<i64>,
     pub commands: BTreeMap<String, String>,
     pub providers: Vec<String>,
     pub addresses: Vec<String>,

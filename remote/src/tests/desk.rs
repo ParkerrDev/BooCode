@@ -39,12 +39,12 @@ async fn a_phone_starts_a_thread_and_puts_it_in_order() -> Result<()> {
     assert_eq!(store.thread_by_id(id)?.provider, "Echo");
     let blank = |desk: &Desk| desk.threads.get(&id).is_some_and(|f| f.has(Flag::Blank));
     assert!(blank(&desk(&app).await?));
-    for act in [Act::Rename("From the sofa".into()), Act::Pin(true)] {
+    for act in [Act::Rename("From the sofa".into()), Act::Settle(true)] {
         let body = serde_json::to_string(&Organize { id, act })?;
         read::<()>(call(&app, "organize", Some(&body)).await?).await?;
     }
     let now = desk(&app).await?;
-    assert!(now.threads.get(&id).is_some_and(|f| f.has(Flag::Pinned)));
+    assert!(now.threads.get(&id).is_some_and(|f| f.has(Flag::Settled)));
     assert_eq!(now.commands.get("Echo").map(String::as_str), Some("cat"));
     assert_eq!(store.thread_by_id(id)?.title, "From the sofa");
     let body = serde_json::to_string(&Organize {

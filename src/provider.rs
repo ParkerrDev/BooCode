@@ -175,16 +175,31 @@ fn listener(req: &Request) -> Option<&str> {
 /// Hands `BooCode`'s own tools to an agent that takes them as arguments.
 /// Codex and Grok get them on their own paths.
 fn attach(cmd: &mut Command, req: &Request) -> Result<()> {
+    let format = native::Format::detect(req);
+    if format == Some(native::Format::OpenCode)
+        && (req.control.is_some() || !req.without.is_empty())
+    {
+        let own = req.control.as_ref().map(crate::mcp::Attachment::opencode);
+        let mut settings = own.unwrap_or_else(|| serde_json::json!({}));
+        req.without.opencode(&mut settings);
+        crate::mcp::opencode_settings(cmd, &settings);
+    }
     let Some(control) = &req.control else {
         return Ok(());
     };
-    match native::Format::detect(req) {
+    match format {
         Some(native::Format::Claude) => control.claude(cmd, req.reach.free()),
-        Some(native::Format::OpenCode) => control.opencode(cmd),
         None if req.profile.command == "agy" => control.antigravity(cmd)?,
-        None => (),
+        // OpenCode has it among its settings above.
+        _ => (),
     }
     Ok(())
+}
+
+/// The servers this app brings, which stay whatever else is off.
+fn given(req: &Request) -> Vec<&str> {
+    let names = req.control.as_ref().map(crate::mcp::Attachment::names);
+    names.unwrap_or_default()
 }
 
 fn configured(req: &Request, rpc: bool) -> Result<Command> {
@@ -196,6 +211,11 @@ fn configured(req: &Request, rpc: bool) -> Result<Command> {
         if let Some(control) = &req.control {
             cmd.args(control.codex());
         }
+        let folder = req.roots.first().map_or("/", String::as_str);
+        cmd.args(
+            req.without
+                .codex(profile, std::path::Path::new(folder), &given(req)),
+        );
     } else if let Some(args) = grok::options(req) {
         cmd.args(["agent", "--no-leader"]).args(args);
         if req.reach.free() {
@@ -223,10 +243,11 @@ fn configured(req: &Request, rpc: bool) -> Result<Command> {
                 // Newer models have no list of steps until it is asked for.
                 cmd.env("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1");
             }
-            if format == native::Format::Claude
-                && let Some(hooks) = crate::keep::claude_hooks(req.gate.keep(), listener(req))
-            {
-                cmd.arg("--settings").arg(hooks);
+            if format == native::Format::Claude {
+                let hooks = crate::keep::claude_hooks(req.gate.keep(), listener(req));
+                if let Some(settings) = req.without.claude(hooks, &given(req)) {
+                    cmd.arg("--settings").arg(settings);
+                }
             }
             if format.converses(req) {
                 cmd.args(["--input-format", "stream-json"]);
@@ -518,6 +539,7 @@ mod access_tests {
             link_pulls: false,
             session: crate::run::Session::Resume,
             control: None,
+            without: crate::tools::Withheld::default(),
             lean: false,
             reach,
             command: Some("/review now".into()),

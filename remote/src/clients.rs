@@ -1,7 +1,7 @@
 //! What this computer remembers about each device it gave access to: a name,
 //! when it last called, and what it was first allowed. Kept beside the grants,
 //! never sent anywhere.
-use crate::grants::{database, expire_phones};
+use crate::grants::{SAME, database, expire_phones, tidy};
 use anyhow::{Result, ensure};
 use omarchycode::Store;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -17,6 +17,10 @@ pub struct Client {
     pub granted: String,
     pub name: Option<String>,
     pub created: i64,
+    /// The computer it is, once it said so. Revoking it forgets it here too.
+    pub computer: Option<String>,
+    /// A computer that may use the threads here, not only sync.
+    pub uses: bool,
     pub seen: Option<i64>,
 }
 
@@ -26,12 +30,11 @@ pub struct Client {
 pub fn clients(store: &Store) -> Result<Vec<Client>> {
     let db = database(store)?;
     expire_phones(&db)?;
-    db.execute(
-        "DELETE FROM device_notes WHERE id NOT IN (SELECT id FROM devices)",
-        [],
-    )?;
+    tidy(&db)?;
     let mut stmt = db.prepare(
-        "SELECT d.id,d.scope,coalesce(n.granted,d.scope),n.name,d.created,n.seen
+        "SELECT d.id,d.scope,coalesce(n.granted,d.scope),n.name,d.created,n.seen,
+         EXISTS(SELECT 1 FROM device_uses u WHERE u.id=d.id),
+         (SELECT c.workspace FROM device_computers c WHERE c.id=d.id)
          FROM devices d LEFT JOIN device_notes n ON n.id=d.id ORDER BY d.id DESC LIMIT 64",
     )?;
     Ok(stmt
@@ -43,6 +46,8 @@ pub fn clients(store: &Store) -> Result<Vec<Client>> {
                 name: r.get(3)?,
                 created: r.get(4)?,
                 seen: r.get(5)?,
+                uses: r.get(6)?,
+                computer: r.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?)
@@ -100,6 +105,33 @@ pub fn set_scope(store: &Store, id: i64, scope: &str) -> Result<()> {
     tx.execute("UPDATE devices SET scope=? WHERE id=?", params![scope, id])?;
     tx.commit()?;
     Ok(())
+}
+
+/// Let a paired computer use the threads here, or only sync.
+/// # Errors
+/// Rejects phones and unknown devices.
+pub fn set_uses(store: &Store, id: i64, on: bool) -> Result<()> {
+    let db = database(store)?;
+    let known: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM devices WHERE id=? AND scope='sync')",
+        [id],
+        |r| r.get(0),
+    )?;
+    ensure!(known, "No matching computer");
+    if on {
+        db.execute("INSERT OR IGNORE INTO device_uses VALUES(?)", [id])?;
+    } else {
+        // A key from an earlier pairing must not get around this.
+        let all = format!("DELETE FROM device_uses WHERE id IN ({SAME})");
+        db.execute(&all, [id])?;
+    }
+    Ok(())
+}
+
+/// A grant from before this existed only syncs.
+pub(super) fn uses(db: &Connection, id: i64) -> bool {
+    let ask = "SELECT EXISTS(SELECT 1 FROM device_uses WHERE id=?)";
+    db.query_row(ask, [id], |r| r.get(0)).unwrap_or_default()
 }
 
 /// Note that a device called. A failure here never blocks its request.

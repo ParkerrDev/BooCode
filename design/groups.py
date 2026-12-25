@@ -21,15 +21,17 @@ GROUPS = {
     ("palette", "Ctrl+K finds everything", "T3 also finds projects, threads and settings. Ours finds commands.", "t3",
      "sidebar-command-palette sidebar-palette-strings sidebar-palette-actions"),
     ("shortcuts", "T3's shortcuts", "Ctrl+1 to 9, Ctrl+J, D, O and P do other things here.", "t3",
-     "sidebar-key-thread-jump sidebar-key-history sidebar-key-ctrl-j sidebar-key-ctrl-d sidebar-key-ctrl-shift-e sidebar-key-composer-controls sidebar-key-ctrl-shift-k sidebar-key-ctrl-o sidebar-key-usage-theme sidebar-key-panels sidebar-key-queue sidebar-key-command-coverage panels-terminal-keys panels-diff-key"),
+     "sidebar-key-thread-jump sidebar-key-history sidebar-key-ctrl-j sidebar-key-ctrl-d sidebar-key-ctrl-shift-e sidebar-key-composer-controls sidebar-key-ctrl-shift-k sidebar-key-ctrl-o sidebar-key-usage-theme sidebar-key-panels sidebar-key-command-coverage panels-terminal-keys panels-diff-key"),
     ("done-shortcuts", "Shortcuts already matched", "Model picker, new thread and thread switching.", "t3",
      "sidebar-key-thread-cycle sidebar-key-new-thread sidebar-key-model-picker composer-picker-shortcut composer-access-shortcut settings-usage-key"),
     ("search", "Search results", "No matched text, no recent searches.", "t3",
      "sidebar-search-excerpt sidebar-search-recent sidebar-ctrl-shift-f"),
     ("done-search", "Search in the sidebar", "Now starts in the search bar, no popup.", "t3",
      "sidebar-search-inline sidebar-search-placeholder sidebar-search-arrows sidebar-search-states"),
-    ("status", "Thread status marks", "Some states, pins and drafts have no mark.", "t3",
-     "sidebar-status-set sidebar-status-stopped sidebar-pin-indicator sidebar-draft-rows sidebar-row-extras sidebar-row-fallback sidebar-hover-card"),
+    ("status", "Thread status marks", "Some states have no mark.", "t3",
+     "sidebar-status-set sidebar-status-stopped sidebar-row-extras sidebar-row-fallback sidebar-hover-card"),
+    ("done-cards", "Cards and drafts", "Colored by project. Drafts show. No pins.", "ours",
+     "sidebar-draft-rows sidebar-pin-indicator"),
     ("many", "Select and drag threads", "T3 can move many at once. Ours moves one.", "t3",
      "sidebar-multi-select sidebar-drag sidebar-folder-drop"),
     ("list", "How the list is arranged", "T3 is one list with shelves. Ours is grouped by project.", "you",
@@ -52,8 +54,10 @@ GROUPS = {
 "composer": [
     ("images", "Images and files", "Can't paste, drop or see images yet.", "t3",
      "composer-paste-image composer-drop-files composer-thumbnails chat-attach-thumbs panels-sent-media composer-attach-folder composer-folder-files-limit"),
-    ("steer", "Steer a running agent", "T3 can send into a running turn. Ours waits.", "t3",
-     "composer-steer composer-queue-steer composer-followup-setting composer-queue-rows composer-stop-pending composer-resume-button"),
+    ("steer", "Send while it works", "Send now stops the agent. T3 adds to the running turn.", "t3",
+     "composer-steer composer-followup-setting composer-stop-pending composer-resume-button"),
+    ("done-send", "No wait, send now", "Goes at once. Waiting messages can jump in.", "t3",
+     "composer-undo-send composer-sending-spinner composer-queue-steer composer-queue-rows sidebar-key-queue"),
     ("strip", "Branch and worktree under the box", "T3 picks both before sending.", "t3",
      "composer-context-strip composer-env-mode composer-branch-picker composer-run-on composer-banner-branch panels-branch-selector panels-workspace-selector"),
     ("typing", "Typing", "Up arrow doesn't bring back prompts. Ctrl+Shift+H does.", "t3",
@@ -63,7 +67,7 @@ GROUPS = {
     ("keys-paste", "Pasted keys", "T3 catches a pasted API key. Ours checks at send.", "t3",
      "composer-secret-paste"),
     ("sending", "Sending", "No background send, no compact first.", "t3",
-     "composer-send-background composer-compact-send composer-sending-spinner composer-undo-send settings-composer-settings"),
+     "composer-send-background composer-compact-send settings-composer-settings"),
     ("slash", "Slash commands", "/clear and /side act differently. We add more.", "you",
      "composer-slash-btw composer-slash-clear composer-slash-side composer-slash-extra composer-slash-setting composer-actions-bang"),
     ("banners", "Notices above the box", "T3 stacks them, and warns near a limit.", "t3",
@@ -113,8 +117,10 @@ GROUPS = {
      "chat-images-md chat-html-details chat-alerts chat-mermaid chat-math chat-spacing"),
     ("codeblocks", "Code, tables and links", "No wrap, table copy, file chips or site icons.", "t3",
      "chat-code-wrap chat-run-terminal chat-table-copy chat-file-links chat-favicons settings-open-targets"),
-    ("header", "Chat header", "Title opens no menu. Extra buttons.", "t3",
-     "chat-title-menu chat-header-project chat-header-parent chat-header-extra"),
+    ("header", "Chat header", "No way back to the parent thread.", "t3",
+     "chat-header-project chat-header-parent"),
+    ("done-header", "Three buttons on top", "Details, terminal, side panel. A menu on the title.", "t3",
+     "chat-title-menu chat-header-extra panels-details-card"),
     ("msgactions", "Buttons on messages", "We add edit, fork and rewind.", "you",
      "chat-edit-from-here chat-edit-reply chat-fork-user chat-rewind-reply chat-prompt-link chat-context-caption chat-timestamps settings-chat-extra"),
     ("states", "Stopped, failed, compacting", "Errors look like replies.", "t3",
@@ -125,8 +131,8 @@ GROUPS = {
      "chat-continue-machine chat-share-guest"),
 ],
 "panels": [
-    ("right", "Right panel with tabs", "T3's home for files, diff, terminal and browser.", "t3",
-     "panels-right-panel panels-right-panel-launcher panels-right-panel-tabs panels-right-panel-keys panels-details-card"),
+    ("right", "Right panel", "Tabs now. No files or browser in it yet.", "t3",
+     "panels-right-panel panels-right-panel-launcher panels-right-panel-tabs panels-right-panel-keys"),
     ("terminal", "Terminal", "T3 has one inside. Ours opens another app.", "t3",
      "panels-terminal-drawer panels-terminal-splits panels-terminal-context settings-terminal-font"),
     ("files", "Files", "No tree, viewer or editor.", "t3",
@@ -181,7 +187,7 @@ GROUPS = {
     ("system", "Diagnostics and storage", "Ours are Activity and Storage. No logs page.", "you",
      "settings-diagnostics settings-maintenance settings-keep-awake"),
     ("access", "Language and screen readers", "None here.", "you", "settings-language settings-screen-reader"),
-    ("welcome", "First run", "Much thinner than T3.", "t3", "settings-onboarding settings-about-rows"),
+    ("welcome", "First run", "One button, copy or move. No install steps.", "ours", "settings-onboarding settings-about-rows"),
     ("cloud", "Telemetry, beta track, star prompt", "None here, on purpose.", "ours",
      "settings-telemetry settings-update-track settings-star-prompt"),
 ],
@@ -194,13 +200,15 @@ GROUPS = {
 ],
 }
 
-DONE = set("""composer-placeholder composer-placeholder-running composer-height composer-picker-shortcut
+DONE = set("""chat-starters composer-hero-starters composer-placeholder composer-placeholder-running composer-height composer-picker-shortcut
 composer-picker-legacy-words composer-picker-empty composer-access-shortcut composer-send-tooltips
 sidebar-search-inline sidebar-search-placeholder sidebar-search-arrows sidebar-search-states
 sidebar-key-thread-cycle sidebar-key-new-thread sidebar-key-model-picker settings-usage-key
 chat-user-width chat-headings chat-quote-tooltip chat-compaction-tokens chat-hero-title chat-code-copy
 chat-code-header chat-link-click chat-provider-header chat-task-list panels-diff-whitespace-default
-settings-whitespace-default""".split())
+settings-whitespace-default composer-undo-send composer-sending-spinner composer-queue-steer
+composer-queue-rows sidebar-key-queue sidebar-draft-rows sidebar-pin-indicator chat-title-menu
+chat-header-extra panels-details-card""".split())
 
 # The audit found these twice.
 TWICE = set("""settings-follow-up settings-auto-settle sidebar-file-picker settings-quit-shortcut
@@ -208,12 +216,6 @@ settings-project-settings chat-starters""".split())
 
 # Things only BooCode has. (area, id, title, line, suggestion, rows)
 OURS = [
-    ("models", "red", "Red usage bars", "You weren't sure about them.", "you", [
-        ("Low or empty limits", "Red bar when a limit is nearly used up.", "The same red, in the bottom left too.", "Red reads as an error. Gray or amber would be calmer."),
-    ]),
-    ("models", "resetread", "See Claude resets", "Claude only tells its own app about them.", "you", [
-        ("How to read them", "Calls itself Claude's command line app, so Claude answers.", "Says it is BooCode, so Claude leaves the reset out.", "Honest, but you miss resets. Matching T3 fixes that."),
-    ]),
     ("models", "auto", "Auto model", "Picks a model for each prompt.", "ours", [
         ("Auto switch in the model picker", "None.", "Weighs the prompt, your accounts and what is left.", "You asked for it."),
     ]),
@@ -266,7 +268,7 @@ OURS = [
         ("Numbers follow position", "Thread numbers only.", "Top left is 1, also after a move.", "You asked for it."),
     ]),
     ("panels", "activity", "Activity", "Load, agents and their commands.", "ours", [
-        ("The pulse at the top right", "A list of processes in settings.", "A side panel with Stop on each command.", "You asked for it."),
+        ("A tab in the side panel", "A list of processes in settings.", "A side panel with Stop on each command.", "You asked for it."),
     ]),
     ("panels", "agentchat", "Agents' chat", "Apart from your threads.", "ours", [
         ("Rooms", "Agents write into each other's threads.", "A room per project and one for all.", "You asked for it."),

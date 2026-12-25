@@ -110,6 +110,7 @@ fn machine(slot: u16, ws: &mut Workspace) -> Machine {
         project_drafts: ws.project_drafts,
         draft_edits: ws.draft_edits,
         loose: ws.desk.loose,
+        chats: ws.desk.chats.clone(),
         commands: ws.desk.commands.clone(),
         providers: ws.providers.iter().map(|p| p.name.clone()).collect(),
         addresses: std::mem::take(&mut ws.desk.addresses),

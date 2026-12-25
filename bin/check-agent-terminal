@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import time
 
+from emulator import emulator
+
 
 def workspace(*args):
     return subprocess.check_output(['agent-ws', *args],timeout=15,text=True).strip()
@@ -33,28 +35,33 @@ def exercise(desk, directory, args):
             shutil.copyfile(shot, args.capture / f'{name}.png')
 
     harness = Path(__file__).resolve().with_name('check-agents')
-    workspace('run','--desk',desk,'foot','--config=/dev/null','--title=Terminal check',
-              '--',str(harness),str(args.binary.resolve(strict=True)),'--history','--emulator',str(directory))
+    workspace('run','--desk',desk,*TERMINAL,str(harness),str(args.binary.resolve(strict=True)),'--history','--emulator',str(directory))
     wait_for('open')
     time.sleep(.45)
     for i in range(1,5):
-        keys('ctrl+b',str(i))
+        keys(f'alt+{i}')
         workspace('type',desk,f'task-{i}')
         keys('Return')
     wait_for('busy')
-    keys('ctrl+b','1')
+    keys('alt+1')
     workspace('type',desk,'keep')
     keys('Return')
     wait_for('queued')
     capture('queued')
-    keys('Escape')
+    # An empty box and the newest waiting message: it comes back to be edited.
+    keys('alt+q','Return')
     wait_for('withdrawn')
-    keys('ctrl+b','Right','ctrl+b','Page_Up','Home')
+    keys('ctrl+alt+Right','Page_Up','ctrl+Up')
+    # The first goes to the top, and there the next ones open earlier messages.
+    for _ in range(4):
+        keys('Home')
+        time.sleep(.35)
+    keys('ctrl+Down')
     capture('busy')
-    keys('ctrl+b','2','ctrl+z','ctrl+c')
+    keys('alt+2','alt+z','ctrl+c')
     (directory/'check').touch()
     time.sleep(.5)
-    keys('ctrl+z','ctrl+w')
+    keys('alt+z','alt+w')
     (directory/'finish').touch()
     wait_for('idle')
     capture('done')
@@ -66,6 +73,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('binary', type=Path)
 parser.add_argument('--capture', type=Path)
 args = parser.parse_args()
+NAME, TERMINAL = emulator('Terminal check')
 if args.capture:
     args.capture.mkdir(parents=True,exist_ok=False)
 with tempfile.TemporaryDirectory(prefix='oc-foot-') as tmp:
@@ -74,4 +82,4 @@ with tempfile.TemporaryDirectory(prefix='oc-foot-') as tmp:
         exercise(desk, Path(tmp), args)
     finally:
         workspace('close', desk)
-print('PASS: foot on an agent desk, four Codex profiles, queue and withdraw, older history, draft, resize, zoom and independent stop')
+print(f'PASS: {NAME} on an agent desk, four Codex profiles, queue and withdraw, older history, draft, resize, zoom and independent stop')

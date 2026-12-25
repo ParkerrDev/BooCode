@@ -52,6 +52,20 @@ pub(super) fn provider(id: &str) -> &str {
     }
 }
 
+/// How T3 Code calls the agent behind a command, and the model it starts with
+/// when none was chosen. One it does not know becomes Claude there.
+fn adapter(command: &str) -> Option<(&'static str, &'static str)> {
+    Some(match command {
+        "claude" => ("claudeAgent", "claude-opus-5-6"),
+        "codex" => ("codex", "gpt-6.3-astra"),
+        "opencode" => ("opencode", "openai/gpt-5"),
+        "grok" => ("grok", "grok-4.5"),
+        "agy" | "antigravity" => ("antigravity", "antigravity-default"),
+        "cursor-agent" | "cursor" => ("cursor", "auto"),
+        _ => return None,
+    })
+}
+
 fn document(path: &Path) -> Result<Option<Value>> {
     let info = match path.symlink_metadata() {
         Ok(info) => info,
@@ -248,6 +262,21 @@ impl Config {
         self.linked
             .get(adapter)
             .map_or_else(|| provider(adapter), String::as_str)
+    }
+
+    /// What a thread here runs on, in T3 Code's words.
+    pub(super) fn selection(&self, profile: &str, model: Option<&str>) -> Value {
+        let known = self.profiles.iter().find(|p| p.name == profile);
+        let command = known.map_or_else(|| profile.to_lowercase(), |p| p.command.clone());
+        let (instance, model) = match adapter(&command) {
+            Some((instance, first)) => {
+                let own = self.linked.iter().find(|(_, name)| *name == profile);
+                let instance = own.map_or(instance, |(id, _)| id);
+                (instance, model.unwrap_or(first))
+            }
+            None => ("claudeAgent", "claude-opus-5-6"),
+        };
+        serde_json::json!({"instanceId": instance, "model": model})
     }
 
     pub(super) fn store(&self, db: &Connection) -> Result<usize> {

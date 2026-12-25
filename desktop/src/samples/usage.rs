@@ -111,6 +111,16 @@ pub(crate) fn sample_usage_state(s: &mut Studio) {
     )));
 }
 
+/// Codex has nothing left anywhere, and Claude has a reset in the bank.
+pub(super) fn sample_spent(s: &mut Studio) {
+    let claude = UsageAccount {
+        command: "claude".into(),
+        ..account("Claude", (88., 100.), 4, 1)
+    };
+    s.data.usage = vec![account("Codex", (100., 100.), 3, 0)];
+    s.data.accounts = vec![claude];
+}
+
 type Row = (Kind, &'static str, &'static str, i64, bool);
 
 const NOTICES: [Row; 8] = [

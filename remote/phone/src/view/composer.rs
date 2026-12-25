@@ -1,17 +1,38 @@
 //! Where a message is written, for an open thread and for a new one.
-use super::{Icon, Room, Style, home::project_name};
+use super::{Icon, Room, Style, home::place_name};
 use crate::{
     Page, Query, State,
     aside::{Next, Sheet},
     outbox::Queue,
     send_grace::MAX_PROMPT_BYTES,
-    unsend::Held,
 };
 use rune::{Align, El, ScrollSpec, TextEdit, Tx, auto_grow, col, el, row, text, text_input};
 
 const LINES: usize = 7;
 
-impl Style {
+/// What the button that sends does now.
+#[derive(Clone, Copy)]
+pub struct Go {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub icon: Icon,
+    pub ready: bool,
+    pub act: fn(&mut State),
+}
+
+/// How many messages wait, and what for.
+pub fn queue_name(s: &State, queue: &Queue) -> String {
+    let state = if s.queue_changed() {
+        "to review"
+    } else if queue.running {
+        "queued"
+    } else {
+        "paused"
+    };
+    format!("{} {state}", queue.items.len())
+}
+
+impl Style<'_> {
     fn words_field(&self, edit: &TextEdit, key: &str, hint: &str) -> El {
         text_input(edit, self.font(16., 400.))
             .key(key.to_owned())
@@ -108,11 +129,7 @@ impl Style {
     }
 
     pub fn composer(&self, s: &State) -> El {
-        let whole = col().w_full().px(10.).gap(8.);
-        if let Some(held) = &s.held {
-            return whole.child(self.pending_send(held));
-        }
-        let mut whole = whole;
+        let mut whole = col().w_full().px(10.).gap(8.);
         if let Some(request) = s.pending_review() {
             let ticket = request.ticket.clone();
             whole = whole.child(
@@ -129,7 +146,7 @@ impl Style {
         }
         whole = whole.children(self.task_strip(s));
         if let Some(queue) = s.queue() {
-            whole = whole.child(self.queue_strip(queue, s.queue_changed()));
+            whole = whole.child(self.queue_strip(s, queue));
         }
         whole.child(self.card(self.draft_field(s), self.draft_tools(s)))
     }
@@ -177,6 +194,9 @@ impl Style {
 
     /// The whole screen for a long message, down to the keyboard.
     pub fn writing(&self, s: &State, room: Room) -> El {
+        if self.native.is_some() {
+            return self.native_writing(s, room);
+        }
         let first = s.page == Page::Start;
         let send = if first {
             Some(self.begin_button(s))
@@ -280,73 +300,38 @@ impl Style {
         bar.children(self.send_button(s))
     }
 
-    fn send_button(&self, s: &State) -> Option<El> {
-        let ready = !s.busy && !s.draft.text.trim().is_empty();
+    /// A message goes to the agent, or waits for its turn.
+    pub(super) fn sends(s: &State) -> Option<Go> {
         let queue = s.can_queue() && (!s.draft.text.is_empty() || s.queue().is_some());
-        let button = if queue {
-            self.go("queue", ("Queue", Icon::Queue), ready, |s, _| s.enqueue())
+        let (key, name, icon, act): (_, _, _, fn(&mut State)) = if queue {
+            ("queue", "Queue", Icon::Queue, State::enqueue)
         } else if s.can_send_separately() {
-            self.go("send-draft", ("Send", Icon::ArrowUp), ready, |s, _| {
-                s.hold_send();
-            })
+            ("send-draft", "Send", Icon::ArrowUp, State::send_draft)
         } else if !s.transcript.running && !s.transcript.stopping && s.queue().is_none() {
-            self.go("send", ("Send", Icon::ArrowUp), ready, |s, _| s.hold_send())
+            ("send", "Send", Icon::ArrowUp, State::send_draft)
         } else {
             return None;
         };
+        Some(Go {
+            key,
+            name,
+            icon,
+            ready: !s.busy && !s.draft.text.trim().is_empty(),
+            act,
+        })
+    }
+
+    fn send_button(&self, s: &State) -> Option<El> {
+        let go = Self::sends(s)?;
+        let act = go.act;
+        let button = self.go(go.key, (go.name, go.icon), go.ready, move |s, _| act(s));
         Some(button.ml(8.))
     }
 
-    fn pending_send(&self, held: &Held) -> El {
-        let started = held.started;
-        let words = col()
-            .w_full()
-            .px(8.)
-            .pt(6.)
-            .gap(3.)
-            .child(self.small(format!("Sending in {}s", held.seconds)))
-            .child(
-                self.words(held.item.preview(180), 16., 400.)
-                    .w_full()
-                    .max_lines(2),
-            );
-        let actions = row()
-            .w_full()
-            .gap(8.)
-            .child(
-                self.button_tx("undo-send", "Undo", false, State::undo_send)
-                    .grow(1.)
-                    .flex_basis(0.)
-                    .fill(self.track),
-            )
-            .child(
-                self.button("send-now", "Send now", true, move |s| s.send_now(started))
-                    .grow(1.)
-                    .flex_basis(0.),
-            );
-        col()
-            .key(format!("pending-{started:?}"))
-            .w_full()
-            .padding(8.)
-            .gap(12.)
-            .radius(26.)
-            .fill(self.composer)
-            .border(0.5, self.line)
-            .child(words)
-            .child(actions)
-    }
-
-    fn queue_strip(&self, queue: &Queue, changed: bool) -> El {
-        let count = queue.items.len();
-        let last = count.saturating_sub(1);
-        let state = if changed {
-            "to review"
-        } else if queue.running {
-            "queued"
-        } else {
-            "paused"
-        };
-        let name = format!("{count} {state}");
+    fn queue_strip(&self, s: &State, queue: &Queue) -> El {
+        let changed = s.queue_changed();
+        let last = queue.items.len().saturating_sub(1);
+        let name = queue_name(s, queue);
         let open = self
             .press("follow-ups", &name, |s, _| s.review_queue())
             .grow(1.)
@@ -366,6 +351,18 @@ impl Style {
             .radius(19.)
             .fill(self.group)
             .child(open);
+        if s.can_hurry() {
+            strip = strip.child(
+                self.press("send-now", "Send now", |s, _| s.hurry_queue())
+                    .child(
+                        row()
+                            .h(38.)
+                            .px(10.)
+                            .center_y()
+                            .child(self.words("Send now", 14., 600.).color(self.blue)),
+                    ),
+            );
+        }
         if !changed {
             let (icon, name) = if queue.running {
                 (Icon::Pause, "Pause")
@@ -384,7 +381,11 @@ impl Style {
 
     /// A new thread: what it is about, where, and on what.
     pub fn start(&self, s: &State, room: Room) -> El {
-        let project = s.aside.project.map_or("", |id| project_name(s, id));
+        if self.native.is_some() {
+            return self.native_start(s, room);
+        }
+        let id = s.aside.project.unwrap_or_default();
+        let project = place_name(s, id);
         let place = self.press("start-project", "Choose the project", |s, tx| {
             s.show_sheet(Sheet::Projects, tx);
         });
@@ -394,7 +395,7 @@ impl Style {
                 .px(16.)
                 .gap(8.)
                 .center_y()
-                .child(self.letters(project, 18.))
+                .child(self.place_icon(s, id, 18.))
                 .child(
                     self.words(project, 15., 500.)
                         .max_lines(1)

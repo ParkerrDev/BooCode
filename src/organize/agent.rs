@@ -48,7 +48,7 @@ fn candidates(db: &Connection, thread: i64) -> Result<Vec<Proposal>> {
     let rows=db.prepare("SELECT t.project,t.id,t.title,coalesce(g.name,''),
         (SELECT substr(body,1,240) FROM messages WHERE thread=t.id AND role='user' ORDER BY id LIMIT 1)
         FROM threads t LEFT JOIN thread_groups g ON g.thread=t.id
-        WHERE t.status!='running' AND t.id!=? AND EXISTS(SELECT 1 FROM messages WHERE thread=t.id AND role='user')
+        WHERE t.status!='running' AND t.id!=? AND coalesce(t.source,'') NOT GLOB 'away:*' AND EXISTS(SELECT 1 FROM messages WHERE thread=t.id AND role='user')
         AND NOT EXISTS(SELECT 1 FROM messages m JOIN organization_plans p ON p.message=m.id WHERE m.thread=t.id)
         ORDER BY t.project,t.id DESC LIMIT 4097")?
         .query_map([thread],|r|{
@@ -146,6 +146,7 @@ impl Run {
                 link_pulls: false,
                 session: crate::run::Session::Resume,
                 control: None,
+                without: crate::tools::Withheld::default(),
                 lean: false,
                 reach: crate::harness::Reach::Project,
                 command: None,

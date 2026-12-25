@@ -4,9 +4,12 @@ use crate::{
     workspace::{Workspace, observe},
 };
 use anyhow::{Context, Result, ensure};
-use omarchycode::{MAX_PROMPT_BYTES, MAX_REPLY_BYTES, SEND_GRACE, local_prompt, validate_body};
+use omarchycode::{MAX_PROMPT_BYTES, MAX_REPLY_BYTES, local_prompt, validate_body};
 use rusqlite::params;
 use std::{path::Path, time::Duration};
+
+/// The app sends at once now. The port keeps the old rule as a fixture.
+const SEND_GRACE: Duration = Duration::from_secs(3);
 
 type Request<'a> = [&'a str; 8];
 

@@ -210,6 +210,8 @@ pub(crate) struct Request {
     pub command: Option<String>,
     /// Gives the agent BooCode's own tools.
     pub control: Option<crate::mcp::Attachment>,
+    /// The agent's own tools that stay off.
+    pub without: crate::tools::Withheld,
     pub profile: Profile,
     pub roots: Vec<String>,
     pub text: String,
@@ -736,17 +738,15 @@ impl Store {
         let files = crate::files::TurnFiles::save(db, message, selected)?;
         let turn = crate::work::start(db, thread, message)?;
         let inbox = crate::alerts::inbox::Inbox::open(db, thread)?;
-        let text = if let Some(v) = &inbox {
-            v.include(&words.text)
-        } else {
-            words.text
-        };
+        let text = inbox.as_ref().map(|v| v.include(&words.text));
+        let text = text.unwrap_or(words.text);
         let request = Request {
             lean: Self::lean_in(db, &profile.command)?
                 || (lab.has(Trick::Lean) && crate::harness::supports(&profile.command)),
             reach: Self::thread_reach_in(db, thread)?,
             command: words.command,
             control,
+            without: crate::tools::Withheld::of(db, &profile.command)?,
             session: if lab.on {
                 Session::New
             } else {

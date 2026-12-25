@@ -66,18 +66,21 @@ impl Session {
     /// # Errors
     /// Leaves the prior snapshot intact on size, serialization or write failure.
     pub fn save<T: Serialize>(&self, data: &T) -> Result<()> {
-        let bytes = serde_json::to_vec(data)?;
-        check(bytes.len() <= 16 * 1024 * 1024, "Session exceeds 16 MiB")?;
-        let dir = self
-            .file
-            .parent()
-            .ok_or_else(|| Error::Invalid("Missing session directory".into()))?;
-        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-        temp.write_all(&bytes)?;
-        temp.as_file().sync_all()?;
-        temp.persist(&self.file).map_err(|e| e.error)?;
-        Ok(())
+        write(&self.file, &serde_json::to_vec(data)?)
     }
+}
+
+/// Puts a file in place whole and on disk, or leaves the one before it.
+pub(crate) fn write(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    check(bytes.len() <= 16 * 1024 * 1024, "Session exceeds 16 MiB")?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| Error::Invalid("Missing session directory".into()))?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 pub(crate) fn read<T: DeserializeOwned>(path: &std::path::Path) -> Result<Option<T>> {

@@ -145,6 +145,7 @@ impl Studio {
             } else {
                 1. - columns
             };
+            self.places.measure(pane.number, width * share);
             line = line.child(self.pane_view(pane, multiple).grow(share * 100.));
         }
         line

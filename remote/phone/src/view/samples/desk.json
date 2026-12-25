@@ -1,7 +1,7 @@
 {
- "computer": "strixy",
+ "computer": "Studio",
  "addresses": [
-  "strixy.local"
+  "studio.local"
  ],
  "now": 1800000000,
  "loose": 1,
@@ -14,27 +14,22 @@
  "threads": {
   "11": {
    "active": 1799942400,
-   "flags": [
-    "pinned"
-   ],
+   "flags": [],
    "trouble": null,
    "model": "Opus 5.6",
    "done": 3,
-   "tasks": 7
+   "tasks": 7,
+   "branch": "master"
   },
   "12": {
    "active": 1799985600,
-   "flags": [
-    "pinned"
-   ],
+   "flags": [],
    "trouble": null,
    "model": null
   },
   "13": {
    "active": 1799942400,
-   "flags": [
-    "pinned"
-   ],
+   "flags": [],
    "trouble": null,
    "model": null
   },
@@ -44,7 +39,8 @@
     "unread"
    ],
    "trouble": null,
-   "model": null
+   "model": null,
+   "branch": "mobile-cards"
   },
   "15": {
    "active": 1799999940,
@@ -58,7 +54,8 @@
     "approval"
    ],
    "trouble": null,
-   "model": "Opus 5.6"
+   "model": "Opus 5.6",
+   "branch": "kern-port"
   },
   "17": {
    "active": 1799938800,

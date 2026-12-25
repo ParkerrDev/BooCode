@@ -12,6 +12,7 @@ use tempfile::TempDir;
 
 pub(crate) mod analysis;
 pub(crate) mod beside;
+mod elsewhere;
 mod forge;
 mod handoff;
 #[cfg(test)]
@@ -19,6 +20,7 @@ mod kern_reference;
 mod settings_pages;
 mod threads;
 mod usage;
+pub mod welcome;
 use handoff::sample_transfer;
 #[cfg(test)]
 pub(crate) use usage::sample_usage_state;
@@ -111,6 +113,7 @@ fn conversation(dir: &TempDir, size: (f32, f32)) -> Result<Runtime<Studio>> {
         if let Some(history) = s.data.histories.get_mut(&active) {
             history.messages = dialogue();
         }
+        threads::dress(s);
         tx.settle();
     });
     rt.frame(0.);
@@ -181,9 +184,9 @@ fn page_samples(
     capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
 ) -> Result<()> {
     let mut rt = conversation(root, (1420., 900.))?;
-    inspector(&mut rt)?;
+    inspector(&mut rt);
     capture(&mut rt, "inspector", 1420, 900)?;
-    click(&mut rt, "inspector")?;
+    click(&mut rt, "side")?;
     beside::list(&mut rt, capture)?;
     pages(&mut rt, capture)?;
     beside::samples(&mut rt, store, capture)?;
@@ -192,7 +195,7 @@ fn page_samples(
     statistics_samples(root, store, capture)?;
     let mut small = conversation(root, (680., 640.))?;
     capture(&mut small, "compact", 680, 640)?;
-    click(&mut small, "settings-bar")?;
+    crate::check::act(&mut small, crate::Action::Show(crate::Panel::Settings));
     capture(&mut small, "compact-providers", 680, 640)?;
     small.update(|s, tx| {
         s.set_section(crate::settings::Page::Access);
@@ -215,7 +218,7 @@ fn chat_samples(
     store: &Store,
     capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
 ) -> Result<()> {
-    click(rt, "find-in-thread")?;
+    crate::check::act(rt, crate::Action::Find(crate::find::Input::Open));
     rt.paste("draft");
     rt.frame(0.);
     rt.update(|s, tx| {
@@ -233,6 +236,7 @@ fn chat_samples(
     forge::forge_samples(capture)?;
     settings_pages::settings_samples(capture)?;
     usage::usage_samples(capture)?;
+    elsewhere::elsewhere_samples(capture)?;
     crate::check::mac_insets(rt);
     capture(rt, "mac-titlebar", 1420, 900)?;
     let path = root.path().join("workspace.json");
@@ -706,8 +710,8 @@ fn sample_review(file: omarchycode::recovery::Entry) -> omarchycode::recovery::F
     }.into()
 }
 
-fn inspector(rt: &mut Runtime<Studio>) -> Result<()> {
-    click(rt, "inspector")?;
+fn inspector(rt: &mut Runtime<Studio>) {
+    crate::check::beside(rt, crate::side::Tab::Changes);
     rt.update(|s, tx| {
         if let Some(project) = s.data.overview.projects.first_mut() {
             project.roots = vec!["/projects/harbor".into()];
@@ -721,7 +725,6 @@ fn inspector(rt: &mut Runtime<Studio>) -> Result<()> {
         tx.settle();
     });
     rt.frame(0.);
-    Ok(())
 }
 
 fn parallel(rt: &mut Runtime<Studio>) -> Result<()> {
@@ -819,7 +822,7 @@ fn pages(
         tx.settle();
     });
     rt.frame(0.);
-    capture(rt, "welcome", 1420, 900)?;
+    welcome_samples(rt, capture)?;
     click(rt, "account-Codex")?;
     rt.update(|s, tx| {
         s.accounts
@@ -832,6 +835,55 @@ fn pages(
     sample_actions(rt)?;
     capture(rt, "actions", 1420, 900)?;
     experiment_samples(rt, capture)
+}
+
+/// The first page: with an empty computer, moving from T3 Code, and done.
+fn welcome_samples(
+    rt: &mut Runtime<Studio>,
+    capture: &mut impl FnMut(&mut Runtime<Studio>, &str, u32, u32) -> Result<()>,
+) -> Result<()> {
+    use omarchycode::setup::{After, Done, Found};
+    let (found, tools) = welcome::everything();
+    let done = Done {
+        threads: 49,
+        waiting: true,
+        ..Done::default()
+    };
+    let mut page = |rt: &mut Runtime<Studio>, name: &str, found: Found, done: Option<Done>| {
+        let tools = tools.clone();
+        rt.update(|s, tx| {
+            s.welcome.sample(found, tools, done);
+            s.devices.sample();
+            tx.settle();
+        });
+        rt.frame(0.);
+        capture(rt, name, 1420, 900)
+    };
+    page(rt, "welcome-done", found.clone(), Some(done))?;
+    page(rt, "welcome-start", found, None)?;
+    for (name, keys) in welcome::PAGES {
+        for key in *keys {
+            click(rt, key)?;
+        }
+        rt.update(|_, tx| tx.settle());
+        rt.frame(0.);
+        capture(rt, name, 1420, 900)?;
+    }
+    rt.update(|s, tx| {
+        let input = crate::welcome::Input::After(After::Move);
+        s.welcome_input(input, tx);
+        s.welcome.sample_step();
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "welcome-busy", 1420, 900)?;
+    let tools = Vec::new();
+    rt.update(|s, tx| {
+        s.welcome.sample(Found::default(), tools, None);
+        tx.settle();
+    });
+    rt.frame(0.);
+    capture(rt, "welcome", 1420, 900)
 }
 
 fn experiment_samples(

@@ -59,8 +59,7 @@ words because it has no color.
 
 ## Sent to the wrong thread
 
-During the three-second countdown, use **Undo send** or Escape. A queued
-follow-up can also be withdrawn while the provider keeps working.
+A queued follow-up can be withdrawn while the provider keeps working.
 
 After delivery, **Rewind** opens a new branch just before the last local
 prompt. P3 Code sends nothing until you write again. If the turn is live,

@@ -13,7 +13,8 @@ use omarchycode::DeliveryTarget;
 use std::time::Duration;
 use tokio::{sync::Semaphore, time::timeout};
 
-static READERS: Semaphore = Semaphore::const_new(2);
+/// Two uploads at a time. The tests all share one process.
+static READERS: Semaphore = Semaphore::const_new(if cfg!(test) { 64 } else { 2 });
 const INVALID: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 
 pub async fn run(State(state): State<Shared>, request: Request) -> Result<Response, StatusCode> {

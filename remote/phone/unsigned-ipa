@@ -3,27 +3,35 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target/iphone-rune}"
 export IPHONEOS_DEPLOYMENT_TARGET=17.0
+# --simulator makes an app for the iPhone simulator that opens on made-up data.
+target=aarch64-apple-ios kind=iPhoneOS triple=arm64-apple-ios17.0 features=()
+if [[ ${1:-} == --simulator ]]; then
+  shift
+  target=aarch64-apple-ios-sim kind=iPhoneSimulator triple=arm64-apple-ios17.0-simulator features=(--features samples)
+fi
+export target kind
 if [[ -z ${SDKROOT:-} ]]; then
   if [[ $(uname -s) == Darwin ]]; then
-    SDKROOT=$(xcrun --sdk iphoneos --show-sdk-path)
+    SDKROOT=$(xcrun --sdk "${kind,,}" --show-sdk-path)
   else
-    roots=("$HOME"/.cache/xtool/darwin-iPhoneOS*.xtoolsdk/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk)
-    [[ ${#roots[@]} == 1 && -d ${roots[0]} ]] || { echo "Set SDKROOT to your iPhoneOS SDK." >&2; exit 1; }
+    roots=("$HOME"/.cache/xtool/darwin-iPhoneOS*.xtoolsdk/Developer/Platforms/"$kind".platform/Developer/SDKs/"$kind".sdk)
+    [[ ${#roots[@]} == 1 && -d ${roots[0]} ]] || { echo "Set SDKROOT to your $kind SDK." >&2; exit 1; }
     SDKROOT=${roots[0]}
   fi
 fi
 export SDKROOT
 if [[ $(uname -s) == Linux ]]; then
-  export CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=clang
-  export CC_aarch64_apple_ios=clang CXX_aarch64_apple_ios=clang++ AR_aarch64_apple_ios=llvm-ar
-  export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C link-arg=-fuse-ld=lld -C link-arg=-isysroot -C link-arg=$SDKROOT -C link-arg=-target -C link-arg=arm64-apple-ios17.0 -C link-arg=-Wl,-no_adhoc_codesign"
+  name=${target//-/_}
+  export "CARGO_TARGET_${name^^}_LINKER=clang"
+  export "CC_$name=clang" "CXX_$name=clang++" "AR_$name=llvm-ar"
+  export "CARGO_TARGET_${name^^}_RUSTFLAGS=-C link-arg=-fuse-ld=lld -C link-arg=-isysroot -C link-arg=$SDKROOT -C link-arg=-target -C link-arg=$triple -C link-arg=-Wl,-no_adhoc_codesign"
 fi
 case "${1:---release}" in
   --debug) profile=dev; output=debug; export CARGO_PROFILE_DEV_DEBUG=0 ;;
   --release) profile=release; output=release ;;
-  *) echo "usage: remote/phone/unsigned-ipa [--release|--debug]" >&2; exit 2 ;;
+  *) echo "usage: remote/phone/unsigned-ipa [--simulator] [--release|--debug]" >&2; exit 2 ;;
 esac
-cargo build --locked -p omarchycode-phone --target aarch64-apple-ios --profile "$profile"
+cargo build --locked -p omarchycode-phone --target "$target" --profile "$profile" "${features[@]}"
 python3 - "$output" <<'PY'
 import os, pathlib, plistlib, shutil, subprocess, sys, tempfile, tomllib, zipfile
 
@@ -33,8 +41,10 @@ package = tomllib.loads(pathlib.Path("remote/phone/Cargo.toml").read_text())["pa
 ios = package["metadata"]["ios"]
 name = "Tasto"
 binary = package["name"]
-source = target / "aarch64-apple-ios" / profile / binary
-archive = target / f"{name}-{profile}-unsigned.ipa"
+kind = os.environ["kind"]
+source = target / os.environ["target"] / profile / binary
+suffix = "unsigned.ipa" if kind == "iPhoneOS" else "simulator.zip"
+archive = target / f"{name}-{profile}-{suffix}"
 
 def icons(names):
     return {"CFBundlePrimaryIcon": {"CFBundleIconFiles": names}}
@@ -49,7 +59,7 @@ with tempfile.TemporaryDirectory(dir=target) as stage:
                 CFBundleExecutable=binary, CFBundleName=name, CFBundleDisplayName=ios["display-name"],
                 CFBundleInfoDictionaryVersion="6.0", CFBundlePackageType="APPL",
                 CFBundleShortVersionString=package["version"], CFBundleVersion="1",
-                CFBundleSupportedPlatforms=["iPhoneOS"], LSRequiresIPhoneOS=True,
+                CFBundleSupportedPlatforms=[kind], LSRequiresIPhoneOS=True,
                 MinimumOSVersion=os.environ["IPHONEOS_DEPLOYMENT_TARGET"],
                 UILaunchScreen={}, UIDeviceFamily=[1, 2], UIRequiredDeviceCapabilities=["arm64"],
                 CFBundleIcons=icons(["AppIcon60x60"]))

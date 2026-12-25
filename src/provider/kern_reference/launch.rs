@@ -95,6 +95,7 @@ pub(super) fn request(
         link_pulls: false,
         session: crate::run::Session::Resume,
         control: None,
+        without: crate::tools::Withheld::default(),
         lean: matches!(case, "lean" | "full"),
         reach: crate::harness::Reach::Project,
         command: None,

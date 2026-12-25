@@ -6,7 +6,7 @@ root="$HOME/.local"
 data="$root/share/omarchycode"
 # Keep a single executable and desktop identity for current and previous names.
 for prefix in boocode p3code tasto pbraincode; do
-  for suffix in '' -remote -desktop; do
+  for suffix in '' -remote -desktop -terminal; do
     path="$root/bin/$prefix$suffix"
     if [[ -e "$path" || -L "$path" ]]; then
       [[ -L "$path" && "$(readlink "$path")" == "omarchycode$suffix" ]] || {
@@ -26,7 +26,7 @@ bin/build-pbrain "$root/bin/pbraincode-engine"
 if [[ ! -e "$root/bin/pbrain" && ! -L "$root/bin/pbrain" ]]; then
   ln -s pbraincode-engine "$root/bin/pbrain"
 fi
-for name in omarchycode omarchycode-remote omarchycode-desktop; do
+for name in omarchycode omarchycode-remote omarchycode-desktop omarchycode-terminal; do
   install -Dm755 "target/release/$name" "$root/bin/.$name.new"
   mv "$root/bin/.$name.new" "$root/bin/$name"
   for prefix in boocode p3code tasto pbraincode; do

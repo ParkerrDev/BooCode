@@ -56,6 +56,7 @@ pub(crate) fn point(
             ))
         },
     )?;
+    crate::away::stays_there(db, point.thread)?;
     check(
         snapshot || status != "running",
         "Stop the agent before editing this conversation",

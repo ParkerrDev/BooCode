@@ -23,8 +23,15 @@ fn auto_follows_the_prompt_and_keeps_the_model_for_an_answer() -> Result<()> {
     let (mut rt, _) = desk(&dir)?;
     wait_until(&mut rt, |s| s.worker.is_some() && s.data.interface.is_ok())?;
     rt.settle_all();
-    rt.update(|s, tx| s.act(crate::Action::Auto, tx));
-    assert!(rt.state.prefs.auto);
+    // A busy store refuses the switch at once and says so. Press it again then.
+    for _ in 0..50 {
+        if rt.state.prefs.auto {
+            break;
+        }
+        rt.update(|s, tx| s.act(crate::Action::Auto, tx));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(rt.state.prefs.auto, "{:?}", rt.state.note);
     let picked = |rt: &mut rune::Runtime<crate::Studio>, prompt: &str| {
         rt.update(|s, _| {
             s.auto
@@ -49,7 +56,7 @@ fn the_experimental_panel_writes_its_switches() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (mut rt, _) = desk(&dir)?;
     let store = Store::at(dir.path())?;
-    click(&mut rt, "lab")?;
+    crate::check::beside(&mut rt, crate::side::Tab::Lab);
     assert!(!store.lab()?.on);
     click(&mut rt, "lab-on")?;
     wait_until(&mut rt, |s| s.data.lab.on)?;

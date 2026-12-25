@@ -20,7 +20,13 @@ UIApplicationSupportsMultipleScenes = false
 UISceneConfigurationName = "Default Configuration"
 UISceneDelegateClassName = "RuneIosSceneDelegate"
 
+[features]
+# Opens on made-up data and asks no computer, for pictures in the simulator.
+samples = []
+
 [dependencies]
+# Apple's own controls. Ours.
+boocode-native = { path = "native" }
 base64 = "0.22"
 anyhow = "1"
 rune = { git = "https://github.com/anomalyco/rune", rev = "30b9bd61eef04f10d510a97c65446ed38aa895b8", default-features = false, features = ["svg","accessibility","embedded-fonts","metal-backend"] }

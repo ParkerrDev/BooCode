@@ -34,8 +34,10 @@ pub struct Change {
 type Projects = BTreeMap<String, i64>;
 
 fn projects(db: &Connection) -> Result<Projects> {
-    let mut stmt =
-        db.prepare("SELECT name,min(id) FROM projects GROUP BY name HAVING count(*)=1 LIMIT ?")?;
+    let mut stmt = db.prepare(
+        "SELECT name,min(id) FROM projects WHERE coalesce(source,'') NOT GLOB 'away:*'
+         GROUP BY name HAVING count(*)=1 LIMIT ?",
+    )?;
     let rows = stmt
         .query_map([PROJECT_LIMIT + 1], |r| {
             let name: String = r.get(0)?;

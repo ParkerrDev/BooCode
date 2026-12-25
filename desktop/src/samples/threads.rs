@@ -50,7 +50,6 @@ fn states(now: i64) -> [Facts; 8] {
             ..at(1)
         },
         Facts {
-            pinned: Some(now),
             pull: Some("merged".into()),
             issues: 1,
             ..at(190)
@@ -66,6 +65,38 @@ fn states(now: i64) -> [Facts; 8] {
             ..at(9_000)
         },
     ]
+}
+
+/// When and where each sample thread was last at work.
+pub(super) fn dress(s: &mut Studio) {
+    let now = clock::unix();
+    let sidebar = &mut s.data.sidebar;
+    let ages = [2, 14, 47, 190, 1_500, 2_900, 4_400, 9_000];
+    let branches = [
+        ("/work/harbor", "master", false),
+        ("/work/harbor-keys", "fix/shortcuts", true),
+        ("/work/harbor-frame", "perf/first-frame", true),
+        ("/work/harbor", "master", false),
+        ("/work/harbor", "master", false),
+        ("/work/atlas", "master", false),
+        ("/work/atlas-search", "feat/offline-search", true),
+        ("/work/atlas", "master", false),
+    ];
+    let threads = s.data.overview.threads.iter_mut();
+    for (t, (minutes, (root, branch, worktree))) in threads.zip(ages.into_iter().zip(branches)) {
+        let facts = Facts {
+            active: Some(ago(now, i64::from(minutes).saturating_mul(60))),
+            replied: true,
+            ..Facts::default()
+        };
+        sidebar.threads.insert(t.id, facts);
+        t.folder = Some(root.into());
+        let place = Place {
+            branch: branch.into(),
+            worktree,
+        };
+        sidebar.places.insert(root.into(), place);
+    }
 }
 
 fn fill(s: &mut Studio) {
@@ -108,6 +139,11 @@ pub(super) fn thread_samples(capture: &mut Capture<'_>) -> Result<()> {
     let mut rt = conversation(&dir, (1420., 900.))?;
     rt.update(|s, tx| {
         fill(s);
+        for (at, done) in [(0, 2), (3, 4)] {
+            if let Some(t) = s.data.overview.threads.get(at) {
+                s.data.tasks.insert(t.id, super::beside::tasks(t.id, done));
+            }
+        }
         tx.settle();
     });
     let ids: Vec<i64> = rt
@@ -147,7 +183,38 @@ pub(super) fn thread_samples(capture: &mut Capture<'_>) -> Result<()> {
     });
     settle(&mut rt);
     capture(&mut rt, "threads-recent", 1420, 900)?;
+    everywhere(&mut rt, capture)?;
     expert(&mut rt, capture)
+}
+
+/// Every computer's threads in one list, chats and drafts among them, and
+/// what the top bar opens.
+fn everywhere(rt: &mut Runtime<Studio>, capture: &mut Capture<'_>) -> Result<()> {
+    rt.update(|s, tx| {
+        s.away_sample();
+        let last = s.data.overview.projects.last().map(|p| p.id);
+        s.data.loose.extend(last);
+        let here = s.active.target;
+        s.select(crate::Target::blank(here.project), tx);
+        s.active.draft.insert("Try a lighter hinge for the lid");
+        s.select(here, tx);
+        tx.settle();
+    });
+    settle(rt);
+    click(rt, "details")?;
+    settle(rt);
+    capture(rt, "details", 1420, 900)?;
+    click(rt, "details")?;
+    click(rt, "pane-1/menu")?;
+    settle(rt);
+    capture(rt, "title-menu", 1420, 900)?;
+    rt.update(|s, tx| {
+        s.close_thread_menus();
+        s.data.elsewhere.clear();
+        s.drafts.clear();
+        tx.settle();
+    });
+    Ok(())
 }
 
 fn metrics(now: i64) -> Metrics {
@@ -224,7 +291,7 @@ fn expert(rt: &mut Runtime<Studio>, capture: &mut Capture<'_>) -> Result<()> {
         }
         tx.settle();
     });
-    click(rt, "expert")?;
+    crate::check::beside(rt, crate::side::Tab::Tokens);
     settle(rt);
     capture(rt, "expert", 1420, 900)?;
     timeline(rt, thread, capture)
@@ -308,7 +375,7 @@ fn story(now: i64) -> Vec<Happened> {
 
 /// Tool calls, changed lines and what `BooCode` did, in the conversation.
 fn timeline(rt: &mut Runtime<Studio>, thread: i64, capture: &mut Capture<'_>) -> Result<()> {
-    click(rt, "expert")?;
+    click(rt, "side")?;
     rt.update(move |s, tx| {
         let now = clock::unix();
         if let Some(history) = s.data.histories.get_mut(&thread) {

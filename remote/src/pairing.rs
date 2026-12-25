@@ -3,7 +3,7 @@ use crate::{
     cli::USAGE,
     grants,
     home::{Home, PREFIX},
-    link::{Claim, Grant, Link, PAIR, Scope, UNPAIR},
+    link::{Claim, Grant, Link, Scope, UNPAIR},
     sync::{Peer, Report, Resolve},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -219,9 +219,13 @@ impl Route {
     }
 }
 
-/// The workspace a pairing code leads to.
-pub(crate) fn other(code: &str) -> Result<String> {
-    Ok(Route::parse(code)?.workspace().to_owned())
+/// A code from another device only leads to a computer in a private network
+/// that has the certificate in it. A gateway is for the person to choose.
+pub(crate) fn home(code: &str) -> Result<Home> {
+    match Route::parse(code)? {
+        Route::Home(home) => Ok(home),
+        Route::Gateway(_) => bail!("This code is not from a computer nearby"),
+    }
 }
 
 fn reserve_profile(profile: &Path) -> Result<NamedTempFile> {
@@ -266,12 +270,13 @@ async fn accept(store: &Store, profile: &Path, input: impl Read) -> Result<()> {
     let mut raw = String::new();
     input.take(2049).read_to_string(&mut raw)?;
     let mut link = Route::parse(&raw)?;
+    let own = grants::workspace(store)?;
     ensure!(
-        link.workspace() != grants::workspace(store)?,
+        link.workspace() != own,
         "Scan another computer's sync invitation"
     );
     let (peer, _) = link.connect().await?;
-    let grant: Grant = peer.post(PAIR, &link.claim()).await?;
+    let grant: Grant = peer.introduce(&link.claim(), &own).await?;
     link.accept(grant)?;
     if let Err(err) = save_profile(temp, profile, &link) {
         let (paired, _) = link.connect().await?;
@@ -402,6 +407,102 @@ impl SyncProfile {
         })
     }
 
+    /// Ask whether the computer lets this one use its threads. Its answer is
+    /// yes or no; none in time is an error.
+    pub(crate) fn admits(&self) -> Result<bool> {
+        #[derive(serde::Deserialize)]
+        struct Said {
+            control: bool,
+        }
+        let link = self.reviewed()?;
+        runtime()?.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(6), async {
+                let peer = paired(link).await?;
+                let (status, data) = peer.answer("v1/workspace", None, crate::far::LIMIT).await?;
+                let said = serde_json::from_slice::<Said>(&data);
+                Ok(status.is_success() && said.is_ok_and(|s| s.control))
+            })
+            .await
+            .context("It did not answer in time")?
+        })
+    }
+
+    /// A computer that was forgotten while it answered stays forgotten.
+    fn unless_forgotten(&self, store: &Store) -> Result<()> {
+        if self.path.exists() {
+            return Ok(());
+        }
+        crate::forget_elsewhere(store, &self.workspace)
+    }
+
+    /// Reach the other computer to use its threads from here.
+    /// # Errors
+    /// Fails when it does not answer or no longer knows this computer.
+    pub fn visit(&self) -> Result<crate::Far> {
+        let link = self.reviewed()?;
+        crate::Far::new(runtime()?, |rt| rt.block_on(paired(link)))
+    }
+
+    /// Tell the other computer what this one works on and hear the same. It
+    /// is a small part of a sync that can happen often.
+    /// # Errors
+    /// Fails when it does not answer in time.
+    pub fn trade_lists(&self, store: &Store) -> Result<()> {
+        let link = self.reviewed()?;
+        let id = u128::from_str_radix(link.workspace(), 16)?.to_be_bytes();
+        runtime()?.block_on(async {
+            let trade = async { paired(link).await?.sync_threads(store, id).await };
+            tokio::time::timeout(std::time::Duration::from_secs(8), trade)
+                .await
+                .context("It did not answer in time")?
+        })?;
+        self.unless_forgotten(store)
+    }
+
+    /// Let the other computer reach this one too, so both can use each
+    /// other's threads. This turns on the door phones come through, and turns
+    /// it off again when nothing came of it.
+    /// # Errors
+    /// Says in words for a person why the other computer has no way here.
+    pub fn invite_back(&self, store: &Store) -> Result<()> {
+        let before = crate::phone::door(store)?.on;
+        let addresses = crate::phone::addresses();
+        let made = crate::phone::invitation(store, Scope::Sync, addresses, None);
+        let done = made.and_then(|(home, _)| {
+            let asked = self.hand_over(&home.encode());
+            if asked.is_err() {
+                grants::withdraw(store, &home.secret)?;
+            }
+            asked
+        });
+        if done.is_err() && !before {
+            crate::phone::set_door(store, false)?;
+        }
+        done
+    }
+
+    fn hand_over(&self, code: &str) -> Result<()> {
+        let link = self.reviewed()?;
+        let body = serde_json::to_vec(code)?;
+        let (status, _) = runtime()?.block_on(async {
+            let peer = paired(link).await?;
+            let body = Some(("application/json", body));
+            peer.answer(crate::sync::back::PATH, body, crate::far::LIMIT)
+                .await
+        })?;
+        match status.as_u16() {
+            200 => Ok(()),
+            401 | 404 => bail!(
+                "It has an older BooCode, so it cannot use the threads here. Update BooCode there and pair again."
+            ),
+            412 => bail!("It cannot use the threads here yet. Pair the two computers again."),
+            403 => bail!("It did not accept a way back, so it cannot use the threads here."),
+            _ => bail!(
+                "It cannot reach this computer, so it cannot use the threads here. Check the firewall in Settings, Access."
+            ),
+        }
+    }
+
     /// Give up this device's access on the other computer.
     /// # Errors
     /// Fails when it cannot be reached. The grant then has to be revoked there.
@@ -420,7 +521,9 @@ impl SyncProfile {
     /// # Errors
     /// Fails if the profile changed or the exchange could not complete.
     pub fn exchange(&self, store: &Store, policy: Resolve) -> Result<Report> {
-        runtime()?.block_on(exchange(store, self.reviewed()?, policy))
+        let report = runtime()?.block_on(exchange(store, self.reviewed()?, policy))?;
+        self.unless_forgotten(store)?;
+        Ok(report)
     }
 }
 
@@ -430,7 +533,7 @@ pub async fn sync(profile: &Path, policy: Resolve) -> Result<Report> {
     exchange(&Store::open()?, load(profile)?.0, policy).await
 }
 
-fn runtime() -> Result<tokio::runtime::Runtime> {
+pub(crate) fn runtime() -> Result<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?)

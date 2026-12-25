@@ -1,8 +1,8 @@
 use crate::{
-    Action, Change, Panel, RequestState, Studio,
+    Action, Change, Panel, Studio,
     controls::{BODY, CAPTION, CODE, Icon, LABEL, button, named, primary, scroll, small},
 };
-use rune::{El, Key, TextEdit, TextStyle, Tx, col, row, text, text_input};
+use rune::{El, Key, TextStyle, Tx, col, row, text, text_input};
 
 /// Keeps a dialog's actions in view while its fields scroll above them.
 pub fn with_footer(fields: El, actions: El) -> El {
@@ -20,9 +20,7 @@ impl Studio {
             || matches!(
                 self.panel,
                 Some(
-                    Panel::Edit(..)
-                        | Panel::Queued(_)
-                        | Panel::Inbox
+                    Panel::Inbox
                         | Panel::AddProfile
                         | Panel::Project
                         | Panel::Manage
@@ -36,7 +34,7 @@ impl Studio {
     }
 
     pub fn show(&mut self, panel: Panel, tx: &mut Tx) {
-        if self.form_open() || panel == Panel::Delegate && self.active.target.thread.is_none() {
+        if self.form_open() || self.belongs_there(panel, tx) {
             return;
         }
         // Only a workspace with no account to suggest from goes to the full list.
@@ -45,12 +43,10 @@ impl Studio {
         } else {
             panel
         };
-        if let Panel::Edit(id, version) = panel {
-            let Some(message) = self.message_by_id(id).filter(|m| m.version == version) else {
-                return;
-            };
-            self.editing = TextEdit::new(message.body.clone());
-        } else if panel == Panel::AddProfile {
+        if panel == Panel::Fresh {
+            self.prior = self.panel;
+        }
+        if panel == Panel::AddProfile {
             self.profile_form = crate::profiles::Form::default();
             self.profile_form.from_settings = self.panel == Some(Panel::Settings);
             self.editing.clear();
@@ -60,13 +56,11 @@ impl Studio {
         }
         self.close_menus();
         self.accounts.reset();
-        self.task_only = false;
         self.source = crate::projects::Source::Local;
         self.remote_url.clear();
         self.field.clear();
         self.name.clear();
         self.reset_search();
-        self.history = None;
         self.library_ui.page_mode = false;
         self.experiments.open = false;
         self.panel = Some(panel);
@@ -125,7 +119,6 @@ impl Studio {
             Panel::Picker => "picker-filter",
             Panel::Help => "palette-filter",
             Panel::Presets => "preset-track",
-            Panel::Edit(..) | Panel::Queued(_) => "edit",
             Panel::AddProfile => "name",
             Panel::Project => self.project_focus(),
             Panel::Tasks => "tasks-find",
@@ -153,6 +146,9 @@ impl Studio {
         if panel == Panel::Inbox {
             self.open_inbox();
         }
+        if panel == Panel::Welcome {
+            self.open_welcome();
+        }
         if panel == Panel::Github {
             self.open_github();
         }
@@ -178,9 +174,6 @@ impl Studio {
     pub fn dismiss(&mut self, tx: &mut Tx) {
         if self.close_menus() || self.shrink_first(tx) {
             return;
-        }
-        if matches!(self.panel, Some(Panel::Queued(_))) {
-            self.editing.clear();
         }
         if matches!(self.panel, Some(Panel::Catalog | Panel::Stash)) && self.editing_draft() {
             return self.cancel_draft_edit(tx);
@@ -209,13 +202,6 @@ impl Studio {
             self.cancel_github();
             return;
         }
-        if self.pending.history == RequestState::Active {
-            self.pending.history = RequestState::Stale;
-        }
-        if matches!(self.panel, Some(Panel::Edit(..))) && self.history.take().is_some() {
-            tx.focus("edit", false);
-            return;
-        }
         if self.panel == Some(Panel::Welcome)
             && let Err(error) = self.save_workspace()
         {
@@ -223,7 +209,7 @@ impl Studio {
         }
         self.panel = if matches!(
             self.panel,
-            Some(Panel::Quit | Panel::Discard | Panel::Update)
+            Some(Panel::Quit | Panel::Discard | Panel::Update | Panel::Fresh)
         ) {
             self.prior.take()
         } else if self.panel == Some(Panel::AddProfile) && self.profile_form.from_settings {
@@ -254,7 +240,7 @@ impl Studio {
     }
 
     pub fn submit(&mut self) {
-        if self.pending.write || self.pending.quit || self.history.is_some() {
+        if self.pending.write || self.pending.quit {
             return;
         }
         let value = self.field.text.trim().to_owned();
@@ -267,9 +253,6 @@ impl Studio {
             )),
             Some(Panel::Project) => self.submit_project(&value),
             Some(Panel::Folder) => self.write(Change::Folder(self.active.target.project, value)),
-            Some(Panel::Edit(id, version)) => {
-                self.write(Change::Revise(id, version, Some(self.editing.text.clone())));
-            }
             Some(Panel::AddProfile) => self.save_profile(),
             Some(_) => (),
             None => {
@@ -325,7 +308,7 @@ impl Studio {
             Panel::Manage => ("Change folder", self.manage_project()),
             Panel::Organize => ("Organize threads", self.organize_view()),
             Panel::Combine => ("Merge conversations", self.combine_view()),
-            Panel::Welcome => return self.onboarding(),
+            Panel::Welcome => return self.welcome_page(),
             Panel::Actions | Panel::Skills => return self.actions_view(width, frame),
             Panel::Tree => ("Conversation history", self.tree_view()),
             Panel::Recovery => ("File history", self.recovery_view()),
@@ -350,21 +333,16 @@ impl Studio {
             Panel::Picker | Panel::Presets | Panel::Fallback | Panel::Access => {
                 return self.choice_panel(panel, (width, 420.));
             }
-            Panel::Providers => ("Providers", self.providers(false)),
-            Panel::Delegate => ("Delegate to", self.providers(true)),
+            Panel::Providers => ("Providers", self.providers()),
             Panel::AddProfile => (self.profile_title(), self.provider_form()),
             Panel::Folder => ("Project folders", self.form(panel)),
             Panel::Project => ("New project", self.project_form()),
-            Panel::Queued(edit) => ("Edit queued message", self.queued_editor(edit)),
-            Panel::Edit(id, ..) => match &self.history {
-                Some(prior) => ("Earlier versions", self.history_view(prior)),
-                None => ("Edit message", self.edit_form(panel, id)),
-            },
             Panel::Models => return self.scores_panel(frame),
             Panel::Help => return self.palette_view(),
             Panel::Quit => ("Close BooCode?", self.quit_view()),
             Panel::Update => ("Update ready to install", self.update_question()),
             Panel::Discard => ("Close without saving?", self.quit_view()),
+            Panel::Fresh => ("Factory reset?", self.fresh_view()),
             Panel::Settings => return self.settings_view(width, frame),
             Panel::Navigation => (
                 "Projects",
@@ -373,7 +351,8 @@ impl Studio {
                     .min_h(0.)
                     .gap(8.)
                     .child(self.thread_search_box())
-                    .child(self.projects()),
+                    .child(self.projects())
+                    .child(self.tools()),
             ),
         };
         self.titled(panel, title, content, frame)
@@ -523,118 +502,12 @@ impl Studio {
         )
     }
 
-    fn edit_form(&self, panel: Panel, id: i64) -> El {
-        let c = self.data.colors;
-        let mut fields = scroll("form").gap(12.).child(self.editor(panel)).child(
-            text("Save here to update future context. A branch keeps the original conversation and shares its files. Only resend or regenerate runs the agent.")
-                .font(LABEL)
-                .color(c.muted)
-                .wrap_anywhere()
-                .w_full(),
-        );
-        if self.message_by_id(id).is_some_and(|m| m.edited) {
-            fields = fields.child(named(
-                "history",
-                "Earlier versions",
-                Icon::Back,
-                c,
-                Action::History(1),
-            ));
-        }
-        self.form_actions(fields, Some(self.branch_actions(id)), "Save edit")
-    }
-
-    pub fn accept_history(
-        &mut self,
-        id: i64,
-        version: i64,
-        result: Result<omarchycode::Revision, String>,
-    ) {
-        if std::mem::take(&mut self.pending.history) == RequestState::Active
-            && self.panel == Some(Panel::Edit(id, version))
-        {
-            match result {
-                Ok(previous) => self.history = Some(previous),
-                Err(error) => self.note = Some(error),
-            }
-        }
-    }
-
-    pub fn history_at(&mut self, depth: u32) {
-        if self.pending.history == RequestState::Idle
-            && let Some(Panel::Edit(id, version)) = self.panel
-            && let Some(worker) = &self.worker
-        {
-            match worker.history(id, version, depth) {
-                Ok(()) => self.pending.history = RequestState::Active,
-                Err(error) => self.note = Some(error.to_string()),
-            }
-        }
-    }
-
-    fn history_view(&self, prior: &omarchycode::Revision) -> El {
-        let c = self.data.colors;
-        let depth = prior.depth;
-        let number = prior.total.saturating_sub(depth).saturating_add(1);
-        let mut bar = row().center_y().gap(8.).w_full().child(
-            text(format!("Version {number} of {}", prior.total))
-                .font(LABEL)
-                .color(c.muted)
-                .grow(1.),
-        );
-        if depth < prior.total {
-            bar = bar.child(
-                button(
-                    "older",
-                    "Older",
-                    c,
-                    Action::History(depth.saturating_add(1)),
-                )
-                .child(text("Older").font(LABEL).color(c.text)),
-            );
-        }
-        if depth > 1 {
-            bar = bar.child(
-                button(
-                    "newer",
-                    "Newer",
-                    c,
-                    Action::History(depth.saturating_sub(1)),
-                )
-                .child(text("Newer").font(LABEL).color(c.text)),
-            );
-        }
-        col()
-            .grow(1.)
-            .min_h(0.)
-            .gap(12.)
-            .child(bar)
-            .child(
-                scroll(format!("history-{depth}")).child(
-                    text(prior.body.clone())
-                        .font(BODY)
-                        .color(c.text)
-                        .wrap_anywhere()
-                        .w_full(),
-                ),
-            )
-            .child(row().justify_end().child(named(
-                "return-edit",
-                "Back to edit",
-                Icon::Back,
-                c,
-                Action::Dismiss,
-            )))
-    }
-
     pub fn editor(&self, panel: Panel) -> El {
         let c = self.data.colors;
         let placeholder = if panel == Panel::Inbox {
             "Steps to reproduce, expected behavior and evidence of the cause"
-        } else if panel == Panel::AddProfile {
-            "One argument per line. Prompts arrive on standard input."
         } else {
-            "Message"
+            "One argument per line. Prompts arrive on standard input."
         };
         let edit = text_input(&self.editing, BODY)
             .key("edit")
@@ -644,26 +517,17 @@ impl Studio {
             .placeholder(placeholder, c.muted)
             .wrap_anywhere()
             .on_edit(|s: &mut Self| &mut s.editing)
-            .on_input_key(move |s: &mut Self, ev, tx| {
+            .on_input_key(move |s: &mut Self, ev, _| {
                 if ev.key == Key::Enter && ev.mods.cmd {
-                    if let Panel::Queued(edit) = panel {
-                        s.save_queued_edit(edit, tx);
-                    } else {
-                        s.submit();
-                    }
+                    s.submit();
                     true
                 } else {
                     false
                 }
             });
-        let height = if matches!(panel, Panel::AddProfile | Panel::Inbox) {
-            105.
-        } else {
-            230.
-        };
         scroll("editor")
-            .h(height)
-            .min_h(height)
+            .h(105.)
+            .min_h(105.)
             .grow(0.)
             .padding(12.)
             .fill(c.surface)
@@ -671,41 +535,10 @@ impl Studio {
             .border(1., c.line)
             .child(edit)
     }
-    fn context_choice(&self) -> El {
-        let c = self.data.colors;
-        let mut choices = row().gap(8.);
-        for (value, label) in [(false, "Recent context"), (true, "Task only")] {
-            let item = button(
-                format!("context-{value}"),
-                label,
-                c,
-                Action::TaskOnly(value),
-            );
-            let item = if value == self.task_only {
-                item.fill(c.tint)
-            } else {
-                item
-            };
-            choices = choices.child(item.child(text(label).font(LABEL).color(
-                if value == self.task_only {
-                    c.signal
-                } else {
-                    c.muted
-                },
-            )));
-        }
-        choices
-    }
-
-    fn providers(&self, delegate: bool) -> El {
+    fn providers(&self) -> El {
         let c = self.data.colors;
         let mut list = scroll("providers").gap(9.);
-        if delegate {
-            list = list
-                .child(self.context_choice())
-                .child(self.field("New worktree branch, or leave empty to share files", false));
-        }
-        let active = self.active.target.thread.is_some() && !delegate;
+        let active = self.active.target.thread.is_some();
         if active {
             list = list
                 .child(
@@ -721,18 +554,9 @@ impl Studio {
                     c,
                     Action::Show(Panel::Models),
                 ));
-            if self.space() {
-                list = list.child(named(
-                    "delegate-provider",
-                    "Delegate to another provider",
-                    Icon::People,
-                    c,
-                    Action::Show(Panel::Delegate),
-                ));
-            }
         }
         for provider in self.data.overview.providers.iter().take(64) {
-            let item = self.provider_choice(provider, active, delegate);
+            let item = self.provider_choice(provider, active);
             list = list.child(item);
         }
         list.child(named(
@@ -744,12 +568,7 @@ impl Studio {
         ))
     }
 
-    fn provider_choice(
-        &self,
-        provider: &omarchycode::Provider,
-        active: bool,
-        delegate: bool,
-    ) -> El {
+    fn provider_choice(&self, provider: &omarchycode::Provider, active: bool) -> El {
         let c = self.data.colors;
         let name = provider.name.clone();
         let mut item = col()
@@ -757,7 +576,7 @@ impl Studio {
             .gap(6.)
             .radius(c.soft(8.))
             .key(format!("choose-{name}"));
-        if name == self.active.provider && !delegate {
+        if name == self.active.provider {
             item = item.fill(c.tint);
         }
         if !active {
@@ -771,7 +590,7 @@ impl Studio {
                     s.act(Action::Choose(name.clone()), tx);
                 });
         }
-        let selected = provider.name == self.active.provider && !delegate;
+        let selected = provider.name == self.active.provider;
         item.child(self.provider_summary(provider, selected))
     }
 
@@ -842,7 +661,7 @@ impl Studio {
                     ))
                     .child(named(
                         "term",
-                        "Terminal",
+                        "Open a shell",
                         Icon::Terminal,
                         c,
                         Action::Launch(App::Terminal),

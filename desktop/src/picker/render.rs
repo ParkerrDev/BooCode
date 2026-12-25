@@ -661,15 +661,6 @@ impl Studio {
                 .disabled(self.selector.loading || self.selector.tab.is_none()),
             );
         }
-        if !narrow && self.active.target.thread.is_some() && self.space() {
-            bar = bar.child(small(
-                "delegate-provider",
-                "Delegate to another provider",
-                Icon::People,
-                c,
-                Action::Show(Panel::Delegate),
-            ));
-        }
         self.picker_commit(bar.child(self.auto_switch("picker-auto")), choice)
     }
 

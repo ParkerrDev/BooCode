@@ -240,7 +240,9 @@ impl Studio {
         }
         let wanted = query.strip_prefix("skill:").unwrap_or(&query);
         let wanted = if wanted == "skill" { "" } else { wanted };
-        for skill in &known.skills {
+        let provider = &self.active.provider;
+        let used = |s: &&Skill| !self.skill_off(provider, &s.name);
+        for skill in known.skills.iter().filter(used) {
             let score = suggest::skill(&skill.name, &skill.detail, skill.origin.label(), wanted)
                 .or_else(|| "skill".starts_with(&query).then_some(u32::MAX));
             if let Some(score) = score {
@@ -259,6 +261,7 @@ impl Studio {
             .skills
             .iter()
             .filter(|s| seen.insert(s.name.as_str()))
+            .filter(|s| !self.skill_off(&self.active.provider, &s.name))
             .filter_map(|s| {
                 let score = suggest::skill(&s.name, &s.detail, s.origin.label(), query)?;
                 Some((score, s.name.to_lowercase(), skill_row(s)))

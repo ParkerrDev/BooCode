@@ -10,6 +10,7 @@ use std::{
     io::{Read, Write},
     path::PathBuf,
 };
+pub(crate) use t3::login_folder;
 pub use usage::{UsageAccount, UsageWindow};
 use usage::{summary, usage_file};
 
@@ -28,7 +29,7 @@ pub struct Profile {
     pub usage_account: Option<String>,
 }
 
-fn builtins() -> Vec<Profile> {
+pub(crate) fn builtins() -> Vec<Profile> {
     [
         (
             "Codex",
@@ -234,6 +235,7 @@ impl Profile {
             link_pulls: false,
             session: crate::run::Session::Resume,
             control: None,
+            without: crate::tools::Withheld::default(),
             lean: false,
             reach: crate::harness::Reach::Project,
             command: None,

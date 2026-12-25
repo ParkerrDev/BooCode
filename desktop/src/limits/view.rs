@@ -75,11 +75,10 @@ impl Studio {
 
     fn limit_section(&self, group: &Group) -> El {
         let c = self.data.colors;
-        let mark = group.accounts.first().map_or("", |a| a.name.as_str());
         let mut head = row()
             .center_y()
             .gap(8.)
-            .child(self.provider_mark(mark, 20.))
+            .child(self.group_mark(group, 20.))
             .child(text(group.title.clone()).font(MEDIUM).color(c.text))
             .child(el().grow(1.));
         if let Some(command) = group.command {
@@ -256,7 +255,7 @@ impl Studio {
         }
         if credits > 0 {
             chip = chip
-                .child(Icon::Refresh.draw(11., c.text))
+                .child(Icon::Ticket.draw(11., c.text))
                 .child(text(credits.to_string()).font(SMALL).color(c.text));
         }
         label.child(chip)
@@ -333,15 +332,23 @@ impl Studio {
                 .wrap()
                 .shrink(),
         );
-        // Only a linked account can redeem its credit from here.
-        if a.credits.unwrap_or_default() > 0 && self.data.usage.iter().any(|u| u.name == a.name) {
+        // A linked account redeems its credit here, Claude Code does its own.
+        let linked = self.data.usage.iter().any(|u| u.name == a.name);
+        let next = if a.command == "claude" {
+            Some(Input::Claude(a.name.clone()))
+        } else {
+            linked.then(|| Input::Use(a.name.clone()))
+        };
+        if a.credits.unwrap_or_default() > 0
+            && let Some(next) = next
+        {
             let busy = self.accounts.limits.busy.is_some();
             line = line.child(el().grow(1.)).child(
                 outline(
                     "limits-use-reset",
                     if busy { "Using…" } else { "Use reset" },
                     c,
-                    act(Input::Use(a.name.clone())),
+                    act(next),
                 )
                 .disabled(busy),
             );

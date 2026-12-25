@@ -2,8 +2,9 @@
 //! install, restart. One step never starts the next without being asked.
 mod checkout;
 mod view;
-use crate::{Event, Panel, Studio};
+use crate::{Event, Panel, Studio, fresh::Turn};
 use anyhow::{Context, Result, bail, ensure};
+use omarchycode::setup::Earlier;
 use rune::Tx;
 use serde::Deserialize;
 use std::{
@@ -102,6 +103,12 @@ pub struct State {
     looked: Option<Instant>,
     /// The build to start once this one has closed.
     next: Option<PathBuf>,
+    /// Start again from nothing, or undo that, after this process ends.
+    pub turn: Option<Turn>,
+    /// The setups from before a reset.
+    pub earlier: Vec<Earlier>,
+    /// Whether one of them can come back without anything new being lost.
+    pub untouched: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -347,7 +354,7 @@ fn restart(program: &Path, old: u32) -> Command {
     let mut cmd = Command::new("sh");
     cmd.args([
         "-c",
-        r#"n=0; while kill -0 "$1" 2>/dev/null && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n+1)); done; exec "$2""#,
+        r#"n=0; while kill -0 "$1" 2>/dev/null && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n+1)); done; shift; exec "$@""#,
         "sh",
     ])
     .arg(old.to_string())
@@ -415,8 +422,11 @@ impl State {
     /// Start the installed build after this process ends.
     pub fn close(&mut self) {
         self.meter.stop.store(true, Ordering::Relaxed);
-        if let Some(program) = self.next.take() {
-            let _ = restart(&program, std::process::id()).spawn();
+        let turn = self.turn.take();
+        let same = || std::env::current_exe().ok().filter(|_| turn.is_some());
+        if let Some(program) = self.next.take().or_else(same) {
+            let mut next = restart(&program, std::process::id());
+            let _ = next.args(turn.map_or_else(Vec::new, Turn::words)).spawn();
         }
     }
 

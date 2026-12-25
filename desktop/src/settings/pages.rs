@@ -354,7 +354,7 @@ impl Studio {
         Line::new(
             "expert",
             "Expert mode",
-            "Show tokens, speed and compactions beside each thread and under replies.",
+            "Show tokens, speed and compactions under each reply.",
         )
         .reset(d.expert.0, || self.expert_action(false))
         .show(
@@ -631,21 +631,36 @@ impl Studio {
     pub(super) fn about_page(&self, list: El) -> El {
         let c = self.data.colors;
         let system = format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH);
-        let mut list = list.child(section(
-            c,
-            "BooCode",
-            [
-                self.version_row(),
-                Line::new("system", "System", &system).show(c, row()),
-                jump(
-                    "welcome",
-                    "Welcome page",
-                    "Open the setup steps shown on first start.",
-                    c,
-                    Action::Show(Panel::Welcome),
-                ),
-            ],
-        ));
+        let follow = self.data.follow.active;
+        let there = omarchycode::Source::T3.detected(&self.welcome.home());
+        let follow = (follow || there).then(|| {
+            let act = Action::Welcome(crate::welcome::Input::Follow(!follow));
+            let title = "Keep in step with T3 Code";
+            Line::new("follow-t3", title, "Its new threads show up here.").show(
+                c,
+                super::rows::toggle("follow-t3-on", title, follow, c, act),
+            )
+        });
+        let mut list = list
+            .child(section(
+                c,
+                "BooCode",
+                [
+                    self.version_row(),
+                    Line::new("system", "System", &system).show(c, row()),
+                    jump(
+                        "welcome",
+                        "Welcome page",
+                        "Open the setup steps shown on first start.",
+                        c,
+                        Action::Show(Panel::Welcome),
+                    ),
+                ]
+                .into_iter()
+                .chain(follow)
+                .chain(self.t3_link_rows()),
+            ))
+            .child(section(c, "Start over", self.fresh_rows()));
         if let Some(notes) = self.update.changes() {
             let mut body = col().padding(16.).gap(8.);
             for line in notes {
@@ -683,6 +698,10 @@ impl Studio {
             }
             Page::Access => self.open_access(),
             Page::Usage => self.read_statistics(),
+            Page::About => {
+                self.read_t3_link();
+                self.read_earlier();
+            }
             Page::Skills => {
                 self.read_sync();
                 self.read_abilities_page();

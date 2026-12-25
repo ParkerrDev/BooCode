@@ -67,7 +67,10 @@ fn todos(input: &Value) -> Option<String> {
                 "in_progress" | "inProgress" => '◉',
                 _ => '○',
             };
-            Some(format!("{mark} {}", field(item, &["content", "step"])?))
+            Some(format!(
+                "{mark} {}",
+                field(item, &["content", "step", "text"])?
+            ))
         })
         .collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
@@ -129,6 +132,32 @@ pub(crate) fn counted(diff: &str) -> (u32, u32) {
             l if l.starts_with('-') => (added, removed.saturating_add(1)),
             _ => (added, removed),
         })
+}
+
+/// The first line that says something, for the closed row of a longer text.
+#[must_use]
+pub(crate) fn first_line(text: &str) -> &str {
+    text.lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default()
+}
+
+/// Keep what one stored call was asked and answered, when there is any of it.
+pub(crate) fn keep(db: &Connection, activity: i64, body: &Body) -> Result<()> {
+    if *body == Body::default() {
+        return Ok(());
+    }
+    db.prepare_cached(
+        "INSERT INTO tool_bodies(activity,input,output,added,removed) VALUES(?,?,?,?,?)",
+    )?
+    .execute(params![
+        activity,
+        body.input,
+        body.output,
+        body.lines.map(|l| l.0),
+        body.lines.map(|l| l.1)
+    ])?;
+    Ok(())
 }
 
 impl Tool {
@@ -209,10 +238,11 @@ impl Store {
             "SELECT coalesce(d.number,0),b.input,b.output,b.added,b.removed
              FROM activity a JOIN tool_bodies b ON b.activity=a.id
              JOIN tool_details d ON d.activity=a.id
-             WHERE a.thread=? AND a.source GLOB ? ORDER BY a.id DESC LIMIT 64",
+             WHERE a.thread=? AND a.source GLOB ? ORDER BY a.id DESC LIMIT ?",
         )?;
+        let calls = format!("local:{turn}:*");
         let mut bodies = stmt
-            .query_map(params![thread, format!("local:{turn}:*")], |r| {
+            .query_map(params![thread, calls, super::LINES], |r| {
                 let lines: (Option<u32>, Option<u32>) = (r.get(3)?, r.get(4)?);
                 Ok((
                     r.get::<_, u32>(0)?,

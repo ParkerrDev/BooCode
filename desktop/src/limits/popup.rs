@@ -23,28 +23,19 @@ const HEIGHT: f32 = 580.;
 /// One account's share of a window: what is left, and a tick at even pace.
 fn segment(c: Colors, member: &Member<'_>, now: i64) -> El {
     let share = left(member.window);
-    let low = share < NEARLY_OUT;
     let mut bar = el()
         .grow(1.)
         .w(0.)
         .min_w(0.)
         .h(20.)
         .radius(c.soft(6.))
-        .fill(if low {
-            c.error.alpha(0.2)
-        } else {
-            c.text.alpha(0.08)
-        });
+        .fill(c.text.alpha(0.08));
     if share > 0. {
         let gone = ((100. - share) / 100.).to_f32().unwrap_or(1.);
         bar = bar.child(
             el().pin_frac(Some(0.), Some(0.), Some(gone), Some(0.))
                 .radius(c.soft(6.))
-                .fill(if low {
-                    c.error.alpha(0.7)
-                } else {
-                    c.text.alpha(0.35)
-                }),
+                .fill(c.text.alpha(0.35)),
         );
     }
     if let Some(even) = even_left(member.window, now) {
@@ -169,6 +160,7 @@ impl Studio {
                 )
                 .disabled(busy),
             )
+            .child(self.popout_usage())
             .child(small(
                 "usage-page",
                 "Open the full page",
@@ -209,11 +201,10 @@ impl Studio {
 
     fn provider_head(&self, group: &Group) -> El {
         let c = self.data.colors;
-        let mark = group.accounts.first().map_or("", |a| a.name.as_str());
         let mut head = row()
             .center_y()
             .gap(8.)
-            .child(self.provider_mark(mark, 20.))
+            .child(self.group_mark(group, 20.))
             .child(
                 text(group.title.clone())
                     .font(TITLE)
@@ -222,36 +213,7 @@ impl Studio {
                     .shrink(),
             )
             .child(el().grow(1.));
-        let credits = group.credits();
-        if credits > 0 {
-            head = head
-                .child(
-                    text(if credits == 1 {
-                        "Usage reset available"
-                    } else {
-                        "Usage resets available"
-                    })
-                    .font(CAPTION)
-                    .color(c.text),
-                )
-                .child(ticket(c, credits));
-        }
-        // Claude Code only tells its own command line about resets.
-        if group.command == Some("claude")
-            && let Some(account) = group.accounts.iter().find(|a| a.enabled)
-        {
-            head = head.child(
-                small(
-                    "claude-resets",
-                    "Check for a usage reset",
-                    Icon::Ticket,
-                    c,
-                    act(Input::Claude(account.name.clone())),
-                )
-                .w(24.)
-                .h(24.),
-            );
-        }
+        head = head.children(self.reset_head(group));
         if let Some(command) = group.command {
             head = head.child(
                 small(
@@ -266,6 +228,40 @@ impl Studio {
             );
         }
         head
+    }
+
+    /// The resets a provider has. Only Claude Code can use its own, so there
+    /// the same words lead to it, or an icon that asks it for one.
+    fn reset_head(&self, group: &Group) -> Option<El> {
+        let c = self.data.colors;
+        let credits = group.credits();
+        let ready = |a: &&UsageAccount| a.credits.unwrap_or_default() > 0;
+        let mut on = group.accounts.iter().filter(|a| a.enabled);
+        let claude = on.clone().find(ready).or_else(|| on.next());
+        let claude = claude.filter(|_| group.command == Some("claude"));
+        let open = claude.map(|a| act(Input::Claude(a.name.clone())));
+        if credits == 0 {
+            let label = "Check for a usage reset";
+            let icon = small("claude-resets", label, Icon::Ticket, c, open?);
+            return Some(icon.w(24.).h(24.));
+        }
+        let words = if credits == 1 {
+            "Usage reset available"
+        } else {
+            "Usage resets available"
+        };
+        let line = match open {
+            Some(open) => button("claude-resets", "Use it in Claude Code", c, open)
+                .help("Use it in Claude Code")
+                .h(24.)
+                .px(4.),
+            None => row().center_y(),
+        };
+        Some(
+            line.gap(8.)
+                .child(text(words).font(CAPTION).color(c.text))
+                .child(ticket(c, credits)),
+        )
     }
 
     fn usage_section(&self, group: &Group, now: i64) -> El {
@@ -372,7 +368,7 @@ impl Studio {
         .child(
             text(format!("{share:.0}%"))
                 .font(MEDIUM)
-                .color(if share < NEARLY_OUT { c.error } else { c.text }),
+                .color(if share < NEARLY_OUT { c.muted } else { c.text }),
         )
         .child(el().grow(1.));
         if let Some(time) = resets_in(member.window, now) {
