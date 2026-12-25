@@ -1,0 +1,17 @@
+{
+ "args": [
+  "--prompt-file",
+  "/dev/stdin"
+ ],
+ "argv": [
+  "agent",
+  "--no-leader",
+  "stdio"
+ ],
+ "repeat": [
+  [
+   5,
+   262142
+  ]
+ ]
+}

@@ -1,0 +1,3 @@
+{"event":"preview","text":"Working"}
+{"event":"tool","name":"Bash","state":"running","detail":"","id":"toolu_long"}
+{"event":"error","message":"Agent exceeded 3600 seconds"}

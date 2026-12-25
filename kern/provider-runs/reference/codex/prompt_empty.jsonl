@@ -1,0 +1,8 @@
+{"event":"usage","rows":1}
+{"event":"model_usage","model":"gpt-test"}
+{"event":"confirmed","text":"Hello there."}
+{"event":"reply","text":"Hello there."}
+{"event":"sent","text":"{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}"}
+{"event":"sent","text":"{\"method\":\"initialized\"}"}
+{"event":"sent","text":"{\"id\":2,\"method\":\"thread/start\",\"params\":{\"approvalPolicy\":\"never\",\"config\":null,\"cwd\":\"@ROOT@\",\"ephemeral\":true,\"model\":null,\"sandbox\":\"workspace-write\"}}"}
+{"event":"sent","text":"{\"id\":3,\"method\":\"turn/start\",\"params\":{\"effort\":null,\"input\":[{\"text\":\"\",\"type\":\"text\"}],\"threadId\":\"th1\"}}"}

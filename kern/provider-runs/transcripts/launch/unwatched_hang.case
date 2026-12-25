@@ -1,0 +1,10 @@
+{
+ "command": "plain",
+ "args": [
+  "hang"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "watch": false
+}

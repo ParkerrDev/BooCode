@@ -1,0 +1,15 @@
+{
+ "op": "signout",
+ "command": "claude",
+ "account": {
+  "status": [
+   "{\"loggedIn\":false}"
+  ],
+  "logout": [
+   {
+    "do": "exit",
+    "status": 2
+   }
+  ]
+ }
+}

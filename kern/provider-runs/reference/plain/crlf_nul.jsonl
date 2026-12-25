@@ -1,0 +1,2 @@
+{"event":"text","text":"line one\r\nline\u0000two\r\n"}
+{"event":"reply","text":"line one\r\nline\u0000two\r\n"}

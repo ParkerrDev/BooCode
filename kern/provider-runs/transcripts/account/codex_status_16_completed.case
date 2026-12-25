@@ -1,0 +1,24 @@
+{
+ "op": "status",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   {
+    "do": "repeat",
+    "line": "{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"other\",\"success\":true}}",
+    "count": 16
+   },
+   "{\"id\":3,\"result\":{\"account\":{\"type\":\"apiKey\"}}}"
+  ]
+ }
+}

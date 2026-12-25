@@ -1,0 +1,45 @@
+# Check many JSON texts as serde_json reads a Value, for kern/provider/check.
+#
+# Standard input holds the texts, each as its length in decimal, a newline
+# and its bytes. For each text the program prints "ok" or serde_json's
+# message for its first error, one line each. Put pow10.kn before this
+# file and build with `--include` naming this folder.
+
+task {
+  buf data[33554433];
+  buf out[256];
+  var used;
+  include "serde.kn"
+
+  proc main() {
+    var got = read(0, data, 0, 33554433);
+    while got > 0 {
+      used = used + got;
+      if used == 33554433 { fail("the texts exceed 32 MiB"); }
+      got = read(0, data, used, 33554433 - used);
+    }
+    var p = 0;
+    while p < used {
+      var n = 0;
+      while p < used && data[p] != 10 {
+        if data[p] < 48 || data[p] > 57 || n > 33554432 { fail("a length is not a number"); }
+        n = n * 10 + data[p] - 48;
+        p = p + 1;
+      }
+      p = p + 1;
+      if n > used - p { fail("a text is shorter than its length"); }
+      if sj_check(p, n) == 0 {
+        let e = put(out, 0, "ok");
+        out[e] = 10;
+        write(1, out, 0, e + 1);
+      } else {
+        let k = sj_message(p);
+        copybytes(out, 0, sj_text, 0, k);
+        out[k] = 10;
+        write(1, out, 0, k + 1);
+      }
+      p = p + n;
+    }
+    return 0;
+  }
+}

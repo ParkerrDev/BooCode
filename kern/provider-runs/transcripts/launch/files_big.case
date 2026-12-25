@@ -1,0 +1,17 @@
+{
+ "command": "plain",
+ "args": [
+  "chat"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "files": [
+  {
+   "name": "big",
+   "hex": "78",
+   "pad": 52428800,
+   "fill": 0
+  }
+ ]
+}

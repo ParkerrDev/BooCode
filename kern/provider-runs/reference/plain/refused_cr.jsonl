@@ -1,0 +1,2 @@
+{"event":"text","text":"Done.\n"}
+{"event":"error","message":"The agent stopped early: permission required: Bash(ls) cannot ask for approval now. Allow it in this provider's arguments, then send again."}

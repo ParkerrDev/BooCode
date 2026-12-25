@@ -1,0 +1,6 @@
+{
+ "command": "agy",
+ "prompt": "x",
+ "times": 120000,
+ "cancel": "never"
+}

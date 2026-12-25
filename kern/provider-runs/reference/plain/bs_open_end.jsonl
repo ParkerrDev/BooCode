@@ -1,0 +1,3 @@
+{"event":"text","text":"answer"}
+{"event":"tool","name":"read","state":"completed","detail":""}
+{"event":"reply","text":"answer"}

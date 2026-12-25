@@ -1,0 +1,12 @@
+{
+ "op": "status",
+ "command": "claude",
+ "account": {
+  "status": [
+   {
+    "do": "raw",
+    "hex": "7b226c6f67676564496e223a66616c73652c226c6f67676564496e223a747275657d"
+   }
+  ]
+ }
+}

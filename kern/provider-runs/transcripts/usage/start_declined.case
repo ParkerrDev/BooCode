@@ -1,0 +1,13 @@
+{
+ "op": "usage",
+ "command": "codex",
+ "home": "@BASE@/home",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"error\":{}}"
+  ]
+ }
+}

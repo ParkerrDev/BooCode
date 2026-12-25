@@ -1,0 +1,13 @@
+{
+ "op": "usage",
+ "command": "codex",
+ "home": "@BASE@/home",
+ "account": {
+  "app-server": [
+   {
+    "do": "exit",
+    "status": 0
+   }
+  ]
+ }
+}

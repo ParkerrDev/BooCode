@@ -1,0 +1,11 @@
+{
+ "command": "claude",
+ "args": [
+  "-p"
+ ],
+ "roots": [
+  "@BASE@/a",
+  "@BASE@/b",
+  "@BASE@/odd \"\\\t é"
+ ]
+}

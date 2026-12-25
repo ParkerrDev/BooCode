@@ -1,0 +1,10 @@
+{
+ "op": "signin",
+ "command": "claude",
+ "account": {
+  "status": [
+   "{\"loggedIn\":false}"
+  ],
+  "login": []
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "op": "models",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"data\":[{\"model\":\"gpt-5.2\",\"displayName\":\"GPT-5.2\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":true},{\"model\":\"gpt-5.2-mini\",\"displayName\":\"GPT-5.2 Mini\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":null}}"
+  ]
+ }
+}

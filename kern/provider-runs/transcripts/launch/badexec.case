@@ -1,0 +1,7 @@
+{
+ "command": "badexec",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ]
+}

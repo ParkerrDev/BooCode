@@ -1,0 +1,21 @@
+{
+ "op": "models",
+ "command": "opencode",
+ "account": {
+  "models": [
+   {
+    "do": "raw",
+    "hex": "612f6d310a"
+   },
+   {
+    "do": "out",
+    "bytes": 1048570,
+    "fill": " "
+   },
+   {
+    "do": "raw",
+    "hex": "e282ac"
+   }
+  ]
+ }
+}

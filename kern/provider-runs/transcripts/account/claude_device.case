@@ -1,0 +1,10 @@
+{
+ "op": "device",
+ "command": "claude",
+ "account": {
+  "status": [
+   "{\"loggedIn\":true,\"email\":\"a@b.test\"}"
+  ],
+  "login": []
+ }
+}

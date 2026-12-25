@@ -1,0 +1,5 @@
+{"event":"error","message":"Mismatched Codex turn"}
+{"event":"sent","text":"{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}"}
+{"event":"sent","text":"{\"method\":\"initialized\"}"}
+{"event":"sent","text":"{\"id\":2,\"method\":\"thread/start\",\"params\":{\"approvalPolicy\":\"never\",\"config\":null,\"cwd\":\"@ROOT@\",\"ephemeral\":true,\"model\":null,\"sandbox\":\"workspace-write\"}}"}
+{"event":"sent","text":"{\"id\":3,\"method\":\"turn/start\",\"params\":{\"effort\":null,\"input\":[{\"text\":\"Say hello.\",\"type\":\"text\"}],\"threadId\":\"th1\"}}"}

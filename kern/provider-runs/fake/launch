@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Stand in for any provider command line when a test checks how it starts.
+
+The tests link this script into BASE/bin under each command name and put
+that folder first on PATH. Every run appends one JSON line to
+BASE/report.jsonl with the name it was started as, its arguments, its
+working folder, its whole environment, what it read and, when BASE/tmp
+holds anything, what is there: each entry's path under BASE/tmp, its mode
+and, for a file, its size and SHA-256. Texts have BASE written as
+@BASE@, the random part of a turn's file folder as XXXXXX, and each text
+over 4096 bytes as its length and FNV-1a hash. The environment can be
+emptied by the caller, so the script reads nothing from it.
+
+What it then does depends on the arguments, as the real programs differ:
+
+* With an `account` script in BASE/case.json, `app-server`, `auth ...`,
+  `models` and `api ...` play it as an account or model list command (see
+  `account`).
+* `--help` prints a usage without the structured protocol, as the legacy
+  brainshell does, unless the case has a `shell` script.
+* With a `shell` script in BASE/case.json, `bs` plays a structured
+  brainshell (see `shell`).
+* `app-server` answers Codex's handshake, then the turn with the agent
+  message `launched`, and reads until its input ends or it is stopped.
+* `stdio` reads the first request line and exits, so the client sees the
+  server close before it answers.
+* `-p ... --output-format stream-json` answers with one stream-json result.
+* `run ... --format json` answers with one OpenCode text event.
+* An argument `hang` waits silently, so only the time limit ends the run.
+* Anything else reads its input and prints `launched`.
+"""
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+
+# The random part of the folder that holds a turn's attached files.
+FOLDER = re.compile(r"tasto-files-[A-Za-z0-9]{6}")
+
+
+def fnv(data):
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001B3) % (1 << 64)
+    return f"{h:016x}"
+
+
+def short(text, base):
+    """A text with the case's folder written as @BASE@ and a turn's file
+    folder as tasto-files-XXXXXX, and over 4096 bytes as its length and
+    FNV-1a hash, so that it does not depend on where the folders are."""
+    text = FOLDER.sub("tasto-files-XXXXXX", text.replace(base, "@BASE@"))
+    data = text.encode("utf-8", "surrogateescape")
+    if len(data) <= 4096:
+        return data.decode("utf-8", "surrogateescape")
+    return f"{len(data)} bytes, fnv {fnv(data)}"
+
+
+def listing(base):
+    """What BASE/tmp holds, in name order: [path, mode] for a folder and
+    [path, mode, size, SHA-256] for a file."""
+    top = os.path.join(base, "tmp")
+    found = []
+    for at, dirs, files in os.walk(top):
+        dirs.sort()
+        for name in sorted(dirs + files):
+            path = os.path.join(at, name)
+            info = os.lstat(path)
+            entry = [short(os.path.relpath(path, top), base), f"{info.st_mode & 0o7777:o}"]
+            if name in files:
+                with open(path, "rb") as f:
+                    data = f.read()
+                entry += [len(data), hashlib.sha256(data).hexdigest()]
+            found.append(entry)
+    return found
+
+
+def report(args, read):
+    here = os.path.dirname(os.path.abspath(sys.argv[0]))
+    base = os.path.dirname(here)
+    line = {
+        "program": os.path.basename(sys.argv[0]),
+        "args": [short(a, base) for a in args],
+        "cwd": short(os.getcwd(), base),
+        "env": {k: short(v, base) for k, v in sorted(os.environ.items())},
+    }
+    if isinstance(read, list):
+        line["stdin"] = [short(r.decode("utf-8", "replace"), base) for r in read]
+    else:
+        line["stdin"] = short(read.decode("utf-8", "replace"), base)
+    found = listing(base)
+    if found:
+        line["tmp"] = found
+    with open(os.path.join(here, "..", "report.jsonl"), "a", encoding="utf-8") as out:
+        out.write(json.dumps(line, sort_keys=True) + "\n")
+
+
+def answer(value):
+    sys.stdout.write(json.dumps(value, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def app_server(args):
+    """Codex's handshake and one turn, as transcripts/codex/basic.jsonl
+    holds them. The four lines up to the turn's request are reported apart,
+    before the turn starts, as the client stops the server once the turn
+    completes."""
+    read = [sys.stdin.buffer.readline()]
+    answer({"id": 1, "result": {"userAgent": "codex/0.0"}})
+    read += [sys.stdin.buffer.readline(), sys.stdin.buffer.readline()]
+    answer({"id": 2, "result": {"thread": {"id": "th1"}, "model": "gpt-test"}})
+    read.append(sys.stdin.buffer.readline())
+    report(args, read)
+    answer({"id": 3, "result": {"turn": {"id": "tu1", "status": "inProgress"}}})
+    turn = {"threadId": "th1", "turnId": "tu1"}
+    answer({"method": "item/completed", "params": dict(turn, item={"type": "agentMessage", "id": "m1", "text": "launched"})})
+    answer({"method": "turn/completed", "params": {"threadId": "th1", "turn": {"id": "tu1", "status": "completed"}}})
+    sys.stdin.buffer.read()
+
+
+# The usage of a brainshell that speaks the structured protocol, and the
+# capabilities execute requires of it.
+USAGE = "Usage:\n  bs protocol\n  bs rpc [ARGS]\n  bs TASK\n"
+CAPABILITIES = ["turn", "text", "tool", "tool_done", "progress", "usage",
+                "permission", "cancel", "resume", "result"]
+
+
+def case():
+    """The case being run, from BASE/case.json, or nothing."""
+    here = os.path.dirname(os.path.abspath(sys.argv[0]))
+    try:
+        with open(os.path.join(here, "..", "case.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def blob(value):
+    """Scripted output: a text, or {"hex": ...} for any bytes."""
+    if isinstance(value, dict):
+        return bytes.fromhex(value["hex"])
+    return value.encode()
+
+
+def emit(data):
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+
+
+def note(line):
+    """Append what the shell read after its request to BASE/report.jsonl."""
+    here = os.path.dirname(os.path.abspath(sys.argv[0]))
+    base = os.path.dirname(here)
+    with open(os.path.join(base, "report.jsonl"), "a", encoding="utf-8") as out:
+        out.write(json.dumps({"read": short(line.decode("utf-8", "replace"), base)}, sort_keys=True) + "\n")
+
+
+def event(item, ident):
+    """One event line: the item with the request's id and version 1
+    unless it names its own."""
+    line = dict(item)
+    line.setdefault("id", ident)
+    line.setdefault("version", 1)
+    return json.dumps(line, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+
+
+def play(item, ident):
+    """One step of a shell script. A string is written as a line, an
+    object without `do` as an event, and `do` names an action: `raw`
+    writes the bytes `hex`, `read` reads a line of input and notes it,
+    `stderr` writes `bytes` bytes of diagnostics, `wait` reads until the
+    input ends, `kill` sends itself `signal`, `text` writes a text event of
+    `bytes` copies of `fill`, `repeat` writes `event` `count` times and
+    `pad` writes `event` with spaces after it up to `size` bytes."""
+    if isinstance(item, str):
+        emit(item.encode() + b"\n")
+        return
+    action = item.get("do")
+    if action is None:
+        emit(event(item, ident))
+    elif action == "raw":
+        emit(bytes.fromhex(item["hex"]))
+    elif action == "read":
+        note(sys.stdin.buffer.readline())
+    elif action == "stderr":
+        sys.stderr.buffer.write(b"x" * item["bytes"])
+        sys.stderr.buffer.flush()
+    elif action == "wait":
+        sys.stdin.buffer.read()
+    elif action == "kill":
+        os.kill(os.getpid(), item["signal"])
+        time.sleep(10)
+    elif action == "text":
+        emit(event({"type": "text", "text": item.get("fill", "x") * item["bytes"]}, ident))
+    elif action == "repeat":
+        emit(event(item["event"], ident) * item["count"])
+    elif action == "pad":
+        line = event(item["event"], ident)[:-1]
+        emit(line + b" " * (item["size"] - len(line) - 1) + b"\n")
+
+
+def shell(args, script):
+    """A structured brainshell: `--help` prints `help`, `protocol` prints
+    `protocol`, and `rpc` reads its request, reports it and plays
+    `events`, each exiting with its status."""
+    if args == ["--help"]:
+        report(args, b"")
+        emit(blob(script.get("help", USAGE)))
+        return script.get("help_status", 0)
+    if args[:1] == ["protocol"]:
+        report(args, b"")
+        emit(blob(script.get("protocol", json.dumps({"version": 1, "capabilities": CAPABILITIES}))))
+        return script.get("protocol_status", 0)
+    request = sys.stdin.buffer.readline()
+    report(args, [request])
+    try:
+        ident = json.loads(request).get("id")
+    except ValueError:
+        ident = None
+    for item in script.get("events", []):
+        play(item, ident)
+    return script.get("status", 0)
+
+
+def step(item):
+    """One step of an account script. A string is written as a line, and
+    `do` names an action: `read` reads a line of input and notes it, `raw`
+    writes the bytes `hex`, `out` writes `bytes` copies of `fill`, `stderr`
+    writes `bytes` bytes of diagnostics, `repeat` writes the line `line`
+    `count` times, `sleep` waits `seconds`, `hang` marks BASE/hung and
+    waits until it is stopped, `close` closes standard output and error,
+    `orphan` leaves a child of its own holding them, `exit` ends with
+    `status` at once and `kill` sends itself `signal`."""
+    if isinstance(item, str):
+        emit(item.encode() + b"\n")
+        return
+    action = item["do"]
+    if action == "read":
+        note(sys.stdin.buffer.readline())
+    elif action == "raw":
+        emit(bytes.fromhex(item["hex"]))
+    elif action == "out":
+        emit(item.get("fill", "x").encode() * item["bytes"])
+    elif action == "stderr":
+        sys.stderr.buffer.write(b"x" * item["bytes"])
+        sys.stderr.buffer.flush()
+    elif action == "repeat":
+        emit((item["line"] + "\n").encode() * item["count"])
+    elif action == "sleep":
+        time.sleep(item["seconds"])
+    elif action == "hang":
+        here = os.path.dirname(os.path.abspath(sys.argv[0]))
+        with open(os.path.join(here, "..", "hung"), "w"):
+            pass
+        time.sleep(120)
+    elif action == "close":
+        os.close(1)
+        os.close(2)
+    elif action == "orphan":
+        if os.fork() == 0:
+            time.sleep(120)
+            os._exit(0)
+    elif action == "exit":
+        os._exit(item["status"])
+    elif action == "kill":
+        os.kill(os.getpid(), item["signal"])
+        time.sleep(10)
+
+
+def account(args, scripts):
+    """An account or model list command: Codex's `app-server`, OpenCode's
+    `models`, or `auth` or `api` with a verb, whose script is the one named
+    `app-server` or `models` or by the verb. The script named KEY#N, when
+    there is one, plays instead on the Nth start with that key, counted in
+    BASE/starts. It reports how it started, plays the script, then notes
+    each line of input until the input ends and exits with status 0."""
+    first = args[:1]
+    key = first[0] if first in (["app-server"], ["models"]) else (args[1:2] or [""])[0]
+    here = os.path.dirname(os.path.abspath(sys.argv[0]))
+    with open(os.path.join(here, "..", "starts"), "a+", encoding="utf-8") as f:
+        f.seek(0)
+        count = f.read().split("\n").count(key) + 1
+        f.write(key + "\n")
+    report(args, b"")
+    for item in scripts.get(f"{key}#{count}", scripts.get(key, [])):
+        step(item)
+    for line in iter(sys.stdin.buffer.readline, b""):
+        note(line)
+    return 0
+
+
+def main():
+    args = sys.argv[1:]
+    scripts = case().get("account")
+    if scripts is not None and (args[:1] in (["app-server"], ["auth"], ["models"], ["api"])):
+        return account(args, scripts)
+    script = case().get("shell")
+    if script is not None and os.path.basename(sys.argv[0]) == "bs" and (
+            args == ["--help"] or args[:1] in (["protocol"], ["rpc"])):
+        return shell(args, script)
+    if args == ["--help"]:
+        report(args, b"")
+        sys.stdout.write("Usage:\n  bs TASK\n")
+        return 0
+    if "app-server" in args:
+        app_server(args)
+        return 0
+    if "stdio" in args:
+        report(args, sys.stdin.buffer.readline())
+        return 0
+    read = sys.stdin.buffer.read()
+    report(args, read)
+    if "hang" in args:
+        time.sleep(120)
+        return 0
+    if "-p" in args and "stream-json" in args:
+        line = {"type": "result", "subtype": "success", "is_error": False, "result": "launched"}
+    elif args[:1] == ["run"] and "json" in args:
+        line = {"type": "text", "part": {"type": "text", "text": "launched"}}
+    else:
+        sys.stdout.write("launched\n")
+        return 0
+    sys.stdout.write(json.dumps(line) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

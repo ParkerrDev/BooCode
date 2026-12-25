@@ -1,0 +1,10 @@
+{
+ "command": "claude",
+ "args": [
+  "chat"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "lean": true
+}

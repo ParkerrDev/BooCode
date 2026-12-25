@@ -1,0 +1,2 @@
+{"type":"system","a":-0,"b":1e5,"c":-1.5E-3,"d":123456789012345678901234567890,"e":0.0}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1200,"result":"Hello there.","session_id":"s1"}

@@ -1,0 +1,2 @@
+{"type":"step_start","part":{"type":"step-start"}}
+{"type":"tool_use","part":{"type":"tool","tool":"read","callID":"call_1","state":{"status":"waiting"}}}

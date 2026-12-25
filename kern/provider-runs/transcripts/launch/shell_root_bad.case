@@ -1,0 +1,21 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/link"
+ ],
+ "shell": {
+  "events": [
+   {
+    "type": "start",
+    "session": "s1",
+    "model": "m1"
+   },
+   {
+    "type": "result",
+    "session": "s1",
+    "text": "done"
+   }
+  ]
+ }
+}

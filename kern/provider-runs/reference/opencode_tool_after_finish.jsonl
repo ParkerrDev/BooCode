@@ -1,0 +1,5 @@
+{"event":"preview","text":"Hello"}
+{"event":"usage","rows":1}
+{"event":"model_usage"}
+{"event":"tool","name":"read","state":"running","detail":"","id":"c_late"}
+{"event":"error","message":"Provider ended without a complete reply"}

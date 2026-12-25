@@ -1,0 +1,5 @@
+{"event":"preview","text":"Hi."}
+{"event":"usage","rows":1}
+{"event":"model_usage","model":"anthropic/claude-test","uncached":10,"cached":100,"cache_write":20,"output":7,"reasoning":2}
+{"event":"confirmed","text":"Hi."}
+{"event":"reply","text":"Hi."}

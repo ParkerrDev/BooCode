@@ -1,0 +1,25 @@
+{
+ "op": "usage",
+ "command": "codex",
+ "home": "@BASE@/home",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   {
+    "do": "repeat",
+    "line": "{\"method\":\"x\"}",
+    "count": 256
+   },
+   "{\"id\":2,\"result\":{\"rateLimits\":{\"primary\":{\"usedPercent\":42,\"windowDurationMins\":300,\"resetsAt\":1800000000}}}}"
+  ]
+ }
+}

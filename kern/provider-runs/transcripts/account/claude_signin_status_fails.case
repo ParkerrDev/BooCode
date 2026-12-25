@@ -1,0 +1,14 @@
+{
+ "op": "signin",
+ "command": "claude",
+ "account": {
+  "status": [
+   "{\"loggedIn\":true,\"email\":\"a@b.test\"}",
+   {
+    "do": "exit",
+    "status": 1
+   }
+  ],
+  "login": []
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "protocol": "{\"version\":1,\"capabilities\":{\"turn\":1}}"
+ }
+}

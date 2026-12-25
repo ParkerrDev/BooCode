@@ -1,0 +1,6 @@
+{
+ "command": "bs",
+ "cancel": "never",
+ "prompt": "x",
+ "times": 120000
+}

@@ -1,0 +1,2 @@
+{"event":"text","text":"hello "}
+{"event":"error","message":"invalid utf-8 sequence of 1 bytes from index 0"}

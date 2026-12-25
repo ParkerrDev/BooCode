@@ -1,0 +1,32 @@
+{"event":"tool","name":"read","state":"running","detail":"a.rs","id":"c_pending"}
+{"event":"tool","name":"read","state":"running","detail":"b.rs","id":"c_running"}
+{"event":"tool","name":"edit","state":"completed","detail":"","id":"c_edit"}
+{"event":"tool","name":"write","state":"completed","detail":"","id":"c_write"}
+{"event":"tool","name":"write","state":"declined","detail":"","id":"c_denied"}
+{"event":"tool","name":"read","state":"interrupted","detail":"","id":"c_cancelled"}
+{"event":"tool","name":"Read","state":"failed","detail":"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn","id":"c_error"}
+{"event":"tool","name":"grep","state":"failed","detail":"","id":"c_failed"}
+{"event":"tool","name":"shell","state":"failed","detail":"Exit 2","elapsed":0,"id":"c_shell2"}
+{"event":"tool","name":"bash","state":"failed","detail":"Exit -1","id":"c_bash_neg"}
+{"event":"tool","name":"bash","state":"failed","detail":"Exit 3","id":"c_nested"}
+{"event":"tool","name":"bash","state":"completed","detail":"","id":"c_nested_null"}
+{"event":"tool","name":"bash","state":"completed","detail":"","id":"c_float"}
+{"event":"tool","name":"bash","state":"completed","detail":"Exit 0","id":"c_minus_zero"}
+{"event":"tool","name":"bash","state":"running","detail":"","id":"c_running_exit"}
+{"event":"tool","name":"bash","state":"failed","detail":"Exit 6","id":"c_spaced"}
+{"event":"tool","name":"Bash","state":"completed","detail":"","id":"c_upper"}
+{"event":"tool","name":"bash","state":"failed","detail":"Exit 9223372036854775807","id":"c_big"}
+{"event":"tool","name":"bash","state":"completed","detail":"","id":"c_past"}
+{"event":"tool","name":"bash","state":"completed","detail":"","id":"c_string"}
+{"event":"tool","name":"bash","state":"completed","detail":"","id":"c_meta_list"}
+{"event":"tool","name":"task","state":"completed","detail":"","id":"c_back"}
+{"event":"tool","name":"task","state":"completed","detail":"","id":"c_long"}
+{"event":"tool","name":"task","state":"completed","detail":"","elapsed":4294967295,"id":"c_edge"}
+{"event":"tool","name":"task","state":"completed","detail":"","id":"c_half"}
+{"event":"tool","name":"list","state":"completed","detail":"","id":"part_7"}
+{"event":"tool","name":"list","state":"completed","detail":"","id":"part_8"}
+{"event":"preview","text":"Tools done."}
+{"event":"usage","rows":1}
+{"event":"model_usage"}
+{"event":"confirmed","text":"Tools done."}
+{"event":"reply","text":"Tools done."}

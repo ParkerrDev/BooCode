@@ -1,0 +1,1471 @@
+# Run one Codex turn through its app server and report what it produced.
+#
+# This ports P3's Codex provider: `communicate` with its `Session` in
+# src/provider/codex.rs and the tool mapping in src/provider/codex/
+# activity.rs. Usage:
+#
+#   codex [OPTIONS] PROGRAM ARGS... < PROMPT
+#
+# ARGS are the provider profile's arguments, which must have the shape
+# `codex::active` accepts: "exec --skip-git-repo-check --sandbox
+# workspace-write", an optional "--model M", up to two "-c" settings for
+# model_reasoning_effort or service_tier, and "-". OPTIONS describe a
+# watched request, as launch.kn reads them. The program starts PROGRAM
+# with the single argument "app-server" in the first project folder, with
+# the environment P3 gives it, in a new process group, with standard error
+# discarded. It speaks JSON-RPC over the pipes:
+# it starts a thread and a turn with the prompt, refuses every request the
+# server makes, and turns the notices into thread events. Attached files
+# are written to a folder for the run and listed after the prompt, and the
+# turn's input names each PNG, JPEG, WebP and GIF as a local image. With
+# --lean the thread starts with the lean launch's overrides. Every
+# event is written to standard output as one JSON object per line, ending
+# with the reply or the error that P3 would show. Put
+# text/props/white_space.kn from the Kern tree and pow10.kn before this
+# file, and build with `--include` naming this folder, which supplies
+# launch_layouts.kn, launch_vars.kn, serde.kn and launch.kn.
+
+layout Text { start: i64, length: i64 }
+layout Value { start: i64, length: i64, kind: u8 }
+include "launch_layouts.kn"
+
+# What the server sends.
+layout Thread { id: Value }
+layout TurnRef { id: Value, status: Value }
+layout Reply { thread: Thread, model: Value, turn: TurnRef }
+layout Tokens { inputTokens: Value, cachedInputTokens: Value, outputTokens: Value, reasoningOutputTokens: Value }
+layout Last { inputTokens: Value }
+layout TokenUsage { last: Last, total: Tokens }
+layout Item {
+  type: Value, id: Value, status: Value, exitCode: Value, success: Value, error: Value,
+  durationMs: Value, commandActions: Value, changes: Value, tool: Value, server: Value,
+  namespace: Value, path: Value, text: Value
+}
+layout Params { threadId: Value, turnId: Value, turn: TurnRef, tokenUsage: TokenUsage, delta: Value, item: Item }
+layout Line { id: Value, method: Value, result: Value, params: Params, present: u64 }
+layout Action { type: Value, path: Value }
+layout Member { name: Text, type: Value, path: Value }
+layout Kind { type: Value }
+layout Change { path: Value, kind: Kind }
+
+# What the client sends. Fields are in serde_json's sorted key order.
+layout Client { name: Text, title: Text, version: Text }
+layout InitParams { clientInfo: Client }
+layout Init { id: i64, method: Text, params: InitParams }
+layout Notice { method: Text }
+layout StartParams { approvalPolicy: Text, config: Value, cwd: Text, ephemeral: Value, model: Text, sandbox: Text }
+layout Start { id: i64, method: Text, params: StartParams }
+layout Effort { effort: Text }
+layout TurnHead { id: i64, method: Text, params: Effort }
+layout Input { text: Text, type: Text }
+layout TurnTail { serviceTier: Text, threadId: Text, present: u64 }
+layout DenyError { code: i64, message: Text }
+layout Deny { error: DenyError, id: Value }
+
+# One output event.
+layout Out {
+  event: Text, tokens: u64, text: Text, name: Text, state: Text, detail: Text,
+  elapsed: u64, id: Text, rows: u64, model: Text, uncached: u64, cached: u64,
+  cache_write: u64, output: u64, reasoning: u64, message: Text, present: u64
+}
+
+task {
+  # The prompt, then the settings, constants and ids the requests quote,
+  # and the thread's config: the lean launch's overrides and 44 bytes
+  # around a JSON list of the folders, at most six bytes for each byte of
+  # l_opts and two more.
+  buf strs[25694784];
+  buf spec[22020096];
+  buf abuf[131072];
+  # Everything the server writes, at most the 32 MiB plus one byte P3 reads.
+  buf data[33554433];
+  # Strings and raw values of one line, then of its nested values.
+  buf arena[33619969];
+  buf arena2[33619969];
+  # One request, with room for a 16 MiB prompt of control characters.
+  buf wire[109051904];
+  # One output event: its strings, then its JSON.
+  buf otext[33619969];
+  buf out[67108864];
+  buf reply[2097152];
+  buf turnb[1048576];
+  # A tool's name or detail before the label rule.
+  buf lbuf[4096];
+  buf tmp[64];
+  buf line: Line[1];
+  buf answer: Reply[1];
+  buf acts: Action[1];
+  buf members: Member[256];
+  buf chs: Change[1];
+  buf init: Init[1];
+  buf note: Notice[1];
+  buf start: Start[1];
+  buf head: TurnHead[1];
+  buf input: Input[1];
+  buf tail: TurnTail[1];
+  buf deny: Deny[1];
+  buf outrec: Out[1];
+  words cursor1[1];
+  words cursor2[1];
+  words ids[4];
+  # Provider stdin, stdout and stderr, then the cancel descriptor.
+  words fds[4];
+  words pollfds[4];
+
+  var pid;
+  var slen;
+  var plen;
+  var deadline;
+  var used;
+  var scan;
+  var head_at;
+  var eof;
+  var lat;
+  var ln;
+  var lnl;
+  var lines;
+  var fault;
+  var fault_a;
+  var fault_b;
+  var done;
+  var measured;
+  var turned;
+  var tlen;
+  var ulen;
+  var alen;
+  var mlen;
+  var asked;
+  var asked_n;
+  var effort_n;
+  var tier_n;
+  var root_n;
+  var has_total;
+  var uncached:u64;
+  var cached:u64;
+  var output:u64;
+  var reasoning:u64;
+  var num:u64;
+  var ot;
+  var width;
+  var label_at;
+  var label_n;
+  var lb;
+  var cat;
+  # Whether the last symbol or leaf lookup found one.
+  var hit;
+  # Where the program's arguments start, after the launch options and
+  # the program.
+  var argb;
+  # Where serde_f64.kn reads a number, and its value.
+  var sjf_at;
+  var sjf_end;
+  var sjf_val:f64;
+  include "launch_vars.kn"
+  include "text/float_storage.kn"
+  include "serde.kn"
+  include "serde_f64.kn"
+  include "text/float.kn"
+  include "launch.kn"
+
+  # ---- Places in strs ----
+
+  proc root_at() { return 16777216; }
+  proc effort_at() { return 16908288; }
+  proc tier_at() { return 17039360; }
+  proc asked_at() { return 17170432; }
+  proc const_at() { return 17301504; }
+  proc thread_at() { return 17305600; }
+  proc model_at() { return 18354176; }
+  proc config_at() { return 19402752; }
+
+  # Kill the provider's whole process group, as execute does after a fault.
+  proc halt() {
+    if pid <= 0 { return 0; }
+    try kill(0 - pid, 9) else { return 0; }
+    return 0;
+  }
+
+  # Every failure after the provider starts kills it first, so no provider
+  # outlives a refusal, and removes the attached files.
+  proc quit() {
+    l_discard();
+    return halt();
+  }
+
+  # ---- Output events ----
+
+  proc flush() {
+    try let e = jsonwrite(out, 0, outrec, 0, otext) else { quit(); fail("an event does not fit the output buffer"); }
+    out[e] = 10;
+    write(1, out, 0, e + 1);
+    return 0;
+  }
+
+  proc emit_context(tokens:u64) {
+    let e = put(otext, 0, "context");
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].tokens = tokens;
+    outrec[0].present = 3u;
+    return flush();
+  }
+
+  proc emit_preview(s, n) {
+    let e = put(otext, 0, "preview");
+    copybytes(otext, e, arena, s, n);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = n;
+    outrec[0].present = 5u;
+    return flush();
+  }
+
+  # The answer, as "confirmed" (1) or "reply" (0).
+  proc emit_reply(confirmed) {
+    var e = 0;
+    if confirmed == 1 { e = put(otext, 0, "confirmed"); } else { e = put(otext, 0, "reply"); }
+    copybytes(otext, e, reply, 0, alen);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = alen;
+    outrec[0].present = 5u;
+    return flush();
+  }
+
+  # Codex reports no cost: one row with the model and the turn's tokens.
+  proc emit_usage() {
+    var e = put(otext, 0, "usage");
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].rows = 1u;
+    outrec[0].present = 257u;
+    flush();
+    e = put(otext, 0, "model_usage");
+    outrec[0].event.length = e;
+    var mask = 1u;
+    if mlen >= 0 {
+      copybytes(otext, e, strs, model_at(), mlen);
+      outrec[0].model.start = e;
+      outrec[0].model.length = mlen;
+      mask = mask + 512u;
+    }
+    if has_total == 1 {
+      outrec[0].uncached = uncached;
+      outrec[0].cached = cached;
+      outrec[0].cache_write = 0u;
+      outrec[0].output = output;
+      outrec[0].reasoning = reasoning;
+      mask = mask + 31744u;
+    }
+    outrec[0].present = mask;
+    return flush();
+  }
+
+  # ---- Text ----
+
+  proc same(s, n, m) {
+    if n == m && cmpbytes(arena, s, tmp, 0, m) == 0 { return 1; }
+    return 0;
+  }
+
+  # A JSON string value equal to the literal in tmp.
+  proc is_str(kind, s, n, m) {
+    if kind == 1 { return same(s, n, m); }
+    return 0;
+  }
+
+  # serde_json's as_str with a value that is not empty, as `text` and
+  # `field` in src/provider/codex.rs require.
+  proc text(kind, n) {
+    if kind == 1 && n > 0 { return 1; }
+    return 0;
+  }
+
+  # The code point of valid UTF-8 at i in lbuf, with its width in `width`.
+  proc cp_lbuf(i) {
+    let b = lbuf[i];
+    if b < 128 { width = 1; return b; }
+    if b < 224 { width = 2; return (b - 192) * 64 + lbuf[i + 1] - 128; }
+    if b < 240 { width = 3; return ((b - 224) * 64 + lbuf[i + 1] - 128) * 64 + lbuf[i + 2] - 128; }
+    width = 4;
+    return (((b - 240) * 64 + lbuf[i + 1] - 128) * 64 + lbuf[i + 2] - 128) * 64 + lbuf[i + 3] - 128;
+  }
+
+  # The length of the invalid sequence at p, as Rust's Utf8Error::error_len
+  # reports it, or 0 when the slice ends before the sequence does.
+  proc bad_length(lead, second, third, have) {
+    var need = 0;
+    var lo = 128;
+    var hi = 191;
+    if lead >= 194 && lead <= 223 { need = 2; }
+    if lead >= 224 && lead <= 239 { need = 3; }
+    if lead >= 240 && lead <= 244 { need = 4; }
+    if lead == 224 { lo = 160; }
+    if lead == 237 { hi = 159; }
+    if lead == 240 { lo = 144; }
+    if lead == 244 { hi = 143; }
+    if need == 0 { return 1; }
+    if have < 2 { return 0; }
+    if second < lo || second > hi { return 1; }
+    if need == 2 { return 1; }
+    if have < 3 { return 0; }
+    if third < 128 || third > 191 { return 2; }
+    if need == 3 { return 2; }
+    if have < 4 { return 0; }
+    return 3;
+  }
+
+  # Check a line as tokio's read_line does: the bytes through the line
+  # feed must be UTF-8. Record Rust's error text.
+  proc check_utf8(at, n) {
+    let p = utf8(data, at, n);
+    if p == at + n { return 0; }
+    let have = at + n - p;
+    var second = 0;
+    var third = 0;
+    if have >= 2 { second = data[p + 1]; }
+    if have >= 3 { third = data[p + 2]; }
+    fault = 9;
+    fault_a = p - at;
+    fault_b = bad_length(data[p], second, third, have);
+    return 9;
+  }
+
+  # Copy the first 256 characters of lbuf[0, n) into otext with
+  # bidirectional controls and control characters as spaces, then trim
+  # white space: the label rule of src/work/tool.rs.
+  proc label(n) {
+    var i = 0;
+    var count = 0;
+    let base = ot;
+    var first = -1;
+    var last = -1;
+    while i < n && count < 256 {
+      let c = cp_lbuf(i);
+      let w = width;
+      let pos = ot;
+      var mapped = c;
+      if (c >= 8234 && c <= 8238) || (c >= 8294 && c <= 8297) || c < 32 || (c >= 127 && c <= 159) {
+        mapped = 32;
+        otext[ot] = 32;
+        ot = ot + 1;
+      } else {
+        copybytes(otext, ot, lbuf, i, w);
+        ot = ot + w;
+      }
+      if !is_white_space(mapped) {
+        if first < 0 { first = pos; }
+        last = ot;
+      }
+      i = i + w;
+      count = count + 1;
+    }
+    if first < 0 {
+      label_at = base;
+      label_n = 0;
+    } else {
+      label_at = first;
+      label_n = last - first;
+    }
+    return 0;
+  }
+
+  # ---- Numbers, read the way serde_json reads them ----
+
+  # Decimal digits in arena: 1 with their value in `num` when they fit a
+  # u64, otherwise 0.
+  proc digits(s, n) {
+    if n <= 0 { return 0; }
+    var v = 0u;
+    var i = s;
+    while i < s + n {
+      let b = arena[i];
+      if b < 48 || b > 57 { return 0; }
+      let d = u64(b - 48);
+      if v > 1844674407370955161u || (v == 1844674407370955161u && d > 5u) { return 0; }
+      v = v * 10u + d;
+      i = i + 1;
+    }
+    num = v;
+    return 1;
+  }
+
+  # The form serde_json gives a JSON number: 1 for a u64, with its value in
+  # `num`; 2 for a negative i64, with its magnitude in `num`; 0 for a
+  # binary64, which includes -0 and any fraction or exponent.
+  proc int_form(kind, s, n) {
+    if kind != 2 { return 0; }
+    if arena[s] != 45 { return digits(s, n); }
+    if digits(s + 1, n - 1) == 0 { return 0; }
+    if num == 0u || num > 9223372036854775808u { return 0; }
+    return 2;
+  }
+
+  # Value::as_u64: 1 with the value in `num`.
+  proc as_u64(kind, s, n) {
+    if int_form(kind, s, n) == 1 { return 1; }
+    return 0;
+  }
+
+  # Value::as_i64: 1 when the number is an i64, whose decimal form is then
+  # its JSON text.
+  proc as_i64(kind, s, n) {
+    let f = int_form(kind, s, n);
+    if f == 2 { return 1; }
+    if f == 1 && num <= 9223372036854775807u { return 1; }
+    return 0;
+  }
+
+  # ---- Requests ----
+
+  # Wait until the server takes input (writing 1) or its output has data or
+  # has ended (0). The hour limit and a cancellation end the wait with their
+  # fault, and a wait that times out looks at the clock again.
+  proc wait_for(writing) {
+    var want = 2;
+    if writing == 1 { want = 1; }
+    var tries = 0;
+    while tries < 1048576 {
+      try let now = monotonic() else { quit(); fail("no monotonic clock"); }
+      if now >= deadline { fault = 13; return 13; }
+      pollfds[0] = -1;
+      pollfds[1] = -1;
+      pollfds[2] = -1;
+      pollfds[3] = fds[3];
+      if writing == 1 { pollfds[0] = fds[0]; }
+      if writing == 0 { pollfds[1] = fds[1]; }
+      try let ready = waitfds(pollfds, 4, writing, (deadline - now) / 1000000 + 1) else { quit(); fail("waitfds failed"); }
+      if bit(ready, 8) != 0 { fault = 12; return 12; }
+      if bit(ready, want) != 0 { return 0; }
+      tries = tries + 1;
+    }
+    fault = 13;
+    return 13;
+  }
+
+  # Write wire[0, n) to the server, as `send` awaits write_all.
+  proc send(n) {
+    var at = 0;
+    while at < n {
+      let r = wait_for(1);
+      if r != 0 { return r; }
+      var k = n - at;
+      if k > 4096 { k = 4096; }
+      try write(fds[0], wire, at, k) else {
+        fault = 14;
+        fault_a = errno();
+        return 14;
+      }
+      at = at + k;
+    }
+    return 0;
+  }
+
+  proc wrote(e) {
+    wire[e] = 10;
+    return send(e + 1);
+  }
+
+  proc too_big() {
+    quit(); fail("a request does not fit its 104 MiB buffer");
+  }
+
+  # The start of a constant just copied into strs at `cat`, which moves on.
+  proc konst_end(e) {
+    let s = cat;
+    cat = e;
+    return s;
+  }
+
+  proc send_init() {
+    var e = put(strs, cat, "initialize");
+    init[0].method.start = konst_end(e);
+    init[0].method.length = e - init[0].method.start;
+    e = put(strs, cat, "tasto");
+    init[0].params.clientInfo.name.start = konst_end(e);
+    init[0].params.clientInfo.name.length = e - init[0].params.clientInfo.name.start;
+    e = put(strs, cat, "P3 Code");
+    init[0].params.clientInfo.title.start = konst_end(e);
+    init[0].params.clientInfo.title.length = e - init[0].params.clientInfo.title.start;
+    e = put(strs, cat, "0.1.0");
+    init[0].params.clientInfo.version.start = konst_end(e);
+    init[0].params.clientInfo.version.length = e - init[0].params.clientInfo.version.start;
+    init[0].id = 1;
+    try let w = jsonwrite(wire, 0, init, 0, strs) else { return too_big(); }
+    return wrote(w);
+  }
+
+  # `initialized`, then thread/start.
+  # One key of start's config, quoted, a colon and the literal value, after
+  # a comma unless it is the first, at e in strs; the end is returned.
+  proc config_key(e, which) {
+    var j = e;
+    if j > config_at() + 1 {
+      strs[j] = 44;
+      j = j + 1;
+    }
+    strs[j] = 34;
+    j = j + 1;
+    if which == 1 { j = put(strs, j, "features.apps"); }
+    if which == 2 { j = put(strs, j, "features.browser_use"); }
+    if which == 3 { j = put(strs, j, "features.computer_use"); }
+    if which == 4 { j = put(strs, j, "features.goals"); }
+    if which == 5 { j = put(strs, j, "features.image_generation"); }
+    if which == 6 { j = put(strs, j, "features.in_app_browser"); }
+    if which == 7 { j = put(strs, j, "features.plugins"); }
+    if which == 8 { j = put(strs, j, "mcp_servers"); }
+    if which == 9 { j = put(strs, j, "sandbox_workspace_write.writable_roots"); }
+    strs[j] = 34;
+    strs[j + 1] = 58;
+    j = j + 2;
+    if which < 8 { return put(strs, j, "false"); }
+    if which == 8 { return put(strs, j, "{}"); }
+    let n = l_list();
+    copybytes(strs, j, l_json, 0, n);
+    return j + n;
+  }
+
+  # start's config at config_at(), with serde_json's sorted keys: the lean
+  # launch's overrides (harness::codex_overrides), then the folders as
+  # sandbox_workspace_write.writable_roots when there are several.
+  proc config() {
+    let s = config_at();
+    strs[s] = 123;
+    var e = s + 1;
+    var which = 1;
+    while l_lean == 1 && which <= 8 {
+      e = config_key(e, which);
+      which = which + 1;
+    }
+    if l_roots > 1 { e = config_key(e, 9); }
+    strs[e] = 125;
+    start[0].params.config.start = s;
+    start[0].params.config.length = e + 1 - s;
+    start[0].params.config.kind = 5;
+    return 0;
+  }
+
+  proc send_start() {
+    cat = const_at() + 64;
+    var e = put(strs, cat, "initialized");
+    note[0].method.start = konst_end(e);
+    note[0].method.length = e - note[0].method.start;
+    try let w = jsonwrite(wire, 0, note, 0, strs) else { return too_big(); }
+    let r = wrote(w);
+    if r != 0 { return r; }
+    e = put(strs, cat, "thread/start");
+    start[0].method.start = konst_end(e);
+    start[0].method.length = e - start[0].method.start;
+    e = put(strs, cat, "never");
+    start[0].params.approvalPolicy.start = konst_end(e);
+    start[0].params.approvalPolicy.length = e - start[0].params.approvalPolicy.start;
+    e = put(strs, cat, "workspace-write");
+    start[0].params.sandbox.start = konst_end(e);
+    start[0].params.sandbox.length = e - start[0].params.sandbox.start;
+    start[0].id = 2;
+    start[0].params.config.start = 0;
+    start[0].params.config.length = -1;
+    start[0].params.config.kind = 0;
+    if l_lean == 1 || l_roots > 1 { config(); }
+    start[0].params.ephemeral.start = 0;
+    start[0].params.ephemeral.length = 0;
+    start[0].params.ephemeral.kind = 3;
+    start[0].params.cwd.start = root_at();
+    start[0].params.cwd.length = root_n;
+    start[0].params.model.start = asked_at();
+    start[0].params.model.length = -1;
+    if asked == 1 { start[0].params.model.length = asked_n; }
+    try let w2 = jsonwrite(wire, 0, start, 0, strs) else { return too_big(); }
+    return wrote(w2);
+  }
+
+  # turn/start. Its input list holds an object, which a layout cannot, so
+  # the request is joined from three records: the head without its closing
+  # braces, the input item, then the tail with its brace replaced by a comma.
+  proc send_turn() {
+    cat = const_at() + 512;
+    var e = put(strs, cat, "turn/start");
+    head[0].method.start = konst_end(e);
+    head[0].method.length = e - head[0].method.start;
+    e = put(strs, cat, "text");
+    input[0].type.start = konst_end(e);
+    input[0].type.length = e - input[0].type.start;
+    head[0].id = 3;
+    head[0].params.effort.start = effort_at();
+    head[0].params.effort.length = effort_n;
+    try let w0 = jsonwrite(wire, 0, head, 0, strs) else { return too_big(); }
+    var at = w0 - 2;
+    wire[at] = 44;
+    wire[at + 1] = 34;
+    at = put(wire, at + 2, "input");
+    wire[at] = 34;
+    wire[at + 1] = 58;
+    wire[at + 2] = 91;
+    input[0].text.start = 0;
+    input[0].text.length = plen;
+    try let i1 = jsonwrite(wire, at + 3, input, 0, strs) else { return too_big(); }
+    if i1 + l_imgs_n >= len(wire) { return too_big(); }
+    copybytes(wire, i1, l_imgs, 0, l_imgs_n);
+    let w1 = i1 + l_imgs_n;
+    wire[w1] = 93;
+    tail[0].serviceTier.start = tier_at();
+    tail[0].serviceTier.length = tier_n;
+    tail[0].threadId.start = thread_at();
+    tail[0].threadId.length = tlen;
+    tail[0].present = 2u;
+    if tier_n >= 0 { tail[0].present = 3u; }
+    try let w2 = jsonwrite(wire, w1 + 1, tail, 0, strs) else { return too_big(); }
+    wire[w1 + 1] = 44;
+    wire[w2] = 125;
+    return wrote(w2 + 1);
+  }
+
+  # Refuse a request from the server, echoing its id. serde_json writes an
+  # id again from its own reading, so only ids written the same way are
+  # echoed: strings, integers, booleans and null.
+  # A request id that serde_json reads as a binary64 (a fraction, an
+  # exponent, -0 or an integer beyond 64 bits), written again as serde_json
+  # writes that value: arena then holds its shortest round-trip decimal
+  # after the line, and line[0].id points at it.
+  proc float_id() {
+    let s = line[0].id.start;
+    let n = line[0].id.length;
+    if sjf_value(s, n) != 1 { quit(); fail("a request id is beyond binary64"); }
+    let tn = sf_text(to_bits(sjf_val));
+    let at = cursor1[0];
+    copybytes(arena, at, sf_out, 0, tn);
+    cursor1[0] = at + tn;
+    line[0].id.start = at;
+    line[0].id.length = tn;
+    return 0;
+  }
+
+  proc refuse() {
+    let k = line[0].id.kind;
+    if k == 5 || k == 6 {
+      quit(); fail("a request id that is an object or a list cannot be echoed as serde_json writes it");
+    }
+    if k == 2 && int_form(k, line[0].id.start, line[0].id.length) == 0 { float_id(); }
+    let s = cursor1[0];
+    let e = put(arena, s, "Request not authorized");
+    deny[0].error.code = -32601;
+    deny[0].error.message.start = s;
+    deny[0].error.message.length = e - s;
+    deny[0].id.start = line[0].id.start;
+    deny[0].id.length = line[0].id.length;
+    deny[0].id.kind = k;
+    try let w = jsonwrite(wire, 0, deny, 0, arena) else { return too_big(); }
+    return wrote(w);
+  }
+
+  # ---- Responses ----
+
+  # The result object of a response, decoded into `answer`. 0 when the
+  # result is not an object.
+  proc result_object() {
+    if line[0].result.kind != 5 { return 0; }
+    cursor2[0] = 0;
+    try let k = json(answer, arena2, cursor2, arena, line[0].result.start, line[0].result.length) else {
+      quit(); fail("a result does not fit the text arena");
+    }
+    return k;
+  }
+
+  proc keep_thread() {
+    if result_object() == 0 { fault = 1; return 1; }
+    let n = answer[0].thread.id.length;
+    if text(answer[0].thread.id.kind, n) == 0 { fault = 1; return 1; }
+    if n > 1048576 { quit(); fail("a thread id exceeds 1 MiB"); }
+    copybytes(strs, thread_at(), arena2, answer[0].thread.id.start, n);
+    tlen = n;
+    let m = answer[0].model.length;
+    if answer[0].model.kind == 1 {
+      if m > 1048576 { quit(); fail("a model name exceeds 1 MiB"); }
+      copybytes(strs, model_at(), arena2, answer[0].model.start, m);
+      mlen = m;
+    } else {
+      mlen = -1;
+      if asked == 1 {
+        copybytes(strs, model_at(), strs, asked_at(), asked_n);
+        mlen = asked_n;
+      }
+    }
+    return send_turn();
+  }
+
+  proc keep_turn() {
+    if result_object() == 0 { fault = 1; return 1; }
+    let n = answer[0].turn.id.length;
+    if text(answer[0].turn.id.kind, n) == 0 { fault = 1; return 1; }
+    if n > 1048576 { quit(); fail("a turn id exceeds 1 MiB"); }
+    copybytes(turnb, 0, arena2, answer[0].turn.id.start, n);
+    ulen = n;
+    turned = 1;
+    return 0;
+  }
+
+  # Session::response for the three requests this client makes.
+  proc response() {
+    if as_u64(line[0].id.kind, line[0].id.start, line[0].id.length) == 0 { fault = 4; return 4; }
+    if bit(line[0].present, 4u) == 0u { fault = 5; return 5; }
+    if num == 1u { return send_start(); }
+    if num == 2u { return keep_thread(); }
+    if num == 3u { return keep_turn(); }
+    fault = 6;
+    return 6;
+  }
+
+  # ---- Notices ----
+
+  proc same_thread() {
+    let v = line[0].params.threadId.length;
+    if line[0].params.threadId.kind != 1 || v != tlen { return 0; }
+    if cmpbytes(arena, line[0].params.threadId.start, strs, thread_at(), tlen) == 0 { return 1; }
+    return 0;
+  }
+
+  proc same_turn(kind, s, n) {
+    if kind != 1 || n != ulen { return 0; }
+    if cmpbytes(arena, s, turnb, 0, ulen) == 0 { return 1; }
+    return 0;
+  }
+
+  # Session::completed: the turn's id and status, then usage and the answer.
+  proc completed() {
+    if text(line[0].params.turn.id.kind, line[0].params.turn.id.length) == 0 { fault = 1; return 1; }
+    if same_turn(line[0].params.turn.id.kind, line[0].params.turn.id.start, line[0].params.turn.id.length) == 0 { fault = 7; return 7; }
+    if text(line[0].params.turn.status.kind, line[0].params.turn.status.length) == 0 { fault = 1; return 1; }
+    let m = put(tmp, 0, "completed");
+    if same(line[0].params.turn.status.start, line[0].params.turn.status.length, m) == 0 { fault = 8; return 8; }
+    if alen == 0 { fault = 10; return 10; }
+    emit_usage();
+    emit_reply(1);
+    done = 1;
+    return 0;
+  }
+
+  # Session::measure: the running total, then the first request's input.
+  proc measure() {
+    if as_u64(line[0].params.tokenUsage.total.inputTokens.kind, line[0].params.tokenUsage.total.inputTokens.start, line[0].params.tokenUsage.total.inputTokens.length) == 1 {
+      let input_n = num;
+      if as_u64(line[0].params.tokenUsage.total.outputTokens.kind, line[0].params.tokenUsage.total.outputTokens.start, line[0].params.tokenUsage.total.outputTokens.length) == 1 {
+        let output_n = num;
+        var cached_n = 0u;
+        if as_u64(line[0].params.tokenUsage.total.cachedInputTokens.kind, line[0].params.tokenUsage.total.cachedInputTokens.start, line[0].params.tokenUsage.total.cachedInputTokens.length) == 1 { cached_n = num; }
+        if cached_n > input_n { cached_n = input_n; }
+        var reasoning_n = 0u;
+        if as_u64(line[0].params.tokenUsage.total.reasoningOutputTokens.kind, line[0].params.tokenUsage.total.reasoningOutputTokens.start, line[0].params.tokenUsage.total.reasoningOutputTokens.length) == 1 { reasoning_n = num; }
+        if reasoning_n > output_n { reasoning_n = output_n; }
+        uncached = input_n - cached_n;
+        cached = cached_n;
+        output = output_n;
+        reasoning = reasoning_n;
+        has_total = 1;
+      }
+    }
+    if measured == 0 && as_u64(line[0].params.tokenUsage.last.inputTokens.kind, line[0].params.tokenUsage.last.inputTokens.start, line[0].params.tokenUsage.last.inputTokens.length) == 1 {
+      measured = 1;
+      return emit_context(num);
+    }
+    return 0;
+  }
+
+  # The final answer of an agentMessage item, within MAX_REPLY_BYTES.
+  proc keep_answer() {
+    if text(line[0].params.item.text.kind, line[0].params.item.text.length) == 0 { fault = 1; return 1; }
+    if line[0].params.item.text.length > 2097152 { fault = 11; return 11; }
+    copybytes(reply, 0, arena, line[0].params.item.text.start, line[0].params.item.text.length);
+    alen = line[0].params.item.text.length;
+    return 0;
+  }
+
+  # ---- Tools: activity::from_item ----
+
+  # The kind of an item: 1 commandExecution, 2 fileChange, 3 mcpToolCall,
+  # 4 dynamicToolCall, 5 collabAgentToolCall, 6 webSearch, 7 imageView,
+  # 8 imageGeneration, 0 anything else.
+  proc item_kind() {
+    var m = put(tmp, 0, "commandExecution");
+    if same(line[0].params.item.type.start, line[0].params.item.type.length, m) == 1 { return 1; }
+    m = put(tmp, 0, "fileChange");
+    if same(line[0].params.item.type.start, line[0].params.item.type.length, m) == 1 { return 2; }
+    m = put(tmp, 0, "mcpToolCall");
+    if same(line[0].params.item.type.start, line[0].params.item.type.length, m) == 1 { return 3; }
+    m = put(tmp, 0, "dynamicToolCall");
+    if same(line[0].params.item.type.start, line[0].params.item.type.length, m) == 1 { return 4; }
+    m = put(tmp, 0, "collabAgentToolCall");
+    if same(line[0].params.item.type.start, line[0].params.item.type.length, m) == 1 { return 5; }
+    m = put(tmp, 0, "webSearch");
+    if same(line[0].params.item.type.start, line[0].params.item.type.length, m) == 1 { return 6; }
+    m = put(tmp, 0, "imageView");
+    if same(line[0].params.item.type.start, line[0].params.item.type.length, m) == 1 { return 7; }
+    m = put(tmp, 0, "imageGeneration");
+    if same(line[0].params.item.type.start, line[0].params.item.type.length, m) == 1 { return 8; }
+    return 0;
+  }
+
+  # activity::state: 0 running, 1 completed, 2 failed, 3 declined,
+  # 4 interrupted.
+  proc state(kind, finished) {
+    if finished == 0 { return 0; }
+    var known = 0;
+    if text(line[0].params.item.status.kind, line[0].params.item.status.length) == 1 {
+      var m = put(tmp, 0, "declined");
+      if same(line[0].params.item.status.start, line[0].params.item.status.length, m) == 1 { return 3; }
+      m = put(tmp, 0, "failed");
+      if same(line[0].params.item.status.start, line[0].params.item.status.length, m) == 1 { return 2; }
+      m = put(tmp, 0, "error");
+      if same(line[0].params.item.status.start, line[0].params.item.status.length, m) == 1 { return 2; }
+      m = put(tmp, 0, "interrupted");
+      if same(line[0].params.item.status.start, line[0].params.item.status.length, m) == 1 { return 4; }
+      m = put(tmp, 0, "cancelled");
+      if same(line[0].params.item.status.start, line[0].params.item.status.length, m) == 1 { return 4; }
+      m = put(tmp, 0, "canceled");
+      if same(line[0].params.item.status.start, line[0].params.item.status.length, m) == 1 { return 4; }
+      m = put(tmp, 0, "inProgress");
+      if same(line[0].params.item.status.start, line[0].params.item.status.length, m) == 1 { return 4; }
+      m = put(tmp, 0, "completed");
+      if same(line[0].params.item.status.start, line[0].params.item.status.length, m) == 1 { known = 1; }
+    }
+    if known == 0 && kind >= 1 && kind <= 5 { return 4; }
+    var zero = 0;
+    if as_i64(line[0].params.item.exitCode.kind, line[0].params.item.exitCode.start, line[0].params.item.exitCode.length) == 1 && num == 0u { zero = 1; }
+    if kind == 1 && zero == 0 { return 2; }
+    if line[0].params.item.success.kind == 4 { return 2; }
+    if line[0].params.item.error.kind != 0 { return 2; }
+    return 1;
+  }
+
+  # activity::symbol: a short ASCII name, copied to lbuf at lb. Sets hit.
+  proc symbol(v_kind, s, n) {
+    hit = 0;
+    if text(v_kind, n) == 0 || n > 128 { return 0; }
+    var i = s;
+    while i < s + n {
+      let b = arena[i];
+      let ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 46 || b == 45;
+      if !ok { return 0; }
+      i = i + 1;
+    }
+    copybytes(lbuf, lb, arena, s, n);
+    lb = lb + n;
+    hit = 1;
+    return 0;
+  }
+
+  # activity::filename of a path in arena (from 1) or arena2 (from 2),
+  # copied to lbuf at lb. Sets hit.
+  proc leaf(from, kind, s, n) {
+    hit = 0;
+    if text(kind, n) == 0 { return 0; }
+    var i = s + n;
+    if from == 1 {
+      while i > s && arena[i - 1] != 47 && arena[i - 1] != 92 { i = i - 1; }
+    } else {
+      while i > s && arena2[i - 1] != 47 && arena2[i - 1] != 92 { i = i - 1; }
+    }
+    let m = s + n - i;
+    if m == 0 || m > 160 { return 0; }
+    if from == 1 {
+      if findbyte(arena, i, m, 63) < i + m || findbyte(arena, i, m, 35) < i + m { return 0; }
+      copybytes(lbuf, lb, arena, i, m);
+    } else {
+      if findbyte(arena2, i, m, 63) < i + m || findbyte(arena2, i, m, 35) < i + m { return 0; }
+      copybytes(lbuf, lb, arena2, i, m);
+    }
+    lb = lb + m;
+    hit = 1;
+    return 0;
+  }
+
+  # The first command action, item.pointer("/commandActions/0"), decoded
+  # into acts[0]. 0 when there is none.
+  proc first_action() {
+    cursor2[0] = 0;
+    if line[0].params.item.commandActions.kind == 6 {
+      try let k = json(acts, arena2, cursor2, arena, line[0].params.item.commandActions.start, line[0].params.item.commandActions.length) else { quit(); fail("a command action does not fit the text arena"); }
+      if k >= 1 { return 1; }
+      return 0;
+    }
+    if line[0].params.item.commandActions.kind != 5 { return 0; }
+    try let k2 = jsonmap(members, arena2, cursor2, arena, line[0].params.item.commandActions.start, line[0].params.item.commandActions.length) else { quit(); fail("a command action does not fit the text arena"); }
+    if k2 > 256 { quit(); fail("command actions with more than 256 members are not supported"); }
+    var found = -1;
+    var i = 0;
+    while i < k2 {
+      if members[i].name.length == 1 && arena2[members[i].name.start] == 48 { found = i; }
+      i = i + 1;
+    }
+    if found < 0 { return 0; }
+    acts[0].type.start = members[found].type.start;
+    acts[0].type.length = members[found].type.length;
+    acts[0].type.kind = members[found].type.kind;
+    acts[0].path.start = members[found].path.start;
+    acts[0].path.length = members[found].path.length;
+    acts[0].path.kind = members[found].path.kind;
+    return 1;
+  }
+
+  # activity::command: the action's name and file, then the exit status.
+  proc command_tool() {
+    var kind = 0;
+    let has = first_action();
+    if has == 1 && text(acts[0].type.kind, acts[0].type.length) == 1 {
+      let ts = acts[0].type.start;
+      let tn = acts[0].type.length;
+      kind = 4;
+      var m = put(tmp, 0, "read");
+      if tn == m && cmpbytes(arena2, ts, tmp, 0, m) == 0 { kind = 1; }
+      m = put(tmp, 0, "listFiles");
+      if tn == m && cmpbytes(arena2, ts, tmp, 0, m) == 0 { kind = 2; }
+      m = put(tmp, 0, "search");
+      if tn == m && cmpbytes(arena2, ts, tmp, 0, m) == 0 { kind = 3; }
+      m = put(tmp, 0, "unknown");
+      if tn == m && cmpbytes(arena2, ts, tmp, 0, m) == 0 { kind = 5; }
+    }
+    if has == 1 { leaf(2, acts[0].path.kind, acts[0].path.start, acts[0].path.length); }
+    if as_i64(line[0].params.item.exitCode.kind, line[0].params.item.exitCode.start, line[0].params.item.exitCode.length) == 1 && (num != 0u || arena[line[0].params.item.exitCode.start] == 45 || kind == 0 || kind == 5) {
+      if lb > 0 {
+        lb = put(lbuf, lb, " ");
+        lbuf[lb] = 194;
+        lbuf[lb + 1] = 183;
+        lb = put(lbuf, lb + 2, " ");
+      }
+      lb = put(lbuf, lb, "Exit ");
+      copybytes(lbuf, lb, arena, line[0].params.item.exitCode.start, line[0].params.item.exitCode.length);
+      lb = lb + line[0].params.item.exitCode.length;
+    }
+    if kind == 1 { return put(otext, ot, "Read"); }
+    if kind == 2 { return put(otext, ot, "List files"); }
+    if kind == 3 { return put(otext, ot, "Search"); }
+    return put(otext, ot, "Shell");
+  }
+
+  # activity::files: one created, deleted or edited file, or a count.
+  proc files_tool() {
+    var total = 0;
+    if line[0].params.item.changes.kind == 6 {
+      cursor2[0] = 0;
+      try let k = json(chs, arena2, cursor2, arena, line[0].params.item.changes.start, line[0].params.item.changes.length) else { quit(); fail("a file change does not fit the text arena"); }
+      total = k;
+    }
+    if total == 1 {
+      leaf(2, chs[0].path.kind, chs[0].path.start, chs[0].path.length);
+      if chs[0].kind.type.kind == 1 {
+        var m = put(tmp, 0, "add");
+        if chs[0].kind.type.length == m && cmpbytes(arena2, chs[0].kind.type.start, tmp, 0, m) == 0 { return put(otext, ot, "Create file"); }
+        m = put(tmp, 0, "delete");
+        if chs[0].kind.type.length == m && cmpbytes(arena2, chs[0].kind.type.start, tmp, 0, m) == 0 { return put(otext, ot, "Delete file"); }
+      }
+      return put(otext, ot, "Edit file");
+    }
+    if total > 1 {
+      lb = putnum(lbuf, 0, total);
+      lb = put(lbuf, lb, " files");
+    }
+    return put(otext, ot, "File changes");
+  }
+
+  # The name of an MCP or dynamic tool: its symbol, else the fallback.
+  proc tool_name(fallback) {
+    if text(line[0].params.item.tool.kind, line[0].params.item.tool.length) == 1 && line[0].params.item.tool.length <= 128 {
+      var i = line[0].params.item.tool.start;
+      var ok = 1;
+      while i < line[0].params.item.tool.start + line[0].params.item.tool.length {
+        let b = arena[i];
+        if !((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 46 || b == 45) { ok = 0; }
+        i = i + 1;
+      }
+      if ok == 1 {
+        copybytes(otext, ot, arena, line[0].params.item.tool.start, line[0].params.item.tool.length);
+        return ot + line[0].params.item.tool.length;
+      }
+    }
+    if fallback == 1 { return put(otext, ot, "MCP tool"); }
+    return put(otext, ot, "Tool");
+  }
+
+  # Item names and details, with the name written to otext at ot. Returns
+  # the end of the name; the raw detail is left in lbuf[0, lb).
+  proc tool_parts(kind) {
+    lb = 0;
+    if kind == 1 { return command_tool(); }
+    if kind == 2 { return files_tool(); }
+    if kind == 3 {
+      symbol(line[0].params.item.server.kind, line[0].params.item.server.start, line[0].params.item.server.length);
+      if hit == 0 { lb = put(lbuf, 0, "MCP"); }
+      return tool_name(1);
+    }
+    if kind == 4 {
+      symbol(line[0].params.item.namespace.kind, line[0].params.item.namespace.start, line[0].params.item.namespace.length);
+      return tool_name(0);
+    }
+    if kind == 5 {
+      symbol(line[0].params.item.tool.kind, line[0].params.item.tool.start, line[0].params.item.tool.length);
+      return put(otext, ot, "Subagent");
+    }
+    if kind == 6 { return put(otext, ot, "Web search"); }
+    if kind == 7 {
+      leaf(1, line[0].params.item.path.kind, line[0].params.item.path.start, line[0].params.item.path.length);
+      return put(otext, ot, "View image");
+    }
+    return put(otext, ot, "Generate image");
+  }
+
+  proc emit_tool(finished) {
+    if text(line[0].params.item.type.kind, line[0].params.item.type.length) == 0 || text(line[0].params.item.id.kind, line[0].params.item.id.length) == 0 { return 0; }
+    let kind = item_kind();
+    if kind == 0 { return 0; }
+    let st = state(kind, finished);
+    let e = put(otext, 0, "tool");
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    ot = e;
+    let ne = tool_parts(kind);
+    outrec[0].name.start = e;
+    outrec[0].name.length = ne - e;
+    ot = ne;
+    var s = ot;
+    if st == 0 { s = put(otext, ot, "running"); }
+    if st == 1 { s = put(otext, ot, "completed"); }
+    if st == 2 { s = put(otext, ot, "failed"); }
+    if st == 3 { s = put(otext, ot, "declined"); }
+    if st == 4 { s = put(otext, ot, "interrupted"); }
+    outrec[0].state.start = ot;
+    outrec[0].state.length = s - ot;
+    ot = s;
+    label(lb);
+    outrec[0].detail.start = label_at;
+    outrec[0].detail.length = label_n;
+    var mask = 185u;
+    if finished == 1 && as_u64(line[0].params.item.durationMs.kind, line[0].params.item.durationMs.start, line[0].params.item.durationMs.length) == 1 && num <= 4294967295u {
+      outrec[0].elapsed = num;
+      mask = 249u;
+    }
+    copybytes(otext, ot, arena, line[0].params.item.id.start, line[0].params.item.id.length);
+    outrec[0].id.start = ot;
+    outrec[0].id.length = line[0].params.item.id.length;
+    ot = ot + line[0].params.item.id.length;
+    outrec[0].present = mask;
+    return flush();
+  }
+
+  # Session::notice.
+  proc notice() {
+    if turned == 0 || same_thread() == 0 { return 0; }
+    var m = put(tmp, 0, "turn/completed");
+    if is_str(line[0].method.kind, line[0].method.start, line[0].method.length, m) == 1 { return completed(); }
+    if same_turn(line[0].params.turnId.kind, line[0].params.turnId.start, line[0].params.turnId.length) == 0 { return 0; }
+    m = put(tmp, 0, "thread/tokenUsage/updated");
+    if is_str(line[0].method.kind, line[0].method.start, line[0].method.length, m) == 1 { return measure(); }
+    m = put(tmp, 0, "item/agentMessage/delta");
+    if is_str(line[0].method.kind, line[0].method.start, line[0].method.length, m) == 1 {
+      if line[0].params.delta.kind == 1 { return emit_preview(line[0].params.delta.start, line[0].params.delta.length); }
+      return 0;
+    }
+    var finished = -1;
+    m = put(tmp, 0, "item/started");
+    if is_str(line[0].method.kind, line[0].method.start, line[0].method.length, m) == 1 { finished = 0; }
+    m = put(tmp, 0, "item/completed");
+    if is_str(line[0].method.kind, line[0].method.start, line[0].method.length, m) == 1 { finished = 1; }
+    if finished < 0 { return 0; }
+    m = put(tmp, 0, "agentMessage");
+    if finished == 1 && is_str(line[0].params.item.type.kind, line[0].params.item.type.start, line[0].params.item.type.length, m) == 1 { return keep_answer(); }
+    return emit_tool(finished);
+  }
+
+  # ---- Lines ----
+
+  # One line: a request from the server, a response or a notice. Lines
+  # that are valid JSON but not objects are notices about nothing.
+  proc handle(at, n) {
+    # serde_json reads the line as a Value first and reports its first
+    # syntax error.
+    if sj_check(at, n) != 0 {
+      fault_b = sj_message(at);
+      fault = 16;
+      return 16;
+    }
+    cursor1[0] = 0;
+    try let k = json(line, arena, cursor1, data, at, n) else {
+      if errno() == 74 { return 0; }
+      if errno() == 28 { quit(); fail("a line does not fit the text arena"); }
+      quit(); fail("the decoder rejects a line serde_json reads");
+    }
+    var i = at;
+    while data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13 { i = i + 1; }
+    if k != 1 || data[i] != 123 { return 0; }
+    let has_id = bit(line[0].present, 1u) != 0u;
+    let has_method = bit(line[0].present, 2u) != 0u;
+    if has_id && has_method { return refuse(); }
+    if has_id { return response(); }
+    return notice();
+  }
+
+  proc line_at() {
+    lines = lines + 1;
+    let bad = check_utf8(lat, ln);
+    if bad != 0 { return bad; }
+    var m = ln;
+    if lnl == 1 {
+      m = m - 1;
+      if m > 0 && data[lat + m - 1] == 13 { m = m - 1; }
+    }
+    let r = handle(lat, m);
+    if r != 0 || done == 1 { return r; }
+    if lines == 262144 { fault = 3; return 3; }
+    return 0;
+  }
+
+  proc shut(i) {
+    if fds[i] < 0 { return 0; }
+    try close(fds[i]) else { fds[i] = -1; return 0; }
+    fds[i] = -1;
+    return 0;
+  }
+
+  # Read more of standard output, within the 32 MiB plus one byte.
+  proc fill() {
+    let r = wait_for(0);
+    if r != 0 { return r; }
+    var want = 33554433 - used;
+    if want > 65536 { want = 65536; }
+    let got = read(fds[1], data, used, want);
+    if got <= 0 {
+      eof = 1;
+      return 0;
+    }
+    used = used + got;
+    if used >= 33554433 { eof = 1; }
+    return 0;
+  }
+
+  # The next line into lat, ln and lnl, as next_line reads it.
+  proc next_line() {
+    while eof < 2 {
+      let end = findbyte(data, scan, used - scan, 10);
+      if end < used {
+        lat = head_at;
+        ln = end + 1 - head_at;
+        lnl = 1;
+        head_at = end + 1;
+        scan = head_at;
+        return 0;
+      }
+      scan = used;
+      if eof == 1 {
+        if head_at < used {
+          lat = head_at;
+          ln = used - head_at;
+          lnl = 0;
+          head_at = used;
+          return 0;
+        }
+        fault = 2;
+        return 2;
+      }
+      let r = fill();
+      if r != 0 { return r; }
+    }
+    return 0;
+  }
+
+  proc converse() {
+    let r = send_init();
+    if r != 0 { return r; }
+    while done == 0 {
+      let a = next_line();
+      if a != 0 { return a; }
+      let b = line_at();
+      if b != 0 { return b; }
+    }
+    return 0;
+  }
+
+  # ---- Ending ----
+
+  proc emit_error() {
+    let e = put(otext, 0, "error");
+    var m = e;
+    if fault == 1 { m = put(otext, e, "Missing Codex event field"); }
+    if fault == 2 { m = put(otext, e, "Codex closed before completion"); }
+    if fault == 3 { m = put(otext, e, "Codex event limit reached"); }
+    if fault == 4 { m = put(otext, e, "Invalid Codex response"); }
+    if fault == 5 { m = put(otext, e, "Codex could not start the requested turn"); }
+    if fault == 6 { m = put(otext, e, "Unexpected Codex response"); }
+    if fault == 7 { m = put(otext, e, "Mismatched Codex turn"); }
+    if fault == 8 { m = put(otext, e, "Codex stopped before completing the turn"); }
+    if fault == 9 && fault_b == 0 {
+      m = put(otext, e, "incomplete utf-8 byte sequence from index ");
+      m = putnum(otext, m, fault_a);
+    }
+    if fault == 9 && fault_b > 0 {
+      m = put(otext, e, "invalid utf-8 sequence of ");
+      m = putnum(otext, m, fault_b);
+      m = put(otext, m, " bytes from index ");
+      m = putnum(otext, m, fault_a);
+    }
+    if fault == 10 { m = put(otext, e, "Missing Codex final reply"); }
+    if fault == 11 { m = put(otext, e, "Reply exceeds size limit"); }
+    if fault == 12 { m = put(otext, e, "Stopped"); }
+    if fault == 13 { m = put(otext, e, "Agent exceeded 3600 seconds"); }
+    if fault == 14 && fault_a == 32 { m = put(otext, e, "Broken pipe (os error 32)"); }
+    if fault == 14 && fault_a != 32 { quit(); fail("a request could not be written"); }
+    if fault == 28 {
+      copybytes(otext, e, l_msg, 0, l_msg_n);
+      m = e + l_msg_n;
+    }
+    if fault == 16 {
+      m = put(otext, e, "Invalid JSON: ");
+      copybytes(otext, m, sj_text, 0, fault_b);
+      m = m + fault_b;
+    }
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].message.start = e;
+    outrec[0].message.length = m - e;
+    outrec[0].present = 32769u;
+    return flush();
+  }
+
+  # Stop the provider's whole process group after a fault, as execute does.
+  proc stop() {
+    halt();
+    shut(0);
+    shut(1);
+    try let status = reap(pid, 1) else { quit(); fail("could not reap the provider"); }
+    if status < 0 { quit(); fail("could not reap the provider"); }
+    return 0;
+  }
+
+  proc exited() {
+    try let status = reap(pid, 0) else {
+      if errno() == 11 { return 0; }
+      quit(); fail("could not reap the provider");
+    }
+    if status < 0 { quit(); fail("could not reap the provider"); }
+    return 1;
+  }
+
+  # After the turn: close the server's input, give it two seconds to exit,
+  # then kill it, as communicate does. A cancellation in that time still
+  # stops the turn.
+  proc settle() {
+    shut(0);
+    try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
+    let limit = t0 + 2000000000;
+    var gone = exited();
+    while gone == 0 {
+      try let now = monotonic() else { quit(); fail("no monotonic clock"); }
+      if now >= deadline { fault = 13; return 13; }
+      if now >= limit {
+        try kill(pid, 9) else { quit(); fail("could not stop the provider"); }
+        try let status = reap(pid, 1) else { quit(); fail("could not reap the provider"); }
+        if status < 0 { quit(); fail("could not reap the provider"); }
+        gone = 1;
+      } else {
+        pollfds[0] = -1;
+        pollfds[1] = -1;
+        pollfds[2] = -1;
+        pollfds[3] = fds[3];
+        try let ready = waitfds(pollfds, 4, 0, 10) else { quit(); fail("waitfds failed"); }
+        if bit(ready, 8) != 0 { fault = 12; return 12; }
+        gone = exited();
+      }
+    }
+    shut(1);
+    return 0;
+  }
+
+  # ---- Command line ----
+
+  # A setting's value: the first argument with the prefix, without its
+  # leading and trailing double quotes, copied to strs at `to`. -1 when
+  # there is none.
+  proc setting(to, which) {
+    let argn = argc();
+    var i = argb;
+    while i < argn {
+      try let n = arg(i, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
+      var p = 0;
+      if which == 0 { p = put(tmp, 0, "model_reasoning_effort="); }
+      if which == 1 { p = put(tmp, 0, "service_tier="); }
+      if n >= p && cmpbytes(abuf, 0, tmp, 0, p) == 0 {
+        var s = p;
+        var e = n;
+        while s < e && abuf[s] == 34 { s = s + 1; }
+        while e > s && abuf[e - 1] == 34 { e = e - 1; }
+        copybytes(strs, to, abuf, s, e - s);
+        return e - s;
+      }
+      i = i + 1;
+    }
+    return -1;
+  }
+
+  # codex::active and known_options on ARGS, which start at argument argb.
+  proc shape() {
+    let argn = argc();
+    if argn - argb < 5 { return 0; }
+    try let a = arg(argb, abuf) else { return 0; }
+    if !is(abuf, a, "exec") { return 0; }
+    try let b = arg(argb + 1, abuf) else { return 0; }
+    if !is(abuf, b, "--skip-git-repo-check") { return 0; }
+    try let c = arg(argb + 2, abuf) else { return 0; }
+    if !is(abuf, c, "--sandbox") { return 0; }
+    try let d = arg(argb + 3, abuf) else { return 0; }
+    if !is(abuf, d, "workspace-write") { return 0; }
+    var i = argb + 4;
+    try let f = arg(argb + 4, abuf) else { return 0; }
+    if is(abuf, f, "--model") && argn - argb >= 7 {
+      try let v = arg(argb + 5, abuf) else { return 0; }
+      copybytes(strs, asked_at(), abuf, 0, v);
+      asked = 1;
+      asked_n = v;
+      i = argb + 6;
+    }
+    try let z = arg(argn - 1, abuf) else { return 0; }
+    if !is(abuf, z, "-") { return 0; }
+    let pairs = argn - 1 - i;
+    if pairs > 4 || pairs % 2 == 1 { return 0; }
+    while i < argn - 1 {
+      try let g = arg(i, abuf) else { return 0; }
+      if !is(abuf, g, "-c") { return 0; }
+      try let h = arg(i + 1, abuf) else { return 0; }
+      let e = put(tmp, 0, "model_reasoning_effort=");
+      let t = put(tmp, 32, "service_tier=");
+      let effort_ok = h >= e && cmpbytes(abuf, 0, tmp, 0, e) == 0;
+      let tier_ok = h >= t - 32 && cmpbytes(abuf, 0, tmp, 32, t - 32) == 0;
+      if !effort_ok && !tier_ok { return 0; }
+      i = i + 2;
+    }
+    return 1;
+  }
+
+  # The launch options, PROGRAM, the arguments' shape and settings, and the
+  # start of the spawn spec: PROGRAM app-server.
+  proc command() {
+    let first = l_options();
+    if first >= argc() { quit(); fail("usage: codex [--root DIR]... --thread ID [--delegated] [--home DIR] [--name NAME] [--lean] [--file NAME PATH]... [--] PROGRAM ARGS... < PROMPT"); }
+    if l_thread == 0 { quit(); fail("the Codex app server runs only for a watched turn, named by --thread"); }
+    argb = first + 1;
+    if shape() == 0 {
+      quit(); fail("only a Codex app-server profile is supported: exec --skip-git-repo-check --sandbox workspace-write [--model M] [-c model_reasoning_effort=E] [-c service_tier=T] -");
+    }
+    try let p = arg(first, abuf) else { quit(); fail("an argument exceeds 128 KiB"); }
+    if p == 0 { quit(); fail("the program cannot be empty"); }
+    copybytes(spec, 0, abuf, 0, p);
+    spec[p] = 0;
+    let at = put(spec, p + 1, "app-server");
+    spec[at] = 0;
+    slen = at + 1;
+    effort_n = setting(effort_at(), 0);
+    tier_n = setting(tier_at(), 1);
+    return 0;
+  }
+
+  # P3_CANCEL_FD names a descriptor that turns readable, with data or at
+  # its end, when the turn is cancelled. -1 when there is none.
+  proc cancel_fd() {
+    let n = put(tmp, 0, "P3_CANCEL_FD");
+    try let v = getenv(tmp, n, abuf) else { return -1; }
+    try let fd = parse64(abuf, 0, v) else { quit(); fail("P3_CANCEL_FD is not a descriptor number"); }
+    if fd < 0 { quit(); fail("P3_CANCEL_FD is not a descriptor number"); }
+    return fd;
+  }
+
+  # A turn cancelled before it starts never runs the provider.
+  proc cancelled() {
+    if fds[3] < 0 { return 0; }
+    try let ready = waitfds(fds, 4, 0, 0) else { quit(); fail("waitfds failed"); }
+    if bit(ready, 8) != 0 { return 1; }
+    return 0;
+  }
+
+  # The folders and the account folder, as prepare_command and
+  # configure_home check them, then the first folder for the thread/start request and the
+  # spec's environment and directory. 0 when the program can start.
+  proc launchable() {
+    if l_verify(l_roots) != 0 {
+      fault = 28;
+      return 28;
+    }
+    if l_home_ok() == 0 {
+      fault = 28;
+      return l_message(3, 0);
+    }
+    copybytes(strs, root_at(), l_opts, l_root_at[0], l_root_n[0]);
+    root_n = l_root_n[0];
+    l_edits(1, 1);
+    if slen + l_env_n > len(spec) { quit(); fail("the command line and its environment exceed the spec"); }
+    copybytes(spec, slen, l_env, 0, l_env_n);
+    slen = slen + l_env_n;
+    return 0;
+  }
+
+  # One request, from its options to the reply or error.
+  proc serve() {
+    command();
+    plen = l_prefix();
+    copybytes(strs, 0, l_json, 0, plen);
+    var got = read(0, strs, plen, 16777216 - plen);
+    while got > 0 {
+      plen = plen + got;
+      if plen == 16777216 { quit(); fail("the prompt exceeds 16 MiB"); }
+      got = read(0, strs, plen, 16777216 - plen);
+    }
+    if l_save() != 0 {
+      fault = 28;
+      emit_error();
+      return 0;
+    }
+    if plen + l_man_n > 16777216 { quit(); fail("the prompt and its attached files exceed 16 MiB"); }
+    if l_files > 0 {
+      copybytes(strs, plen, l_man, 0, l_man_n);
+      plen = plen + l_man_n;
+    }
+    cat = const_at();
+    mlen = -1;
+    fds[0] = -1;
+    fds[1] = -1;
+    fds[2] = -1;
+    fds[3] = cancel_fd();
+    if cancelled() == 1 {
+      fault = 12;
+      emit_error();
+      return 0;
+    }
+    if launchable() != 0 {
+      emit_error();
+      return 0;
+    }
+    try let t0 = monotonic() else { quit(); fail("no monotonic clock"); }
+    deadline = t0 + 3600000000000;
+    try let p = spawn(spec, slen, 144 + l_mode, ids) else {
+      fault = 28;
+      fault_a = l_message(4, errno());
+      emit_error();
+      return 0;
+    }
+    pid = p;
+    fds[0] = ids[1];
+    fds[1] = ids[2];
+    var r = converse();
+    if r == 0 { r = settle(); }
+    if r != 0 {
+      stop();
+      emit_error();
+      return 0;
+    }
+    emit_reply(0);
+    return 0;
+  }
+
+  proc main() {
+    let r = serve();
+    l_discard();
+    return r;
+  }
+}

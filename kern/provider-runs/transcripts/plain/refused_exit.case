@@ -1,0 +1,4 @@
+{
+ "exit": 1,
+ "stderr": "permission required: Bash(ls) cannot ask for approval\n"
+}

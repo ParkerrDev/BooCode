@@ -1,0 +1,4 @@
+{"event":"preview","text":"a\u0000b"}
+{"event":"usage","rows":1}
+{"event":"model_usage"}
+{"event":"error","message":"Provider ended without a complete reply"}

@@ -1,0 +1,3 @@
+@read
+{"jsonrpc":"2.0","method":"x","params":"@A@"}
+@drain

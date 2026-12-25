@@ -1,0 +1,13 @@
+{
+ "command": "agy",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "files": [
+  {
+   "name": "notes.txt",
+   "hex": "68656c6c6f0a"
+  }
+ ]
+}

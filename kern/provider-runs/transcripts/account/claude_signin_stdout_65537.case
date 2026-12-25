@@ -1,0 +1,15 @@
+{
+ "op": "signin",
+ "command": "claude",
+ "account": {
+  "status": [
+   "{\"loggedIn\":true,\"email\":\"a@b.test\"}"
+  ],
+  "login": [
+   {
+    "do": "out",
+    "bytes": 65537
+   }
+  ]
+ }
+}

@@ -1,0 +1,20 @@
+{"event":"error","message":"Model pagination limit reached"}
+{"args": ["app-server"], "cwd": "/", "env": {"ANTHROPIC_API_KEY": "placeholder", "ANTHROPIC_AUTH_TOKEN": "placeholder", "CLAUDE_CODE_OAUTH_TOKEN": "placeholder", "CLAUDE_CONFIG_DIR": "stale", "CODEX_API_KEY": "placeholder", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "codex", "stdin": ""}
+{"read": "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}\n"}
+{"read": "{\"method\":\"initialized\"}\n"}
+{"read": "{\"id\":2,\"method\":\"model/list\",\"params\":{\"cursor\":null,\"limit\":100}}\n"}
+{"read": "{\"id\":3,\"method\":\"model/list\",\"params\":{\"cursor\":\"c0\",\"limit\":100}}\n"}
+{"read": "{\"id\":4,\"method\":\"model/list\",\"params\":{\"cursor\":\"c1\",\"limit\":100}}\n"}
+{"read": "{\"id\":5,\"method\":\"model/list\",\"params\":{\"cursor\":\"c2\",\"limit\":100}}\n"}
+{"read": "{\"id\":6,\"method\":\"model/list\",\"params\":{\"cursor\":\"c3\",\"limit\":100}}\n"}
+{"read": "{\"id\":7,\"method\":\"model/list\",\"params\":{\"cursor\":\"c4\",\"limit\":100}}\n"}
+{"read": "{\"id\":8,\"method\":\"model/list\",\"params\":{\"cursor\":\"c5\",\"limit\":100}}\n"}
+{"read": "{\"id\":9,\"method\":\"model/list\",\"params\":{\"cursor\":\"c6\",\"limit\":100}}\n"}
+{"read": "{\"id\":10,\"method\":\"model/list\",\"params\":{\"cursor\":\"c7\",\"limit\":100}}\n"}
+{"read": "{\"id\":11,\"method\":\"model/list\",\"params\":{\"cursor\":\"c8\",\"limit\":100}}\n"}
+{"read": "{\"id\":12,\"method\":\"model/list\",\"params\":{\"cursor\":\"c9\",\"limit\":100}}\n"}
+{"read": "{\"id\":13,\"method\":\"model/list\",\"params\":{\"cursor\":\"c10\",\"limit\":100}}\n"}
+{"read": "{\"id\":14,\"method\":\"model/list\",\"params\":{\"cursor\":\"c11\",\"limit\":100}}\n"}
+{"read": "{\"id\":15,\"method\":\"model/list\",\"params\":{\"cursor\":\"c12\",\"limit\":100}}\n"}
+{"read": "{\"id\":16,\"method\":\"model/list\",\"params\":{\"cursor\":\"c13\",\"limit\":100}}\n"}
+{"read": "{\"id\":17,\"method\":\"model/list\",\"params\":{\"cursor\":\"c14\",\"limit\":100}}\n"}

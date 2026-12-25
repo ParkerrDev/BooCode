@@ -1,0 +1,19 @@
+{
+ "op": "models",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"data\":[{\"model\":\"a\",\"displayName\":\"A\",\"hidden\":false,\"supportedReasoningEfforts\":[null,5,\"low\",[],{},{\"reasoningEffort\":null},{\"reasoningEffort\":3},{\"reasoningEffort\":\"Low\"},{\"reasoningEffort\":\"extreme\"},{\"reasoningEffort\":\" low\"},{\"reasoningEffort\":\"high\",\"x\":1},{\"effort\":\"max\"},{\"reasoningEffort\":\"off\"},{\"reasoningEffort\":\"low\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":null}}"
+  ]
+ }
+}

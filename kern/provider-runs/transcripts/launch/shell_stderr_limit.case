@@ -1,0 +1,18 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "events": [
+   {
+    "do": "stderr",
+    "bytes": 8388609
+   },
+   {
+    "do": "wait"
+   }
+  ]
+ }
+}

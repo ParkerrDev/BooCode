@@ -1,0 +1,10 @@
+{"event":"context","tokens":113}
+{"event":"preview","text":"Hi"}
+{"event":"usage","rows":5}
+{"event":"model_usage","model":"Beta","uncached":2,"cached":0,"cache_write":0,"output":2,"reasoning":0}
+{"event":"model_usage","model":"alpha","uncached":10,"cached":30,"cache_write":40,"output":20,"reasoning":0,"cost":4607182418800017408}
+{"event":"model_usage","model":"beta","uncached":1,"cached":0,"cache_write":0,"output":1,"reasoning":0}
+{"event":"model_usage","model":"eps","uncached":4,"cached":0,"cache_write":0,"output":4,"reasoning":0}
+{"event":"model_usage","model":"z1","uncached":18446744073709551615,"cached":0,"cache_write":0,"output":0,"reasoning":0,"cost":5042042089369253694}
+{"event":"confirmed","text":"Hi"}
+{"event":"reply","text":"Hi"}

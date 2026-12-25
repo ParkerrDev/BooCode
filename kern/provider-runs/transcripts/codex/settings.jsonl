@@ -1,0 +1,10 @@
+@read
+{"id":1,"result":{"userAgent":"codex/0.0"}}
+@read
+@read
+{"id":2,"result":{"thread":{"id":"th1"},"model":"gpt-test"}}
+@read
+{"id":3,"result":{"turn":{"id":"tu1","status":"inProgress"}}}
+{"method":"item/completed","params":{"threadId":"th1","turnId":"tu1","item":{"type":"agentMessage","id":"m1","text":"Hello there."}}}
+{"method":"turn/completed","params":{"threadId":"th1","turn":{"id":"tu1","status":"completed"}}}
+@drain

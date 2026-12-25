@@ -1,0 +1,582 @@
+  # ---- The structured brainshell ----
+  #
+  # Included in claude.kn before `line`, after serde.kn; its globals are
+  # declared with claude.kn's. It ports `rpc::protocol` and `rpc::event` in
+  # src/rpc.rs and `request`, `stream`, `Stream` and `communicate` in
+  # src/provider/structured.rs: the answer of `bs protocol`, the request
+  # line, then each event line, read as serde_json reads a Value (serde.kn)
+  # and decoded into `rpc` with its strings in arena2.
+
+  # Whether arena2[s, s + n), a value of kind k, is the string `which`
+  # names.
+  proc sh_word(k, s, n, which) {
+    if k != 1 { return 0; }
+    var m = 0;
+    if which == 1 { m = put(tmp, 0, "start"); }
+    if which == 2 { m = put(tmp, 0, "error"); }
+    if which == 3 { m = put(tmp, 0, "permission"); }
+    if which == 4 { m = put(tmp, 0, "result"); }
+    if which == 5 { m = put(tmp, 0, "text"); }
+    if which == 6 { m = put(tmp, 0, "tool"); }
+    if which == 7 { m = put(tmp, 0, "tool_done"); }
+    if which == 8 { m = put(tmp, 0, "progress"); }
+    if which == 9 { m = put(tmp, 0, "usage"); }
+    if which == 10 { m = put(tmp, 0, "test"); }
+    return same2(s, n, m);
+  }
+
+  # Value::as_u64 on a value of kind k whose source is arena2[s, s + n): 1
+  # for an integer without sign, fraction or exponent that fits in u64.
+  proc sh_u64(k, s, n) {
+    if k != 2 || n < 1 || n > 20 { return 0; }
+    var i = 0;
+    while i < n {
+      let b = arena2[s + i];
+      if b < 48 || b > 57 { return 0; }
+      i = i + 1;
+    }
+    if n < 20 { return 1; }
+    let m = put(tmp, 0, "18446744073709551615");
+    if cmpbytes(arena2, s, tmp, 0, m) > 0 { return 0; }
+    return 1;
+  }
+
+  # `label`: 0 for a string of 1 to 8192 bytes without control characters
+  # other than tab and line feed, else the fault: Malformed RPC event (34)
+  # for anything but a string, Invalid event label (36).
+  proc sh_label(k, s, n) {
+    if k != 1 { fault = 34; return 34; }
+    if n == 0 || n > 8192 { fault = 36; return 36; }
+    var i = s;
+    while i < s + n {
+      let b = arena2[i];
+      if (b < 32 && b != 9 && b != 10) || b == 127 { fault = 36; return 36; }
+      if b == 194 && arena2[i + 1] < 160 { fault = 36; return 36; }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # "Invalid JSON: " and serde_json's message for the text at `at` in data.
+  proc sh_invalid(at) {
+    let k = sj_message(at);
+    let m = put(l_msg, 0, "Invalid JSON: ");
+    copybytes(l_msg, m, sj_text, 0, k);
+    l_msg_n = m + k;
+    fault = 28;
+    return 28;
+  }
+
+  # Whether the checked JSON text data[at, at + n) is an object.
+  proc sh_object(at, n) {
+    var i = at;
+    while i < at + n {
+      let b = data[i];
+      if b == 123 { return 1; }
+      if b != 32 && b != 9 && b != 10 && b != 13 { return 0; }
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  # The code of the four hex digits at arena2[i].
+  proc sh_hex(i) {
+    var v = 0;
+    var k = 0;
+    while k < 4 {
+      let b = arena2[i + k];
+      var d = b - 48;
+      if b >= 97 { d = b - 87; }
+      if b >= 65 && b <= 70 { d = b - 55; }
+      v = v * 16 + d;
+      k = k + 1;
+    }
+    return v;
+  }
+
+  # The string whose opening quote is at arena2[i], in checked JSON, as
+  # far as ASCII in `caps` holds it: its length in cap_n, -1 when it holds
+  # anything else or more than 16 characters. The index after its closing
+  # quote is returned.
+  proc sh_string(i, end) {
+    var j = i + 1;
+    var m = 0;
+    while j < end && arena2[j] != 34 {
+      var c = arena2[j];
+      var step = 1;
+      if c == 92 {
+        let e = arena2[j + 1];
+        step = 2;
+        c = e;
+        if e == 98 { c = 8; }
+        if e == 102 { c = 12; }
+        if e == 110 { c = 10; }
+        if e == 114 { c = 13; }
+        if e == 116 { c = 9; }
+        if e == 117 {
+          c = sh_hex(j + 2);
+          step = 6;
+        }
+      }
+      if m >= 0 && m < 16 && c < 128 {
+        caps[m] = c;
+        m = m + 1;
+      } else {
+        m = -1;
+      }
+      j = j + step;
+    }
+    cap_n = m;
+    return j + 1;
+  }
+
+  # Which of the ten capabilities structured.rs requires the string in
+  # caps is, or -1.
+  proc sh_capability() {
+    var k = 0;
+    while k < 10 {
+      var m = 0;
+      if k == 0 { m = put(tmp, 0, "turn"); }
+      if k == 1 { m = put(tmp, 0, "text"); }
+      if k == 2 { m = put(tmp, 0, "tool"); }
+      if k == 3 { m = put(tmp, 0, "tool_done"); }
+      if k == 4 { m = put(tmp, 0, "progress"); }
+      if k == 5 { m = put(tmp, 0, "usage"); }
+      if k == 6 { m = put(tmp, 0, "permission"); }
+      if k == 7 { m = put(tmp, 0, "cancel"); }
+      if k == 8 { m = put(tmp, 0, "resume"); }
+      if k == 9 { m = put(tmp, 0, "result"); }
+      if cap_n == m && cmpbytes(caps, 0, tmp, 0, m) == 0 { return k; }
+      k = k + 1;
+    }
+    return -1;
+  }
+
+  # 1 when the checked array at arena2[s, s + n) holds, as elements, every
+  # string structured.rs requires. Strings inside nested elements do not
+  # count.
+  proc sh_caps(s, n) {
+    var k = 0;
+    while k < 10 {
+      seen[k] = 0;
+      k = k + 1;
+    }
+    let end = s + n;
+    var i = s + 1;
+    var depth = 0;
+    while i < end {
+      let b = arena2[i];
+      if b == 34 {
+        let after = sh_string(i, end);
+        if depth == 0 {
+          let c = sh_capability();
+          if c >= 0 { seen[c] = 1; }
+        }
+        i = after;
+      } else {
+        if b == 91 || b == 123 { depth = depth + 1; }
+        if b == 93 || b == 125 { depth = depth - 1; }
+        i = i + 1;
+      }
+    }
+    var all = 1;
+    k = 0;
+    while k < 10 {
+      if seen[k] == 0 { all = 0; }
+      k = k + 1;
+    }
+    return all;
+  }
+
+  # rpc::protocol on what `bs protocol` printed, in helptext: 0 for
+  # version 1 with every required capability, else the fault.
+  proc sh_protocol() {
+    copybytes(data, 0, helptext, 0, hused);
+    if sj_check(0, hused) != 0 { return sh_invalid(0); }
+    if sh_object(0, hused) == 0 {
+      fault = 44;
+      return 44;
+    }
+    cursor2[0] = 0;
+    try let k = json(proto, arena2, cursor2, data, 0, hused) else { quit(); fail("a checked protocol answer could not be decoded"); }
+    let v = proto[0].version.start;
+    if k != 1 || proto[0].version.kind != 2 || proto[0].version.length != 1 || arena2[v] != 49 {
+      fault = 44;
+      return 44;
+    }
+    if proto[0].capabilities.kind != 6 {
+      fault = 45;
+      return 45;
+    }
+    if sh_caps(proto[0].capabilities.start, proto[0].capabilities.length) == 0 {
+      fault = 46;
+      return 46;
+    }
+    return 0;
+  }
+
+  # The watched turn's own message, from the file --prompt names, into
+  # l_data from 0. Its length is returned.
+  proc sh_own() {
+    if l_own == 0 { quit(); fail("a watched structured shell turn needs --turn and --prompt"); }
+    copybytes(l_file, 0, l_opts, l_own_at, l_own_n);
+    try let fd = open(l_file, l_own_n) else { quit(); fail("the turn's own message cannot be read"); }
+    var n = 0;
+    var got = read(fd, l_data, 0, 16777217);
+    while got > 0 {
+      n = n + got;
+      if n > 16777216 { quit(); fail("the turn's own message exceeds 16 MiB"); }
+      got = read(fd, l_data, n, 16777217 - n);
+    }
+    if got < 0 { quit(); fail("the turn's own message cannot be read"); }
+    try close(fd) else { quit(); fail("the turn's own message cannot be closed"); }
+    return n;
+  }
+
+  # `request`: the request line in `sorted` from 0, its length in plen,
+  # then the line that refuses a permission, from sh_deny for sh_deny_n
+  # bytes. The text is the turn's own message when it is watched, unless
+  # it is delegated without a session to resume, and the context
+  # (prompt[at, at + n)) otherwise, with the attached files' list after
+  # it. Every string comes from l_data.
+  proc sh_request(at, n) {
+    var e = 0;
+    if l_thread == 1 && (l_session == 1 || l_delegated == 0) {
+      e = sh_own();
+    } else {
+      copybytes(l_data, 0, prompt, at, n);
+      e = n;
+    }
+    if l_files > 0 {
+      copybytes(l_data, e, l_man, 0, l_man_n);
+      e = e + l_man_n;
+    }
+    request[0].text.start = 0;
+    request[0].text.length = e;
+    let id = e;
+    if l_thread == 1 {
+      if l_turn == 0 { quit(); fail("a watched structured shell turn needs --turn and --prompt"); }
+      copybytes(l_data, id, l_opts, l_turn_at, l_turn_n);
+      e = id + l_turn_n;
+    } else {
+      e = put(l_data, id, "test");
+    }
+    request[0].id.start = id;
+    request[0].id.length = e - id;
+    var mask = 53u;
+    if mlen >= 0 {
+      copybytes(l_data, e, model, 0, mlen);
+      request[0].model.start = e;
+      request[0].model.length = mlen;
+      e = e + mlen;
+      mask = mask + 2u;
+    }
+    if l_thread == 1 && l_session == 1 {
+      copybytes(l_data, e, l_opts, l_session_at, l_session_n);
+      request[0].session.start = e;
+      request[0].session.length = l_session_n;
+      e = e + l_session_n;
+      mask = mask + 8u;
+    }
+    request[0].op.start = e;
+    let op = put(l_data, e, "turn");
+    request[0].op.length = op - e;
+    request[0].version = 1;
+    request[0].present = mask;
+    try let w = jsonwrite(sorted, 0, request, 0, l_data) else {
+      quit();
+      if errno() == 28 { fail("the structured shell's request exceeds 64 MiB"); }
+      fail("the structured shell's request is not UTF-8");
+    }
+    sorted[w] = 10;
+    plen = w + 1;
+    ppos = 0;
+    denial[0].allow.start = 0;
+    denial[0].allow.length = 0;
+    denial[0].allow.kind = 4;
+    denial[0].id.start = request[0].id.start;
+    denial[0].id.length = request[0].id.length;
+    denial[0].op.start = op;
+    denial[0].op.length = put(l_data, op, "approve") - op;
+    denial[0].version = 1;
+    try let d = jsonwrite(sorted, plen, denial, 0, l_data) else { quit(); fail("the structured shell's refusal does not fit"); }
+    sorted[d] = 10;
+    sh_deny = plen;
+    sh_deny_n = d + 1 - plen;
+    return 0;
+  }
+
+  # A preview (1) or progress (2) event of arena2[s, s + n).
+  proc sh_emit(which, s, n) {
+    var e = 0;
+    if which == 1 { e = put(otext, 0, "preview"); } else { e = put(otext, 0, "progress"); }
+    copybytes(otext, e, arena2, s, n);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = n;
+    outrec[0].present = 5u;
+    return flush();
+  }
+
+  # The start event's progress, "Model " and the model.
+  proc sh_model(s, n) {
+    let e = put(otext, 0, "progress");
+    let t = put(otext, e, "Model ");
+    copybytes(otext, t, arena2, s, n);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].text.start = e;
+    outrec[0].text.length = t + n - e;
+    outrec[0].present = 5u;
+    return flush();
+  }
+
+  # A tool event: Tool::new with the label of the name, and for tool_done
+  # its line count, when it has one, as its detail.
+  proc sh_tool(state) {
+    tool_head(state);
+    label(rpc[0].name.start, rpc[0].name.length);
+    outrec[0].name.start = label_at;
+    outrec[0].name.length = label_n;
+    if state != 0 && sh_u64(rpc[0].lines.kind, rpc[0].lines.start, rpc[0].lines.length) == 1 {
+      let d = ot;
+      copybytes(otext, d, arena2, rpc[0].lines.start, rpc[0].lines.length);
+      var e = d + rpc[0].lines.length;
+      if rpc[0].lines.length == 1 && arena2[rpc[0].lines.start] == 49 { e = put(otext, e, " line"); } else { e = put(otext, e, " lines"); }
+      outrec[0].detail.start = d;
+      outrec[0].detail.length = e - d;
+    }
+    outrec[0].present = 57u;
+    return flush();
+  }
+
+  # One token count of a usage event at usage_text[m]: its key, then its
+  # digits from arena2[s, s + n).
+  proc sh_count(m, which, s, n) {
+    usage_text[m] = 34;
+    var e = m + 1;
+    if which == 1 { e = put(usage_text, e, "budget"); }
+    if which == 2 { e = put(usage_text, e, "cached"); }
+    if which == 3 { e = put(usage_text, e, "input"); }
+    if which == 4 { e = put(usage_text, e, "output"); }
+    if which == 5 { e = put(usage_text, e, "window"); }
+    usage_text[e] = 34;
+    usage_text[e + 1] = 58;
+    copybytes(usage_text, e + 2, arena2, s, n);
+    return e + 2 + n;
+  }
+
+  # A usage event: the five counts as the JSON object Stream keeps, its
+  # keys sorted; the last one counts.
+  proc sh_usage() {
+    if sh_u64(rpc[0].input.kind, rpc[0].input.start, rpc[0].input.length) == 0 { fault = 39; return 39; }
+    if sh_u64(rpc[0].output.kind, rpc[0].output.start, rpc[0].output.length) == 0 { fault = 39; return 39; }
+    if sh_u64(rpc[0].cached.kind, rpc[0].cached.start, rpc[0].cached.length) == 0 { fault = 39; return 39; }
+    if sh_u64(rpc[0].window.kind, rpc[0].window.start, rpc[0].window.length) == 0 { fault = 39; return 39; }
+    if sh_u64(rpc[0].budget.kind, rpc[0].budget.start, rpc[0].budget.length) == 0 { fault = 39; return 39; }
+    usage_text[0] = 123;
+    var m = sh_count(1, 1, rpc[0].budget.start, rpc[0].budget.length);
+    usage_text[m] = 44;
+    m = sh_count(m + 1, 2, rpc[0].cached.start, rpc[0].cached.length);
+    usage_text[m] = 44;
+    m = sh_count(m + 1, 3, rpc[0].input.start, rpc[0].input.length);
+    usage_text[m] = 44;
+    m = sh_count(m + 1, 4, rpc[0].output.start, rpc[0].output.length);
+    usage_text[m] = 44;
+    m = sh_count(m + 1, 5, rpc[0].window.start, rpc[0].window.length);
+    usage_text[m] = 125;
+    sh_usage_n = m + 1;
+    return 0;
+  }
+
+  # A permission request. A watched turn waits for the thread's decision
+  # in the store; an unwatched one refuses it on the shell's input.
+  proc sh_permission() {
+    let r = sh_label(rpc[0].what.kind, rpc[0].what.start, rpc[0].what.length);
+    if r != 0 { return r; }
+    if l_thread == 1 { quit(); fail("a watched permission request needs the store's approval channel, which is not ported"); }
+    try write(rpc_in, sorted, sh_deny, sh_deny_n) else {
+      fault = 28;
+      return l_message(15, errno());
+    }
+    return 0;
+  }
+
+  # Close the shell's input, as dropping it does.
+  proc sh_close() {
+    if rpc_in < 0 { return 0; }
+    try close(rpc_in) else {
+      rpc_in = -1;
+      return 0;
+    }
+    rpc_in = -1;
+    return 0;
+  }
+
+  # The result: the input closes, and the result is judged once the output
+  # has ended with nothing after it.
+  proc sh_result() {
+    sh_close();
+    rpc_done = 1;
+    res_skind = rpc[0].session.kind;
+    res_s = rpc[0].session.start;
+    res_sn = rpc[0].session.length;
+    res_tkind = rpc[0].text.kind;
+    res_t = rpc[0].text.start;
+    res_tn = rpc[0].text.length;
+    return 0;
+  }
+
+  # The start event: its session, kept, and its model, shown.
+  proc sh_start() {
+    if sh_word(rpc[0].type.kind, rpc[0].type.start, rpc[0].type.length, 1) == 0 { fault = 35; return 35; }
+    let r = sh_label(rpc[0].session.kind, rpc[0].session.start, rpc[0].session.length);
+    if r != 0 { return r; }
+    let r2 = sh_label(rpc[0].model.kind, rpc[0].model.start, rpc[0].model.length);
+    if r2 != 0 { return r2; }
+    copybytes(session, 0, arena2, rpc[0].session.start, rpc[0].session.length);
+    sh_session_n = rpc[0].session.length;
+    return sh_model(rpc[0].model.start, rpc[0].model.length);
+  }
+
+  # Stream::progress: every event between the start and the result.
+  proc sh_step() {
+    let k = rpc[0].type.kind;
+    let s = rpc[0].type.start;
+    let n = rpc[0].type.length;
+    if sh_word(k, s, n, 3) == 1 { return sh_permission(); }
+    if sh_word(k, s, n, 4) == 1 { return sh_result(); }
+    if sh_word(k, s, n, 5) == 1 {
+      if rpc[0].text.kind != 1 { fault = 34; return 34; }
+      sh_emitted = sh_emitted + rpc[0].text.length;
+      if sh_emitted > 2097152 { fault = 37; return 37; }
+      return sh_emit(1, rpc[0].text.start, rpc[0].text.length);
+    }
+    if sh_word(k, s, n, 6) == 1 {
+      let r = sh_label(rpc[0].name.kind, rpc[0].name.start, rpc[0].name.length);
+      if r != 0 { return r; }
+      return sh_tool(0);
+    }
+    if sh_word(k, s, n, 7) == 1 {
+      let f = rpc[0].failed.kind;
+      if f != 3 && f != 4 { fault = 38; return 38; }
+      let r3 = sh_label(rpc[0].name.kind, rpc[0].name.start, rpc[0].name.length);
+      if r3 != 0 { return r3; }
+      if f == 3 { return sh_tool(2); }
+      return sh_tool(1);
+    }
+    if sh_word(k, s, n, 8) == 1 {
+      let r4 = sh_label(rpc[0].message.kind, rpc[0].message.start, rpc[0].message.length);
+      if r4 != 0 { return r4; }
+      return sh_emit(2, rpc[0].message.start, rpc[0].message.length);
+    }
+    if sh_word(k, s, n, 9) == 1 { return sh_usage(); }
+    fault = 40;
+    return 40;
+  }
+
+  # Whether the id at arena2[s, s + n), of kind k, is the request's.
+  proc sh_ours(k, s, n) {
+    if l_thread == 0 { return sh_word(k, s, n, 10); }
+    if k == 1 && n == l_turn_n && cmpbytes(arena2, s, l_opts, l_turn_at, n) == 0 { return 1; }
+    return 0;
+  }
+
+  # The reason of an error event: its message without control characters,
+  # at most 512 characters, as the fault's message.
+  proc sh_reason() {
+    if rpc[0].message.kind != 1 { fault = 34; return 34; }
+    let s = rpc[0].message.start;
+    let n = rpc[0].message.length;
+    var i = s;
+    var m = 0;
+    var count = 0;
+    while i < s + n && count < 512 {
+      let c = cp_arena2(i);
+      let w = width;
+      if c >= 32 && (c < 127 || c > 159) {
+        copybytes(l_msg, m, arena2, i, w);
+        m = m + w;
+        count = count + 1;
+      }
+      i = i + w;
+    }
+    l_msg_n = m;
+    fault = 28;
+    return 28;
+  }
+
+  # One line of the shell's output, without its line feed and a carriage
+  # return before that: rpc::event, then the turn's next step. The 262145th
+  # line that is not the result ends the turn.
+  proc sh_line(at, n) {
+    let bad = check_utf8(at, n);
+    if bad != 0 { return bad; }
+    if rpc_done == 1 { fault = 31; return 31; }
+    if sj_check(at, n) != 0 { return sh_invalid(at); }
+    if sh_object(at, n) == 0 { fault = 33; return 33; }
+    cursor2[0] = 0;
+    try let k = json(rpc, arena2, cursor2, data, at, n) else { quit(); fail("a checked shell event could not be decoded"); }
+    if k != 1 { fault = 33; return 33; }
+    if sh_ours(rpc[0].id.kind, rpc[0].id.start, rpc[0].id.length) == 0 { fault = 33; return 33; }
+    if rpc[0].version.kind != 2 || rpc[0].version.length != 1 || arena2[rpc[0].version.start] != 49 { fault = 33; return 33; }
+    if sh_word(rpc[0].type.kind, rpc[0].type.start, rpc[0].type.length, 2) == 1 { return sh_reason(); }
+    if rpc[0].type.kind != 1 { fault = 34; return 34; }
+    var r = 0;
+    if sh_session_n < 0 { r = sh_start(); } else { r = sh_step(); }
+    if r != 0 { return r; }
+    sh_lines = sh_lines + 1;
+    if sh_lines == 262145 && rpc_done == 0 { fault = 32; return 32; }
+    return 0;
+  }
+
+  # Whether arena2[s, s + n) is empty or white space, as str::trim sees it.
+  proc sh_blank(s, n) {
+    var i = s;
+    while i < s + n {
+      let c = cp_arena2(i);
+      if !is_white_space(c) { return 0; }
+      i = i + width;
+    }
+    return 1;
+  }
+
+  # The completed session a watched turn reports, with its last usage.
+  proc sh_completed() {
+    let e = put(otext, 0, "session");
+    copybytes(otext, e, session, 0, sh_session_n);
+    outrec[0].event.start = 0;
+    outrec[0].event.length = e;
+    outrec[0].session.start = e;
+    outrec[0].session.length = sh_session_n;
+    var mask = 131073u;
+    if sh_usage_n > 0 {
+      let u = e + sh_session_n;
+      copybytes(otext, u, usage_text, 0, sh_usage_n);
+      outrec[0].usage.start = u;
+      outrec[0].usage.length = sh_usage_n;
+      mask = mask + 262144u;
+    }
+    outrec[0].present = mask;
+    return flush();
+  }
+
+  # The output's end: it must come after the result and before the 32 MiB
+  # limit, and the result must keep the session and hold a reply, which
+  # is shown when no text was.
+  proc sh_finish() {
+    if rpc_done == 0 { fault = 30; return 30; }
+    if consumed >= 33554433 { fault = 31; return 31; }
+    let r = sh_label(res_skind, res_s, res_sn);
+    if r != 0 { return r; }
+    if res_sn != sh_session_n || cmpbytes(arena2, res_s, session, 0, res_sn) != 0 { fault = 41; return 41; }
+    if res_tkind != 1 { fault = 34; return 34; }
+    if res_tn > 2097152 || findbyte(arena2, res_t, res_tn, 0) < res_t + res_tn || sh_blank(res_t, res_tn) == 1 { fault = 42; return 42; }
+    if sh_emitted == 0 { sh_emit(1, res_t, res_tn); }
+    if l_thread == 1 { sh_completed(); }
+    copybytes(reply, 0, arena2, res_t, res_tn);
+    rlen = res_tn;
+    return 0;
+  }
+

@@ -1,0 +1,3 @@
+{"type":"step_start","part":{"type":"step-start"}}
+{"type":"text","part":{"type":"text","text":"Partial"}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"call_long","state":{"status":"running","input":{"command":"sleep 99999"}}}}

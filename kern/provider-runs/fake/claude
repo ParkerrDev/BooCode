@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Stand in for the Claude Code command line by replaying a recorded transcript.
+
+FAKE_TRANSCRIPT names a .jsonl file, or a .out file of plain output for a
+command line that is not stream-json. A .case file beside it may hold a JSON
+object with these optional keys:
+
+  command    the profile's command; "opencode" expects OpenCode's JSON flags,
+             "agy" without a print flag expects the prompt as a --print=
+             argument and nothing on standard input, and "bs" the prompt as
+             a "Task: " argument; "bs --help" prints the usage below
+  usage      what "bs --help" prints (default none)
+  usage_hex  bytes, in hexadecimal, that "bs --help" prints after that
+  usage_times how many times "bs --help" prints the usage (default 1)
+  help_exit  the exit status of "bs --help" (default 0)
+  help_hang  seconds "bs --help" waits after printing, streams open; the
+             file FAKE_HUNG names, when set, is created once it waits
+  args       arguments expected before the stream-json flags (default ["-p"]),
+             or all the arguments for a .out file (default none)
+  prompt     the exact standard input expected (default "Say hello.")
+  times      how many times the prompt repeats (default 1)
+  unread     true to leave standard input unread
+  expand     [[marker, text, count], ...] replaces each marker with text*count
+  repeat     [[line, count], ...] repeats line number `line` (from 0) count times
+  stderr     text written to standard error after the stream
+  stderr_hex bytes, in hexadecimal, written to standard error after that
+  diag       [text, count] writes text*count to standard error first
+  exit       exit status (default 0)
+  signal     a signal number to stop with instead of exiting
+  nodump     true to make the process undumpable before that signal
+  hang       true to keep running, streams open, until killed (600 seconds
+             at most), or the most seconds to wait; the file FAKE_HUNG
+             names, when set, is created once it waits
+  seed       seed for the chunk sizes (default FAKE_SEED and the transcript name)
+  chunk      largest chunk in bytes (default 700)
+  whole      true to write the stream in one write
+  pause      [offset, seconds]: stop after that many bytes for that long
+
+The stream is written in chunks of random size, so lines arrive split. A
+caller that sends different arguments or a different prompt gets status 97
+or 98 and a message on standard error. Live accounts are never involved.
+"""
+import ctypes
+import json
+import os
+import random
+import signal
+import sys
+import time
+
+FLAGS = ["--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+
+
+def load(path):
+    case = os.path.splitext(path)[0] + ".case"
+    if not os.path.exists(case):
+        return {}
+    with open(case, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def stream(path, case):
+    with open(path, "rb") as f:
+        data = f.read()
+    for marker, text, count in case.get("expand", []):
+        data = data.replace(marker.encode(), text.encode() * count)
+    if case.get("repeat"):
+        lines = data.split(b"\n")
+        for index, count in sorted(case["repeat"], reverse=True):
+            lines[index:index + 1] = [lines[index]] * count
+        data = b"\n".join(lines)
+    return data
+
+
+def help_text(case):
+    """bs --help: the usage, then the case's status."""
+    out = sys.stdout.buffer
+    try:
+        out.write(case.get("usage", "").encode() * case.get("usage_times", 1))
+        out.write(bytes.fromhex(case.get("usage_hex", "")))
+        out.flush()
+    except BrokenPipeError:
+        sys.exit(0)
+    if case.get("help_hang"):
+        hung = os.environ.get("FAKE_HUNG")
+        if hung:
+            with open(hung, "w", encoding="utf-8"):
+                pass
+        time.sleep(case["help_hang"])
+    sys.exit(case.get("help_exit", 0))
+
+
+def main():
+    path = os.environ["FAKE_TRANSCRIPT"]
+    case = load(path)
+    if case.get("command") == "bs" and sys.argv[1:] == ["--help"]:
+        help_text(case)
+    prompt = case.get("prompt", "Say hello.").encode() * case.get("times", 1)
+    if path.endswith(".out"):
+        want = case.get("args", [])
+        printed = any(a in ("-p", "--print", "--prompt") or a.startswith("--print=") for a in want)
+        if case.get("command") == "agy" and not printed:
+            want = want + ["--print=" + prompt.decode()]
+            prompt = b""
+        if case.get("command") == "bs":
+            want = want + ["Task: " + prompt.decode()]
+            prompt = b""
+    elif case.get("command") == "opencode":
+        want = case.get("args", ["run"]) + ["--format", "json"]
+    else:
+        want = case.get("args", ["-p"]) + FLAGS
+    if sys.argv[1:] != want:
+        sys.stderr.write(f"fake claude: arguments {sys.argv[1:]!r}, expected {want!r}\n")
+        sys.exit(97)
+    if not case.get("unread"):
+        got = sys.stdin.buffer.read()
+        if got != prompt:
+            sys.stderr.write(f"fake claude: prompt of {len(got)} bytes differs\n")
+            sys.exit(98)
+    if "diag" in case:
+        text, count = case["diag"]
+        try:
+            sys.stderr.buffer.write(text.encode() * count)
+            sys.stderr.flush()
+        except BrokenPipeError:
+            pass
+    data = stream(path, case)
+    rng = random.Random(case.get("seed", os.environ.get("FAKE_SEED", "") + os.path.basename(path)))
+    top = case.get("chunk", 700)
+    stop, rest = case.get("pause", [len(data), 0])
+    out = sys.stdout.buffer
+    at = 0
+    try:
+        while at < len(data):
+            n = len(data) if case.get("whole") else rng.randint(1, top)
+            if at < stop < at + n:
+                n = stop - at
+            out.write(data[at:at + n])
+            out.flush()
+            at += n
+            if at == stop:
+                time.sleep(rest)
+    except BrokenPipeError:
+        sys.exit(0)
+    if "stderr" in case:
+        sys.stderr.write(case["stderr"])
+        sys.stderr.flush()
+    if "stderr_hex" in case:
+        sys.stderr.buffer.write(bytes.fromhex(case["stderr_hex"]))
+        sys.stderr.flush()
+    if case.get("hang"):
+        hung = os.environ.get("FAKE_HUNG")
+        if hung:
+            with open(hung, "w", encoding="utf-8"):
+                pass
+        time.sleep(600 if case["hang"] is True else case["hang"])
+    if "signal" in case:
+        if case.get("nodump"):
+            # PR_SET_DUMPABLE 0: the signal kills without a core dump.
+            ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)
+        os.kill(os.getpid(), case["signal"])
+    sys.exit(case.get("exit", 0))
+
+
+main()

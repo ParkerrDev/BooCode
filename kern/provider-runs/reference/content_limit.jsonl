@@ -1,0 +1,4 @@
+{"event":"tool","name":"Read","state":"running","detail":"a","id":"toolu_last"}
+{"event":"usage","rows":0}
+{"event":"confirmed","text":"Hello there."}
+{"event":"reply","text":"Hello there."}

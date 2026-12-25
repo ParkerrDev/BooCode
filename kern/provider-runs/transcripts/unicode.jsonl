@@ -1,0 +1,5 @@
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"café "}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"😀 "}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\u0000\u0001\u001f  "}}}
+{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"\ud83d\ude00 \u00e9 \" \\ \/ \b\f\n\r\t"}}}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1200,"result":"résumé 😀\n\t\"quoted\"\\","session_id":"s1"}

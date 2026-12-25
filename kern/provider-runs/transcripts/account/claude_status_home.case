@@ -1,0 +1,10 @@
+{
+ "op": "status",
+ "command": "claude",
+ "account": {
+  "status": [
+   "{\"loggedIn\":true,\"email\":\"a@b.test\"}\n"
+  ]
+ },
+ "home": "@BASE@/home"
+}

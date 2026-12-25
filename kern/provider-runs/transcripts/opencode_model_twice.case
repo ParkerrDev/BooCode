@@ -1,0 +1,10 @@
+{
+ "command": "opencode",
+ "args": [
+  "run",
+  "--model",
+  "a",
+  "--model",
+  "b"
+ ]
+}

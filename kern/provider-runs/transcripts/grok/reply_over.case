@@ -1,0 +1,23 @@
+{
+ "args": [
+  "--prompt-file",
+  "/dev/stdin"
+ ],
+ "argv": [
+  "agent",
+  "--no-leader",
+  "stdio"
+ ],
+ "expand": [
+  [
+   "@A@",
+   "a",
+   2097150
+  ],
+  [
+   "@B@",
+   "b",
+   3
+  ]
+ ]
+}

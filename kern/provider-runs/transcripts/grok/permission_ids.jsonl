@@ -1,0 +1,16 @@
+@read
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}
+@read
+{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}
+@read
+{"jsonrpc":"2.0","id":"abc","method":"session/request_permission","params":{"sessionId":"s1","toolCall":{"title":"Tool request"},"options":[{"kind":"reject_once","optionId":"no"}]}}
+@read
+{"jsonrpc":"2.0","id":null,"method":"session/request_permission","params":{"sessionId":"s1","toolCall":{"title":"Tool request"},"options":[]}}
+@read
+{"jsonrpc":"2.0","id":-12,"method":"x"}
+@read
+{"jsonrpc":"2.0","id":"\u00e9\n\/","method":"x"}
+@read
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}
+{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}
+@drain

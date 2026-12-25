@@ -1,0 +1,12 @@
+{
+ "op": "models",
+ "command": "@BASE@/bin/opencode",
+ "account": {
+  "models": [
+   {
+    "do": "raw",
+    "hex": "612f6d310a"
+   }
+  ]
+ }
+}

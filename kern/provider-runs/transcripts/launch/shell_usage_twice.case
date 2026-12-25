@@ -1,0 +1,37 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "events": [
+   {
+    "type": "start",
+    "session": "s1",
+    "model": "m1"
+   },
+   {
+    "type": "usage",
+    "input": 1,
+    "output": 2,
+    "cached": 3,
+    "window": 4,
+    "budget": 5
+   },
+   {
+    "type": "usage",
+    "input": 9,
+    "output": 8,
+    "cached": 7,
+    "window": 6,
+    "budget": 5
+   },
+   {
+    "type": "result",
+    "session": "s1",
+    "text": "done"
+   }
+  ]
+ }
+}

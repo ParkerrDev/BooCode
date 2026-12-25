@@ -1,0 +1,7 @@
+{
+ "command": "agent",
+ "args": [
+  "run",
+  "--quiet"
+ ]
+}

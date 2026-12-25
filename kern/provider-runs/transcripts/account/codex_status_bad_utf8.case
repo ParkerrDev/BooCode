@@ -1,0 +1,23 @@
+{
+ "op": "status",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   {
+    "do": "raw",
+    "hex": "7b2278223a22ff227d0a"
+   },
+   "{\"id\":3,\"result\":{\"account\":{\"type\":\"apiKey\"}}}"
+  ]
+ }
+}

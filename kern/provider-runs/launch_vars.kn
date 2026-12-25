@@ -1,0 +1,80 @@
+  # ---- How P3 starts a provider: the globals of launch.kn ----
+  #
+  # Included among a task's globals, before serde.kn when a task uses both.
+
+  # The values of the launch options, each root's start and length in them,
+  # and one argument as it is read.
+  buf l_opts[1048576];
+  buf l_arg[131072];
+  words l_root_at[256];
+  words l_root_n[256];
+  # The roots as a JSON list. Each byte of l_opts takes at most six.
+  buf l_json[6291458];
+  # The environment edits and folder that end a spawn spec. The whitelist
+  # holds 20 values of at most 128 KiB, and the rest comes from l_opts.
+  buf l_env[16777216];
+  # A path to inspect, an environment value, a key and their metadata.
+  buf l_path[4096];
+  buf l_val[131073];
+  buf l_word[32];
+  words l_info[12];
+  # The message of the fault that stopped a launch.
+  buf l_msg[1048576];
+  # The attached files: each name and source in l_opts, its size and its
+  # type as l_kind_of tells it.
+  words l_file_at[256];
+  words l_file_n[256];
+  words l_src_at[256];
+  words l_src_n[256];
+  words l_size[256];
+  words l_kind[256];
+  # One file's bytes, with room for one past the 50 MiB a file may hold.
+  buf l_data[52428801];
+  # The turn's file folder, one path, random bytes for the folder's name,
+  # and the texts of one manifest entry.
+  buf l_dir[4096];
+  buf l_file[4096];
+  buf l_rand[8];
+  buf l_text[8192];
+  buf l_entry: LaunchFile[1];
+  buf l_picture: LaunchImage[1];
+  # The line before the manifest, then the manifest from l_man_at; and
+  # Codex's image items, each after a comma.
+  buf l_man[262144];
+  buf l_imgs[262144];
+  var l_files;
+  var l_raw_n;
+  var l_dir_n;
+  var l_written;
+  var l_man_at;
+  var l_man_n;
+  var l_imgs_n;
+  var l_used;
+  # The current option's length and the index of its `=`, or -1.
+  var l_arg_n;
+  var l_eq;
+  var l_roots;
+  var l_thread;
+  var l_thread_at;
+  var l_thread_n;
+  var l_home_at;
+  var l_home_n;
+  var l_name_at;
+  var l_name_n;
+  var l_delegated;
+  var l_lean;
+  # The structured shell's turn id, own message and resumed session:
+  # whether each was given, then its start and length in l_opts.
+  var l_turn;
+  var l_turn_at;
+  var l_turn_n;
+  var l_own;
+  var l_own_at;
+  var l_own_n;
+  var l_session;
+  var l_session_at;
+  var l_session_n;
+  var l_json_n;
+  var l_env_n;
+  var l_msg_n;
+  var l_mode;

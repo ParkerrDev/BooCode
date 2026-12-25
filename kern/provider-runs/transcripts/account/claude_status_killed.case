@@ -1,0 +1,13 @@
+{
+ "op": "status",
+ "command": "claude",
+ "account": {
+  "status": [
+   "{\"loggedIn\":true,\"email\":\"a@b.test\"}\n",
+   {
+    "do": "kill",
+    "signal": 9
+   }
+  ]
+ }
+}

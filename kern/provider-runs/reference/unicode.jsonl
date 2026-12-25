@@ -1,0 +1,7 @@
+{"event":"preview","text":"café "}
+{"event":"preview","text":"😀 "}
+{"event":"preview","text":"\u0000\u0001\u001f  "}
+{"event":"preview","text":"😀 é \" \\ / \b\f\n\r\t"}
+{"event":"usage","rows":0}
+{"event":"confirmed","text":"résumé 😀\n\t\"quoted\"\\"}
+{"event":"reply","text":"résumé 😀\n\t\"quoted\"\\"}

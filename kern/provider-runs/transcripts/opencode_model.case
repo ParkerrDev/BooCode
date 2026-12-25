@@ -1,0 +1,8 @@
+{
+ "command": "opencode",
+ "args": [
+  "run",
+  "--model",
+  "anthropic/claude-test"
+ ]
+}

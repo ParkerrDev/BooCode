@@ -1,0 +1,17 @@
+{
+ "command": "plain",
+ "args": [
+  "chat"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "files": [
+  {
+   "name": "fit.png",
+   "hex": "89504e470d0a1a0a",
+   "pad": 10485752,
+   "fill": 0
+  }
+ ]
+}

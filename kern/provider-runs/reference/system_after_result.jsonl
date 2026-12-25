@@ -1,0 +1,4 @@
+{"event":"usage","rows":1}
+{"event":"model_usage"}
+{"event":"confirmed","text":"Hi"}
+{"event":"reply","text":"Hi"}

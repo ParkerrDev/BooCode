@@ -1,0 +1,17 @@
+{
+ "op": "status",
+ "command": "opencode",
+ "account": {
+  "list": [
+   {
+    "do": "raw",
+    "hex": "5b5d"
+   },
+   {
+    "do": "out",
+    "bytes": 65534,
+    "fill": " "
+   }
+  ]
+ }
+}

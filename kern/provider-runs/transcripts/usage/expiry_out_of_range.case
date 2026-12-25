@@ -1,0 +1,20 @@
+{
+ "op": "usage",
+ "command": "codex",
+ "home": "@BASE@/home",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"rateLimits\":{},\"rateLimitResetCredits\":{\"availableCount\":1,\"credits\":[{\"id\":\"c\",\"status\":\"available\",\"expiresAt\":1900000000},{\"id\":\"c\",\"status\":\"available\",\"expiresAt\":-9999999999999}]}}}"
+  ]
+ }
+}

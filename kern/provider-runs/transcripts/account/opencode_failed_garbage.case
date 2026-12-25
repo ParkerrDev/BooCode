@@ -1,0 +1,16 @@
+{
+ "op": "status",
+ "command": "opencode",
+ "account": {
+  "list": [
+   {
+    "do": "raw",
+    "hex": "6e6f7065"
+   },
+   {
+    "do": "exit",
+    "status": 3
+   }
+  ]
+ }
+}

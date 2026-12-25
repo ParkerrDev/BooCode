@@ -1,0 +1,26 @@
+Body
+[2m1.2s[0m
+[2m+1.2s[0m
+[2m01.2s[0m
+[2m2 steps · 1.2s[0m
+[2m+2 steps · 1.2s[0m
+[2m2 calls · read 5 new + 10 cached · wrote 4 · 1.2s · window 10/1024[0m
+[2m+2 calls · read x cached · wrote y · window z[0m
+[2m1.20s[0m
+[2m1.s[0m
+[2m.5s[0m
+[2m1.2[0m
+[2m-1.2s[0m
+[2m1.+s[0m
+[2mx steps · 1.2s[0m
+[2m4294967296 steps · 1.2s[0m
+[2m18446744073709551615.5s[0m
+[2m18446744073709551616.5s[0m
+[2m4294967296 calls · read 1 cached · wrote 1 · window 1[0m
+[2m2 calls · read 1 cached · wrote 1[0m
+[2m2 steps · [0m
+[2m1.٣s[0m
+[2m[0m
+[2m1.2s
+1.2s[0m
+Tail

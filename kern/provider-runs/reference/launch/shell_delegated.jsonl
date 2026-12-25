@@ -1,0 +1,7 @@
+{"event":"progress","text":"Model m1"}
+{"event":"preview","text":"done"}
+{"event":"session","session":"s1"}
+{"event":"reply","text":"done"}
+{"args": ["--help"], "cwd": "@BASE@/a", "env": {"BS_LEARN": "1", "HOME": "@BASE@", "LANG": "C.UTF-8", "PATH": "@BASE@/bin", "TMPDIR": "@BASE@/tmp", "USER": "tester"}, "program": "bs", "stdin": ""}
+{"args": ["protocol"], "cwd": "@BASE@/a", "env": {"BS_LEARN": "1", "HOME": "@BASE@", "LANG": "C.UTF-8", "PATH": "@BASE@/bin", "TMPDIR": "@BASE@/tmp", "USER": "tester"}, "program": "bs", "stdin": ""}
+{"args": ["rpc"], "cwd": "@BASE@/a", "env": {"BS_LEARN": "1", "HOME": "@BASE@", "LANG": "C.UTF-8", "OMARCHYCODE_ROOTS": "[\"@BASE@/a\"]", "OMARCHYCODE_THREAD": "1", "PATH": "@BASE@/bin", "TMPDIR": "@BASE@/tmp", "USER": "tester"}, "program": "bs", "stdin": ["{\"id\":\"turn\",\"op\":\"turn\",\"text\":\"History.\\nSay hello.\",\"version\":1}\n"]}

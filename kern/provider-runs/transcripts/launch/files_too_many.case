@@ -1,0 +1,415 @@
+{
+ "command": "plain",
+ "args": [
+  "chat"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "files": [
+  {
+   "name": "n0.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n1.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n2.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n3.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n4.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n5.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n6.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n7.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n8.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n9.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n10.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n11.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n12.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n13.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n14.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n15.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n16.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n17.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n18.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n19.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n20.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n21.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n22.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n23.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n24.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n25.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n26.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n27.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n28.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n29.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n30.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n31.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n32.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n33.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n34.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n35.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n36.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n37.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n38.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n39.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n40.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n41.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n42.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n43.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n44.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n45.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n46.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n47.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n48.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n49.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n50.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n51.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n52.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n53.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n54.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n55.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n56.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n57.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n58.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n59.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n60.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n61.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n62.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n63.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n64.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n65.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n66.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n67.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n68.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n69.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n70.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n71.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n72.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n73.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n74.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n75.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n76.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n77.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n78.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n79.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n80.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n81.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n82.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n83.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n84.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n85.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n86.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n87.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n88.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n89.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n90.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n91.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n92.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n93.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n94.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n95.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n96.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n97.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n98.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n99.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "n100.txt",
+   "hex": "68656c6c6f0a"
+  }
+ ]
+}

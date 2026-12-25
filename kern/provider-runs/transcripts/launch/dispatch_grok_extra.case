@@ -1,0 +1,15 @@
+{
+ "command": "grok",
+ "args": [
+  "--prompt-file",
+  "/dev/stdin",
+  "--model",
+  "m",
+  "--reasoning-effort",
+  "high",
+  "x"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "shell": {
+  "events": [
+   {
+    "type": "start",
+    "session": "s1",
+    "model": "m1"
+   },
+   {
+    "type": "result",
+    "session": "s1",
+    "text": "done"
+   }
+  ]
+ },
+ "session": "s0",
+ "context": "History.\n",
+ "delegated": true
+}

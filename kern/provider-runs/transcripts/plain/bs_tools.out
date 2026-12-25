@@ -1,0 +1,13 @@
+[36m▸ read[0m a [2m✓ 3 lines[0m
+[36m▸ sh[0m b [31m✗ 3 lines[0m
+[36m▸ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa[0m c [2m✓ 3 lines[0m
+[36m▸ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa[0m d [2m✓ 3 lines[0m
+[36m▸ bad name[0m e [2m✓ 3 lines[0m
+[36m▸ [0m f [2m✓ 3 lines[0m
+[36m▸ é[0m g [2m✓ 3 lines[0m
+[36m▸ x_./:-9[0m h [2m✓ 3 lines[0m
+[36m▸ read[0m x 3 lines[0m
+[36m▸ read[0m x [2m✓ 3 lines
+[36m▸ read x [2m✓ 3 lines[0m
+[36m▸ two[0m a[0m b [31m✗ [2m✓ lines[0m
+done

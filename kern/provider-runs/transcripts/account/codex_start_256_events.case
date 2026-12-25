@@ -1,0 +1,20 @@
+{
+ "op": "status",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   {
+    "do": "repeat",
+    "line": "{\"method\":\"noise\"}",
+    "count": 256
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   }
+  ]
+ }
+}

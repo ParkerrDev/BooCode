@@ -1,0 +1,41 @@
+{"event":"usage","rows":1}
+{"event":"model_usage","model":"gpt-test"}
+{"event":"confirmed","text":"Hi"}
+{"event":"reply","text":"Hi"}
+{"event":"sent","text":"{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}"}
+{"event":"sent","text":"{\"method\":\"initialized\"}"}
+{"event":"sent","text":"{\"id\":2,\"method\":\"thread/start\",\"params\":{\"approvalPolicy\":\"never\",\"config\":null,\"cwd\":\"@ROOT@\",\"ephemeral\":true,\"model\":null,\"sandbox\":\"workspace-write\"}}"}
+{"event":"sent","text":"{\"id\":3,\"method\":\"turn/start\",\"params\":{\"effort\":null,\"input\":[{\"text\":\"Say hello.\",\"type\":\"text\"}],\"threadId\":\"th1\"}}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1.5}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":-0.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":-0.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":0.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":100.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":100.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":100.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1.8446744073709552e+19}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":-9.223372036854776e+18}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1e+16}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1000000000000000.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1.2345678901234568e+29}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":0.00001}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1e-6}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":5e-324}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1.7976931348623157e+308}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":2.5e-7}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1.0000000000000002}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":9007199254740994.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":0.30000000000000004}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":0.30000000000000004}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":0.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":-0.0}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1.23456}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1e+30}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1e-21}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":-2.5}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":0.3}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":0.7}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":0.009}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1.7}"}
+{"event":"sent","text":"{\"error\":{\"code\":-32601,\"message\":\"Request not authorized\"},\"id\":1.2}"}

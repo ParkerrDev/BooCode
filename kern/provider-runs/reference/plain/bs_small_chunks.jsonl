@@ -1,0 +1,5 @@
+{"event":"tool","name":"read","state":"completed","detail":""}
+{"event":"text","text":"An answer.\n\nUnformatted 2 steps · 0.7s"}
+{"event":"tool","name":"sh","state":"failed","detail":""}
+{"event":"text","text":"\nMore text"}
+{"event":"reply","text":"An answer.\n\nUnformatted 2 steps · 0.7s\nMore text"}

@@ -1,0 +1,4 @@
+{"event":"text","text":"launched"}
+{"event":"reply","text":"launched"}
+{"args": ["--help"], "cwd": "@BASE@/a", "env": {"BS_LEARN": "1", "HOME": "@BASE@", "LANG": "C.UTF-8", "PATH": "@BASE@/bin", "TMPDIR": "@BASE@/tmp", "USER": "tester"}, "program": "bs", "stdin": ""}
+{"args": ["Task: Say hello."], "cwd": "@BASE@/a", "env": {"BS_LEARN": "1", "HOME": "@BASE@", "LANG": "C.UTF-8", "OMARCHYCODE_ROOTS": "[\"@BASE@/a\"]", "OMARCHYCODE_THREAD": "1", "PATH": "@BASE@/bin", "TMPDIR": "@BASE@/tmp", "USER": "tester"}, "program": "bs", "stdin": ""}

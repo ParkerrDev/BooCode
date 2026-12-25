@@ -1,0 +1,4 @@
+{"event":"usage","rows":1}
+{"event":"model_usage","model":"claude-sonnet-test","uncached":1,"cached":0,"cache_write":0,"output":1,"reasoning":0}
+{"event":"confirmed","text":"fine"}
+{"event":"reply","text":"fine"}

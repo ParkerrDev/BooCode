@@ -1,0 +1,12 @@
+@read
+{"id":1,"result":{"userAgent":"codex/0.0"}}
+@read
+@read
+{"id":2,"result":{"thread":{"id":"a"},"thread":{"id":"th1"},"model":"x","model":"y"}}
+@read
+{"id":3,"result":{"turn":{"id":"z"}},"result":{"turn":{"id":"tu1"}}}
+{"method":"item/agentMessage/delta","params":{"threadId":"th1","turnId":"tu1","delta":"a","delta":"b"}}
+{"method":"item/agentMessage/delta","params":{"threadId":"no","turnId":"tu1","delta":"c"},"params":{"threadId":"th1","turnId":"tu1"}}
+{"method":"item/completed","params":{"threadId":"th1","turnId":"tu1","item":{"type":"agentMessage","id":"m1","text":"Hi"}}}
+{"method":"turn/completed","params":{"threadId":"th1","turn":{"id":"tu1","status":"completed"}}}
+@drain

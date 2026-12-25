@@ -1,0 +1,6 @@
+{
+ "command": "bs",
+ "cancel": "hung",
+ "usage": "wait",
+ "help_hang": 30
+}

@@ -1,0 +1,10 @@
+{
+ "command": "agy",
+ "args": [],
+ "roots": [
+  "@BASE@/a",
+  "@BASE@/b"
+ ],
+ "prompt": "x",
+ "times": 119000
+}

@@ -1,0 +1,19 @@
+{
+ "args": [
+  "--prompt-file",
+  "/dev/stdin",
+  "--model",
+  "grok-test",
+  "--reasoning-effort",
+  "high"
+ ],
+ "argv": [
+  "agent",
+  "--no-leader",
+  "--model",
+  "grok-test",
+  "--reasoning-effort",
+  "high",
+  "stdio"
+ ]
+}

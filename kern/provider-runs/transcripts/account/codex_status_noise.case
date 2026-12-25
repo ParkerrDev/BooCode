@@ -1,0 +1,32 @@
+{
+ "op": "status",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"method\":\"x\"}",
+   "5",
+   "null",
+   "[]",
+   "\"s\"",
+   "{\"id\":2,\"result\":{\"account\":null}}",
+   "{\"id\":\"3\",\"result\":{\"account\":null}}",
+   "{\"id\":3.0,\"result\":{\"account\":null}}",
+   "{\"id\":-3,\"result\":{\"account\":null}}",
+   "{\"id\":3e0,\"result\":{\"account\":null}}",
+   "{\"id\":-0,\"result\":{\"account\":null}}",
+   "{\"id\":3,\"method\":\"account/read\",\"result\":{\"account\":null}}",
+   "{\"id\":3,\"method\":null,\"result\":{\"account\":null}}",
+   "{\"id\":3,\"result\":{\"account\":{\"type\":\"apiKey\"}}}"
+  ]
+ }
+}

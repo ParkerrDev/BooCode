@@ -1,0 +1,5 @@
+{
+ "command": "bs",
+ "cancel": "never",
+ "chunk": 3
+}

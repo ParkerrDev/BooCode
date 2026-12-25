@@ -1,0 +1,9 @@
+@read
+{"id":1,"result":{"userAgent":"codex/0.0"}}
+@read
+@read
+{"id":2,"result":{"thread":{"id":"th1"},"model":"gpt-test"}}
+@read
+{"id":3,"result":{"turn":{"id":"tu1","status":"inProgress"}}}
+@nonl
+{"method":"turn/completed"

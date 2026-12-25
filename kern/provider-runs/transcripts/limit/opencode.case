@@ -1,0 +1,8 @@
+{
+ "command": "opencode",
+ "args": [
+  "run"
+ ],
+ "cancel": "limit",
+ "hang": 4000
+}

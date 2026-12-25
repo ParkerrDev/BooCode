@@ -1,0 +1,10 @@
+{
+ "command": "bs",
+ "args": [],
+ "roots": [
+  "@BASE@/a",
+  "@BASE@/b"
+ ],
+ "prompt": "x",
+ "times": 119990
+}

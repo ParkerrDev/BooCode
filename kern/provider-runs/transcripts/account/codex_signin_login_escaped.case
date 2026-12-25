@@ -1,0 +1,23 @@
+{
+ "op": "signin",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"loginId\":\"L\\\"1\\\\é\\u0001 \",\"type\":\"chatgpt\",\"authUrl\":\"bad\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":4,\"result\":{}}"
+  ]
+ }
+}

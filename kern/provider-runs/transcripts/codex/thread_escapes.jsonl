@@ -1,0 +1,11 @@
+@read
+{"id":1,"result":{"userAgent":"codex/0.0"}}
+@read
+@read
+{"id":2,"result":{"thread":{"id":"t\u00e9\"\n\/"},"model":"m"}}
+@read
+{"id":3,"result":{"turn":{"id":"tu1","status":"inProgress"}}}
+{"method":"item/agentMessage/delta","params":{"threadId":"té\"\n/","turnId":"tu1","delta":"seen"}}
+{"method":"item/completed","params":{"threadId":"té\"\n/","turnId":"tu1","item":{"type":"agentMessage","text":"Hi"}}}
+{"method":"turn/completed","params":{"threadId":"té\"\n/","turn":{"id":"tu1","status":"completed"}}}
+@drain

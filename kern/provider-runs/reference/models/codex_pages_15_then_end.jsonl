@@ -1,0 +1,36 @@
+{"event":"model","id":"p0","label":"P0","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p1","label":"P1","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p2","label":"P2","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p3","label":"P3","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p4","label":"P4","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p5","label":"P5","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p6","label":"P6","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p7","label":"P7","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p8","label":"P8","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p9","label":"P9","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p10","label":"P10","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p11","label":"P11","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p12","label":"P12","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p13","label":"P13","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"p14","label":"P14","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"model","id":"last","label":"LAST","default":"medium","levels":["low","medium","high"],"preferred":false}
+{"event":"done"}
+{"args": ["app-server"], "cwd": "/", "env": {"ANTHROPIC_API_KEY": "placeholder", "ANTHROPIC_AUTH_TOKEN": "placeholder", "CLAUDE_CODE_OAUTH_TOKEN": "placeholder", "CLAUDE_CONFIG_DIR": "stale", "CODEX_API_KEY": "placeholder", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "OPENAI_API_KEY": "placeholder", "PATH": "@BASE@/bin", "USER": "tester", "XAI_API_KEY": "placeholder"}, "program": "codex", "stdin": ""}
+{"read": "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}\n"}
+{"read": "{\"method\":\"initialized\"}\n"}
+{"read": "{\"id\":2,\"method\":\"model/list\",\"params\":{\"cursor\":null,\"limit\":100}}\n"}
+{"read": "{\"id\":3,\"method\":\"model/list\",\"params\":{\"cursor\":\"c0\",\"limit\":100}}\n"}
+{"read": "{\"id\":4,\"method\":\"model/list\",\"params\":{\"cursor\":\"c1\",\"limit\":100}}\n"}
+{"read": "{\"id\":5,\"method\":\"model/list\",\"params\":{\"cursor\":\"c2\",\"limit\":100}}\n"}
+{"read": "{\"id\":6,\"method\":\"model/list\",\"params\":{\"cursor\":\"c3\",\"limit\":100}}\n"}
+{"read": "{\"id\":7,\"method\":\"model/list\",\"params\":{\"cursor\":\"c4\",\"limit\":100}}\n"}
+{"read": "{\"id\":8,\"method\":\"model/list\",\"params\":{\"cursor\":\"c5\",\"limit\":100}}\n"}
+{"read": "{\"id\":9,\"method\":\"model/list\",\"params\":{\"cursor\":\"c6\",\"limit\":100}}\n"}
+{"read": "{\"id\":10,\"method\":\"model/list\",\"params\":{\"cursor\":\"c7\",\"limit\":100}}\n"}
+{"read": "{\"id\":11,\"method\":\"model/list\",\"params\":{\"cursor\":\"c8\",\"limit\":100}}\n"}
+{"read": "{\"id\":12,\"method\":\"model/list\",\"params\":{\"cursor\":\"c9\",\"limit\":100}}\n"}
+{"read": "{\"id\":13,\"method\":\"model/list\",\"params\":{\"cursor\":\"c10\",\"limit\":100}}\n"}
+{"read": "{\"id\":14,\"method\":\"model/list\",\"params\":{\"cursor\":\"c11\",\"limit\":100}}\n"}
+{"read": "{\"id\":15,\"method\":\"model/list\",\"params\":{\"cursor\":\"c12\",\"limit\":100}}\n"}
+{"read": "{\"id\":16,\"method\":\"model/list\",\"params\":{\"cursor\":\"c13\",\"limit\":100}}\n"}
+{"read": "{\"id\":17,\"method\":\"model/list\",\"params\":{\"cursor\":\"c14\",\"limit\":100}}\n"}

@@ -1,0 +1,20 @@
+{
+ "command": "claude",
+ "args": [
+  "-p"
+ ],
+ "roots": [
+  "@BASE@/a",
+  "@BASE@/b"
+ ],
+ "files": [
+  {
+   "name": "notes.txt",
+   "hex": "68656c6c6f0a"
+  },
+  {
+   "name": "shot.png",
+   "hex": "89504e470d0a1a0a706978656c73"
+  }
+ ]
+}

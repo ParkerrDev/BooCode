@@ -1,0 +1,2 @@
+{"event":"signed_out"}
+{"args": ["auth", "list", "--format", "json", "--standalone"], "cwd": "/", "env": {"CLAUDE_CONFIG_DIR": "stale", "CODEX_HOME": "stale", "FAKE_CANARY": "kept", "GROK_HOME": "@BASE@/home", "HOME": "@BASE@", "LANG": "C.UTF-8", "PATH": "@BASE@/bin", "USER": "tester"}, "program": "opencode", "stdin": ""}

@@ -1,0 +1,5 @@
+{"event":"preview","text":"Hi"}
+{"event":"usage","rows":1}
+{"event":"model_usage"}
+{"event":"confirmed","text":"Hi"}
+{"event":"error","message":"The agent stopped early: permission required: Bash(ls) cannot ask for approval. Allow it in this provider's arguments, then send again."}

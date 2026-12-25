@@ -1,0 +1,5 @@
+{"event":"usage","rows":1}
+{"event":"model_usage","model":"gpt-test"}
+{"event":"confirmed","text":"launched"}
+{"event":"reply","text":"launched"}
+{"args": ["app-server"], "cwd": "@BASE@/a", "env": {"BS_LEARN": "1", "CLAUDE_CONFIG_DIR": "stale", "CODEX_HOME": "@BASE@/home", "FAKE_CANARY": "kept", "GIT_REFLOG_ACTION": "stale", "GROK_HOME": "stale", "HOME": "@BASE@", "LANG": "C.UTF-8", "OMARCHYCODE_ROOTS": "[\"@BASE@/a\"]", "OMARCHYCODE_THREAD": "1", "PATH": "@BASE@/bin", "TMPDIR": "@BASE@/tmp", "USER": "tester"}, "program": "codex", "stdin": ["{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"tasto\",\"title\":\"P3 Code\",\"version\":\"0.1.0\"}}}\n", "{\"method\":\"initialized\"}\n", "{\"id\":2,\"method\":\"thread/start\",\"params\":{\"approvalPolicy\":\"never\",\"config\":null,\"cwd\":\"@BASE@/a\",\"ephemeral\":true,\"model\":null,\"sandbox\":\"workspace-write\"}}\n", "{\"id\":3,\"method\":\"turn/start\",\"params\":{\"effort\":null,\"input\":[{\"text\":\"Say hello.\",\"type\":\"text\"}],\"threadId\":\"th1\"}}\n"]}

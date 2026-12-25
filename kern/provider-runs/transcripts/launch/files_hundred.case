@@ -1,0 +1,411 @@
+{
+ "command": "plain",
+ "args": [
+  "chat"
+ ],
+ "roots": [
+  "@BASE@/a"
+ ],
+ "files": [
+  {
+   "name": "n0.txt",
+   "hex": "300a"
+  },
+  {
+   "name": "n1.txt",
+   "hex": "310a"
+  },
+  {
+   "name": "n2.txt",
+   "hex": "320a"
+  },
+  {
+   "name": "n3.txt",
+   "hex": "330a"
+  },
+  {
+   "name": "n4.txt",
+   "hex": "340a"
+  },
+  {
+   "name": "n5.txt",
+   "hex": "350a"
+  },
+  {
+   "name": "n6.txt",
+   "hex": "360a"
+  },
+  {
+   "name": "n7.txt",
+   "hex": "370a"
+  },
+  {
+   "name": "n8.txt",
+   "hex": "380a"
+  },
+  {
+   "name": "n9.txt",
+   "hex": "390a"
+  },
+  {
+   "name": "n10.txt",
+   "hex": "31300a"
+  },
+  {
+   "name": "n11.txt",
+   "hex": "31310a"
+  },
+  {
+   "name": "n12.txt",
+   "hex": "31320a"
+  },
+  {
+   "name": "n13.txt",
+   "hex": "31330a"
+  },
+  {
+   "name": "n14.txt",
+   "hex": "31340a"
+  },
+  {
+   "name": "n15.txt",
+   "hex": "31350a"
+  },
+  {
+   "name": "n16.txt",
+   "hex": "31360a"
+  },
+  {
+   "name": "n17.txt",
+   "hex": "31370a"
+  },
+  {
+   "name": "n18.txt",
+   "hex": "31380a"
+  },
+  {
+   "name": "n19.txt",
+   "hex": "31390a"
+  },
+  {
+   "name": "n20.txt",
+   "hex": "32300a"
+  },
+  {
+   "name": "n21.txt",
+   "hex": "32310a"
+  },
+  {
+   "name": "n22.txt",
+   "hex": "32320a"
+  },
+  {
+   "name": "n23.txt",
+   "hex": "32330a"
+  },
+  {
+   "name": "n24.txt",
+   "hex": "32340a"
+  },
+  {
+   "name": "n25.txt",
+   "hex": "32350a"
+  },
+  {
+   "name": "n26.txt",
+   "hex": "32360a"
+  },
+  {
+   "name": "n27.txt",
+   "hex": "32370a"
+  },
+  {
+   "name": "n28.txt",
+   "hex": "32380a"
+  },
+  {
+   "name": "n29.txt",
+   "hex": "32390a"
+  },
+  {
+   "name": "n30.txt",
+   "hex": "33300a"
+  },
+  {
+   "name": "n31.txt",
+   "hex": "33310a"
+  },
+  {
+   "name": "n32.txt",
+   "hex": "33320a"
+  },
+  {
+   "name": "n33.txt",
+   "hex": "33330a"
+  },
+  {
+   "name": "n34.txt",
+   "hex": "33340a"
+  },
+  {
+   "name": "n35.txt",
+   "hex": "33350a"
+  },
+  {
+   "name": "n36.txt",
+   "hex": "33360a"
+  },
+  {
+   "name": "n37.txt",
+   "hex": "33370a"
+  },
+  {
+   "name": "n38.txt",
+   "hex": "33380a"
+  },
+  {
+   "name": "n39.txt",
+   "hex": "33390a"
+  },
+  {
+   "name": "n40.txt",
+   "hex": "34300a"
+  },
+  {
+   "name": "n41.txt",
+   "hex": "34310a"
+  },
+  {
+   "name": "n42.txt",
+   "hex": "34320a"
+  },
+  {
+   "name": "n43.txt",
+   "hex": "34330a"
+  },
+  {
+   "name": "n44.txt",
+   "hex": "34340a"
+  },
+  {
+   "name": "n45.txt",
+   "hex": "34350a"
+  },
+  {
+   "name": "n46.txt",
+   "hex": "34360a"
+  },
+  {
+   "name": "n47.txt",
+   "hex": "34370a"
+  },
+  {
+   "name": "n48.txt",
+   "hex": "34380a"
+  },
+  {
+   "name": "n49.txt",
+   "hex": "34390a"
+  },
+  {
+   "name": "n50.txt",
+   "hex": "35300a"
+  },
+  {
+   "name": "n51.txt",
+   "hex": "35310a"
+  },
+  {
+   "name": "n52.txt",
+   "hex": "35320a"
+  },
+  {
+   "name": "n53.txt",
+   "hex": "35330a"
+  },
+  {
+   "name": "n54.txt",
+   "hex": "35340a"
+  },
+  {
+   "name": "n55.txt",
+   "hex": "35350a"
+  },
+  {
+   "name": "n56.txt",
+   "hex": "35360a"
+  },
+  {
+   "name": "n57.txt",
+   "hex": "35370a"
+  },
+  {
+   "name": "n58.txt",
+   "hex": "35380a"
+  },
+  {
+   "name": "n59.txt",
+   "hex": "35390a"
+  },
+  {
+   "name": "n60.txt",
+   "hex": "36300a"
+  },
+  {
+   "name": "n61.txt",
+   "hex": "36310a"
+  },
+  {
+   "name": "n62.txt",
+   "hex": "36320a"
+  },
+  {
+   "name": "n63.txt",
+   "hex": "36330a"
+  },
+  {
+   "name": "n64.txt",
+   "hex": "36340a"
+  },
+  {
+   "name": "n65.txt",
+   "hex": "36350a"
+  },
+  {
+   "name": "n66.txt",
+   "hex": "36360a"
+  },
+  {
+   "name": "n67.txt",
+   "hex": "36370a"
+  },
+  {
+   "name": "n68.txt",
+   "hex": "36380a"
+  },
+  {
+   "name": "n69.txt",
+   "hex": "36390a"
+  },
+  {
+   "name": "n70.txt",
+   "hex": "37300a"
+  },
+  {
+   "name": "n71.txt",
+   "hex": "37310a"
+  },
+  {
+   "name": "n72.txt",
+   "hex": "37320a"
+  },
+  {
+   "name": "n73.txt",
+   "hex": "37330a"
+  },
+  {
+   "name": "n74.txt",
+   "hex": "37340a"
+  },
+  {
+   "name": "n75.txt",
+   "hex": "37350a"
+  },
+  {
+   "name": "n76.txt",
+   "hex": "37360a"
+  },
+  {
+   "name": "n77.txt",
+   "hex": "37370a"
+  },
+  {
+   "name": "n78.txt",
+   "hex": "37380a"
+  },
+  {
+   "name": "n79.txt",
+   "hex": "37390a"
+  },
+  {
+   "name": "n80.txt",
+   "hex": "38300a"
+  },
+  {
+   "name": "n81.txt",
+   "hex": "38310a"
+  },
+  {
+   "name": "n82.txt",
+   "hex": "38320a"
+  },
+  {
+   "name": "n83.txt",
+   "hex": "38330a"
+  },
+  {
+   "name": "n84.txt",
+   "hex": "38340a"
+  },
+  {
+   "name": "n85.txt",
+   "hex": "38350a"
+  },
+  {
+   "name": "n86.txt",
+   "hex": "38360a"
+  },
+  {
+   "name": "n87.txt",
+   "hex": "38370a"
+  },
+  {
+   "name": "n88.txt",
+   "hex": "38380a"
+  },
+  {
+   "name": "n89.txt",
+   "hex": "38390a"
+  },
+  {
+   "name": "n90.txt",
+   "hex": "39300a"
+  },
+  {
+   "name": "n91.txt",
+   "hex": "39310a"
+  },
+  {
+   "name": "n92.txt",
+   "hex": "39320a"
+  },
+  {
+   "name": "n93.txt",
+   "hex": "39330a"
+  },
+  {
+   "name": "n94.txt",
+   "hex": "39340a"
+  },
+  {
+   "name": "n95.txt",
+   "hex": "39350a"
+  },
+  {
+   "name": "n96.txt",
+   "hex": "39360a"
+  },
+  {
+   "name": "n97.txt",
+   "hex": "39370a"
+  },
+  {
+   "name": "n98.txt",
+   "hex": "39380a"
+  },
+  {
+   "name": "n99.txt",
+   "hex": "39390a"
+  }
+ ]
+}

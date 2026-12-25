@@ -1,0 +1,23 @@
+{
+ "op": "signout",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":null}",
+   {
+    "do": "read"
+   },
+   "{\"id\":3,\"result\":{\"account\":null}}"
+  ]
+ }
+}

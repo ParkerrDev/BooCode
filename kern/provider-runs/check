@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Build the Kern provider runners and compare them with the Rust reference.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+build=$here/.build
+mkdir -p "$build"
+python3 "$here/pow10.py" --check
+# Each runner names launch_layouts.kn, launch_vars.kn, launch.kn, serde.kn,
+# serde_f64.kn and shell.kn with `include`, and codex.kn, grok.kn and
+# discovery.kn also the Kern tree's text/float_storage.kn and
+# text/float.kn. --include takes one folder, so they are copied into one.
+# White space properties from the Kern tree and pow10.kn go before it.
+shared=$build/include
+rm -rf "$shared"
+mkdir -p "$shared/text"
+for part in launch_layouts launch_vars launch serde serde_f64 shell; do
+  cp "$here/$part.kn" "$shared/"
+done
+cp "$KERN_TREE/text/float_storage.kn" "$KERN_TREE/text/float.kn" "$shared/text/"
+inc=(--include "$shared")
+cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/claude.kn" > "$build/claude.kn"
+rm -f "$build/claude"
+"$KERN" build "$build/claude.kn" "${inc[@]}" --io --spawn --files -o "$build/claude"
+cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/codex.kn" > "$build/codex.kn"
+rm -f "$build/codex"
+"$KERN" build "$build/codex.kn" "${inc[@]}" --io --spawn --files -o "$build/codex"
+cat "$here/pow10.kn" "$here/serde_main.kn" > "$build/serde.kn"
+rm -f "$build/serde"
+"$KERN" build "$build/serde.kn" "${inc[@]}" --io -o "$build/serde"
+python3 "$here/compare.py" --serde "$build/serde"
+python3 "$here/compare.py" "$build/claude"
+python3 "$here/compare.py" --plain "$build/claude"
+python3 "$here/compare.py" --codex "$build/codex"
+cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/grok.kn" > "$build/grok.kn"
+rm -f "$build/grok"
+"$KERN" build "$build/grok.kn" "${inc[@]}" --io --spawn --files -o "$build/grok"
+python3 "$here/compare.py" --grok "$build/grok"
+# Test builds whose hour limit is three seconds run the turns that only the
+# limit ends. The reference recorded those after a real hour.
+for runner in claude codex; do
+  if [ "$(grep -c '3600000000000' "$build/$runner.kn")" -ne 1 ]; then
+    echo "$runner.kn must hold the hour limit exactly once" >&2
+    exit 1
+  fi
+  sed 's/3600000000000/3000000000/' "$build/$runner.kn" > "$build/${runner}_limit.kn"
+  rm -f "$build/${runner}_limit"
+  "$KERN" build "$build/${runner}_limit.kn" "${inc[@]}" --io --spawn --files -o "$build/${runner}_limit"
+done
+python3 "$here/compare.py" --limit "$build/claude_limit" "$build/codex_limit"
+rm -f "$build/dispatch"
+"$KERN" build "$here/dispatch.kn" --io --spawn -o "$build/dispatch"
+python3 "$here/compare.py" --launch "$build/dispatch"
+cat "$KERN_TREE/text/props/white_space.kn" "$here/pow10.kn" "$here/discovery.kn" > "$build/discovery.kn"
+rm -f "$build/discovery"
+"$KERN" build "$build/discovery.kn" "${inc[@]}" --io --spawn -o "$build/discovery"
+python3 "$here/compare.py" --account "$build/discovery"
+python3 "$here/compare.py" --models "$build/discovery"
+python3 "$here/compare.py" --usage "$build/discovery"
+# Every run, refused ones included, must have stopped its provider.
+if pgrep -f "^python3 $here/fake/" >/dev/null; then
+  echo "a fake provider outlived its run" >&2
+  exit 1
+fi
+
+# Command lines this runner does not handle must be refused, not run. Any
+# other command line runs, as plain text when it is not stream-json. Each
+# runner is told about a watched turn in this folder, as compare.py does.
+launch=(--root "$here" --thread 1 --name Tester)
+refuse() {
+  local status=0
+  printf 'x' | FAKE_TRANSCRIPT="$here/transcripts/basic.jsonl" "$build/claude" "${launch[@]}" "$@" >"$build/refused.out" 2>&1 || status=$?
+  if [ "$status" -ne 2 ] || [ "$(wc -c <"$build/refused.out")" -eq 0 ]; then
+    echo "expected a refusal for: $*" >&2
+    exit 1
+  fi
+}
+refuse
+refuse claude -p --tools ''
+refuse agent run ''
+refuse opencode run --model ''
+refuse p3code
+refuse tasto x
+# A cancel descriptor that is not a number is refused the same way.
+P3_CANCEL_FD=x refuse claude -p
+P3_CANCEL_FD=-3 refuse agent
+# A death by a signal that can dump core is refused, because reap does not
+# say whether it did and P3 shows that. The fake dumps no core here.
+mkdir -p "$build/bin"
+ln -sf "$here/fake/claude" "$build/bin/agent"
+printf 'x' >"$build/abort.out"
+echo '{"signal": 6, "nodump": true}' >"$build/abort.case"
+status=0
+printf 'Say hello.' | PATH="$build/bin:$PATH" FAKE_TRANSCRIPT="$build/abort.out" "$build/claude" "${launch[@]}" agent >"$build/refused.out" 2>&1 || status=$?
+if [ "$status" -ne 2 ] || ! grep -q "dump core" "$build/refused.out"; then
+  echo "expected a refusal for a provider stopped by SIGABRT" >&2
+  exit 1
+fi
+echo "6 unsupported command lines, 2 bad cancel descriptors and 1 signal that can dump core refused"
+
+# Codex profiles that codex::active rejects never reach the app server.
+refuse_codex() {
+  local status=0
+  printf 'x' | FAKE_TRANSCRIPT="$here/transcripts/codex/basic.jsonl" "$build/codex" "${launch[@]}" "$@" >"$build/refused.out" 2>&1 || status=$?
+  if [ "$status" -ne 2 ] || [ "$(wc -c <"$build/refused.out")" -eq 0 ]; then
+    echo "expected a refusal for: $*" >&2
+    exit 1
+  fi
+}
+codex=$here/fake/codex
+base=(exec --skip-git-repo-check --sandbox workspace-write)
+refuse_codex
+refuse_codex --
+refuse_codex "$codex"
+refuse_codex "$codex" "${base[@]}"
+refuse_codex "$codex" exec --skip-git-repo-check --sandbox read-only -
+refuse_codex "$codex" "${base[@]}" --model -
+refuse_codex "$codex" "${base[@]}" -c other=1 -
+refuse_codex "$codex" "${base[@]}" -c service_tier=a extra -
+refuse_codex "$codex" "${base[@]}" -c service_tier=a -c service_tier=b -c service_tier=c -
+refuse_codex "$codex" "${base[@]}" -c -
+refuse_codex "$codex" "${base[@]}" --model m --model n -
+refuse_codex --unknown "$codex" "${base[@]}" -
+P3_CANCEL_FD=x refuse_codex "$codex" "${base[@]}" -
+# A request without a watched thread never runs the app server in P3.
+status=0
+printf 'x' | "$build/codex" --root "$here" "$codex" "${base[@]}" - >"$build/refused.out" 2>&1 || status=$?
+if [ "$status" -ne 2 ] || ! grep -q "watched" "$build/refused.out"; then
+  echo "expected a refusal for an unwatched Codex request" >&2
+  exit 1
+fi
+echo "12 unsupported Codex command lines, 1 unwatched request and 1 bad cancel descriptor refused"
+
+# Grok profiles that grok::options rejects never reach the agent, and the
+# requests P3 would put to the user are refused, because answering them
+# needs an approval channel. Each refusal must say why.
+refuse_grok() {
+  local script=$1 want=$2 status=0
+  shift 2
+  printf 'x' | FAKE_TRANSCRIPT="$script" "$build/grok" "${launch[@]}" "$@" >"$build/refused.out" 2>&1 || status=$?
+  if [ "$status" -ne 2 ] || ! grep -q "$want" "$build/refused.out"; then
+    echo "expected a refusal saying '$want' for: $script $*" >&2
+    exit 1
+  fi
+}
+grok_basic=$here/transcripts/grok/basic.jsonl
+stdin=(--prompt-file /dev/stdin)
+refuse_grok "$grok_basic" usage
+refuse_grok "$grok_basic" usage --
+refuse_grok "$grok_basic" stock "$codex"
+refuse_grok "$grok_basic" stock "$codex" --prompt-file /dev/tty
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --model
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --model ''
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --effort high
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --model m --reasoning-effort ''
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --model m --effort high
+refuse_grok "$grok_basic" stock "$codex" "${stdin[@]}" --model m --reasoning-effort e x
+P3_CANCEL_FD=x refuse_grok "$grok_basic" P3_CANCEL_FD "$codex" "${stdin[@]}"
+status=0
+printf 'x' | "$build/grok" --root "$here" "$codex" "${stdin[@]}" >"$build/refused.out" 2>&1 || status=$?
+if [ "$status" -ne 2 ] || ! grep -q "watched" "$build/refused.out"; then
+  echo "expected a refusal for an unwatched Grok request" >&2
+  exit 1
+fi
+asks=0
+for script in "$here"/transcripts/grok_ask/*.jsonl; do
+  want="approval channel"
+  case $script in *float*) want="is unknown" ;; esac
+  refuse_grok "$script" "$want" "$codex" "${stdin[@]}"
+  asks=$((asks + 1))
+done
+echo "10 unsupported Grok command lines, 1 unwatched request, 1 bad cancel descriptor and $asks requests for the user refused"
+# A refusal stops the agent it started.
+if pgrep -f "^python3 $here/fake/" >/dev/null; then
+  echo "a fake provider outlived a refusal" >&2
+  exit 1
+fi

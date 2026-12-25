@@ -1,0 +1,12 @@
+{
+ "op": "status",
+ "command": "opencode",
+ "account": {
+  "list": [
+   {
+    "do": "raw",
+    "hex": "5b7b2261223a225c78222c22636f6e6e656374696f6e73223a5b5d7d5d"
+   }
+  ]
+ }
+}

@@ -1,0 +1,13 @@
+{"event":"preview","text":"checking"}
+{"event":"preview","text":"\n\n"}
+{"event":"tool","name":"Read a","state":"running","detail":"","id":"a"}
+{"event":"tool","name":"Read b","state":"running","detail":"","id":"b"}
+{"event":"tool","name":"Grok tool","state":"failed","detail":"","id":"b"}
+{"event":"preview","text":"one read failed"}
+{"event":"tool","name":"Grok tool","state":"completed","detail":"","id":"a"}
+{"event":"tool","name":"Grok tool","state":"failed","detail":"","id":"a"}
+{"event":"confirmed","text":"one read failed"}
+{"event":"reply","text":"one read failed"}
+{"event":"sent","text":"{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"clientCapabilities\":{},\"clientInfo\":{\"name\":\"p3code\",\"version\":\"0.1.0\"},\"protocolVersion\":1}}"}
+{"event":"sent","text":"{\"id\":2,\"jsonrpc\":\"2.0\",\"method\":\"session/new\",\"params\":{\"cwd\":\"@ROOT@\",\"mcpServers\":[]}}"}
+{"event":"sent","text":"{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Say hello.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"}

@@ -1,0 +1,79 @@
+{
+ "op": "models",
+ "command": "codex",
+ "account": {
+  "app-server": [
+   {
+    "do": "read"
+   },
+   "{\"id\":1,\"result\":{\"userAgent\":\"codex/0.0\"}}",
+   {
+    "do": "read"
+   },
+   {
+    "do": "read"
+   },
+   "{\"id\":2,\"result\":{\"data\":[{\"model\":\"p0\",\"displayName\":\"P0\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c0\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":3,\"result\":{\"data\":[{\"model\":\"p1\",\"displayName\":\"P1\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c1\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":4,\"result\":{\"data\":[{\"model\":\"p2\",\"displayName\":\"P2\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c2\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":5,\"result\":{\"data\":[{\"model\":\"p3\",\"displayName\":\"P3\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c3\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":6,\"result\":{\"data\":[{\"model\":\"p4\",\"displayName\":\"P4\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c4\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":7,\"result\":{\"data\":[{\"model\":\"p5\",\"displayName\":\"P5\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c5\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":8,\"result\":{\"data\":[{\"model\":\"p6\",\"displayName\":\"P6\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c6\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":9,\"result\":{\"data\":[{\"model\":\"p7\",\"displayName\":\"P7\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c7\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":10,\"result\":{\"data\":[{\"model\":\"p8\",\"displayName\":\"P8\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c8\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":11,\"result\":{\"data\":[{\"model\":\"p9\",\"displayName\":\"P9\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c9\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":12,\"result\":{\"data\":[{\"model\":\"p10\",\"displayName\":\"P10\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c10\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":13,\"result\":{\"data\":[{\"model\":\"p11\",\"displayName\":\"P11\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c11\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":14,\"result\":{\"data\":[{\"model\":\"p12\",\"displayName\":\"P12\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c12\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":15,\"result\":{\"data\":[{\"model\":\"p13\",\"displayName\":\"P13\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c13\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":16,\"result\":{\"data\":[{\"model\":\"p14\",\"displayName\":\"P14\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":\"c14\"}}",
+   {
+    "do": "read"
+   },
+   "{\"id\":17,\"result\":{\"data\":[{\"model\":\"last\",\"displayName\":\"LAST\",\"hidden\":false,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"medium\"},{\"reasoningEffort\":\"high\"}],\"defaultReasoningEffort\":\"medium\",\"isDefault\":false}],\"nextCursor\":null}}"
+  ]
+ }
+}

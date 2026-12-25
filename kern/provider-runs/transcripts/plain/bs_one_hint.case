@@ -1,0 +1,5 @@
+{
+ "command": "bs",
+ "cancel": "never",
+ "usage": "Usage:\n  bs rpc   Run over JSON-RPC\n"
+}
