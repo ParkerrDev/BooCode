@@ -3751,6 +3751,29 @@ return i_; } } } } return i_; }
     return rc_;
   }
 
+  proc forward_models() {
+    try let exe_=arg(0,launch_arg) else {return 126;}
+    var end_=exe_;
+    while end_>0 && launch_arg[end_-1]!=47 {end_-=1;}
+    if end_==0 || end_>4060 || launch_arg[0]!=47 {return 1;}
+    copybytes(launch_spec,0,launch_arg,0,end_);
+    end_=put(launch_spec,end_,"models");
+    launch_spec[end_]=0; end_+=1;
+    var i_=1;
+    while i_<argc() {
+      try let width_=arg(i_,launch_arg) else {return 1;}
+      if width_>139999-end_ {return 1;}
+      copybytes(launch_spec,end_,launch_arg,0,width_);
+      end_+=width_; launch_spec[end_]=0; end_+=1; i_+=1;
+    }
+    try let pid_=spawn(launch_spec,end_,42,launch_child) else {
+      return error_(put(lit_,0,"Error: Cannot start the adjacent models worker"));
+    }
+    try let rc_=reap(pid_,1) else {return 1;}
+    if rc_>=256 {return 128+rc_-256;}
+    return rc_;
+  }
+
   proc tool_file(n_) {
     try meta(launch_spec,n_,1,tool_meta) else {return 0;}
     if bit(tool_meta[0],61440)==32768 {return 1;}
@@ -3831,6 +3854,7 @@ return i_; } } } } return i_; }
 
 proc main() {
     if argc()>1 && is(name_,arg(1,name_),"tool") {return run_tool();}
+    if argc()>1 && is(name_,arg(1,name_),"models") {return forward_models();}
     if argc()>1 && is(name_,arg(1,name_),"remote") {return forward_cli(1);}
     if argc()>1 && is(name_,arg(1,name_),"t3") {return forward_cli(0);}
     if argc()==2 && is(name_,arg(1,name_),"--preview-help") { return preview_help(); }

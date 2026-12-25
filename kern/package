@@ -21,6 +21,7 @@ build() { # SOURCE OUTPUT FLAG...
 }
 
 build "$here/cli/boocode.metl" "$out/boocode" --io --spawn
+build "$here/analysis/models.metl" "$out/models" --io --spawn --files
 build "$here/remote/omarchycode-remote.metl" "$out/boocode-remote" --io --files
 # The launcher starts the remote by its older name.
 cp "$out/boocode-remote" "$out/omarchycode-remote"
