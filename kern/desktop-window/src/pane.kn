@@ -1,0 +1,258 @@
+  # grid.rs grid and pane_row, view.rs pane_view, history and composer, and
+  # minimap.rs: the tiles of panes, each a timeline of messages over a
+  # composer. One pane only so far: splits, tabs, pane headers, the blank
+  # draft and the welcome view are not ported yet.
+
+  # "pane-<n>" at ap; returns its end for a suffix.
+  proc pane_key(n) {
+    return putnum(ar, put(ar, ap, "pane-"), n);
+  }
+
+  # Text cell c of pane row r into (cell_s, cell_n).
+  proc pane_text(r, end) {
+    let c = column(st_panes, end);
+    cell_s = text_s(st_panes, r, c);
+    cell_n = text_n(st_panes, r, c);
+    return 0;
+  }
+
+  # history's stream: the thread's messages in a column scrolled to its end.
+  proc stream(thread, ps, pn) {
+    col();
+    keyed(cur, put(ar, putnum(ar, put(ar, ap, "thread-"), thread), "/conversation"));
+    height(cur, 0);
+    grow(cur);
+    min_h0(cur);
+    shrink(cur);
+    gap(cur, 18);
+    pad(cur, 18, 12, 18, 12);
+    center_y(cur);
+    truncate(cur);
+    nscroll[cur] = 1;
+    stream_node = cur;
+    let tc = column(st_messages, put(name, 0, "thread"));
+    let ic = column(st_messages, put(name, 0, "id"));
+    mcount = 0;
+    var r = 0;
+    while r < tb_rows[st_messages] && mcount < 128 {
+      if int_cell(st_messages, r, tc) == thread {
+        bubble(r, ps, pn);
+        mnode[mcount] = made;
+        mid[mcount] = int_cell(st_messages, r, ic);
+        muser[mcount] = role_is(r, 0);
+        mcount = mcount + 1;
+      }
+      r = r + 1;
+    }
+    return up();
+  }
+
+  # Which messages the first layout shows, as Rust's intersection
+  # observers record them for the next frame.
+  proc observe() {
+    let top = nfy[stream_node];
+    let bottom = top + nfh[stream_node];
+    var k = 0;
+    while k < mcount {
+      let n = mnode[k];
+      mvis[k] = 0;
+      if nfy[n] < bottom && nfy[n] + nfh[n] > top {
+        mvis[k] = 1;
+      }
+      k = k + 1;
+    }
+    return 0;
+  }
+
+  # history: the stream inside the timeline column the turn map sits on.
+  proc timeline(thread, ps, pn) {
+    col();
+    keyed(cur, putnum(ar, put(ar, ap, "timeline-"), thread));
+    grow(cur);
+    height(cur, 0);
+    min_h0(cur);
+    full_w(cur);
+    tl_node = cur;
+    stream(thread, ps, pn);
+    if tl_w > f32(0) {
+      turn_map(thread);
+    }
+    return up();
+  }
+
+  # view.rs prompt_editor: the draft in a column 42 to 160 high.
+  proc prompt_editor(n) {
+    col();
+    keyed(cur, put(ar, pane_key(n), "/input"));
+    nminh[cur] = f32(42);
+    nmaxh[cur] = f32(160);
+    padx(cur, 6);
+    truncate(cur);
+    let c = column(st_window, put(name, 0, "draft"));
+    node(5);
+    keyed(cur, put(ar, pane_key(n), "/prompt"));
+    takes_input(cur);
+    inked(cur, c_text);
+    full_w(cur);
+    nface[cur] = 1;
+    nline[cur] = f32(22);
+    nwrap[cur] = 1;
+    ntext_s[cur] = text_s(st_window, 0, c);
+    ntext_n[cur] = text_n(st_window, 0, c);
+    # The caret of a focused draft. Past the draft's start it would need
+    # the caret's place in the laid out text, which is not ported yet.
+    if int_cell(st_panes, active_row(), column(st_panes, put(name, 0, "focused"))) == 1
+      && ntext_n[cur] == 0 {
+      caret_node = cur;
+    }
+    up();
+    return up();
+  }
+
+  # view.rs model_trigger: the provider's mark, the model and a chevron.
+  proc model_trigger(n, thread, ps, pn) {
+    button(put(ar, pane_key(n), "/providers"));
+    gap(cur, 6);
+    shrink(cur);
+    min_w0(cur);
+    provider_mark(ps, pn, 16);
+    let t = thread_index(thread);
+    let mc = column(st_threads, put(name, 0, "model"));
+    if t >= 0 && is_null(st_threads, t, mc) == 0 {
+      text_at(1, text_s(st_threads, t, mc), text_n(st_threads, t, mc));
+    } else {
+      let s = ap;
+      copybytes(ar, ap, ar, ps, pn);
+      let e = put(ar, ap + pn, " default");
+      ap = e;
+      text_at(1, s, e - s);
+    }
+    inked(made, c_text);
+    truncate(made);
+    min_w0(made);
+    shrink(made);
+    draw_icon(14);
+    inked(made, c_muted);
+    return up();
+  }
+
+  # Whether the draft is empty once trimmed.
+  proc empty_draft() {
+    let c = column(st_window, put(name, 0, "draft"));
+    let s = text_s(st_window, 0, c);
+    var i = 0;
+    while i < text_n(st_window, 0, c) {
+      if blank(ar[s + i]) == 0 {
+        return 0;
+      }
+      i = i + 1;
+    }
+    return 1;
+  }
+
+  # view.rs prompt_tools: insert tools, a spacer, models, the trigger, send.
+  proc prompt_tools(n, thread, ps, pn) {
+    row();
+    center_y(cur);
+    gap(cur, 3);
+    keyed(cur, put(ar, pane_key(n), "/tools"));
+    small(put(ar, pane_key(n), "/attach"));
+    small(put(ar, pane_key(n), "/path"));
+    small(put(ar, pane_key(n), "/prompts"));
+    small(put(ar, pane_key(n), "/actions"));
+    small(put(ar, pane_key(n), "/save-draft"));
+    leaf(0);
+    grow(made);
+    small(put(ar, pane_key(n), "/model"));
+    model_trigger(n, thread, ps, pn);
+    button(put(ar, pane_key(n), "/send"));
+    size(cur, 32, 32);
+    center(cur);
+    padx(cur, 0);
+    radius(cur, f32(16));
+    # Enabled with a draft, files or quotes; the samples hold none of the
+    # last two.
+    var shade = c_line;
+    if empty_draft() == 0 {
+      shade = c_accent;
+    }
+    fill(cur, shade);
+    draw_icon(19);
+    if empty_draft() == 0 {
+      inked(made, ink_on_accent());
+    } else {
+      inked(made, c_muted);
+    }
+    up();
+    return up();
+  }
+
+  # view.rs composer: the card, at most 810 wide, centered in the pane.
+  proc composer(n, thread, ps, pn) {
+    col();
+    center_y(cur);
+    full_w(cur);
+    pad(cur, 18, 16, 18, 16);
+    col();
+    nmaxw[cur] = f32(810);
+    full_w(cur);
+    gap(cur, 16);
+    pad(cur, 12, 12, 12, 12);
+    radius(cur, f32(18));
+    fill(cur, mix(c_surface, c_background, f32(3) / f32(10)));
+    var border = c_line;
+    if int_cell(st_panes, active_row(), column(st_panes, put(name, 0, "focused"))) == 1 {
+      border = alpha(c_signal, f32(36) / f32(100));
+    }
+    stroke(cur, border);
+    prompt_editor(n);
+    prompt_tools(n, thread, ps, pn);
+    up();
+    return up();
+  }
+
+  # view.rs pane_view for pane row r, alone in the tiles.
+  proc pane_view(r) {
+    let n = int_cell(st_panes, r, column(st_panes, put(name, 0, "number")));
+    let thread = pane_thread(r);
+    pane_text(r, put(name, 0, "provider"));
+    let ps = cell_s;
+    let pn = cell_n;
+    col();
+    keyed(cur, pane_key(n));
+    # A press on the pane's background focuses it.
+    takes_input(cur);
+    width(cur, 0);
+    min_w0(cur);
+    shrink(cur);
+    full_h(cur);
+    ngrow[cur] = f32(100);
+    if thread < 0 || blank_draft(thread) == 1 {
+      fail("the blank draft and welcome views are not ported yet");
+    }
+    timeline(thread, ps, pn);
+    composer(n, thread, ps, pn);
+    return up();
+  }
+
+  # grid.rs grid: the tiles column holding one row of panes.
+  proc tiles() {
+    if tb_rows[st_panes] != 1 {
+      fail("split panes are not ported yet");
+    }
+    col();
+    keyed(cur, put(ar, ap, "tiles"));
+    grow(cur);
+    shrink(cur);
+    min_h0(cur);
+    pad(cur, 10, 9, 10, 9);
+    row();
+    keyed(cur, put(ar, ap, "row-0"));
+    height(cur, 0);
+    min_h0(cur);
+    shrink(cur);
+    ngrow[cur] = f32(100);
+    pane_view(active_row());
+    up();
+    return up();
+  }

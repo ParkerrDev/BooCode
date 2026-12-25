@@ -1,0 +1,394 @@
+  # appearance.rs palette: the built-in palettes and the palette of an
+  # Omarchy theme file (colors.toml). pal holds background, rail, surface,
+  # text, muted, line, accent and error, each 0xRRGGBB.
+
+  proc set_pal(a, b, c, d, e, f, g, h) {
+    pal[0] = a;
+    pal[1] = b;
+    pal[2] = c;
+    pal[3] = d;
+    pal[4] = e;
+    pal[5] = f;
+    pal[6] = g;
+    pal[7] = h;
+    return 0;
+  }
+
+  # BLACK: 000000 0c0c0c 181818 ffffff b3b3b3 333333, the brain mark's
+  # pink f22980, ffffff.
+  proc black() {
+    return set_pal(0, 789516, 1579032, 16777215, 11776947, 3355443, 15870336, 16777215);
+  }
+
+  # DARK: 1a1b26 13141c 24283b c0caf5 9098b9 363b54 7aa2f7 f7768e.
+  proc dark() {
+    return set_pal(1710886, 1250332, 2369595, 12634869, 9476281, 3554132, 8037111, 16217742);
+  }
+
+  # LIGHT: ffffff f5f5f5 ebebeb 151515 555555 cccccc 2760ad bc3535.
+  proc light() {
+    return set_pal(16777215, 16119285, 15461355, 1381653, 5592405, 13421772, 2580653, 12334389);
+  }
+
+  # 1 when ar[s, s + n) is UTF-8 as Rust's str::from_utf8 accepts it: no
+  # overlong forms, surrogates or code points past U+10FFFF.
+  proc utf8_ok(s, n) {
+    var i = 0;
+    while i < n {
+      let b = ar[s + i];
+      if b < 128 {
+        i = i + 1;
+      } else {
+        var need = 0;
+        var lo = 128;
+        var hi = 191;
+        if b >= 194 && b <= 223 {
+          need = 1;
+        }
+        if b >= 224 && b <= 239 {
+          need = 2;
+        }
+        if b >= 240 && b <= 244 {
+          need = 3;
+        }
+        if b == 224 {
+          lo = 160;
+        }
+        if b == 237 {
+          hi = 159;
+        }
+        if b == 240 {
+          lo = 144;
+        }
+        if b == 244 {
+          hi = 143;
+        }
+        if need == 0 || i + need >= n {
+          return 0;
+        }
+        let c = ar[s + i + 1];
+        if c < lo || c > hi {
+          return 0;
+        }
+        var k = 2;
+        while k <= need {
+          let d = ar[s + i + k];
+          if d < 128 || d > 191 {
+            return 0;
+          }
+          k = k + 1;
+        }
+        i = i + need + 1;
+      }
+    }
+    return 1;
+  }
+
+  # The length of the white space character (Rust's char::is_whitespace) at
+  # p before end, or 0. The text is valid UTF-8.
+  proc space_at(p, end) {
+    let b = ar[p];
+    if (b >= 9 && b <= 13) || b == 32 {
+      return 1;
+    }
+    if b == 194 && p + 1 < end {
+      let c = ar[p + 1];
+      # U+0085, U+00A0
+      if c == 133 || c == 160 {
+        return 2;
+      }
+      return 0;
+    }
+    if p + 2 < end {
+      let c = ar[p + 1];
+      let d = ar[p + 2];
+      # U+1680
+      if b == 225 && c == 154 && d == 128 {
+        return 3;
+      }
+      # U+2000 to U+200A, U+2028, U+2029, U+202F
+      if b == 226 && c == 128 && ((d >= 128 && d <= 138) || d == 168 || d == 169 || d == 175) {
+        return 3;
+      }
+      # U+205F
+      if b == 226 && c == 129 && d == 159 {
+        return 3;
+      }
+      # U+3000
+      if b == 227 && c == 128 && d == 128 {
+        return 3;
+      }
+    }
+    return 0;
+  }
+
+  # The length of the white space character ending at q after s, or 0.
+  proc space_before(s, q) {
+    let b = ar[q - 1];
+    if (b >= 9 && b <= 13) || b == 32 {
+      return 1;
+    }
+    if q - 2 >= s && space_at(q - 2, q) == 2 {
+      return 2;
+    }
+    if q - 3 >= s && space_at(q - 3, q) == 3 {
+      return 3;
+    }
+    return 0;
+  }
+
+  # str::trim of ar[a, b): the new start, then (trim_end) the new end.
+  proc trim_start(a, b) {
+    var p = a;
+    while p < b {
+      let k = space_at(p, b);
+      if k == 0 {
+        return p;
+      }
+      p = p + k;
+    }
+    return p;
+  }
+
+  proc trim_end(a, b) {
+    var q = b;
+    while q > a {
+      let k = space_before(a, q);
+      if k == 0 {
+        return q;
+      }
+      q = q - k;
+    }
+    return q;
+  }
+
+  # u8::is_ascii_whitespace: space, tab, line feed, form feed, return.
+  proc ascii_space(b) {
+    if b == 32 || b == 9 || b == 10 || b == 12 || b == 13 {
+      return 1;
+    }
+    return 0;
+  }
+
+  proc is_quote(b) {
+    if b == 34 || b == 39 {
+      return 1;
+    }
+    return 0;
+  }
+
+  proc nibble(b) {
+    if b >= 48 && b <= 57 {
+      return b - 48;
+    }
+    if b >= 97 && b <= 102 {
+      return b - 87;
+    }
+    if b >= 65 && b <= 70 {
+      return b - 55;
+    }
+    return -1;
+  }
+
+  # The first equals sign in ar[p, e), or -1.
+  proc find_eq(p, e) {
+    var i = p;
+    while i < e {
+      if ar[i] == 61 {
+        return i;
+      }
+      i = i + 1;
+    }
+    return -1;
+  }
+
+  # The end of the line starting at p: its line feed, or end.
+  proc line_end(p, end) {
+    var i = p;
+    while i < end {
+      if ar[i] == 10 {
+        return i;
+      }
+      i = i + 1;
+    }
+    return end;
+  }
+
+  # The pal slot a theme file's key ar[s, s + n) sets, or -1.
+  proc key_slot(s, n) {
+    if same(s, n, put(name, 0, "background")) == 1 {
+      return 0;
+    }
+    if same(s, n, put(name, 0, "dark_background")) == 1 {
+      return 1;
+    }
+    if same(s, n, put(name, 0, "lighter_background")) == 1 {
+      return 2;
+    }
+    if same(s, n, put(name, 0, "foreground")) == 1 {
+      return 3;
+    }
+    if same(s, n, put(name, 0, "dark_foreground")) == 1 {
+      return 4;
+    }
+    if same(s, n, put(name, 0, "selection")) == 1 {
+      return 5;
+    }
+    if same(s, n, put(name, 0, "accent")) == 1 {
+      return 6;
+    }
+    if same(s, n, put(name, 0, "red")) == 1 {
+      return 7;
+    }
+    return -1;
+  }
+
+  # 1 when the line ar[p, e) is mode = light: its key trimmed is mode and
+  # its value trimmed, then stripped of quotes at both ends, is light.
+  proc light_line(p, e) {
+    let eq = find_eq(p, e);
+    if eq < 0 {
+      return 0;
+    }
+    let ka = trim_start(p, eq);
+    if same(ka, trim_end(ka, eq) - ka, put(name, 0, "mode")) == 0 {
+      return 0;
+    }
+    var a = trim_start(eq + 1, e);
+    var b = trim_end(a, e);
+    while a < b && is_quote(ar[a]) == 1 {
+      a = a + 1;
+    }
+    while b > a && is_quote(ar[b - 1]) == 1 {
+      b = b - 1;
+    }
+    return same(a, b - a, put(name, 0, "light"));
+  }
+
+  # The color of a value token ar[a, b) (#rgb or #rrggbb), or -1.
+  proc token_color(a, b) {
+    if a == b || ar[a] != 35 {
+      return -1;
+    }
+    var i = a + 1;
+    while i < b {
+      if nibble(ar[i]) < 0 {
+        return -1;
+      }
+      i = i + 1;
+    }
+    let n = b - a - 1;
+    if n == 3 {
+      return nibble(ar[a + 1]) * 17 * 65536 + nibble(ar[a + 2]) * 17 * 256 + nibble(ar[a + 3]) * 17;
+    }
+    if n != 6 {
+      return -1;
+    }
+    var v = 0;
+    i = a + 1;
+    while i < b {
+      v = v * 16 + nibble(ar[i]);
+      i = i + 1;
+    }
+    return v;
+  }
+
+  # One line ar[p, e) of a theme file: key = value, where the value's first
+  # word stripped of quotes at both ends is a color.
+  proc assign(p, e) {
+    let eq = find_eq(p, e);
+    if eq < 0 {
+      return 0;
+    }
+    var a = eq + 1;
+    while a < e && ascii_space(ar[a]) == 1 {
+      a = a + 1;
+    }
+    var b = a;
+    while b < e && ascii_space(ar[b]) == 0 {
+      b = b + 1;
+    }
+    if a == e {
+      return 0;
+    }
+    while a < b && is_quote(ar[a]) == 1 {
+      a = a + 1;
+    }
+    while b > a && is_quote(ar[b - 1]) == 1 {
+      b = b - 1;
+    }
+    let color = token_color(a, b);
+    let ka = trim_start(p, eq);
+    let slot = key_slot(ka, trim_end(ka, eq) - ka);
+    if color >= 0 && slot >= 0 {
+      pal[slot] = color;
+    }
+    return 0;
+  }
+
+  # The palette of the theme file ar[s, s + n): DARK, or LIGHT when one of
+  # its first 512 lines is mode = light, with the keys it sets. Only the
+  # first 64 KiB are read; a file whose read bytes are not UTF-8 is DARK.
+  proc parse_theme(s, n) {
+    dark();
+    var m = n;
+    if m > 65536 {
+      m = 65536;
+    }
+    if utf8_ok(s, m) == 0 {
+      return 0;
+    }
+    let end = s + m;
+    var p = s;
+    var line = 0;
+    while p < end && line < 512 {
+      let e = line_end(p, end);
+      if light_line(p, e) == 1 {
+        light();
+        p = end;
+      } else {
+        line = line + 1;
+        p = e + 1;
+      }
+    }
+    p = s;
+    line = 0;
+    while p < end && line < 512 {
+      let e = line_end(p, end);
+      assign(p, e);
+      line = line + 1;
+      p = e + 1;
+    }
+    return 0;
+  }
+
+  # The built-in palette named ar[s, s + n) into pal: 1, or 0 when no
+  # built-in palette has that name.
+  proc builtin(s, n) {
+    if same(s, n, put(name, 0, "black")) == 1 {
+      return black() + 1;
+    }
+    if same(s, n, put(name, 0, "light")) == 1 {
+      return light() + 1;
+    }
+    if same(s, n, put(name, 0, "dark")) == 1 {
+      return dark() + 1;
+    }
+    return 0;
+  }
+
+  # theme.rs Colors::current's palette for the state's theme: a built-in
+  # one by name; for any other name the theme file the state carries in a
+  # theme_file table, DARK when it carries none.
+  proc choose_palette() {
+    let c = column(st_window, put(name, 0, "theme"));
+    if builtin(text_s(st_window, 0, c), text_n(st_window, 0, c)) == 1 {
+      return 0;
+    }
+    let t = find_table(put(name, 0, "theme_file"));
+    if t < 0 {
+      return dark();
+    }
+    let f = column(t, put(name, 0, "source"));
+    return parse_theme(text_s(t, 0, f), text_n(t, 0, f));
+  }

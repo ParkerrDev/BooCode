@@ -1,0 +1,87 @@
+  # view.rs: the workspace row with the sidebar and the main column of the
+  # toolbar over the tiles, and frame.rs: the window edge pinned over
+  # everything.
+
+  proc workspace() {
+    let width_ = win_points(put(name, 0, "width"));
+    row();
+    keyed(cur, put(ar, ap, "workspace"));
+    full_w(cur);
+    full_h(cur);
+    fill(cur, c_background);
+    var rail = 0;
+    if win(put(name, 0, "sidebar")) == 1 && width_ >= f32(900) {
+      rail = 1;
+      sidebar(win_points(put(name, 0, "rail")));
+    }
+    col();
+    keyed(cur, put(ar, ap, "main"));
+    grow(cur);
+    shrink(cur);
+    min_w0(cur);
+    full_h(cur);
+    toolbar(width_, rail);
+    tiles();
+    up();
+    leaf(0);
+    keyed(made, put(ar, ap, "window-edge"));
+    npin[made] = 1;
+    radius(made, f32(12));
+    stroke(made, alpha(c_text, f32(16) / f32(100)));
+    return up();
+  }
+
+  # One build of the tree from the state, laid out at the window's size.
+  proc build() {
+    cur = -1;
+    nodes = 0;
+    ap = base_ap;
+    colors = base_colors;
+    tl_node = -1;
+    caret_node = -1;
+    workspace();
+    return lay_out(win_points(put(name, 0, "width")), win_points(put(name, 0, "height")));
+  }
+
+  # The view built and laid out, twice when the conversation's timeline
+  # needs its own measured size (the minimap reads it).
+  proc view() {
+    build();
+    if tl_node >= 0 {
+      tl_w = nfw[tl_node];
+      tl_h = nfh[tl_node];
+      observe();
+      build();
+    }
+    return 0;
+  }
+
+  proc main() {
+    load_faces();
+    read_file(1);
+    if find_table(put(name, 0, "themes")) >= 0 {
+      return check_themes();
+    }
+    state_tables();
+    # A host's run: desktop STATE NEXT WIDTH HEIGHT, the window's size in
+    # thousandths of a point; the state after any press goes to NEXT.
+    if argc() > 4 {
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "width")))] = arg.i64(path, 3);
+      ca[cell_at(st_window, 0, column(st_window, put(name, 0, "height")))] = arg.i64(path, 4);
+    }
+    palette();
+    palette_line();
+    base_ap = ap;
+    view();
+    if press() == 1 {
+      view();
+    }
+    emit();
+    paint();
+    draw_texts();
+    if argc() > 2 {
+      flush();
+      return save_tables(2, put(name, 0, "press"));
+    }
+    return hits();
+  }

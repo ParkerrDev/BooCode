@@ -1,0 +1,53 @@
+# The press-sidebar sample, theme black, frozen from the Rust desktop by
+# desktop/src/samples/kern_reference.rs. Coordinates are thousandths of a point.
+# The state before a press at the middle of sidebar; the boxes after it.
+
+table window {
+  width height rail inspector sidebar details recent compact theme pane draft
+  1420000 900000 266000 265000 1 0 0 0 "black" 1 ""
+}
+
+table projects {
+  id name folded
+  1 "Harbor" 0
+  2 "Atlas" 0
+}
+
+table threads {
+  id project title provider model status
+  8 1 "Restore the last workspace" "Claude" "Sonnet 4.6" "idle"
+  7 1 "Review keyboard shortcuts" "Codex" "GPT-5.4" "idle"
+  6 1 "Trace a slow first frame" "OpenCode" "Opus 4.6" "idle"
+  5 1 "Cache project thumbnails" "Codex" "GPT-5.4" "idle"
+  4 1 "Simplify the command menu" "Claude" "Sonnet 4.6" "idle"
+  3 2 "Audit sync conflicts" "OpenCode" "Opus 4.6" "idle"
+  2 2 "Improve offline search" "Claude" "Sonnet 4.6" "idle"
+  1 2 "Add release notes" "Codex" "GPT-5.4" "idle"
+}
+
+table providers {
+  name peak
+  "Codex" 340
+  "Claude" 620
+  "OpenCode" ~
+  "Brainshell" ~
+  "ChatGPT" ~
+}
+
+table panes {
+  number project thread provider focused
+  1 1 8 "Claude" 1
+}
+
+table messages {
+  thread id role body
+  8 1 "user" "Can we reopen the last workspace without losing unsent drafts?"
+  8 2 "assistant" "Yes. The window already remembers its open projects, but the composer only keeps its text in memory. I’ll save each draft alongside its pane in `workspace.json`."
+  8 3 "user" "Keep the cursor position too. Add a regression test for split panes."
+  8 4 "assistant" "Done. Each pane now restores its **draft, cursor and selection** independently.\n\nI updated `session.rs` to save the selection with the text. Older workspaces still open with the cursor at the end of the draft.\n\n```rust\nlet mut draft = TextEdit::new(saved.text);\ndraft.set_selection(saved.anchor, saved.cursor);\n```\n\nThe regression test reopens two panes with different drafts and checks both selections."
+}
+
+table press {
+  x y
+  227000 26000
+}

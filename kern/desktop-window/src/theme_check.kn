@@ -1,0 +1,120 @@
+  # The check of theme.kn against reference/themes.kn, run when the file the
+  # task reads holds a themes table: every built-in palette and the palette
+  # of every theme file, built from its head, comment line, empty lines,
+  # tail and raw byte as desktop/src/samples/kern_themes.rs wrote them.
+
+  # 1 when pal equals the eight integer cells of table t's row r from
+  # column c on.
+  proc pal_is(t, r, c) {
+    var i = 0;
+    while i < 8 {
+      if pal[i] != int_cell(t, r, c + i) {
+        return 0;
+      }
+      i = i + 1;
+    }
+    return 1;
+  }
+
+  # Row r of the themes table t built at ap: returns the end of its bytes.
+  proc theme_bytes(t, r) {
+    let h = column(t, put(name, 0, "head"));
+    var at = copy_at(ap, text_s(t, r, h), text_n(t, r, h));
+    let comment = int_cell(t, r, column(t, put(name, 0, "pad")));
+    if comment > 0 {
+      var i = 1;
+      while i < comment {
+        ar[at] = 35;
+        at = at + 1;
+        i = i + 1;
+      }
+      ar[at] = 10;
+      at = at + 1;
+    }
+    let empties = int_cell(t, r, column(t, put(name, 0, "lines")));
+    var k = 0;
+    while k < empties {
+      ar[at] = 10;
+      at = at + 1;
+      k = k + 1;
+    }
+    let tc = column(t, put(name, 0, "tail"));
+    at = copy_at(at, text_s(t, r, tc), text_n(t, r, tc));
+    let last = int_cell(t, r, column(t, put(name, 0, "raw")));
+    if last >= 0 {
+      ar[at] = last;
+      at = at + 1;
+    }
+    return at;
+  }
+
+  # A line naming what differs: the text cell at row r, column c of t.
+  proc differs(t, r, c) {
+    op = put(out, op, "differs: ");
+    copybytes(out, op, ar, text_s(t, r, c), text_n(t, r, c));
+    op = op + text_n(t, r, c);
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  # The window's palette as a line: C, then its eight colors.
+  proc palette_line() {
+    out[op] = 67;
+    op = op + 1;
+    var i = 0;
+    while i < 8 {
+      out[op] = 9;
+      op = putnum(out, op + 1, pal[i]);
+      i = i + 1;
+    }
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  # Checks both tables; prints what differs and the counts, and returns 1
+  # when anything differs.
+  proc check_themes() {
+    let b = find_table(put(name, 0, "builtin"));
+    let t = find_table(put(name, 0, "themes"));
+    let bc = column(b, put(name, 0, "choice"));
+    var good = 0;
+    var r = 0;
+    while r < tb_rows[b] {
+      let known = builtin(text_s(b, r, bc), text_n(b, r, bc));
+      if known == 1 && pal_is(b, r, column(b, put(name, 0, "background"))) == 1 {
+        good = good + 1;
+      } else {
+        differs(b, r, bc);
+      }
+      r = r + 1;
+    }
+    var files = 0;
+    r = 0;
+    while r < tb_rows[t] {
+      let end = theme_bytes(t, r);
+      parse_theme(ap, end - ap);
+      if pal_is(t, r, column(t, put(name, 0, "background"))) == 1 {
+        files = files + 1;
+      } else {
+        differs(t, r, column(t, put(name, 0, "about")));
+      }
+      r = r + 1;
+    }
+    op = putnum(out, op, files);
+    op = put(out, op, " of ");
+    op = putnum(out, op, tb_rows[t]);
+    op = put(out, op, " theme files and ");
+    op = putnum(out, op, good);
+    op = put(out, op, " of ");
+    op = putnum(out, op, tb_rows[b]);
+    op = put(out, op, " built-in palettes match");
+    out[op] = 10;
+    op = op + 1;
+    flush();
+    if files == tb_rows[t] && good == tb_rows[b] {
+      return 0;
+    }
+    return 1;
+  }

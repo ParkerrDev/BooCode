@@ -1,0 +1,118 @@
+  # view.rs toolbar: the folder, the thread title and the thread and window
+  # actions above the panes.
+
+  # view.rs folder_button: the active project's monogram and name.
+  proc folder_button(project) {
+    button(put(ar, ap, "folder"));
+    shrink(cur);
+    min_w0(cur);
+    let r = row_of(st_projects, column(st_projects, put(name, 0, "id")), project);
+    var s = ap;
+    var n = put(ar, ap, "Project") - ap;
+    if r >= 0 {
+      let c = column(st_projects, put(name, 0, "name"));
+      s = text_s(st_projects, r, c);
+      n = text_n(st_projects, r, c);
+    } else {
+      ap = ap + n;
+    }
+    monogram(s, n, 20);
+    text_at(2, s, n);
+    inked(made, c_text);
+    truncate(made);
+    shrink(made);
+    min_w0(made);
+    return up();
+  }
+
+  proc thread_title(id) {
+    let r = thread_index(id);
+    if r < 0 {
+      text(2, put(ar, ap, "Conversation"));
+      return inked(made, c_text);
+    }
+    let c = column(st_threads, put(name, 0, "title"));
+    text_at(2, text_s(st_threads, r, c), text_n(st_threads, r, c));
+    return inked(made, c_text);
+  }
+
+  proc toolbar(width_: f32, rail) {
+    let pane = active_row();
+    let thread = pane_thread(pane);
+    let alone = tb_rows[st_panes] == 1;
+    let space = tb_rows[st_panes] < 4;
+    row();
+    keyed(cur, put(ar, ap, "toolbar"));
+    # frame.rs band: the window drags from here.
+    takes_input(cur);
+    height(cur, 52);
+    center_y(cur);
+    pad(cur, 14, 0, 14, 0);
+    gap(cur, 4);
+    if rail == 0 {
+      small(put(ar, ap, "sidebar"));
+    }
+    folder_button(int_cell(st_panes, pane, column(st_panes, put(name, 0, "project"))));
+    if alone && thread >= 0 {
+      text(1, put(ar, ap, "/"));
+      inked(made, c_muted);
+      thread_title(thread);
+      min_w0(made);
+      shrink(made);
+      truncate(made);
+      small(putnum(ar, put(ar, ap, "tree-"), win(put(name, 0, "pane"))));
+    }
+    leaf(0);
+    grow(made);
+    if rail == 0 {
+      small(put(ar, ap, "new-bar"));
+      small(put(ar, ap, "settings-bar"));
+    }
+    if thread >= 0 && blank_draft(thread) == 0 && width_ >= f32(650) {
+      small(put(ar, ap, "find-in-thread"));
+    }
+    if thread >= 0 && space {
+      small(put(ar, ap, "delegate"));
+    }
+    small(put(ar, ap, "changes"));
+    if width_ >= f32(1120) {
+      button(put(ar, ap, "github"));
+      labeled(put(ar, ap, "Pull requests"));
+    } else {
+      small(put(ar, ap, "github"));
+    }
+    small(put(ar, ap, "reload"));
+    if space {
+      button(put(ar, ap, "split"));
+      fill(cur, c_surface);
+      stroke(cur, c_line);
+    } else {
+      row();
+      keyed(cur, put(ar, ap, "split-full"));
+      nrole[cur] = 1;
+      height(cur, 34);
+      padx(cur, 9);
+      gap(cur, 8);
+      center_y(cur);
+      radius(cur, f32(7));
+      stroke(cur, c_line);
+    }
+    labeled(put(ar, ap, "Split"));
+    # The full split control draws its label muted.
+    if tb_rows[st_panes] >= 4 {
+      inked(nlast[made], c_muted);
+    }
+    var available = width_;
+    if rail == 1 {
+      available = width_ - win_points(put(name, 0, "rail"));
+    }
+    if available >= f32(655) + win_points(put(name, 0, "inspector")) {
+      small(put(ar, ap, "inspector"));
+      var shade = alpha(c_text, f32(0));
+      if win(put(name, 0, "details")) == 1 {
+        shade = c_tint;
+      }
+      fill(made, shade);
+    }
+    return up();
+  }

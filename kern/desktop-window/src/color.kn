@@ -1,0 +1,118 @@
+  # rune::Color as the desktop uses it (rune-core color.rs) and the palette
+  # the views paint with (theme.rs Colors). A color is a slot of linear
+  # sRGB channels with straight alpha.
+
+  # The fifth root of x in (0, 1], by Newton's method from x^(1/4).
+  proc root5(x: f64): f64 {
+    var y = sqrt(sqrt(x));
+    var i = 0;
+    while i < 8 {
+      let y4 = y * y * y * y;
+      y = y - (y4 * y - x) / (f64(5) * y4);
+      i = i + 1;
+    }
+    return y;
+  }
+
+  # The cube root of x in (0, 1], by Newton's method from x^(1/2).
+  proc root3(x: f64): f64 {
+    var y = sqrt(x);
+    var i = 0;
+    while i < 12 {
+      y = y - (y * y * y - x) / (f64(3) * y * y);
+      i = i + 1;
+    }
+    return y;
+  }
+
+  # The linear light of an encoded channel. Rune raises to
+  # the binary32 nearest 2.4 with powf; this raises to 2.4 exactly
+  # (x^2 times the square of x^(1/5)), which can differ in the last bits.
+  proc srgb_decode(c: f32): f32 {
+    if c <= f32(4045) / f32(100000) {
+      return c / (f32(1292) / f32(100));
+    }
+    let x = f64((c + f32(55) / f32(1000)) / (f32(1055) / f32(1000)));
+    let r = root5(x);
+    return f32(x * x * r * r);
+  }
+
+  # The encoded value of a linear channel, x^(5/12) as the
+  # fifth power of x^(1/12).
+  proc srgb_encode(c: f32): f32 {
+    if c <= f32(31308) / f32(10000000) {
+      return c * (f32(1292) / f32(100));
+    }
+    let t = sqrt(sqrt(root3(f64(c))));
+    let p = f32(t * t * t * t * t);
+    return f32(1055) / f32(1000) * p - f32(55) / f32(1000);
+  }
+
+  proc tone(r: f32, g: f32, b: f32, a: f32) {
+    let s = colors;
+    if s >= len(cl_a) {
+      fail("the view made more colors than the table holds");
+    }
+    cl_r[s] = r;
+    cl_g[s] = g;
+    cl_b[s] = b;
+    cl_a[s] = a;
+    colors = colors + 1;
+    return s;
+  }
+
+  # Color::srgb: 0xRRGGBB decoded to linear light, opaque.
+  proc srgb(v) {
+    let r = srgb_decode(f32((v / 65536) % 256) / f32(255));
+    let g = srgb_decode(f32((v / 256) % 256) / f32(255));
+    return tone(r, g, srgb_decode(f32(v % 256) / f32(255)), f32(1));
+  }
+
+  # Color::alpha: the same channels with alpha a.
+  proc alpha(s, a: f32) {
+    return tone(cl_r[s], cl_g[s], cl_b[s], a);
+  }
+
+  # Color::mix: t of the way from s to o, straight in linear light.
+  proc mix(s, o, t: f32) {
+    let r = cl_r[s] + (cl_r[o] - cl_r[s]) * t;
+    let g = cl_g[s] + (cl_g[o] - cl_g[s]) * t;
+    let b = cl_b[s] + (cl_b[o] - cl_b[s]) * t;
+    return tone(r, g, b, cl_a[s] + (cl_a[o] - cl_a[s]) * t);
+  }
+
+  # rune-core Color::luminance.
+  proc luminance(s): f32 {
+    return f32(2126) / f32(10000) * cl_r[s] + f32(7152) / f32(10000) * cl_g[s] + f32(722) / f32(10000) * cl_b[s];
+  }
+
+  # theme.rs Colors::ink: black on a light accent, white on a dark one.
+  proc ink_on_accent() {
+    if luminance(c_accent) > f32(179) / f32(1000) {
+      return tone(f32(0), f32(0), f32(0), f32(1));
+    }
+    return tone(f32(1), f32(1), f32(1), f32(1));
+  }
+
+  # theme.rs Colors::current from the theme's palette: tint and signal
+  # stay neutral on pure black.
+  proc palette() {
+    choose_palette();
+    c_background = srgb(pal[0]);
+    c_rail = srgb(pal[1]);
+    c_surface = srgb(pal[2]);
+    c_text = srgb(pal[3]);
+    c_muted = srgb(pal[4]);
+    c_line = srgb(pal[5]);
+    c_accent = srgb(pal[6]);
+    let twelve = f32(12) / f32(100);
+    if pal[0] == 0 {
+      c_tint = alpha(c_text, twelve);
+      c_signal = c_text;
+    } else {
+      c_tint = alpha(c_accent, twelve);
+      c_signal = mix(c_accent, c_text, f32(24) / f32(100));
+    }
+    base_colors = colors;
+    return 0;
+  }

@@ -1,0 +1,243 @@
+  # Paint: Rune's rect instances for the elements that fill or stroke a
+  # box (rune runtime/paint/build/primitives.rs, bands.rs), in paint order.
+  # Each record prints as a line: P, then the 28 binary32 fields of a Rune
+  # instance (rect, radii, fill, border, params, uv, clip) as their bits.
+
+  proc fill(n, s) {
+    nfill[n] = s;
+    return 0;
+  }
+
+  # A border one point wide (El::border(1., color)), the only width the
+  # desktop draws.
+  proc stroke(n, s) {
+    nstroke[n] = s;
+    nbw[n] = f32(1);
+    return 0;
+  }
+
+  proc radius(n, r: f32) {
+    nrad[n] = r;
+    return 0;
+  }
+
+  # f32::round for the nonnegative coordinates of a frame.
+  proc snapped(v: f32): f32 {
+    return f32(floor64(f64(v) + f64(1) / f64(2)));
+  }
+
+  # Each node's clip: its parent's, cut to its own box when it clips
+  # (Rune clips a clipping element's own paint too). Parents come first.
+  proc clips() {
+    let far = f32(1000000);
+    var n = 0;
+    while n < nodes {
+      let p = np[n];
+      ncx0[n] = -far;
+      ncy0[n] = -far;
+      ncx1[n] = far;
+      ncy1[n] = far;
+      if p >= 0 {
+        ncx0[n] = ncx0[p];
+        ncy0[n] = ncy0[p];
+        ncx1[n] = ncx1[p];
+        ncy1[n] = ncy1[p];
+      }
+      if nclip[n] == 1 {
+        ncx0[n] = fmax(ncx0[n], snapped(nfx[n]));
+        ncy0[n] = fmax(ncy0[n], snapped(nfy[n]));
+        ncx1[n] = fmin(ncx1[n], snapped(nfx[n] + nfw[n]));
+        ncy1[n] = fmin(ncy1[n], snapped(nfy[n] + nfh[n]));
+      }
+      n = n + 1;
+    }
+    return 0;
+  }
+
+  proc field(v: f32) {
+    out[op] = 9;
+    return putnum(out, op + 1, i64(to_bits(v)));
+  }
+
+  # One channel of Color::premul_srgb at alpha a; blend::flat_base keeps
+  # a translucent white channel at exactly a.
+  proc channel(v: f32, a: f32, flat): f32 {
+    if flat == 1 && v == f32(1) {
+      return a;
+    }
+    return srgb_encode(v) * a;
+  }
+
+  proc fields4(a: f32, b: f32, c: f32, d: f32) {
+    op = field(a);
+    op = field(b);
+    op = field(c);
+    op = field(d);
+    return 0;
+  }
+
+  # The color slot s premultiplied in sRGB encoding, or clear for -1.
+  proc rgba(s, flat) {
+    if s < 0 {
+      return fields4(f32(0), f32(0), f32(0), f32(0));
+    }
+    let a = cl_a[s];
+    return fields4(channel(cl_r[s], a, flat), channel(cl_g[s], a, flat), channel(cl_b[s], a, flat), a);
+  }
+
+  # One instance of node n at its snapped box, its band window in uv.
+  proc record(n, u0: f32, u1: f32, u2: f32, u3: f32) {
+    if op > len(out) - 8192 {
+      flush();
+    }
+    out[op] = 80;
+    op = op + 1;
+    let x = snapped(nfx[n]);
+    let y = snapped(nfy[n]);
+    fields4(x, y, snapped(nfx[n] + nfw[n]) - x, snapped(nfy[n] + nfh[n]) - y);
+    fields4(nrad[n], nrad[n], nrad[n], nrad[n]);
+    var flat = 0;
+    if nbw[n] == f32(0) && nfill[n] >= 0 && cl_a[nfill[n]] < f32(1) {
+      flat = 1;
+    }
+    rgba(nfill[n], flat);
+    rgba(nstroke[n], 0);
+    fields4(nbw[n], f32(0), f32(0), f32(1));
+    fields4(u0, u1, u2, u3);
+    fields4(ncx0[n], ncy0[n], ncx1[n], ncy1[n]);
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  # bands.rs push_ring: a border with nothing inside draws as four bands
+  # around its middle when the middle is 96 pixels or more both ways.
+  proc ring(n) {
+    let w = snapped(nfx[n] + nfw[n]) - snapped(nfx[n]);
+    let h = snapped(nfy[n] + nfh[n]) - snapped(nfy[n]);
+    let e = nrad[n] + nbw[n] + f32(1) / f32(2) + f32(1);
+    let one = f32(1);
+    var x0 = fmax(e, -one);
+    let y0 = fmax(e, -one);
+    let x1 = fmin(w - e, w + one);
+    let y1 = fmin(h - e, h + one);
+    if x0 > -one && x0 < one {
+      x0 = one;
+    }
+    if x1 - x0 < f32(96) || y1 - y0 < f32(96) {
+      return record(n, f32(0), f32(0), f32(0), f32(0));
+    }
+    record(n, -one, -one, -(w + one), y0);
+    record(n, -one, y0, -x0, y1);
+    record(n, x1, y0, -(w + one), y1);
+    return record(n, -one, y1, -(w + one), h + one);
+  }
+
+  # helpers.rs caret_pixel_rect for a caret at the start of text box n:
+  # the default 1.5 point bar rounded to 2 pixels, trimmed by a tenth of the
+  # line top and bottom, in the text color.
+  proc caret(n) {
+    if op > len(out) - 8192 {
+      flush();
+    }
+    out[op] = 80;
+    op = op + 1;
+    let line = nline[n];
+    fields4(snapped(nfx[n]), nfy[n] + line * (f32(1) / f32(10)), f32(2), line * (f32(8) / f32(10)));
+    fields4(f32(0), f32(0), f32(0), f32(0));
+    rgba(c_text, 0);
+    rgba(-1, 0);
+    fields4(f32(0), f32(0), f32(0), f32(1));
+    fields4(f32(0), f32(0), f32(0), f32(0));
+    fields4(ncx0[n], ncy0[n], ncx1[n], ncy1[n]);
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  proc paint_node(n) {
+    if nfw[n] <= f32(0) || nfh[n] <= f32(0) {
+      return 0;
+    }
+    # Nothing of a box wholly outside its clip shows, so Rune emits none.
+    if snapped(nfx[n]) >= ncx1[n] || snapped(nfx[n] + nfw[n]) <= ncx0[n]
+      || snapped(nfy[n]) >= ncy1[n] || snapped(nfy[n] + nfh[n]) <= ncy0[n] {
+      return 0;
+    }
+    var shown = 0;
+    if nfill[n] >= 0 && cl_a[nfill[n]] > f32(1) / f32(2000) {
+      shown = 1;
+    }
+    if nstroke[n] >= 0 && cl_a[nstroke[n]] > f32(1) / f32(2000) {
+      shown = 1;
+    }
+    if shown == 0 {
+      return 0;
+    }
+    if nstroke[n] >= 0 && (nfill[n] < 0 || cl_a[nfill[n]] == f32(0)) {
+      return ring(n);
+    }
+    return record(n, f32(0), f32(0), f32(0), f32(0));
+  }
+
+  # rune-text decorations.rs for inline code k of the text painting: a
+  # rounded rect in the surface color, 3.5 points past each end of the run
+  # and from the line's rounded baseline up and down by the code font's
+  # rounded ascent and descent (reference/fonts.kn markdown).
+  proc chip(n, k) {
+    if op > len(out) - 8192 {
+      flush();
+    }
+    out[op] = 80;
+    op = op + 1;
+    let room = f32(7) / f32(2);
+    let l = snapped(chip_x[k] - room);
+    let r = snapped(chip_x[k] + chip_w[k] + room);
+    let base = snapped(chip_y[k] + f32(markdown_code_shift[0]) / f32(1000000));
+    let top = base + f32(markdown_code_top[0]) / f32(1000);
+    fields4(l, top, r - l, base + f32(markdown_code_bottom[0]) / f32(1000) - top);
+    fields4(f32(4), f32(4), f32(4), f32(4));
+    rgba(c_surface, 0);
+    rgba(-1, 0);
+    fields4(f32(0), f32(0), f32(0), f32(1));
+    fields4(f32(0), f32(0), f32(0), f32(0));
+    fields4(ncx0[n], ncy0[n], ncx1[n], ncy1[n]);
+    out[op] = 10;
+    op = op + 1;
+    return 0;
+  }
+
+  # The chips behind the inline code of rich text n, which Rune paints
+  # with the text, before its glyphs.
+  proc code_chips(n) {
+    if nrole[n] != 2 || nface[n] >= 0 || ntext_n[n] == 0 || nfw[n] <= f32(0) || nfh[n] <= f32(0) {
+      return 0;
+    }
+    if findbyte(rf, ntext_s[n], ntext_n[n], 8) >= ntext_s[n] + ntext_n[n] {
+      return 0;
+    }
+    chips = 0;
+    drawing = 2;
+    text_lines(n);
+    drawing = 0;
+    var k = 0;
+    while k < chips {
+      chip(n, k);
+      k = k + 1;
+    }
+    return 0;
+  }
+
+  proc paint() {
+    clips();
+    var n = 0;
+    while n < nodes {
+      paint_node(n);
+      code_chips(n);
+      if n == caret_node {
+        caret(n);
+      }
+      n = n + 1;
+    }
+    return flush();
+  }

@@ -1,0 +1,31 @@
+# The P3 desktop window: one Kern task made of the fragments in src/,
+# after the frozen faces in reference/fonts.kn. build.py writes
+# build/faces.kn (the proc that loads the faces) and compiles this file
+# with --include set to kern/desktop.
+include "reference/fonts.kn"
+task {
+  include "src/store.kn"
+  include "build/faces.kn"
+  include "src/forms.kn"
+  include "src/state.kn"
+  include "src/theme.kn"
+  include "src/text.kn"
+  include "src/tree.kn"
+  include "src/flex.kn"
+  include "src/emit.kn"
+  include "src/color.kn"
+  include "src/paint.kn"
+  include "src/draw.kn"
+  include "src/hit.kn"
+  include "src/press.kn"
+  include "src/controls.kn"
+  include "src/identity.kn"
+  include "src/sidebar.kn"
+  include "src/toolbar.kn"
+  include "src/markdown.kn"
+  include "src/messages.kn"
+  include "src/minimap.kn"
+  include "src/pane.kn"
+  include "src/theme_check.kn"
+  include "src/window.kn"
+}

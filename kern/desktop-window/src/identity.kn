@@ -1,0 +1,127 @@
+  # identity.rs: monograms and provider marks.
+
+  proc alnum(c) {
+    if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c >= 128 {
+      return 1;
+    }
+    return 0;
+  }
+
+  proc upper(c) {
+    if c >= 97 && c <= 122 {
+      return c - 32;
+    }
+    return c;
+  }
+
+  # Initials of ar[s, s+n) put at ap: the first letter of the first two
+  # words, or the first two letters of a one-word name at 19 points or more.
+  proc initials(s, n, size_) {
+    var e = ap;
+    var count = 0;
+    var word = 0;
+    var p = s;
+    while p < s + n && count < 2 {
+      if alnum(ar[p]) == 1 {
+        if word == 0 {
+          ar[e] = upper(ar[p]);
+          e = e + 1;
+          count = count + 1;
+        }
+        word = 1;
+      } else {
+        word = 0;
+      }
+      p = p + 1;
+    }
+    if count == 1 && size_ >= 19 {
+      e = ap;
+      count = 0;
+      p = s;
+      while p < s + n && count < 2 {
+        if alnum(ar[p]) == 1 {
+          ar[e] = upper(ar[p]);
+          e = e + 1;
+          count = count + 1;
+        }
+        p = p + 1;
+      }
+    }
+    if count == 0 {
+      ar[e] = 63;
+      e = e + 1;
+    }
+    return e;
+  }
+
+  # The monogram's tone: one of six, by a 32-bit hash of the name's first
+  # 128 bytes.
+  proc ink(s, n) {
+    var hash = 0;
+    var i = 0;
+    while i < n && i < 128 {
+      hash = (hash * 31 + ar[s + i]) % 4294967296;
+      i = i + 1;
+    }
+    let k = hash % 6;
+    if k == 0 {
+      return srgb(5687467);
+    }
+    if k == 1 {
+      return srgb(10982903);
+    }
+    if k == 2 {
+      return srgb(7385851);
+    }
+    if k == 3 {
+      return srgb(15772789);
+    }
+    if k == 4 {
+      return srgb(14977965);
+    }
+    return srgb(8963446);
+  }
+
+  # identity::monogram at 20 points, the one size the frozen faces cover.
+  proc monogram(s, n, size_) {
+    if size_ != 20 {
+      fail("monograms are measured at 20 points only");
+    }
+    node(0);
+    size(cur, size_, size_);
+    center(cur);
+    radius(cur, f32(size_) * (f32(27) / f32(100)));
+    let tone_ = ink(s, n);
+    fill(cur, alpha(tone_, f32(14) / f32(100)));
+    var fg = tone_;
+    if luminance(c_background) > f32(35) / f32(100) {
+      fg = mix(tone_, tone(f32(0), f32(0), f32(0), f32(1)), f32(68) / f32(100));
+    }
+    text(4, initials(s, n, size_));
+    inked(made, fg);
+    truncate(made);
+    return up();
+  }
+
+  # Whether a provider named ar[s, s+n) has artwork (identity.rs).
+  proc artwork(s, n) {
+    if same_ci(s, n, put(name, 0, "codex")) + same_ci(s, n, put(name, 0, "openai"))
+      + same_ci(s, n, put(name, 0, "chatgpt")) + same_ci(s, n, put(name, 0, "claude"))
+      + same_ci(s, n, put(name, 0, "anthropic")) + same_ci(s, n, put(name, 0, "opencode"))
+      + same_ci(s, n, put(name, 0, "cursor")) + same_ci(s, n, put(name, 0, "grok"))
+      + same_ci(s, n, put(name, 0, "kiro")) + same_ci(s, n, put(name, 0, "openrouter"))
+      + same_ci(s, n, put(name, 0, "pi")) + same_ci(s, n, put(name, 0, "muse"))
+      + same_ci(s, n, put(name, 0, "agy")) + same_ci(s, n, put(name, 0, "antigravity"))
+      + same_ci(s, n, put(name, 0, "bs")) + same_ci(s, n, put(name, 0, "brainshell")) > 0 {
+      return 1;
+    }
+    return 0;
+  }
+
+  proc provider_mark(s, n, size_) {
+    if artwork(s, n) == 1 {
+      draw_icon(size_);
+      return inked(made, c_text);
+    }
+    return monogram(s, n, size_);
+  }

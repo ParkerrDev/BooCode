@@ -1,0 +1,178 @@
+  # Text arena: the state file, the strings decoded from it, then the keys
+  # and labels the view sets. A text is a start offset and a byte length.
+  buf ar[1048576];
+  var ap;
+  # A name to look up, written with put before the call.
+  buf name[64];
+  buf path[4096];
+
+  # Forms tables read from the state file. Cell kinds: 0 integer, 1 text,
+  # 2 null. An integer cell keeps its value in ca; a text cell its start in
+  # ca and its length in cb.
+  words tb_s[64];
+  words tb_n[64];
+  words tb_cols[64];
+  words tb_rows[64];
+  words tb_head[64];
+  words tb_cell[64];
+  var tables;
+  words hd_s[1024];
+  words hd_n[1024];
+  var heads;
+  words ck[65536];
+  words ca[65536];
+  words cb[65536];
+  var cells;
+
+  # Faces: advances by face and glyph index, pair adjustments by
+  # face * 65536 + first * 256 + second, both as binary32. Rich text keeps
+  # the face of each byte of ar in rf.
+  words adv:f32[2048];
+  buf rf[1048576];
+  map32 pairs[16384];
+  var cp;
+
+  # Nodes in creation order, which is preorder. Lengths are points; -1
+  # means unset. Roles: 0 group, 1 button, 2 text, 3 icon, 4 separator,
+  # 5 textbox, 6 slider, 7 code.
+  words np[4096];
+  words nfirst[4096];
+  words nlast[4096];
+  words nnext[4096];
+  words nkids[4096];
+  words nrole[4096];
+  words nkey_s[4096];
+  words nkey_n[4096];
+  words ntext_s[4096];
+  words ntext_n[4096];
+  words nface[4096];
+  words nline:f32[4096];
+  words nwrap[4096];
+  words nclip[4096];
+  words ncol[4096];
+  words nalign[4096];
+  words nself[4096];
+  words njust[4096];
+  words npin[4096];
+  words ngap:f32[4096];
+  words npl:f32[4096];
+  words npt:f32[4096];
+  words npr:f32[4096];
+  words npb:f32[4096];
+  words nw:f32[4096];
+  words nh:f32[4096];
+  words nwp:f32[4096];
+  words nhp:f32[4096];
+  words nminw:f32[4096];
+  words nminh:f32[4096];
+  words nmaxw:f32[4096];
+  words nmaxh:f32[4096];
+  words ngrow:f32[4096];
+  words nshrink:f32[4096];
+  # Layout results: intrinsic widths, content height, final box.
+  words nmaxc:f32[4096];
+  words nminc:f32[4096];
+  words nch:f32[4096];
+  words nfw:f32[4096];
+  words nfh:f32[4096];
+  words nfx:f32[4096];
+  words nfy:f32[4096];
+  words nfrozen[4096];
+  words nbase:f32[4096];
+  # Margin above a column's child, the offset of an absolute child (npin 2),
+  # and a column scrolled to its end (nscroll 1).
+  words nmt:f32[4096];
+  words nax:f32[4096];
+  words nay:f32[4096];
+  words nscroll[4096];
+  # The widest line of a wrapping text, as Rune reports its text size.
+  words ntw:f32[4096];
+  var nodes;
+  var cur;
+  var made;
+  var widest:f32;
+  var tall:f32;
+  # Each face's size and weight in thousandths and whether it is mono
+  # (reference/fonts.kn faces), for the text runs a host draws.
+  words fsize[16];
+  words fweight[16];
+  words fmono[16];
+  # While drawing (draw.kn), each line wrapping notes is printed as text
+  # runs of node dnode.
+  var drawing;
+  var dnode;
+  var dtall:f32;
+  # While painting (drawing 2), each inline code run of node dnode: its
+  # left edge, width and line top.
+  words chip_x:f32[256];
+  words chip_w:f32[256];
+  words chip_y:f32[256];
+  var chips;
+  # The arena end once the state is read, where each build starts again.
+  var base_ap;
+  # The timeline box of the first build, which the turn map reads as the
+  # Rust view reads the size its previous frame laid out.
+  var tl_node;
+  var tl_w:f32;
+  var tl_h:f32;
+  # The messages of the shown stream: node, id, whether a prompt, and
+  # whether the first layout showed it.
+  var stream_node;
+  words mnode[128];
+  words mid[128];
+  words muser[128];
+  words mvis[128];
+  var mcount;
+  # A text cell's start and length, for procs that read one.
+  var cell_s;
+  var cell_n;
+
+  # The state tables the view reads.
+  var st_window;
+  var st_projects;
+  var st_threads;
+  var st_providers;
+  var st_panes;
+  var st_messages;
+
+  # The theme's palette (theme.kn): background, rail, surface, text, muted,
+  # line, accent and error as 0xRRGGBB.
+  words pal[8];
+
+  # Colors (color.kn): linear sRGB channels with straight alpha, and the
+  # palette's slots.
+  words cl_r:f32[1024];
+  words cl_g:f32[1024];
+  words cl_b:f32[1024];
+  words cl_a:f32[1024];
+  var colors;
+  var base_colors;
+  var c_background;
+  var c_rail;
+  var c_surface;
+  var c_text;
+  var c_muted;
+  var c_line;
+  var c_accent;
+  var c_tint;
+  var c_signal;
+
+  # Paint (paint.kn): each node's fill and border slots (-1 for none), its
+  # border width and corner radius, and its clip.
+  words nfill[4096];
+  words nstroke[4096];
+  words nbw:f32[4096];
+  words nrad:f32[4096];
+  words ncx0:f32[4096];
+  words ncy0:f32[4096];
+  words ncx1:f32[4096];
+  words ncy1:f32[4096];
+  # Whether each node takes pointer input (hit.kn).
+  words nhit[4096];
+  # The color slot a text or icon draws in, or -1.
+  words nink[4096];
+  # The text box that shows the caret, or -1.
+  var caret_node;
+
+  buf out[1048576];
+  var op;

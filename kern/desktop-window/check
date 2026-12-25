@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Build the Kern desktop window and compare its whole layout, the width of
+# every wrapping text and its rect paint records with what Rune laid out and
+# painted for each frozen sample, and for the samples pressed once, after
+# the press. Two of Rune's rects a scene, the inline code backgrounds, are
+# not drawn yet. Also checks the theme parser against every frozen theme
+# file.
+# With P3_KERN_FRAMES set to the folder desktop/src/samples/kern_reference.rs
+# wrote, also draw each sample's Rune instances through Kern's CPU renderer
+# in linear light and require every pixel within 2 of Rune's GPU frame.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../env.sh"
+cd "$here"
+python3 build.py
+status=0
+build/desktop reference/themes.kn || status=1
+for scene in chat-black chat-light compact-black press-sidebar press-fold; do
+  python3 compare.py build/desktop "reference/$scene.kn" "reference/$scene.boxes.kn" \
+    --rects "reference/$scene.rects.kn" || status=1
+done
+# The state a host keeps: written back unchanged without a press, and
+# after a press, a state that lays out as Rune did after it.
+written=0
+for scene in chat-black chat-light compact-black; do
+  build/desktop "reference/$scene.kn" "build/$scene.next.kn" >/dev/null
+  if ! diff <(grep -v '^#' "reference/$scene.kn" | grep -v '^$') <(grep -v '^$' "build/$scene.next.kn") >/dev/null; then
+    echo "$scene: the state written back differs from the state read"
+    written=1
+  fi
+done
+for scene in press-sidebar press-fold; do
+  build/desktop "reference/$scene.kn" "build/$scene.next.kn" >/dev/null
+  python3 compare.py build/desktop "build/$scene.next.kn" "reference/$scene.boxes.kn" \
+    --rects "reference/$scene.rects.kn" >/dev/null || {
+    echo "$scene: the state written after the press does not lay out as Rune did"
+    written=1
+  }
+done
+if [ $written = 0 ]; then
+  echo "states written back: 3 unchanged, 2 after a press lay out as Rune did"
+else
+  status=1
+fi
+if [ -n "${P3_KERN_FRAMES:-}" ]; then
+  (cd "$KERN_TREE" && python3 -B -c "from rune.paint.build import build, unit; build(unit(), 'x86_64', '$here/build/paint')")
+  for scene in chat-black chat-light compact-black; do
+    python3 -B render.py build/paint "$P3_KERN_FRAMES" "$scene" --linear --within 2 || status=1
+  done
+fi
+exit $status

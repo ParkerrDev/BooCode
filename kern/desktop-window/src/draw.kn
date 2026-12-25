@@ -1,0 +1,18 @@
+  # What a host needs to draw the window beyond the rect records: each
+  # text's lines as runs of one face, placed where the layout put them.
+  # Glyphs, which Rune rasterizes, are the host's to draw.
+
+  # Prints the text runs of every text and text box with a color (after
+  # clips()).
+  proc draw_texts() {
+    drawing = 1;
+    var n = 0;
+    while n < nodes {
+      if (nrole[n] == 2 || nrole[n] == 5) && ntext_n[n] > 0 && nink[n] >= 0 && nfw[n] > f32(0) && nfh[n] > f32(0) {
+        text_lines(n);
+      }
+      n = n + 1;
+    }
+    drawing = 0;
+    return 0;
+  }

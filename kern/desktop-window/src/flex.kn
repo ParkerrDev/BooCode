@@ -1,0 +1,645 @@
+  # Flexbox layout after Taffy, the subset the desktop uses: one line, no
+  # wrapping, Rune's defaults (no shrink unless asked), stretch, centering,
+  # space-between, percent sizes, min and max sizes, and children pinned to
+  # all four edges. Four passes over the preorder array replace recursion:
+  # intrinsic widths children first, widths parents first, content heights
+  # children first, then heights and positions parents first.
+
+  proc fmax(a: f32, b: f32): f32 {
+    if a > b {
+      return a;
+    }
+    return b;
+  }
+
+  proc fmin(a: f32, b: f32): f32 {
+    if a < b {
+      return a;
+    }
+    return b;
+  }
+
+  proc clamp_w(n, v: f32): f32 {
+    var x = v;
+    if nmaxw[n] >= f32(0) && x > nmaxw[n] {
+      x = nmaxw[n];
+    }
+    if nminw[n] >= f32(0) && x < nminw[n] {
+      x = nminw[n];
+    }
+    return x;
+  }
+
+  proc clamp_h(n, v: f32): f32 {
+    var x = v;
+    if nmaxh[n] >= f32(0) && x > nmaxh[n] {
+      x = nmaxh[n];
+    }
+    if nminh[n] >= f32(0) && x < nminh[n] {
+      x = nminh[n];
+    }
+    return x;
+  }
+
+  proc intrinsic_text(n) {
+    let pads = npl[n] + npr[n];
+    let m = text_max(ntext_s[n], ntext_n[n], nface[n]);
+    nmaxc[n] = m + pads;
+    nminc[n] = m + pads;
+    if nwrap[n] == 1 {
+      nminc[n] = text_min(ntext_s[n], ntext_n[n], nface[n]) + pads;
+    }
+    return 0;
+  }
+
+  # Max-content and min-content widths from the children's contributions.
+  proc intrinsic(n) {
+    if ntext_n[n] >= 0 {
+      return intrinsic_text(n);
+    }
+    var big = f32(0);
+    var least = f32(0);
+    var count = 0;
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        var hi = nmaxc[c];
+        var lo = nminc[c];
+        if nw[c] >= f32(0) {
+          hi = nw[c];
+          lo = nw[c];
+        }
+        hi = clamp_w(c, hi);
+        lo = clamp_w(c, lo);
+        if ncol[n] == 0 {
+          big = big + hi;
+          least = least + lo;
+        } else {
+          big = fmax(big, hi);
+          least = fmax(least, lo);
+        }
+        count = count + 1;
+      }
+      c = nnext[c];
+    }
+    if ncol[n] == 0 && count > 1 {
+      let gaps = ngap[n] * f32(count - 1);
+      big = big + gaps;
+      least = least + gaps;
+    }
+    nmaxc[n] = big + npl[n] + npr[n];
+    nminc[n] = least + npl[n] + npr[n];
+    return 0;
+  }
+
+  # Main-axis accessors: axis 0 is width, 1 is height.
+  proc main_fixed(c, axis): f32 {
+    if axis == 0 {
+      return nw[c];
+    }
+    return nh[c];
+  }
+
+  proc main_pct(c, axis): f32 {
+    if axis == 0 {
+      return nwp[c];
+    }
+    return nhp[c];
+  }
+
+  proc main_max(c, axis): f32 {
+    if axis == 0 {
+      return nmaxw[c];
+    }
+    return nmaxh[c];
+  }
+
+  proc get_main(c, axis): f32 {
+    if axis == 0 {
+      return nfw[c];
+    }
+    return nfh[c];
+  }
+
+  proc set_main(c, axis, v: f32) {
+    if axis == 0 {
+      nfw[c] = v;
+    } else {
+      nfh[c] = v;
+    }
+    return 0;
+  }
+
+  # The flex base size: a set size, a percent of the container, or content.
+  proc flex_base(c, axis, inner: f32): f32 {
+    let fixed = main_fixed(c, axis);
+    if fixed >= f32(0) {
+      return fixed;
+    }
+    let pct = main_pct(c, axis);
+    if pct >= f32(0) {
+      return pct * inner;
+    }
+    if axis == 1 {
+      return nch[c];
+    }
+    if nwrap[c] == 1 {
+      return fmin(nmaxc[c], inner);
+    }
+    return nmaxc[c];
+  }
+
+  # The automatic minimum size: content-based unless set or clipped.
+  proc min_auto(c, axis): f32 {
+    var set = nminw[c];
+    if axis == 1 {
+      set = nminh[c];
+    }
+    if set >= f32(0) {
+      return set;
+    }
+    if nclip[c] == 1 {
+      return f32(0);
+    }
+    var m = nminc[c];
+    if axis == 1 {
+      m = nch[c];
+    }
+    let fixed = main_fixed(c, axis);
+    if fixed >= f32(0) && fixed < m {
+      m = fixed;
+    }
+    let most = main_max(c, axis);
+    if most >= f32(0) && m > most {
+      m = most;
+    }
+    return m;
+  }
+
+  proc clamp_main(c, axis, v: f32): f32 {
+    var x = v;
+    let most = main_max(c, axis);
+    if most >= f32(0) && x > most {
+      x = most;
+    }
+    return fmax(x, min_auto(c, axis));
+  }
+
+  # The flex factor; shrinking scales by the inner flex basis, without
+  # padding, as Taffy does.
+  proc factor(c, growing, axis) : f32 {
+    if growing == 1 {
+      return ngrow[c];
+    }
+    var pads = npl[c] + npr[c];
+    if axis == 1 {
+      pads = npt[c] + npb[c];
+    }
+    return nshrink[c] * (nbase[c] - pads);
+  }
+
+  # The top margins of n's flowing children, which take room in a column.
+  proc margins(n, axis): f32 {
+    var sum = f32(0);
+    if axis == 0 {
+      return sum;
+    }
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        sum = sum + nmt[c];
+      }
+      c = nnext[c];
+    }
+    return sum;
+  }
+
+  # Sets base and hypothetical sizes; returns the count of flowing children.
+  proc flex_start(n, axis, inner: f32) {
+    var count = 0;
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        nbase[c] = flex_base(c, axis, inner);
+        set_main(c, axis, clamp_main(c, axis, nbase[c]));
+        nfrozen[c] = 0;
+        count = count + 1;
+      }
+      c = nnext[c];
+    }
+    return count;
+  }
+
+  proc flex_used(n, axis): f32 {
+    var used = f32(0);
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        if nfrozen[c] == 1 {
+          used = used + get_main(c, axis);
+        } else {
+          used = used + nbase[c];
+        }
+      }
+      c = nnext[c];
+    }
+    return used;
+  }
+
+  # Freezes inflexible items (CSS flexbox 9.7 step 3).
+  proc flex_freeze(n, axis, growing) {
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        let hyp = get_main(c, axis);
+        if factor(c, growing, axis) == f32(0) || (growing == 1 && nbase[c] > hyp) || (growing == 0 && nbase[c] < hyp) {
+          nfrozen[c] = 1;
+        }
+      }
+      c = nnext[c];
+    }
+    return 0;
+  }
+
+  proc flex_factors(n, growing, axis): f32 {
+    var sum = f32(0);
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 && nfrozen[c] == 0 {
+        sum = sum + factor(c, growing, axis);
+      }
+      c = nnext[c];
+    }
+    return sum;
+  }
+
+  # One round of distributing free space; returns the total violation sign
+  # after clamping: 1 for min violations, -1 for max, 0 for none.
+  proc flex_round(n, axis, growing, free: f32, sum: f32) {
+    var total = f32(0);
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 && nfrozen[c] == 0 {
+        var want = nbase[c];
+        if sum > f32(0) {
+          want = nbase[c] + free * (factor(c, growing, axis) / sum);
+        }
+        let clamped = clamp_main(c, axis, want);
+        total = total + (clamped - want);
+        set_main(c, axis, clamped);
+        nfrozen[c] = 2;
+        if clamped > want {
+          nfrozen[c] = 3;
+        }
+        if clamped < want {
+          nfrozen[c] = 4;
+        }
+      }
+      c = nnext[c];
+    }
+    var sign = 0;
+    if total > f32(0) {
+      sign = 1;
+    }
+    if total < f32(0) {
+      sign = -1;
+    }
+    return sign;
+  }
+
+  # Freezes what the round's violations say and thaws the rest.
+  proc flex_settle(n, sign) {
+    var left = 0;
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 && nfrozen[c] >= 2 {
+        let state = nfrozen[c];
+        if sign == 0 || (sign == 1 && state == 3) || (sign == -1 && state == 4) {
+          nfrozen[c] = 1;
+        } else {
+          nfrozen[c] = 0;
+          left = left + 1;
+        }
+      }
+      c = nnext[c];
+    }
+    return left;
+  }
+
+  # Resolves flexible lengths along axis within inner (CSS flexbox 9.7).
+  proc flex(n, axis, inner: f32) {
+    let count = flex_start(n, axis, inner);
+    if count == 0 {
+      return 0;
+    }
+    let gaps = ngap[n] * f32(count - 1) + margins(n, axis);
+    var hyp = f32(0);
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        hyp = hyp + get_main(c, axis);
+      }
+      c = nnext[c];
+    }
+    var growing = 0;
+    if hyp + gaps < inner {
+      growing = 1;
+    }
+    flex_freeze(n, axis, growing);
+    let initial = inner - gaps - flex_used(n, axis);
+    var left = count;
+    var rounds = 0;
+    while left > 0 && rounds <= count {
+      var free = inner - gaps - flex_used(n, axis);
+      let sum = flex_factors(n, growing, axis);
+      if sum == f32(0) {
+        left = 0;
+      } else {
+        if growing == 1 && sum < f32(1) {
+          let scaled = initial * sum;
+          if scaled < free {
+            free = scaled;
+          }
+        }
+        left = flex_settle(n, flex_round(n, axis, growing, free, sum));
+      }
+      rounds = rounds + 1;
+    }
+    return 0;
+  }
+
+  proc aligns(c, n) {
+    if nself[c] >= 0 {
+      return nself[c];
+    }
+    return nalign[n];
+  }
+
+  proc stretches(c, n) {
+    let a = aligns(c, n);
+    if a == 0 || a == 4 {
+      return 1;
+    }
+    return 0;
+  }
+
+  proc cross_offset(c, n, room: f32): f32 {
+    let a = aligns(c, n);
+    if a == 2 {
+      return room / f32(2);
+    }
+    if a == 3 {
+      return room;
+    }
+    return f32(0);
+  }
+
+  proc col_widths(n, iw: f32) {
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        var w = fmin(nmaxc[c], fmax(nminc[c], iw));
+        if nw[c] >= f32(0) {
+          w = nw[c];
+        } else {
+          if nwp[c] >= f32(0) {
+            w = nwp[c] * iw;
+          } else {
+            if stretches(c, n) == 1 {
+              w = iw;
+            }
+          }
+        }
+        nfw[c] = clamp_w(c, w);
+      }
+      c = nnext[c];
+    }
+    return 0;
+  }
+
+  proc widths(n) {
+    let iw = nfw[n] - npl[n] - npr[n];
+    if ncol[n] == 0 {
+      flex(n, 0, iw);
+    } else {
+      col_widths(n, iw);
+    }
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 1 {
+        nfw[c] = nfw[n];
+      }
+      if npin[c] == 2 {
+        var w = nmaxc[c];
+        if nw[c] >= f32(0) {
+          w = nw[c];
+        }
+        nfw[c] = clamp_w(c, w);
+      }
+      c = nnext[c];
+    }
+    return 0;
+  }
+
+  proc content_h(n) {
+    var h = f32(0);
+    if ntext_n[n] >= 0 {
+      var lines = hard_lines(ntext_s[n], ntext_n[n]);
+      ntw[n] = f32(-1);
+      if nwrap[n] == 1 {
+        lines = wrap_lines(ntext_s[n], ntext_n[n], nface[n], nfw[n] - npl[n] - npr[n]);
+        ntw[n] = widest;
+      }
+      h = nline[n] * f32(lines);
+      if nface[n] < 0 {
+        h = tall;
+      }
+    } else {
+      var count = 0;
+      var c = nfirst[n];
+      while c >= 0 {
+        if npin[c] == 0 {
+          if ncol[n] == 0 {
+            h = fmax(h, nch[c]);
+          } else {
+            h = h + nmt[c] + nch[c];
+          }
+          count = count + 1;
+        }
+        c = nnext[c];
+      }
+      if ncol[n] == 1 && count > 1 {
+        h = h + ngap[n] * f32(count - 1);
+      }
+    }
+    h = h + npt[n] + npb[n];
+    if nh[n] >= f32(0) {
+      h = nh[n];
+    }
+    nch[n] = clamp_h(n, h);
+    return 0;
+  }
+
+  # Positions along the main axis with justify-content and gaps.
+  proc place_main(n, axis, inner: f32, origin: f32) {
+    var used = f32(0);
+    var count = 0;
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        used = used + get_main(c, axis);
+        count = count + 1;
+      }
+      c = nnext[c];
+    }
+    var gaps = f32(0);
+    if count > 1 {
+      gaps = ngap[n] * f32(count - 1);
+    }
+    let free = inner - used - gaps - margins(n, axis);
+    var at = origin;
+    var extra = f32(0);
+    if njust[n] == 1 {
+      at = origin + free / f32(2);
+    }
+    if njust[n] == 2 {
+      at = origin + free;
+    }
+    if njust[n] == 3 && count > 1 && free > f32(0) {
+      extra = free / f32(count - 1);
+    }
+    c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        if axis == 0 {
+          nfx[c] = at;
+        } else {
+          at = at + nmt[c];
+          nfy[c] = at;
+        }
+        at = at + get_main(c, axis) + ngap[n] + extra;
+      }
+      c = nnext[c];
+    }
+    return 0;
+  }
+
+  proc row_heights(n, ih: f32) {
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        var h = nch[c];
+        if nh[c] >= f32(0) {
+          h = nh[c];
+        } else {
+          if nhp[c] >= f32(0) {
+            h = nhp[c] * ih;
+          } else {
+            if stretches(c, n) == 1 {
+              h = ih;
+            }
+          }
+        }
+        nfh[c] = clamp_h(c, h);
+      }
+      c = nnext[c];
+    }
+    return 0;
+  }
+
+  # A column scrolled to its end (ScrollSpec::stick_bottom): its children
+  # move up by what reaches past its bottom, counting the top padding but
+  # not the bottom one, as Rune measures the scroll range.
+  proc stick_bottom(n) {
+    var end = nfy[n];
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 0 {
+        end = fmax(end, nfy[c] + nfh[c]);
+      }
+      c = nnext[c];
+    }
+    let over = end - nfy[n] - nfh[n];
+    if over > f32(0) {
+      c = nfirst[n];
+      while c >= 0 {
+        if npin[c] == 0 {
+          nfy[c] = nfy[c] - over;
+        }
+        c = nnext[c];
+      }
+    }
+    return 0;
+  }
+
+  # Heights and positions of n's children once n's box is known.
+  proc place(n) {
+    let iw = nfw[n] - npl[n] - npr[n];
+    let ih = nfh[n] - npt[n] - npb[n];
+    let ox = nfx[n] + npl[n];
+    let oy = nfy[n] + npt[n];
+    if ncol[n] == 0 {
+      row_heights(n, ih);
+      place_main(n, 0, iw, ox);
+    } else {
+      flex(n, 1, ih);
+      place_main(n, 1, ih, oy);
+    }
+    var c = nfirst[n];
+    while c >= 0 {
+      if npin[c] == 1 {
+        nfx[c] = nfx[n];
+        nfy[c] = nfy[n];
+        nfh[c] = nfh[n];
+      }
+      if npin[c] == 2 {
+        nfx[c] = nfx[n] + nax[c];
+        nfy[c] = nfy[n] + nay[c];
+        nfh[c] = nch[c];
+      }
+      if npin[c] == 0 {
+        if ncol[n] == 0 {
+          nfy[c] = oy + cross_offset(c, n, ih - nfh[c]);
+        } else {
+          nfx[c] = ox + cross_offset(c, n, iw - nfw[c]);
+        }
+      }
+      c = nnext[c];
+    }
+    if nscroll[n] == 1 {
+      stick_bottom(n);
+    }
+    return 0;
+  }
+
+  proc lay_out(width_: f32, height_: f32) {
+    var n = nodes - 1;
+    while n >= 0 {
+      intrinsic(n);
+      n = n - 1;
+    }
+    nfw[0] = width_;
+    n = 0;
+    while n < nodes {
+      if nfirst[n] >= 0 {
+        widths(n);
+      }
+      n = n + 1;
+    }
+    n = nodes - 1;
+    while n >= 0 {
+      content_h(n);
+      n = n - 1;
+    }
+    nfh[0] = height_;
+    nfx[0] = f32(0);
+    nfy[0] = f32(0);
+    n = 0;
+    while n < nodes {
+      if nfirst[n] >= 0 {
+        place(n);
+      }
+      n = n + 1;
+    }
+    return 0;
+  }
