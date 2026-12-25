@@ -125,7 +125,7 @@ checkout. Work that has no implementation contributes no lines.
 | Files | Class | Why it stays outside Rust |
 | --- | --- | --- |
 | `bin/install`, `bin/activate`, `bin/update-linux`, `bin/package-update`, `bin/build-pbrain` | Packaging | Build, install, activate and upgrade on Omarchy. They run once. `bin/activate` edits Hyprland bindings, enables the widget and adds the crash drop-in, and restores the previous state if a reload fails. |
-| `bin/mac-build`, `bin/mac-icon`, `bin/apple-stage`, `bin/apple-install`, `bin/apple-job` | Packaging | Build, sign and install on the Mac and iPhone with Apple's own tools. |
+| `bin/mac-build`, `bin/mac-dmg`, `bin/mac-icon`, `bin/apple-stage`, `bin/apple-install`, `bin/apple-job` | Packaging | Build, sign and install on the Mac and iPhone with Apple's own tools. |
 | `remote/phone/ios-release.pbxproj`, `remote/phone/unsigned-ipa` | Packaging | Xcode project and unsigned iPhone archive builder. |
 | `integrations/build` | Packaging | Builds the integration binaries and replaces the marked bundle in one step. |
 | `integrations/enable` | Packaging | Puts the installed bundle's programs on PATH and installs the browser extension. Keeps what was there in `share/omarchycode/backups`. |

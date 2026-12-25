@@ -90,7 +90,7 @@ fi
 node omarchy/check.mjs
 node omarchy/check-accounts.mjs "$app"
 shellcheck openair/package openair/adapter/activity \
-  bin/{apple-stage,build-pbrain,check-mount,install,package-update,update-linux,port-ci,activate,mac-build,test,guard,offload,refresh-watchers,upstream-service} \
+  bin/{apple-stage,build-pbrain,check-mount,install,package-update,update-linux,port-ci,activate,mac-build,mac-dmg,test,guard,offload,refresh-watchers,upstream-service} \
   tests/shell.sh omarchy/crash/* omarchy/theme-icon remote/phone/unsigned-ipa
 desktop-file-validate assets/omarchycode.desktop
 if command -v omarchy >/dev/null; then

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# On a Mac, turn a built Tasto.app into a disk image to give to someone else:
+# drag BooCode into Applications and open it. The signature is ad hoc, so no
+# developer identity goes with it and macOS asks the person to allow the app.
+#   bin/mac-dmg PATH/TO/Tasto.app OUT.dmg
+set -euo pipefail
+built=${1:?usage: bin/mac-dmg APP OUT.dmg}
+out=${2:?usage: bin/mac-dmg APP OUT.dmg}
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+app="$stage/BooCode.app"
+cp -R "$built" "$app"
+sign() { codesign --force --options runtime --timestamp=none --sign - "$1"; }
+while IFS= read -r -d '' file; do
+  if [[ $(file -b "$file") == Mach-O* ]]; then sign "$file"; fi
+done < <(find "$app/Contents" -type f -print0)
+sign "$app"
+codesign --verify --deep --strict "$app"
+ln -s /Applications "$stage/Applications"
+cat > "$stage/Open me first.txt" <<'T'
+BooCode for Macs with Apple silicon (M1 or newer), macOS 13 or later.
+
+1. Drag BooCode into Applications and open it.
+2. macOS says it cannot check the app. Choose Done.
+3. Open System Settings > Privacy & Security, scroll down
+   and choose Open Anyway next to BooCode.
+
+BooCode uses the coding agents on your Mac, such as Claude Code or Codex.
+Install one of them and sign in to it, then choose it in BooCode.
+T
+hdiutil create -quiet -ov -volname BooCode -srcfolder "$stage" -fs HFS+ -format UDZO "$out"
+shasum -a 256 "$out"

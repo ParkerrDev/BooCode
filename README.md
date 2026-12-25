@@ -32,8 +32,7 @@ Build with recent stable Rust, a C compiler, Git, pkg-config and the Wayland,
 Vulkan, XKB, font and D-Bus development libraries. The bundled integrations
 also use Bash, Python 3.11+ and Node. Enable a provider by installing and
 signing in to its own CLI. Both the Omarchy installer and Mac build package
-pBrain with BooCode. Source builds need Git access to ParkerrDev/pbrain
-and SQLite with FTS5. ActionShell is optional.
+pBrain with BooCode. Source builds need SQLite with FTS5. ActionShell is optional.
 
 ```sh
 bin/install
@@ -320,8 +319,7 @@ also offers newer source from that checkout once the files have been still
 for ten minutes. The click builds and installs it at low priority, and the
 next click restarts. If you run `bin/install` yourself, the open window
 notices within ten seconds and offers the restart.
-This requires access to ParkerrDev/pBrainCode and a published, immutable
-versioned release. The source installer works independently.
+This requires a published, immutable versioned release. The source installer works independently.
 
 ## Start over
 
@@ -1092,6 +1090,7 @@ imports, verification, learning, optimization and feedback through the host.
   Python 3 and the ARM64 Rust target. The application is under
   `target/aarch64-apple-darwin/release`. The CLI lives inside
   `Tasto.app/Contents/MacOS`. The package is not notarized.
+  `bin/mac-dmg` packs it as a disk image to give to someone else.
   See [Apple installation](docs/apple.md) for signing, upgrade checks and
   deployment from strixy.
 - **iPhone**. [Connect it](remote/README.md) by scanning the code behind the

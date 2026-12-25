@@ -7,7 +7,6 @@ rustc-wrapper = "bin/rustc-slot"
 [env]
 OMARCHYCODE_KEEP = "off"
 
-# keep uses elevate's library, which is a private repository: let git, with its
-# own credential helper, fetch it.
+# Fetch git dependencies with git itself.
 [net]
 git-fetch-with-cli = true
