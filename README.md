@@ -26,6 +26,13 @@ and run it locally on new inputs without another model call.
 iPhone clients. The terminal uses Crossterm. The pane shortcuts and zoom
 interaction take inspiration from [Herdr](https://github.com/herdrdev/herdr).
 
+## Start on a Mac
+
+[Download BooCode](https://github.com/ParkerrDev/BooCode/releases/latest/download/BooCode-mac.dmg)
+for Apple silicon (M1 or newer) with macOS 13 or later. Drag it into
+Applications and open it. macOS cannot check the app, so choose **Open
+Anyway** in **System Settings > Privacy & Security** the first time.
+
 ## Start on Omarchy
 
 Build with recent stable Rust, a C compiler, Git, pkg-config and the Wayland,
