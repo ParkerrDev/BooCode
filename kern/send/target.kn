@@ -8,6 +8,42 @@
     fail("send: unsupported delivery profile");
   }
 
+  proc codex_key(n_) {
+    emit(34);
+    copybytes(out,out_n,want,0,n_); out_n=out_n+n_;
+    emit(34); emit(58);
+    return 0;
+  }
+
+  # Serialize Profile in Rust field order. Only missing usage_account is
+  # omitted. Escape apostrophes, quotes and backslashes as serde_json does.
+  proc codex_target(provider_) {
+    emit(123);
+    codex_key(put(want,0,"name")); emit_text(cv[provider_],cl[provider_]);
+    emit(44); codex_key(put(want,0,"command"));
+    let cmd_=cell(profile_rows,3,codex_row);
+    emit_text(cv[cmd_],cl[cmd_]);
+    emit(44); codex_key(put(want,0,"args")); emit(91);
+    var i_=0;
+    while i_<5 {
+      if i_>0 { emit(44); }
+      let item_=cell(profile_args,1,profile_first[codex_row]+i_);
+      emit_text(cv[item_],cl[item_]);
+      i_=i_+1;
+    }
+    emit(93); emit(44); codex_key(put(want,0,"home")); emit_text(cv[codex_home],cl[codex_home]);
+    emit(44); codex_key(put(want,0,"usage_file"));
+    let path_=cell(profile_rows,6,codex_row);
+    if cl[path_]<0 { out_n=put(out,out_n,"null"); } else { emit_text(cv[path_],cl[path_]); }
+    let account_=cell(profile_rows,7,codex_row);
+    if cl[account_]>=0 {
+      emit(44); codex_key(put(want,0,"usage_account"));
+      emit_text(cv[account_],cl[account_]);
+    }
+    emit(125); emit(44); emit(91);
+    return 0;
+  }
+
   # Match DeliveryTarget::new for the four profiles the watcher can
   # launch. Reconstruct the Rust digest input only in scratch space.
   proc send_route(thread,project,provider,root,lean) {
@@ -17,16 +53,46 @@
     if r>=0 { revision=integer_at(versions,1,r); }
     if out_n!=0 { fail("send: unexpected target output"); }
     emit(91); emit_int(thread); emit(44); emit_int(project); emit(44);
-    out_n=put(out,out_n,"{'name':");
-    emit_text(cv[provider],cl[provider]);
-    out_n=put(out,out_n,",'command':");
-    out_n=send_preset(provider);
-    out_n=put(out,out_n,",'home':null,'usage_file':null},[");
-    # The fixed ASCII profile literals use apostrophes for quotes.
-    var i=0;
-    while i<out_n {
-      if out[i]==39 { out[i]=34; }
-      i=i+1;
+    if codex_alias==1 { codex_target(provider); } else { if stdin_wrapper==1 {
+      # Include the profile and mapped executable as data only. Use a distinct
+      # domain so a plain wrapper cannot inherit an existing preset ticket.
+      out_n=put(out,out_n,"stdin-v1,");
+      emit_text(cv[provider],cl[provider]);
+      emit(44);
+      copybytes(source_key,0,arena,cv[provider],cl[provider]);
+      let stdin_profile=profile_named(cl[provider]);
+      if stdin_profile<0 { fail("send: missing stdin profile"); }
+      let cmd_=cell(profile_rows,3,stdin_profile);
+      emit_text(cv[cmd_],cl[cmd_]);
+      emit(44); emit(91);
+      var a_=0;
+      while a_<integer_at(profile_rows,4,stdin_profile) {
+        let item_=cell(profile_args,1,profile_first[stdin_profile]+a_);
+        if a_>0 { emit(44); }
+        emit_text(cv[item_],cl[item_]);
+        a_=a_+1;
+      }
+      emit(93); emit(44);
+      let width_=arg(argc()-1,wrapper_argv);
+      if width_<2 || width_>4095 || wrapper_argv[0]!=47 { fail("send: absolute wrapper required"); }
+      let off_=arena_used;
+      copybytes(arena,off_,wrapper_argv,0,width_);
+      arena_used=off_+width_;
+      emit_text(off_,width_);
+      emit(44); emit(91);
+    } else {
+      out_n=put(out,out_n,"{'name':");
+      emit_text(cv[provider],cl[provider]);
+      out_n=put(out,out_n,",'command':");
+      out_n=send_preset(provider);
+      out_n=put(out,out_n,",'home':null,'usage_file':null},[");
+      # The fixed ASCII profile literals use apostrophes for quotes.
+      var i=0;
+      while i<out_n {
+        if out[i]==39 { out[i]=34; }
+        i=i+1;
+      }
+    }
     }
     if turn_path_count<1 || turn_paths[0]!=root { fail("send: missing project folders"); }
     emit_turn_paths();
@@ -68,7 +134,7 @@
   # The host supplies the editor snapshot. Refuse a replaced workspace
   # or reordered pane before initializing any delivery files.
   proc send_editor(project,pane) {
-    if number_arg(5)!=project || number_arg(6)!=pane || number_arg(7)!=0 ||
+    if number_arg(5)!=project || number_arg(6)!=pane || number_arg(7)!=view_parent ||
        arg(4,want)!=32 || cmpbytes(want,0,arena,send_workspace,32)!=0 {
       fail("The workspace or pane changed. Reload before sending.");
     }
@@ -79,14 +145,17 @@
     begin_write();
     let t=write_threads();
     let r=lookup(t,thread);
-    if thread<1 || r<0 || cl[cell(t,2,r)]>=0 { fail("send: expected a top-level thread"); }
+    let private_=send_bound==1 && argc()==10+stdin_wrapper+3*codex_alias;
+    let scoped=pick_desktop==1 && arch_mode==3 && number_arg(argc()-1)>=101;
+    if thread<1 || r<0 || (cl[cell(t,2,r)]>=0 && !private_ && !scoped) { fail("send: expected a top-level thread"); }
     let project=integer_at(t,1,r);
     let provider=cell(t,4,r);
     let root=turn_scope(thread,project,provider);
     # Desktop readers have a native editor identity but no provider
     # field. Resolve its saved slot and profile in this same snapshot.
     var pane=0;
-    if send_bound==1 || is(want,arg(4,want),"desktop") {
+    if private_ { pane=number_arg(6); }
+    else { if send_bound==1 || (codex_alias==0 && pick_desktop==0 && is(want,arg(4,want),"desktop")) {
       let panes=panes_table();
       check_panes(panes,t);
       var i=0;
@@ -95,7 +164,7 @@
         i=i+1;
       }
       if pane==0 { fail("send: thread is no longer open"); }
-    } else { watch_target(provider,0); }
+    } else { watch_target(provider,0); } }
     var route=send_route(thread,project,provider,root,turn_lean(provider));
     let m=write_messages();
     if arch_mode==1 {
@@ -105,14 +174,20 @@
     if arch_mode==3 {
       if pane!=0 { fail("send: explicit file provider required"); }
       send_identity();
+      if argc()>=9 { pick_local_target(thread,project); }
       route=pick_route(thread,project,m,provider,route);
     }
     let pred=send_previous(thread,m,work_table());
     send_identity();
+    if private_ { view_arg(number_arg(8),thread,pane,9); }
     if send_bound==1 { send_editor(project,pane); }
     if send_workspace_ledger(1)<0 { fail("send: missing ledger"); }
+    if arch_mode==3 && argc()>=9 {
+      if pick_enqueuing==1 { queue_copy(thread,arena[0],1); }
+      else { pick_dispatch(); }
+    }
     out_n=0;
-    if send_bound==0 {
+    if send_bound==0 && pick_desktop==0 {
       if pane==0 {
         out_n=put(out,0,"workspace route predecessor");
       } else {
@@ -131,18 +206,46 @@
   proc send_check(thread,project,provider,root,lean,m,work,n) {
     let t=send_ledger(0);
     if send_lookup(t,thread,n)>=0 { fail("send: ticket already decided"); }
+    if codex_alias==1 && arena[send_header+2]!=codex_tty { fail("send: wrong Codex client"); }
+    if stdin_wrapper==1 && arena[send_header+2]!=0 { fail("send: desktop wrapper only"); }
     var route=send_route(thread,project,provider,root,lean);
     if arch_mode==2 {
       if arena[send_header+2]!=1 { fail("send: file review requires a terminal ticket"); }
       route=arch_route(thread,provider,m,route);
     }
     if arch_mode==4 {
-      if arena[send_header+2]!=1 { fail("send: terminal file ticket required"); }
+      if arena[send_header+2]==0 { pick_desktop=1; }
       route=pick_route(thread,project,m,provider,route);
     }
     if cmpbytes(arena,route,arena,send_header+88,64)!=0 { fail("send: destination changed"); }
     let pred=send_previous(thread,m,work);
     if (pred<0 && send_pred_n!=0) || (pred>=0 && (send_pred_n!=64 ||
        cmpbytes(arena,pred,arena,send_header+152,64)!=0)) { fail("send: intervening turn"); }
+    return 0;
+  }
+
+  # Once accepted, disabling the profile or changing its directory must not
+  # prevent saving a result. Match the accepted ticket and its original turn.
+  proc codex_finish(thread_,key_,prompt_,provider_) {
+    if matches(provider_,arg(7,want))!=1 || arg(8,wrapper_argv)!=32 ||
+       arg(9,query)!=64 { fail("store: wrong Codex completion"); }
+    let t_=send_ledger(2);
+    let width_=arg(9,query);
+    var i_=0;
+    var found_=0;
+    while i_<tab_rows[t_] {
+      let ticket_=cell(t_,1,i_);
+      if cl[ticket_]==32 && cmpbytes(arena,cv[ticket_],wrapper_argv,0,32)==0 {
+        let route_=cell(t_,7,i_);
+        if integer_at(t_,3,i_)!=codex_tty || integer_at(t_,5,i_)!=thread_ ||
+           integer_at(t_,10,i_)!=prompt_ || cl[route_]!=width_ ||
+           cmpbytes(arena,cv[route_],query,0,width_)!=0 { fail("store: changed Codex ticket"); }
+        send_equals(cell(t_,2,i_),send_workspace,32);
+        send_equals(cell(t_,12,i_),key_,32);
+        found_=found_+1;
+      }
+      i_=i_+1;
+    }
+    if found_!=1 { fail("store: missing Codex ticket"); }
     return 0;
   }

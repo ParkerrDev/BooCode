@@ -1,0 +1,25 @@
+  # The desktop holds a local live region. An announcement is a change
+  # of label or priority, with a marker for repeated identical messages.
+  proc ax_quote() {
+    # A full announcement lane must never roll back a successful edit.
+    if al_add(0,1,put(al_input,0,"Quote added to draft"))==1 { ax_pending=1; }
+    return 0;
+  }
+
+  # Only the successfully presented frame can publish a handler's request.
+  # Consume once, preserving both priority and the raw UTF-8 repeat marker.
+  proc ax_frame() {
+    if ax_pending==0 && ann_size[0]+ann_size[1]==0 { return 0; }
+    try let stamp_=monotonic() else { return 0; }
+    let now_=stamp_/1000000;
+    if al_commit(1,now_)!=0 { return 0; }
+    ax_pending=0; ann_sealed=1;
+    if ann_next(ax_revision,now_)<=0 { return 0; }
+    let n_=al_words();
+    if n_<=0 || n_>len(ax_label) { return 0; }
+    if ax_length==n_ && ax_priority==al_how && ann_recent(now_)==1 &&
+       cmpbytes(ax_label,0,al_output,0,n_)==0 { return 0; }
+    copybytes(ax_label,0,al_output,0,n_);
+    ax_length=n_; ax_priority=al_how; ax_revision=ann_said;
+    return 0;
+  }

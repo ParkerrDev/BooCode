@@ -1,4 +1,5 @@
 """Exercise pane-owned scroll across redraws, edits and handoffs."""
+from types import SimpleNamespace
 from unittest.mock import patch
 import struct
 import subprocess
@@ -53,7 +54,34 @@ def exercise(w, fallback):
     assert w.viewport(1) == w.viewport(2) == (0, False)
 
 
-def malformed():
+def measured_caret(w):
+    node = next(n for n in w.tree if n.role == 5)
+    x, y, width, height = node.rect
+    full = (x, y, x+width, y+height)
+    origin, empty = w.fallback_field(node, 18, None, full)
+    assert empty is None
+    caret = SimpleNamespace(x=-256, y=512, height=17*1024)
+    top, rect = w.fallback_field(node, 18, caret, full)
+    assert top == origin and rect == (x, top+.5, 1.25, 17)
+    clip = (x+.25, top+2.25, x+1, top+8)
+    assert w.fallback_field(node, 18, caret, clip) == (top, (x+.25, top+2.25, .75, 5.75))
+    assert w.fallback_field(node, 18, caret, (x+2, y, x+3, y+5)) == (top, None)
+    return w.prompt_indices[node]
+
+
+def malformed(index):
+    good = [0, 0, 10*1024, 0, 0., 0., 100., 100.]
+    packets = [bytes(47), bytes(49)]
+    for at, value in ((1, -40000), (2, -1), (3, 1), (4, float("inf")),
+                      (5, float("nan")), (6, -1), (7, -1)):
+        fields = good.copy()
+        fields[at] = value
+        packets.append(struct.pack("<4i4d", *fields))
+    for data in packets:
+        raw = struct.pack("<5I", 91, index, 18, 0, len(data))+data
+        result = subprocess.run([HERE/"build/desktop", HERE/"reference/split-black.kn", "--live"],
+                                input=raw, capture_output=True, timeout=5)
+        assert result.returncode == 2 and b"viewport" in result.stderr, result.stderr
     for key, pane, height, middle in ((92, 5, 0, 0), (91, 0, 14, 7), (91, 4096, 0, 0)):
         packet = struct.pack("<5I", key, pane, height, middle, 0)
         result = subprocess.run([HERE/"build/desktop", HERE/"reference/split-black.kn", "--live"],
@@ -65,5 +93,6 @@ with connect("split-black") as window:
     exercise(window, False)
 with connect("split-black") as window, patch.object(window, "geometry", return_value=None):
     exercise(window, True)
-malformed()
+with connect("split-black") as window:
+    malformed(measured_caret(window))
 print("prompt viewport redraw, wheel, resize, typing, pane isolation, fallback and reset passed")

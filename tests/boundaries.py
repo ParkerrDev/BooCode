@@ -39,8 +39,11 @@ def imports(path):
 
 
 def host_modules(files):
-    # The terminal also imports the desktop delivery adapters.
-    pending = ['kern/desktop/window.py', 'kern/terminal/terminal.py']
+    # The terminal release directory is verified by kern/terminal/bundle_test.py.
+    for path in ('kern/terminal/terminal.py', 'kern/terminal/transport.py'):
+        if (ROOT/path).exists():
+            raise SystemExit(f'Unexpected terminal runtime adapter: {path}')
+    pending = ['kern/desktop/window.py']
     found = set()
     while pending:
         path = pending.pop()
@@ -74,7 +77,11 @@ def main():
     inventory = list(rows((ROOT/'docs/boundaries.md').read_text()))
     listed = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, check=True,
                             capture_output=True).stdout.decode().split('\0')
-    files = [path for path in listed if path and not path.endswith('.rs')]
+    # Include new port sources before staging and account for local file moves.
+    local = subprocess.run(['git', 'ls-files', '--others', '--exclude-standard', '-z', '--', 'kern'],
+                           cwd=ROOT, check=True, capture_output=True).stdout.decode().split('\0')
+    files = [path for path in listed + local if path and not path.endswith('.rs')
+             and (not path.startswith('kern/') or (ROOT/path).is_file() or (ROOT/path).is_symlink())]
     used = Counter()
     assigned = {}
     missing = []
@@ -96,7 +103,7 @@ def main():
         raise SystemExit(1)
     classes = Counter(assigned.values())
     summary = ', '.join(f'{kind} {classes[kind]}' for kind in CLASSES if classes[kind])
-    print(f'PASS {len(files)} tracked files outside Rust are inventoried: {summary}')
+    print(f'PASS {len(files)} files outside Rust are inventoried: {summary}')
     source_mix(assigned)
 
 

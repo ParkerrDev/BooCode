@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 from geometry_test import replace
 from gtk_ime import InputMethod
-from host import connect
+from host import keyboard_router, connect
 from ime import clauses, ranges
 from ime_test import begin, prompt
 from panes_test import fixture
@@ -123,7 +123,7 @@ def platform_styles(w):
     assert w.handover() == before and mark.cancel(w)
 
 
-def platform(w):
+def platform(w, router):
     from gi.repository import Pango
 
     replace(w, "é")
@@ -136,7 +136,7 @@ def platform(w):
         attr.start_index, attr.end_index = a, b
         attrs.insert(attr)
     ctx.get_preedit_string.return_value = (TEXT, attrs, 3)
-    ime = InputMethod(None, lambda: ctx, Mock(), Mock(), Mock())
+    ime = InputMethod(None, lambda: ctx, Mock(), Mock(), Mock(), router=router)
     ime.focus(w)
     ime.start(ctx)
     ime.changed(ctx)
@@ -151,7 +151,8 @@ if __name__ == "__main__":
         root = Path(tmp)
         with connect(fixture(root, "clauses-scene")) as window:
             data = replay(window)
-            platform(window)
+            with keyboard_router() as router:
+                platform(window, router)
             platform_styles(window)
         if "--rust" in sys.argv:
             assert data == reference(root)

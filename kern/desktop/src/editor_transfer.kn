@@ -22,7 +22,7 @@
       }
       let first = r * 129;
       let size_ = change_at[first+edit_count[r]] - change_at[first];
-      store64(edit_wire, p, u64(pane_thread(r)));
+      store64(edit_wire, p, u64(editor_thread(r)));
       # The count uses at most eight bits. Carry the column sign in
       # its high bit without changing any nonnegative history record.
       var count = edit_count[r];
@@ -33,6 +33,12 @@
       store32(edit_wire, p+20, size_);
       copybytes(edit_wire, p+24, changes, change_at[first], size_);
       p = p + 24 + size_;
+      if editor_thread(r)==0 {
+        store64(edit_wire,p,u64(editor_project(r)));
+        store64(edit_wire,p+8,u64(editor_parent(r)));
+        store32(edit_wire,p+16,pane_number(r));
+        p=p+20;
+      }
       r = r + 1;
     }
     store32(edit_wire, 0, p);
@@ -118,6 +124,12 @@
       i = i + 1;
     }
     if change_at[first+count] != base + size_ { fail("trailing editor changes"); }
+    # The transfer wire has no live pill annotations. Restore its Markdown.
+    i = 0;
+    while i<=count {
+      store32(chip_steps,(first+i)*516,0);
+      i=i+1;
+    }
     edit_count[r] = count;
     edit_cursor[r] = cursor;
     edit_run[r] = run;
@@ -144,10 +156,14 @@
       if thread != bitcast_i64(load64(out, at)) { fail("editor history thread mismatch"); }
       let size_ = load32(edit_wire, p+20);
       if size_ > 1052160 || p + 24 + size_ > end { fail("truncated editor history"); }
-      let r = pane_by_id(thread);
+      if thread==0 && (p+44+size_>end || cmpbytes(edit_wire,p+24+size_,out,at+28,20)!=0) {
+        fail("blank history owner mismatch");
+      }
+      let r = session_row(at);
       if r >= 0 { import_changes(r, p, size_); }
       p = p + 24 + size_;
-      at = at + 28 + load32(out, at+24);
+      if thread==0 { p=p+20; }
+      at = at + session_header(at) + load32(out, at+24);
       i = i + 1;
     }
     if p != end { fail("unexpected editor history"); }

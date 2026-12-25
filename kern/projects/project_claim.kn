@@ -1,0 +1,187 @@
+  # A project preview is known before the session allocates its token.
+  # Bind the old focused editor and the new provider to the same claim.
+  proc project_key() {
+    claim_key=arena_used;
+    if len(arena)-arena_used<188 { fail("Not enough room for project receipt."); }
+    arena_used=arena_used+188;
+    let magic=put(arena,claim_key,"PJP1");
+    copybytes(arena,magic,query,0,32);
+    store32(arena,claim_key+68,blank_window);
+    return 0;
+  }
+
+  proc project_scope() {
+    let row=claim_key+80;
+    store64(arena,row,bitcast_u64(blank_projects[blank_focus]));
+    store64(arena,row+8,bitcast_u64(blank_threads[blank_focus]));
+    store64(arena,row+16,bitcast_u64(blank_parents[blank_focus]));
+    store32(arena,row+24,blank_length);
+    store32(arena,row+28,blank_slots[blank_focus]);
+    copybytes(arena,row+32,arena,blank_name,blank_length);
+    var i=blank_length;
+    while i<48 {
+      arena[row+32+i]=0;
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc project_proof(token) {
+    if claim_revision<1 { fail("Invalid project claim revision."); }
+    var i=0;
+    while i<32 {
+      let b=arena[token+i];
+      if (b<48 || b>57) && (b<97 || b>102) { fail("Invalid project token."); }
+      i=i+1;
+    }
+    copybytes(arena,claim_key+36,arena,token,32);
+    store64(arena,claim_key+72,bitcast_u64(claim_revision));
+    return 0;
+  }
+
+  # A pending journal includes the original log identity, prefix checksum
+  # and exact expected KTL frame. No project or folder row is rewritten.
+  proc project_log(at,offset) {
+    if regular(put(path,dir_n,"/log.ktl"))==0 || offset<4 || offset>log_valid {
+      fail("Cannot verify the project log.");
+    }
+    store64(arena,at,bitcast_u64(info[6]));
+    store64(arena,at+8,bitcast_u64(info[7]));
+    store64(arena,at+16,bitcast_u64(info[8]));
+    store32(arena,at+24,i64(crc(log_start,offset)));
+    return 0;
+  }
+
+  # Rebuild the exact canonical insertion from the immutable project and
+  # ordered folders. Only registration in the primary can remove a slot.
+  proc project_installed(p,id,proof,frame,size) {
+    let r=lookup(p,id);
+    if r<0 || cl[cell(p,3,r)]>=0 || matches(cell(p,2,r),put(want,0,"folder_identities"))==0 {
+      fail("Missing or changed claimed project.");
+    }
+    let f=layout(side(put(want,0,"folder_identities")),put(query,0,"rowid project path identity"),3);
+    tx_begin();
+    if blank_window==1 && blank_threads[blank_focus]>0 {
+      tx_row(put(want,0,"panes"),0,blank_slots[blank_focus]-1);
+    }
+    tx_row(put(want,0,"projects"),4,id);
+    saved_text(cell(p,1,r));
+    saved_text(cell(p,2,r));
+    tx_text(0,-1);
+    var i=0;
+    var count=0;
+    while i<tab_rows[f] {
+      if integer_at(f,1,i)==id {
+        count=count+1;
+        if count>32 { fail("Too many claimed folders."); }
+        tx_row(put(want,0,"folder_identities"),4,integer_at(f,0,i));
+        tx_integer(id);
+        saved_text(cell(f,2,i));
+        saved_text(cell(f,3,i));
+      }
+      i=i+1;
+    }
+    let off=tx_finish();
+    let width_=arena_used-off;
+    tx_frame(off,width_,0);
+    if count==0 || i64(crc(off-12,width_+12))+4!=proof ||
+       (size!=0 && (width_+12!=size || cmpbytes(arena,off-12,arena,frame,size)!=0)) {
+      fail("Project registration changed.");
+    }
+    return id;
+  }
+
+  proc project_find(p) {
+    let name=claim_path();
+    if regular(name)==0 { return 0; }
+    let fd=open(path,name);
+    let key=arena_used;
+    if read_up_to(fd,188)!=188 || cmpbytes(arena,key,arena,claim_key,160)!=0 ||
+       i64(crc(key,184))!=load32(arena,key+184) { fail("Damaged or mismatched project claim."); }
+    let id=bitcast_i64(load64(arena,key+160));
+    let offset=bitcast_i64(load64(arena,key+168));
+    let size=load32(arena,key+176);
+    let meta_=arena_used;
+    if id!=project_proposed || offset<4 || size>262144 || read_up_to(fd,size+1)!=size ||
+       i64(crc(meta_,size))!=load32(arena,key+180) { fail("Invalid project proof."); }
+    close(fd);
+    if size==0 { return project_installed(p,id,offset,0,0); }
+    if size<41 || load32(arena,meta_+28)!=size-40 { fail("Invalid pending project."); }
+    if len(arena)-arena_used<28 { fail("No room for project proof."); }
+    project_log(arena_used,offset);
+    if cmpbytes(arena,arena_used,arena,meta_,28)!=0 { fail("Project log was replaced."); }
+    if log_valid==offset && next_key(p)==id { return 0; }
+    let frame=meta_+28;
+    let width_=size-28;
+    if width_>log_valid-offset || cmpbytes(arena,frame,arena,log_start+offset,width_)!=0 {
+      fail("Cannot establish whether this project committed.");
+    }
+    claim_offset=i64(crc(frame,width_))+4;
+    let verified=project_installed(p,id,claim_offset,frame,width_);
+    let file=open(path,put(path,dir_n,"/log.ktl"));
+    try sync(file) else { fail("Cannot sync project registration."); }
+    close(file);
+    claim_save(id,0,0);
+    return verified;
+  }
+
+  proc project_publish(id,off,size) {
+    let at=arena_used;
+    if read_up_to(0,40)!=40 { fail("Missing project confirmation."); }
+    claim_revision=bitcast_i64(load64(arena,at));
+    project_proof(at+8);
+    if regular(claim_path())!=0 { fail("Project claim already exists."); }
+    local_recheck();
+    # An imported workspace can have no log. Establish its identity only
+    # after confirmation so opening or cancelling still makes no writes.
+    if log_valid==0 {
+      if log_size!=0 || regular(put(path,dir_n,"/log.ktl"))!=0 { fail("Invalid project log."); }
+      let directory=open(path,dir_n);
+      log_start=arena_used;
+      arena_used=put(arena,arena_used,"KTL1");
+      install(directory,put(path,dir_n,"/log.ktl"),log_start,4);
+      close(directory);
+      log_valid=4;
+      log_size=4;
+    }
+    let journal=arena_used;
+    if size>262104 || len(arena)-journal<size+40 { fail("No room for project receipt."); }
+    claim_offset=log_valid;
+    project_log(journal,claim_offset);
+    copybytes(arena,journal+28,arena,off-12,size+12);
+    arena_used=journal+size+40;
+    claim_save(id,journal,size+40);
+    publish_frame(off,size);
+    claim_offset=i64(crc(off-12,size+12))+4;
+    claim_save(id,0,0);
+    return 0;
+  }
+
+  proc resolve_project() {
+    if lock_present()==0 { fail("Reopen the workspace first."); }
+    project_receipt=1;
+    blank_mode=2;
+    blank_window=number_arg(3);
+    claim_revision=number_arg(4);
+    lock_store(1,1);
+    pane_identity();
+    project_key();
+    parked_read();
+    blank_packet();
+    let at=arena_used;
+    if read_up_to(0,8)!=8 { fail("Missing proposed project."); }
+    project_proposed=bitcast_i64(load64(arena,at));
+    if project_proposed<=1 || project_proposed-1!=blank_revision { fail("Wrong proposed project."); }
+    blank_provider();
+    project_scope();
+    let token=arena_used;
+    if read_up_to(0,33)!=32 { fail("Missing project token."); }
+    project_proof(token);
+    log_load();
+    check_log_tail();
+    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
+    blank_check(p);
+    let result=project_find(p);
+    emit_int(result); emit(10);
+    return flush();
+  }

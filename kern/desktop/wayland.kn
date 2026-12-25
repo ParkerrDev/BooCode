@@ -1,0 +1,174 @@
+# P3 Wayland presentation. Stream frames are tagged with the configure serial.
+task {
+  buf socket_path[108];
+  buf answer[20];
+  buf upload_header[12];
+  words monitors[2];
+  var streaming;
+  var upload;
+  var prefix;
+  var received;
+  var remaining;
+  var expires;
+  var picture_w;
+  var picture_h;
+  var picture_serial;
+  buf pixels[65536];
+include "rune/wayland/storage.kn"
+include "rune/wayland/keyboard.kn"
+include "rune/wayland/client.kn"
+include "rune/wayland/shm.kn"
+
+  proc report(kind) {
+    store32(answer,0,wl_width); store32(answer,4,wl_height);
+    store32(answer,8,wl_serial); store32(answer,12,wl_formats);
+    if kind>=5 {
+      store32(answer,0,wl_x); store32(answer,4,wl_y);
+      store32(answer,8,wl_time); store32(answer,12,wl_value);
+    }
+    if kind>=13 {
+      store32(answer,0,kb_sym); store32(answer,4,kb_char);
+      store32(answer,8,kb_mods); store32(answer,12,kb_code);
+    }
+    store32(answer,16,kind);
+    try write(1,answer,0,16+4*streaming) else { return 0; }
+    return 1;
+  }
+
+  proc drop_upload() {
+    if upload>=0 {
+      let fd=upload;
+      upload= -1;
+      try close(fd) else { return 0; }
+    }
+    received=0;
+    if streaming==1 { expires=0; }
+    return 1;
+  }
+
+  # Read at most one chunk before polling the display again. A slow
+  # producer cannot prevent a configure acknowledgement or a pong.
+  proc next_chunk(now) {
+    if received<prefix {
+      try let n=read(0,upload_header,received,prefix-received) else { return 0; }
+      if n==0 {
+        if received==0 { return 2; }
+        return 0;
+      }
+      if received==0 && streaming==1 { expires=now+3000000000; }
+      received=received+n;
+      if received==prefix {
+        picture_w=load32(upload_header,0);
+        picture_h=load32(upload_header,4);
+        picture_serial=wl_serial;
+        if streaming==1 { picture_serial=load32(upload_header,8); }
+        if wl_size(picture_w,picture_h)==0 { return 0; }
+        remaining=picture_w*picture_h*4;
+        try let fd=memoryfile() else { return 0; }
+        upload=fd;
+      }
+      return 1;
+    }
+    var size=remaining;
+    if size>65536 { size=65536; }
+    try let n=read(0,pixels,0,size) else { return 0; }
+    if n==0 { return 0; }
+    try write(upload,pixels,0,n) else { return 0; }
+    remaining=remaining-n;
+    return 1;
+  }
+
+  proc submit() {
+    if picture_serial!=wl_serial || picture_w!=wl_width || picture_h!=wl_height {
+      if drop_upload()==0 { return 0; }
+      if streaming==0 { return 0; }
+      return report(3);
+    }
+    if wl_slot()==0 { return 1; }
+    if wl_submit(upload,picture_w,picture_h)==0 { return 0; }
+    return drop_upload();
+  }
+
+  proc frames() {
+    monitors[0]=wl_socket[0];
+    prefix=8;
+    if streaming==1 {
+      prefix=12;
+      if report(1)==0 { return 0; }
+    } else { expires=wl_until; }
+    while wl_socket[0]>=0 {
+      if streaming==1 && wl_pointer_bind()==0 { return 0; }
+      try let start=monotonic() else { return 0; }
+      var ms= -1;
+      if expires!=0 {
+        if start>=expires { return 0; }
+        ms=(expires-start+999999)/1000000;
+      }
+      if kb_repeat_at!=0 && (expires==0 || kb_repeat_at<expires) {
+        ms=0;
+        if start<kb_repeat_at { ms=(kb_repeat_at-start+999999)/1000000; }
+      }
+      monitors[1]=0;
+      if (upload>=0 && remaining==0) || (streaming==0 && wl_frame!=0) { monitors[1]= -1; }
+      try let ready=waitfds(monitors,2,0,ms) else { return 0; }
+      if ready==0 && kb_repeat_at==0 { return 0; }
+      try let now=monotonic() else { return 0; }
+      if bit(ready,1)!=0 {
+        wl_until=now+3000000000;
+        if expires!=0 && expires<wl_until { wl_until=expires; }
+        let event=wl_dispatch( -1);
+        if event==0 { return 0; }
+        if event==4 {
+          if streaming==0 { return 0; }
+          return report(4);
+        }
+        if event==3 && streaming==1 && report(1)==0 { return 0; }
+        if event>=5 && event!=12 && report(event)==0 { return 0; }
+        if event==12 {
+          if streaming==0 { return 1; }
+          if report(2)==0 { return 0; }
+        }
+      }
+      if bit(ready,1)==0 && kb_tick(now)==13 && report(13)==0 { return 0; }
+      if bit(ready,2)!=0 {
+        let result=next_chunk(now);
+        if result==0 { return 0; }
+        if result==2 { return streaming; }
+      }
+      if upload>=0 && remaining==0 && submit()==0 { return 0; }
+    }
+    return 0;
+  }
+
+  proc open_window(fd) {
+    if wl_start(fd,3000,1420,900)==0 { return 0; }
+    if wl_label(2,put(wl_name,0,"P3 Code (offline)"))==0 ||
+       wl_label(3,put(wl_name,0,"app.p3.KernDesktop"))==0 { return 0; }
+    if wl_configure()==0 { return 0; }
+    if argc()==2 { return 1; }
+    upload= -1;
+    let ok=frames();
+    if drop_upload()==0 { return 0; }
+    if ok==1 { wl_retire(); }
+    return ok;
+  }
+
+  proc main() {
+    if argc()==3 {
+      try let flag=arg(2,socket_path) else { return 64; }
+      if flag==put(answer,0,"--stream") && cmpbytes(socket_path,0,answer,0,flag)==0 {
+        streaming=1;
+      } else {
+        if flag!=put(answer,0,"--frame") || cmpbytes(socket_path,0,answer,0,flag)!=0 { return 64; }
+      }
+    } else { if argc()!=2 { return 64; } }
+    try let n=arg(1,socket_path) else { return 64; }
+    try let fd=localconnect(socket_path,n) else { return 69; }
+    let ok=open_window(fd);
+    kb_clear();
+    try close(fd) else { return 74; }
+    if ok==0 { return 76; }
+    if streaming==0 && report(0)==0 { return 74; }
+    return 0;
+  }
+}

@@ -131,6 +131,45 @@
     return int_cell(st_panes, r, column(st_panes, put(name, 0, "number")));
   }
 
+  proc row_for_slot(number_) {
+    return row_of(st_panes,column(st_panes,put(name,0,"number")),number_);
+  }
+
+  # Scenes keep the thread null. Private editor and handover protocols
+  # identify a blank by project, optional parent and physical pane.
+  proc editor_thread(r_) {
+    let c_=column(st_panes,put(name,0,"thread"));
+    if is_null(st_panes,r_,c_)==1 { return 0; }
+    let id_=int_cell(st_panes,r_,c_);
+    if id_<=0 { fail("invalid editor thread"); }
+    return id_;
+  }
+
+  proc editor_project(r_) {
+    return int_cell(st_panes,r_,column(st_panes,put(name,0,"project")));
+  }
+
+  proc editor_parent(r_) {
+    let c_=column(st_panes,put(name,0,"parent"));
+    if is_null(st_panes,r_,c_)==1 { return 0; }
+    let id_=int_cell(st_panes,r_,c_);
+    if id_<=0 { fail("invalid editor parent"); }
+    return id_;
+  }
+
+  proc blank_view_focus() {
+    let view_=find_table(put(name,0,"blank_view"));
+    if view_<0 { return 0; }
+    if tb_rows[view_]!=1 || int_cell(view_,0,column(view_,put(name,0,"version")))!=1 {
+      fail("invalid blank view");
+    }
+    let slot_=int_cell(view_,0,column(view_,put(name,0,"focus")));
+    let row_=row_for_slot(slot_);
+    if row_<0 || editor_project(row_)!=int_cell(view_,0,column(view_,put(name,0,"project"))) ||
+       int_cell(view_,0,column(view_,put(name,0,"revision")))<1 { fail("invalid blank focus"); }
+    return slot_;
+  }
+
   proc read_panes() {
     if !stick_bit(win(put(name, 0, "expanded"))) || !stick_bit(win(put(name, 0, "welcome"))) {
       fail("invalid window flag");
@@ -156,6 +195,18 @@
         offsets[r] = (y * 64 + 500) / 1000;
       }
       r = r + 1;
+    }
+    # Stable storage below live_base keeps profile changes out of the
+    # draft arena, including while wrapping or compacting the same pane.
+    if px_native==7 {
+      bp_menu=0; bp_name_base=ap;
+      if ap+192>len(ar) { fail("Insufficient profile space."); }
+      ap=ap+192;
+    }
+    let focused_=blank_view_focus();
+    if focused_>0 { ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=focused_; }
+    if px_native==7 && row_for_slot(win(put(name,0,"pane")))<0 {
+      ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=pane_number(0);
     }
     return 0;
   }

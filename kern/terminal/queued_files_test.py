@@ -8,13 +8,14 @@ import signal
 from statistics import median
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import delivery_test as d
 import queue_test as q
-import transport
+from test_host import transport
 from catalog_test import visible
 from compare import B, DOWN, END, HOME, LEFT, ORACLE, PAGE_DOWN, QUIT, RIGHT, TAB
 from editor_test import ALL, identity, saved, terminal
@@ -188,6 +189,52 @@ def late(root):
         assert saved(private, store)[62][-1] == "later" and copies(store, private).exists()
         w.finish(0, QUIT)
     print("queued files: completed parent during review never turns queue confirmation into a direct send")
+
+
+def changed_after_release(root):
+    store, private, folder, client = fixture(root, "later-draft")
+    module = d.CLI / "transport.py"
+    original = module.read_text()
+    module.write_text(original + """
+resolve_original = Transport.resolve
+def replace_before_resolve(self, pane, watch):
+    if self.thread in self.fingerprints:
+        replacement = self.picks.private / "replacement"
+        os.replace(replacement, self.picks.path(self.slot, self.thread))
+    return resolve_original(self, pane, watch)
+Transport.resolve = replace_before_resolve
+""")
+    try:
+        with client() as w:
+            w.screen()
+            name, _, content, _ = FILES[0]
+            (folder / name).write_bytes(content)
+            w.screen(b"snapshot" + OPEN, marker=b"Attach file")
+            attach(w, name)
+            w.screen(ESC, marker=b"^F Attached")
+            path = copies(store, private)
+            original_table = decode(path.read_bytes())
+            row, = original_table.rows
+            # Install another well-formed draft between acceptance and
+            # the terminal's cleanup call, with a fresh source identity.
+            newer = encode(Table(original_table.columns,
+                                 ((*row[:2], "tasto:" + "c"*32, *row[3:]),)))
+            swap = private / "replacement"
+            swap.write_bytes(newer)
+            swap.chmod(0o600)
+            w.screen(d.SEND, marker=b"Enter send with files")
+            w.screen(ENTER, marker=b"Sending in")
+            d.wait(w, b"Accepted")
+            q.finish(store, 1)
+            d.wait(w, b"Completed")
+            w.finish(0, QUIT)
+        assert not swap.exists() and path.read_bytes() == newer
+        d.command(store, "compact")
+        archived, = decode((store / "attachments.ktb").read_bytes()).rows
+        assert archived[2:7] == row[2:7] and archived[6] == content
+    finally:
+        module.write_text(original)
+    print("handoff: acceptance archived the released bytes and preserved a subsequent draft")
 
 
 def lost(root):
@@ -390,6 +437,211 @@ def transfers(root):
     print("queued files: lost responses on both sides of enqueue and withdrawal, one owner after restart")
 
 
+def draft_ownership(root):
+    a, data = host(root, "draft-ownership", 17)
+    draft = a.picks.path(1, 62)
+    target = a.picks.queued(1, 62, data[:64])
+    original = draft.read_bytes()
+    try:
+        assert a.enqueue_files(a.panes[62], data) == "queued"
+        p = a.panes[62]
+        assert a.event(p, "select", key=p.version, arg=1) == "moved"
+        p = a.panes[62]
+        with patch.object(a.picks, "path", side_effect=AssertionError("host drafted a path")):
+            with (a.store / "lock").open("rb") as gate:
+                fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                assert a.move_files("recover", data[:64]) == b""
+                draft.symlink_to("missing")
+                assert a.withdraw_files(p, 1, p.version) == "occupied"
+                assert draft.is_symlink()
+                draft.unlink()
+                draft.write_bytes(b"later typing")
+                assert a.withdraw_files(p, 1, p.version) == "occupied"
+                assert draft.read_bytes() == b"later typing"
+                draft.unlink()
+            for reply in (b"", b"ready\n", b"unexpected"):
+                with patch.object(a, "move_files", return_value=reply):
+                    assert a.withdraw_files(p, 1, p.version) == "target"
+            assert a.panes[62] == p and target.read_bytes() == original and not draft.exists()
+            draft.write_bytes(original)
+            draft.chmod(0o600)
+            a.recover_files(p)
+            assert not draft.exists() and target.read_bytes() == original
+            assert a.withdraw_files(p, 1, p.version) == "withdrawn"
+        assert not target.exists() and draft.read_bytes() == original
+    finally:
+        a.close()
+    print("queue draft: locked no-op, occupied names, invalid replies and recovery before withdrawal")
+
+
+def disputed(root):
+    a, data = host(root, "disputed", 73)
+    source = a.picks.path(1, 62)
+    target = a.picks.queued(1, 62, data[:64])
+    before = source.read_bytes()
+
+    def refused(action, claim):
+        try:
+            a.move_files(action, claim)
+        except ValueError:
+            return
+        raise AssertionError(action)
+
+    try:
+        a.destination(data[:64], files=1, enqueue=True)
+        assert source.read_bytes() == target.read_bytes() == before
+        refused("restore", data)
+        refused("draft", b"/" * 64)
+        refused("queue", b"0" * 64)
+        refused("recover", data[:64] * 10)
+        refused("retire", data[:64])
+        target.unlink()
+        refused("queue", data[:64])
+        assert source.read_bytes() == before
+        a.destination(data[:64], files=1, enqueue=True)
+        changed = before[:-1] + bytes([before[-1] ^ 1])
+        target.write_bytes(changed)
+        for owner in ("draft", "queue"):
+            refused(owner, data[:64])
+        reopen(a)
+        assert source.read_bytes() == before and target.read_bytes() == changed
+        target.write_bytes(before)
+        reopen(a)
+        assert source.read_bytes() == before and not target.exists()
+        with patch.object(a.picks, "opened", side_effect=AssertionError("host read")):
+            assert a.enqueue_files(a.panes[62], data) == "queued"
+            refused("restore", data[:64] + bytes([2]))
+            assert not source.exists() and target.read_bytes() == before
+            p = reopen(a)
+            assert a.event(p, "select", key=p.version, arg=1) == "moved"
+            p = a.panes[62]
+            assert a.withdraw_files(p, 1, p.version) == "withdrawn"
+        assert source.read_bytes() == before and not target.exists()
+    finally:
+        a.close()
+    print("queue transfers: disputed bytes retained, invalid claims refused, no host image reads")
+
+
+def scan_limit(root):
+    a, _ = host(root, "scan-limit", 17)
+    try:
+        private = a.picks.private
+        def scan(owned=b""):
+            out = transport.wire.store(a.store, "pick-queue", 62, 3, 1, a.args[1], private,
+                                       "scan", data=owned)
+            assert len(out) <= 512 and len(out) % 64 == 0
+            return [out[i:i+64] for i in range(0, len(out), 64)]
+
+        tokens = [f"{i:064x}".encode() for i in range(18)]
+        names = {a.picks.queued(1, 62, token).name: token for token in tokens}
+        exemplar = a.picks.queued(1, 62, tokens[0])
+        for bad in (a.picks.queued(2, 62, tokens[0]), a.picks.queued(1, 61, tokens[0]),
+                    exemplar.with_suffix(".tmp"), exemplar.with_name(exemplar.name[:-68]+"G"*64+".ktb")):
+            bad.touch()
+        assert not scan()
+        for name in names:
+            (private / name).touch()
+        assert len(scan()) == 8
+        owned = tokens[:9]
+        assert len(scan(b"".join(owned))) == 8
+        assert not set(scan(b"".join(owned))).intersection(owned)
+        for name in names:
+            (private / name).unlink()
+        for i in range(4100):
+            (private / f"ignored-{i}").touch()
+        # Include enough candidates to test both bounds without assuming
+        # that the filesystem lists files in creation order.
+        for name in names:
+            (private / name).touch()
+        with os.scandir(private) as directory:
+            expected = [names[e.name] for i, e in enumerate(directory) if i < 4096 and e.name in names]
+        assert scan() == expected[:8]
+        assert all((private / name).exists() for name in names)
+    finally:
+        a.close()
+    print("queue scan: bounded pages, eight candidates, nine owners, unrelated names preserved")
+
+
+def handoff(root):
+    a, data = host(root, "handoff", 131073)
+    token = data[:64]
+    draft = a.picks.path(1, 62)
+    before = draft.read_bytes()
+
+    def refuse(fn, *args, **kwargs):
+        try:
+            fn(*args, **kwargs)
+        except ValueError:
+            return
+        raise AssertionError("unexpected handoff success")
+
+    def consume(fingerprint):
+        transport.wire.store(a.store, "pick-consume", 62, 3, 1, a.args[1],
+                             a.picks.private, data=fingerprint)
+
+    try:
+        with TemporaryDirectory(dir="/var/tmp", prefix="p3-files-") as folder:
+            stage = Path(folder) / "picked.ktb"
+            countdown = a.destination(token)
+            assert not stage.exists() and countdown.fingerprint is None
+            refuse(a.destination, token, stage=a.picks.private)
+            refuse(a.destination, token, files=1, stage=folder)
+            refuse(a.destination, b"/" * 64, files=1, stage=folder)
+            assert not stage.exists()
+            stage.symlink_to(draft)
+            refuse(a.destination, token, stage=folder)
+            assert stage.is_symlink() and draft.read_bytes() == before
+            stage.unlink()
+            with patch.object(a.picks, "opened", side_effect=AssertionError("host read")):
+                result = a.destination(token, stage=folder)
+            assert result.route == countdown.route
+            assert stage.stat().st_mode & 0o777 == 0o600 and stage.read_bytes() == before
+            refuse(a.destination, token, stage=folder)
+            assert stage.read_bytes() == before
+            stage.unlink()
+            # An acknowledgement for a prior image must never remove
+            # a replacement, including a change in the last partial block.
+            changed = before[:-1] + bytes([before[-1] ^ 1])
+            draft.write_bytes(changed)
+            refuse(consume, result.fingerprint)
+            assert draft.read_bytes() == changed
+            draft.write_bytes(before)
+            refuse(consume, b"0" * 64)
+            assert draft.read_bytes() == before
+
+            # A failed checkpoint can leave no watcher directory behind.
+            seen = []
+            def declined(pane, verb, **args):
+                assert verb == "release" and args["destination"].route == countdown.route
+                return "stale"
+
+            def capture(*args, **kwargs):
+                tmp = TemporaryDirectory(*args, **kwargs)
+                seen.append(Path(tmp.name))
+                return tmp
+
+            a.file_claims[62] = token
+            with patch.object(transport, "TemporaryDirectory", capture), patch.object(a, "event", declined):
+                assert a.prepare(a.panes[62], "release") == "stale"
+            assert len(seen) == 1 and not seen[0].exists() and not a.staged and not a.fingerprints
+            assert a.enqueue_files(a.panes[62], data) == "queued"
+            refuse(a.destination, token, files=2, stage=folder)
+            assert not stage.exists()
+            with patch.object(a.picks, "opened", side_effect=AssertionError("host read")):
+                queued = a.destination(token, files=1, stage=folder)
+            assert queued.route == countdown.route and queued.fingerprint is None
+            assert stage.read_bytes() == before and not draft.exists()
+            p = a.panes[62]
+            assert a.event(p, "select", key=p.version, arg=1) == "moved"
+            p = a.panes[62]
+            assert a.withdraw_files(p, 1, p.version) == "withdrawn"
+            consume(result.fingerprint)
+            assert not draft.exists() and stage.read_bytes() == before
+    finally:
+        a.close()
+    print("handoff: verified snapshots, rejected release, late acknowledgement and queued ownership")
+
+
 def malformed(root):
     a, data = host(root, "malformed", 13)
     try:
@@ -398,6 +650,8 @@ def malformed(root):
         for body in (b"", data[:-1], data+b"x", b"g"+data[1:], data[:64]+b"\0", data[:64]+b"e"):
             answer = a.event(p, "queue-files", key=p.token, arg=p.revision, data=body, destination=destination)
             assert answer == "invalid" and a.panes[62].count == 1, answer
+        with patch.object(a, "provider", "desktop"):
+            assert a.enqueue_files(p, data) == "target"
         project = a.project
         a.project = project + 1
         assert a.enqueue_files(p, data) == "target"
@@ -472,7 +726,8 @@ def volume(root):
         assert source.read_bytes() == before and len(list(source.parent.glob("*.queued.*"))) == 7
         # Use the native reader for large tables, then compare all bytes.
         for item, original in zip(pane.queue[1:3], originals, strict=True):
-            _, image = a.queued_image(item)
+            a.picks.review(a.slot, 62, 3, item)
+            image = a.picks.queued(a.slot, 62, item.selection).read_bytes()
             assert len(image) > size and image == original
         print("queued files: two 10 MiB sets, full queue, rejected overflow and retained draft,",
               checkpoint.stat().st_size, "checkpoint bytes")
@@ -540,6 +795,50 @@ def inspect_queue(root):
     print("queue review: Rust reorder, paused countdown, sibling copies, selection, inert keys and restart")
 
 
+def reference_list(picks, slot, entry, image):
+    # Compare descriptor review against the independent in-memory API.
+    query = terminal.pack("<III", len(image), 0, 0) + bytes(64) + image
+    cmd = [terminal.TASK.with_name("store"), picks.store, "pick-files", "62", "3",
+           str(slot), picks.workspace]
+    out = subprocess.run(cmd, input=query, capture_output=True, check=True, timeout=15).stdout
+    assert out[:12] == terminal.pack("<III", entry.files, len(out), 0)
+    assert out[12:76] == entry.selection
+    return out
+
+
+def review_claims(picks, path, data, expected):
+    # A rejected queue claim must yield no metadata, even before the host checks it.
+    cmd = [d.BIN / "store", picks.store, "pick-review", "62", "3", "1", picks.workspace]
+    changed = (b"1" if data.startswith(b"0") else b"0") + data[1:]
+    local = [cmd[0], cmd[1], "pick-queue-view", *cmd[3:], picks.private]
+    alternate = picks.queued(1, 62, changed[:64])
+    alternate.write_bytes(path.read_bytes())
+    alternate.chmod(0o600)
+    try:
+        result = subprocess.run(local, input=changed, capture_output=True, timeout=15)
+        assert result.returncode == 2 and not result.stdout
+    finally:
+        alternate.unlink()
+    for claim in (data, b"", data[:-1], data + b"x", changed, b"/" + data[1:],
+                  data[:64] + b"\0", data[:64] + b"\2"):
+        result = subprocess.run(local, input=claim, capture_output=True, timeout=15)
+        if claim == data:
+            assert result.returncode == 0 and result.stdout == expected and not result.stderr
+        else:
+            assert result.returncode == 2 and not result.stdout and result.stderr
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb") as source:
+            with os.fdopen(writer, "wb") as sink:
+                sink.write(claim)
+            with path.open("rb") as image:
+                result = subprocess.run([*cmd, str(reader)], stdin=image, pass_fds=(reader,),
+                                        capture_output=True, timeout=15)
+        if claim == data:
+            assert result.returncode == 0 and result.stdout == expected and not result.stderr
+        else:
+            assert result.returncode == 2 and not result.stdout and result.stderr
+
+
 def inspect_descriptor(root):
     a, data = host(root, "descriptor", 4096)
     try:
@@ -547,7 +846,8 @@ def inspect_descriptor(root):
         item = a.panes[62].queue[1]
         path = a.picks.queued(1, 62, item.selection)
         image = path.read_bytes()
-        expected = a.picks.verify(1, 62, 3, item.selection, 1, image)
+        expected = reference_list(a.picks, 1, item, image)
+        review_claims(a.picks, path, data, expected)
         assert a.review_files(item) == expected and b"q" * 128 not in expected
         assert a.review_files(dataclasses.replace(item, files=2)) == b""
         a.project = 4
@@ -576,9 +876,65 @@ def inspect_descriptor(root):
             assert str(error) == "File changed"
         else:
             raise AssertionError("accepted a partial descriptor read")
+        # Even an exact digest must stop matching after publication.
+        row, = decode(image).rows
+        replace(a.store, "attachments", [(1, 1, *row[2:7])])
+        stale = d.command(a.store, "pick-review", 62, 3, 1, a.picks.workspace, data=image)
+        assert stale == expected[:8] + terminal.pack("<I", 1) + expected[12:]
+        assert a.review_files(item) == b"" and path.read_bytes() == image
+        refused = subprocess.run([d.BIN / "store", a.store, "pick-queue-view", "62", "3", "1",
+                                  a.picks.workspace, a.picks.private], input=data, capture_output=True, timeout=15)
+        assert refused.returncode == 2 and not refused.stdout
     finally:
         a.close()
     print("queued review matched the native list and refused wrong scope, count, replacement and short reads")
+
+
+def inspect_replacement(root):
+    # Interpose only on the renderer store, after a valid reply and before exit.
+    a, data = host(root, "replace-review", 4096)
+    try:
+        assert a.enqueue_files(a.panes[62], data) == "queued"
+        path = a.picks.queued(1, 62, data[:64])
+        original = path.read_bytes()
+        inode = path.stat().st_ino
+    finally:
+        a.close()
+    cli = root / "replace-cli/terminal"
+    tools = cli / ".build"
+    tools.mkdir(parents=True)
+    (cli.parent / "desktop").symlink_to(d.CLI.parent / "desktop")
+    for name in ("transport.py", "terminal.py"):
+        (cli / name).write_bytes((d.CLI / name).read_bytes())
+    for tool in d.BIN.iterdir():
+        if tool.name != "store":
+            (tools / tool.name).symlink_to(tool)
+    wrapper = tools / "store"
+    wrapper.write_text(f"""#!/usr/bin/python3 -I
+import os, subprocess, sys
+from pathlib import Path
+tool = {str(d.BIN / 'store')!r}
+if sys.argv[2] != 'pick-queue-view':
+    os.execv(tool, [tool, *sys.argv[1:]])
+reply = subprocess.run([tool, *sys.argv[1:]], stdout=subprocess.PIPE, check=True, timeout=15)
+assert b'example' in reply.stdout and b'q' * 128 not in reply.stdout
+sys.stdout.buffer.write(reply.stdout)
+sys.stdout.buffer.flush()
+path = Path({str(path)!r})
+other = path.with_suffix('.swap')
+other.write_bytes(path.read_bytes())
+other.chmod(0o600)
+os.replace(other, path)
+""")
+    wrapper.chmod(0o700)
+    with window(cli, *d.args(a.store, a.picks.private, 62, child=child(root))) as w:
+        w.screen(marker=b"Paused 1/2")
+        w.screen(INSPECT, marker=b"Queue review 1/2")
+        page = visible(w.screen(RIGHT, marker=b"Saved files unavailable"))
+        assert "example" not in page and path.stat().st_ino != inode
+        w.finish(0, QUIT)
+    assert path.read_bytes() == original and q.prompts(a.picks.private) == ["older", "same"]
+    print("queue review refused an identical replacement between metadata and process exit")
 
 
 def inspect_limits(root):
@@ -600,8 +956,8 @@ def inspect_limits(root):
         p = reopen(a)
         entry = p.queue[1]
         view = a.review_files(entry)
-        _, checked = a.queued_image(entry)
-        assert view == a.picks.verify(slot, 62, 3, entry.selection, 100, checked)
+        checked = a.picks.queued(slot, 62, entry.selection).read_bytes()
+        assert view == reference_list(a.picks, slot, entry, checked)
         assert entry.files == 100 and 76 < len(view) <= 32768 and b"hidden bytes" not in view
         assert a.event(p, "begin", key=p.version - 1, arg=1) == "stale"
     finally:
@@ -652,11 +1008,10 @@ def abandoned_copy(root):
     original = module.read_text()
     # Interrupt cleanup after successful settlement, just before unlink.
     # The previous queue snapshot no longer knows the filename.
-    spot = "    def publish(self, path, old, new):\n"
+    spot = "    def retire_copy(self, slot, thread, project, token, deadline):\n"
     assert original.count(spot) == 1
     module.write_text(original.replace(spot, spot + """
-        if ".queued." in path.name and not new:
-            raise InterruptedError("stop before retiring accepted queue files")
+        raise InterruptedError("stop before retiring accepted queue files")
 """))
     try:
         with client() as w:
@@ -858,6 +1213,34 @@ def measure_review(root):
             print(size, key, "ms", *(round(x, 3) for x in (min(values), median(values), max(values))))
 
 
+def transfer_memory(root):
+    import tracemalloc
+    if tracemalloc.is_tracing():
+        raise RuntimeError("Run without an existing allocation trace")
+    for size in (4096, 10485760):
+        a, data = host(root, "transfer-memory-" + str(size), size)
+        try:
+            for index in range(6):
+                for action in ("enqueue", "withdraw"):
+                    pane = a.panes[62]
+                    tracemalloc.start()
+                    try:
+                        if action == "enqueue":
+                            assert a.enqueue_files(pane, data) == "queued"
+                        else:
+                            assert a.withdraw_files(pane, 1, pane.version) == "withdrawn"
+                        _, peak = tracemalloc.get_traced_memory()
+                    finally:
+                        tracemalloc.stop()
+                    if index:
+                        print(size, action, "host peak bytes", peak)
+                    if action == "enqueue":
+                        p = reopen(a)
+                        assert a.event(p, "select", key=p.version, arg=1) == "moved"
+        finally:
+            a.close()
+
+
 def measure(root):
     for size in (0, 4096, 1048576):
         a, data = host(root, "timing-" + str(size), size)
@@ -893,14 +1276,16 @@ def main(work):
     root.mkdir()
     setup_cli(root)
     transport.wire.BIN = d.BIN
+    if sys.argv[2:] == ["--measure-transfer-memory"]:
+        return transfer_memory(root)
     if sys.argv[2:] == ["--measure-review-memory"]:
         return measure_review_memory(root)
     if sys.argv[2:] == ["--measure-review"]:
         return measure_review(root)
     if sys.argv[2:] == ["--measure"]:
         return measure(root)
-    cases = (transfers, malformed, volume, inspect_queue, inspect_limits, inspect_descriptor,
-             retirement, flow, missing, late, lost, absent, providers)
+    cases = (transfers, draft_ownership, disputed, scan_limit, handoff, malformed, volume, inspect_queue, inspect_limits, inspect_descriptor, inspect_replacement,
+             retirement, flow, missing, late, changed_after_release, lost, absent, providers)
     unknown = set(sys.argv[2:]).difference(case.__name__ for case in cases)
     if unknown:
         raise SystemExit(f"Unknown queue checks: {sorted(unknown)}")

@@ -10,7 +10,9 @@
       launch_record[0].files=arch_count;
       launch_record[0].promptBytes=key-request;
       write(1,arena,key,32);
+      if codex_alias==1 { launch_record[0].homeBytes=cl[codex_home]; }
       write(1,launch_record,0,Launch.size);
+      if codex_alias==1 { write(1,arena,cv[codex_home],cl[codex_home]); }
       write(1,arena,request,key-request);
       var root_index=0;
       while root_index<turn_path_count {

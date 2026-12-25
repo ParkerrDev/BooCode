@@ -1,0 +1,167 @@
+  # Per-claim journal. An exact pending frame proves append after a lost
+  # reply. A committed receipt survives compaction. Neither stores drafts.
+  var claim_marker;
+  var claim_key;
+  var claim_revision;
+  var claim_offset;
+
+  proc claim_request() {
+    blank_window=number_arg(3);
+    claim_revision=number_arg(4);
+    if claim_revision<1 { fail("Invalid claim revision."); }
+    pane_identity();
+    claim_key=arena_used;
+    if len(arena)-arena_used<188 { fail("Not enough room for a claim."); }
+    arena_used=arena_used+188;
+    let magic=put(arena,claim_key,"PBP1");
+    copybytes(arena,magic,query,0,32);
+    parked_read();
+    blank_packet();
+    if blank_threads[blank_focus]!=0 || blank_lengths[blank_focus]==0 || parked_count!=0 {
+      fail("Expected one focused blank with a provider.");
+    }
+    let token=arena_used;
+    if read_up_to(0,33)!=32 { fail("Expected one claim token."); }
+    var i=0;
+    while i<32 {
+      let b=arena[token+i];
+      if (b<48 || b>57) && (b<97 || b>102) { fail("Invalid claim token."); }
+      i=i+1;
+    }
+    copybytes(arena,claim_key+36,arena,token,32);
+    store32(arena,claim_key+68,blank_window);
+    store64(arena,claim_key+72,bitcast_u64(claim_revision));
+    copybytes(arena,claim_key+80,arena,blank_names[blank_focus]-32,80);
+    return 0;
+  }
+
+  proc claim_path() {
+    var start=put(path,dir_n,"/.blank-");
+    if project_receipt==1 { start=put(path,dir_n,"/.project-"); }
+    copybytes(path,start,arena,claim_key+36,32);
+    return start+32;
+  }
+
+  proc claim_save(id,start,size) {
+    let name=claim_path();
+    let directory=open(path,dir_n);
+    let fd=open_stage();
+    store64(arena,claim_key+160,bitcast_u64(id));
+    store64(arena,claim_key+168,bitcast_u64(claim_offset));
+    store32(arena,claim_key+176,size);
+    store32(arena,claim_key+180,i64(crc(start,size)));
+    store32(arena,claim_key+184,i64(crc(claim_key,184)));
+    write(fd,arena,claim_key,188);
+    if size>0 { write(fd,arena,start,size); }
+    publish_stage(fd,directory,name);
+    close(directory);
+    return 0;
+  }
+
+  proc claim_verify_thread(t,id) {
+    let r=lookup(t,id);
+    if r<0 || integer_at(t,1,r)!=blank_projects[blank_focus] || blank_parent(t,r)!=blank_parents[blank_focus] {
+      fail("Missing or changed promoted thread.");
+    }
+    let a=cell(t,4,r);
+    if cl[a]!=blank_lengths[blank_focus] || cmpbytes(arena,cv[a],arena,blank_names[blank_focus],cl[a])!=0 ||
+       cl[cell(t,6,r)]>=0 { fail("Changed promoted thread provider or source."); }
+    return id;
+  }
+
+  proc claim_find(t,writing) {
+    let name=claim_path();
+    if regular(name)==0 { return 0; }
+    let fd=open(path,name);
+    let key=arena_used;
+    if read_up_to(fd,188)!=188 || cmpbytes(arena,key,arena,claim_key,160)!=0 ||
+       i64(crc(key,184))!=load32(arena,key+184) { fail("Damaged or mismatched claim."); }
+    let id=bitcast_i64(load64(arena,key+160));
+    let offset=bitcast_i64(load64(arena,key+168));
+    let size=load32(arena,key+176);
+    let frame=arena_used;
+    if id<1 || offset<4 || size>16777228 || read_up_to(fd,size+1)!=size ||
+       i64(crc(frame,size))!=load32(arena,key+180) { fail("Invalid claim frame."); }
+    close(fd);
+    if size==0 { return claim_verify_thread(t,id); }
+    if size<13 || load32(arena,frame)!=size-12 { fail("Invalid pending claim."); }
+    if offset<=log_valid && size<=log_valid-offset && cmpbytes(arena,frame,arena,log_start+offset,size)==0 {
+      let verified=claim_verify_thread(t,id);
+      if writing==1 {
+        let file=open(path,put(path,dir_n,"/log.ktl"));
+        try sync(file) else { fail("Could not sync claimed thread."); }
+        close(file);
+        claim_offset=offset;
+        claim_save(id,0,0);
+      }
+      return verified;
+    }
+    # If another writer reused this ID or compacted the proof, never
+    # guess from the current title, provider or position in the layout.
+    if (log_valid==offset || (log_size==0 && offset==4)) && next_key(t)==id { return 0; }
+    fail("Cannot establish whether this claim committed.");
+  }
+
+  # plan_thread starts with one canonical thread Put, ending in NULL
+  # source. Tokenize that Put and repeat it with the canonical NULL.
+  # Only the last value survives transaction replay and compaction.
+  proc claim_plan(t) {
+    let n=blank_lengths[blank_focus];
+    copybytes(source_key,0,arena,blank_names[blank_focus],n);
+    if enabled_provider(n)==0 && (!is(source_key,n,"Grok") || profile_available(n)==0) {
+      fail("Choose an enabled provider.");
+    }
+    if preset_ok(n)==0 { fail("Choose a compatible delivery profile."); }
+    if tab_rows[t]>0 && integer_at(t,0,tab_rows[t]-1)==9223372036854775807 { fail("Thread ids exhausted."); }
+    let parent=blank_parents[blank_focus];
+    let project=blank_projects[blank_focus];
+    claim_marker=arena_used;
+    arena_used=put(arena,arena_used,"p3:blank:");
+    copybytes(arena,arena_used,arena,claim_key+36,32);
+    arena_used=arena_used+32;
+    var child=0;
+    if parent>0 { child=1; }
+    let id=plan_thread(t,project,parent,n,child);
+    if id<1 { fail("Invalid promoted thread id."); }
+    if blank_window==1 {
+      tx_row(put(want,0,"panes"),2,blank_slots[blank_focus]-1);
+      tx_integer(id);
+    }
+    let start=tx_finish();
+    let size=arena_used-start;
+    tx_frame(start,size,1);
+    claim_offset=log_valid;
+    if claim_offset==0 { claim_offset=4; }
+    claim_save(id,start-12,size+12);
+    publish_frame(start,size);
+    claim_save(id,0,0);
+    return id;
+  }
+
+  proc promote_blank(writing,signal_) {
+    if lock_present()==0 { fail("Reopen the workspace first."); }
+    lock_store(writing,1);
+    # The desktop sends the claim only after receiving this byte.
+    # An orphan that loses the race with restart has no request to commit.
+    if signal_==1 { write(1,want,0,put(want,0,"R")); }
+    claim_request();
+    log_load();
+    check_log_tail();
+    let threads=link_open(put(want,0,"threads"),1);
+    let messages=link_open(put(want,0,"messages"),1);
+    check_conversation(threads,messages,-1,0);
+    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
+    let t=write_threads();
+    let expected=blank_revision;
+    blank_mode=2;
+    blank_check(p);
+    var id=claim_find(t,writing);
+    if id==0 && writing==1 {
+      blank_revision=expected;
+      blank_mode=3;
+      blank_check(p);
+      id=claim_plan(t);
+    }
+    emit_int(id); emit(10);
+    return flush();
+  }

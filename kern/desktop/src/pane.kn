@@ -1,3 +1,39 @@
+  # Show actions only for the intact, leading portion of this editor's
+  # own quote list. Undo and redo can remove or restore a matching prefix.
+  proc cq_count(r_) {
+    if cq_items[r_]==0 || cq_thread_key[r_]!=editor_thread(r_) || chip_available()==0 { return 0; }
+    let c_=cell_at(st_panes,r_,column(st_panes,put(name,0,"draft")));
+    var i_=0;
+    while i_<cq_items[r_] {
+      let index_=r_*128+i_*8;
+      let start_=cq_links[index_+5];
+      let len_=cq_links[index_+6];
+      if start_+len_>cb[c_] || cmpbytes(cq_prefix,r_*131072+start_,ar,ca[c_]+start_,len_)!=0 { return i_; }
+      i_=i_+1;
+    }
+    return i_;
+  }
+
+  proc cq_line(r_) {
+    let count_=cq_count(r_);
+    if count_==0 { return 0; }
+    row(); full_w(cur); center_y(cur); gap(cur,6);
+    button(putnum(ar,put(ar,ap,"quote-source-"),r_+1));
+    height(cur,28); padx(cur,6);
+    if count_>1 { harness_label(0,putnum(ar,put(ar,ap,"Show source for quote "),count_)); }
+    else { harness_label(0,put(ar,ap,"Show source")); }
+    up();
+    leaf(0); grow(made);
+    button(putnum(ar,put(ar,ap,"quote-edit-"),r_+1));
+    height(cur,28); padx(cur,6);
+    harness_label(0,put(ar,ap,"Edit comment"));
+    up();
+    button(putnum(ar,put(ar,ap,"quote-remove-"),r_+1));
+    height(cur,28); padx(cur,6);
+    harness_label(0,put(ar,ap,"Remove quote"));
+    up();
+    return up();
+  }
   # view.rs panes keep their own draft, viewport and turn map.
 
   # Each stream restores its own offset or follows the end.
@@ -112,12 +148,41 @@
     nwrap[cur] = 1;
     ntext_s[cur] = text_s(st_panes, r, c);
     ntext_n[cur] = text_n(st_panes, r, c);
+    chip_count[r]=0;
     if im_n > 0 && im_row == r {
       ntext_s[cur] = base_ap;
       ntext_n[cur] = im_size;
       paint_kind[cur] = 9;
     }
+    chip_view(r,ntext_s[cur],ntext_n[cur]);
     up();
+    return up();
+  }
+
+  proc bp_label(id_) {
+    if id_==1 { return put(path,0,"Claude"); }
+    if id_==2 { return put(path,0,"Codex"); }
+    if id_==3 { return put(path,0,"Grok"); }
+    return put(path,0,"OpenCode");
+  }
+
+  proc bp_options() {
+    var i_=0;
+    while i_<bp_count {
+      button(putnum(ar,put(ar,ap,"blank-profile-"),i_));
+      padx(cur,7); gap(cur,5);
+      min_w0(cur); shrink(cur);
+      if i_==bp_cursor { paint_kind[cur]=1; }
+      let n_=bp_label(bp_list[i_]);
+      let at_=ap;
+      copybytes(ar,at_,path,0,n_);
+      ap=ap+n_;
+      provider_mark(at_,n_,16);
+      text_at(1,at_,n_);
+      min_w0(made); truncate(made); shrink(made);
+      up();
+      i_=i_+1;
+    }
     return up();
   }
 
@@ -135,7 +200,8 @@
     } else {
       let s = ap;
       copybytes(ar, ap, ar, ps, pn);
-      let e = put(ar, ap + pn, " default");
+      var e = put(ar, ap + pn, " default");
+      if px_native==7 && thread<1 && pn==0 { e=put(ar,ap,"Choose provider"); }
       ap = e;
       text_at(1, s, e - s);
     }
@@ -152,6 +218,7 @@
     center_y(cur);
     gap(cur, 3);
     keyed(cur, put(ar, pane_key(n), "/tools"));
+    if px_native==7 && bp_menu==n && thread<1 { return bp_options(); }
     small(put(ar, pane_key(n), "/attach"));
     small(put(ar, pane_key(n), "/path"));
     small(put(ar, pane_key(n), "/prompts"));
@@ -166,6 +233,31 @@
     center(cur);
     padx(cur, 0);
     draw_icon(19);
+    up();
+    return up();
+  }
+
+  # Keep the editor visible even for a large selection. The counter
+  # advances through files in picker order, and Remove acts on that index.
+  proc attachment_line(r,n) {
+    if af_count[r]==0 || af_thread[r]!=pane_thread(r) || dq_modal!=0 { return 0; }
+    row(); full_w(cur); center_y(cur); gap(cur,6);
+    let index_=af_cursor[r];
+    let item_=r*100+index_;
+    let width_=af_size[item_];
+    copybytes(ar,ap,af_name,item_*256,width_);
+    text(1,ap+width_);
+    truncate(made); min_w0(made); grow(made); shrink(made);
+    if af_count[r]>1 {
+      button(put(ar,pane_key(n),"/file-next"));
+      height(cur,28); padx(cur,6);
+      let pos_=putnum(ar,ap,index_+1);
+      harness_label(0,putnum(ar,put(ar,pos_," of "),af_count[r]));
+      up();
+    }
+    button(put(ar,pane_key(n),"/file-remove"));
+    height(cur,28); padx(cur,6);
+    harness_label(0,put(ar,ap,"Remove"));
     up();
     return up();
   }
@@ -192,6 +284,8 @@
       pad(cur, 12, 12, 12, 12);
     }
     outbox_line(r, n);
+    attachment_line(r,n);
+    cq_line(r);
     prompt_editor(r, n, multiple);
     prompt_tools(n, thread, ps, pn);
     up();

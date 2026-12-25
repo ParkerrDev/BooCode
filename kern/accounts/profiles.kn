@@ -254,20 +254,20 @@
     return tx_text(metadata[14*r],metadata[14*r+1]);
   }
 
-  proc check_hide(r) {
+  proc another_enabled(r) {
     var i=0;
     while i<definitions {
-      if i!=r && disabled_at(i)<0 { return 0; }
+      if i!=r && disabled_at(i)<0 { return 1; }
       i=i+1;
     }
-    fail("Leave at least one provider enabled");
+    return 0;
   }
 
   proc save_profiles(r,visibility,home_only) {
     var hidden=-1;
     if visibility>=0 {
       hidden=disabled_at(r);
-      if visibility==0 { check_hide(r); }
+      if visibility==0 && another_enabled(r)==0 { fail("Leave at least one provider enabled"); }
       if (visibility==1 && hidden<0) || (visibility==0 && hidden>=0) { return 0; }
     }
     if r>=0 {
@@ -369,6 +369,41 @@
     return list_profiles(0,-1);
   }
 
+  # The batch reader compares this private prefix byte for byte before
+  # using a link. The following public projection shares its read lock.
+  proc limits_plan() {
+    out_n=8;
+    var r=0;
+    var count=0;
+    while r<definitions {
+      load_profile(r);
+      if profile_mode()==2 {
+        var home_n=0;
+        if pf[7]==1 { home_n=pf[6]; }
+        if out_n+28+pf[1]+home_n>len(out) { fail("Limits plan too large"); }
+        store32(out,out_n,r+1);
+        store64(out,out_n+4,u64(versions_meta[r]));
+        var enabled=1;
+        if disabled_at(r)>=0 { enabled=0; }
+        store32(out,out_n+12,enabled);
+        store32(out,out_n+16,usage_state(r));
+        store32(out,out_n+20,pf[1]);
+        store32(out,out_n+24,home_n);
+        copybytes(out,out_n+28,arena,pf[0],pf[1]);
+        out_n=out_n+28+pf[1];
+        if home_n>0 {
+          copybytes(out,out_n,arena,pf[5],home_n);
+          out_n=out_n+home_n;
+        }
+        count=count+1;
+      }
+      r=r+1;
+    }
+    store32(out,0,out_n); store32(out,4,count);
+    flush();
+    return list_profiles(0,-1);
+  }
+
   # The caller authorizes and canonicalizes. Never open a supplied path.
   proc codex_home_input() {
     let end=read_up_to(0,4100);
@@ -431,20 +466,56 @@
     return save_profiles(row,-1,1);
   }
 
+  # Native visibility changes bind the displayed row to its workspace
+  # under the same exclusive lock as the existing profile transaction.
+  proc desktop_visibility(row,show) {
+    load_profile(row);
+    if profile_mode()!=2 || number_arg(6)!=row+1 || (disabled_at(row)>=0)!=(show==1) {
+      fail("Provider changed. Reopen settings to see the latest values.");
+    }
+    try let width=arg(5,query) else { return 2; }
+    let n=put(path,dir_n,"/sync-id");
+    if width!=32 || regular(n)!=1 { return 2; }
+    let fd=open(path,n);
+    let at=arena_used;
+    let got=read_up_to(fd,17);
+    close(fd);
+    if got!=16 { return 2; }
+    var i=0;
+    while i<16 {
+      if query[2*i]!=hex(arena[at+i]/16) || query[2*i+1]!=hex(arena[at+i]%16) { return 2; }
+      i=i+1;
+    }
+    let exists=regular(put(path,dir_n,"/provider-change"));
+    if exists==1 {
+      try let owner=realuid() else { return 2; }
+      if info[2]!=owner { return 2; }
+    }
+    if show==0 && another_enabled(row)==0 { return 17; }
+    let start=metadata[14*row];
+    let size=metadata[14*row+1];
+    if save_profiles(row,show,0)!=0 { return 2; }
+    let directory=open(path,dir_n);
+    install(directory,put(path,dir_n,"/provider-change"),start,size);
+    close(directory);
+    return 0;
+  }
+
   # 1 list, 2 picker, 3 export, 4 resolve, 5 import, 6 add, 7 update,
   # 8 hide, 9 show, 10 get, 11 codex-links, 12 link-codex, 13 unlink-codex,
-  # 14 limits-profiles.
+  # 14 limits-profiles, 15 limits-plan, 16 desktop-hide, 17 desktop-show.
   proc metadata_cmd(kind) {
     var n=0;
     if kind>=5 && kind<=7 { n=read_up_to(0,1048582); }
     if kind==12 { n=codex_home_input(); }
     if kind==13 { n=-1; }
-    if (kind>=5 && kind<=9) || kind==12 || kind==13 { begin_write(); check_log_tail(); }
+    if (kind>=5 && kind<=9) || kind==12 || kind==13 || kind>=16 { begin_write(); check_log_tail(); }
     else { read_lock(); log_load(); }
-    if kind==11 || kind==14 { check_log_tail(); }
+    if kind==11 || kind==14 || kind==15 { check_log_tail(); }
     if load_definitions()!=0 { return 2; }
     if kind==11 { return codex_links(); }
     if kind==14 { return limits_profiles(); }
+    if kind==15 { return limits_plan(); }
     if kind==1 || kind==2 { return list_profiles(kind-1,-1); }
     if kind==3 {
       emit(61);
@@ -472,6 +543,7 @@
     if versions_meta[row]!=number_arg(4) {
       fail("Provider changed. Reopen settings to see the latest values.");
     }
+    if kind>=16 { return desktop_visibility(row,kind-16); }
     if kind>=12 { return codex_change(row,n); }
     if kind==4 { return resolve_profile(row); }
     if kind==10 {
@@ -490,6 +562,7 @@
 
   proc profile_operation(k) {
     if argc()==3 {
+      if is(want,k,"limits-plan") { return 15; }
       if is(want,k,"limits-profiles") { return 14; }
       if is(want,k,"codex-links") { return 11; }
       if is(want,k,"list") { return 1; }
@@ -505,6 +578,10 @@
       if is(want,k,"update") { return 7; }
       if is(want,k,"hide") { return 8; }
       if is(want,k,"show") { return 9; }
+    }
+    if argc()==7 {
+      if is(want,k,"desktop-hide") { return 16; }
+      if is(want,k,"desktop-show") { return 17; }
     }
     if argc()==6 && is(want,k,"resolve") { return 4; }
     return 0;

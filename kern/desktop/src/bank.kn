@@ -1,0 +1,123 @@
+  proc bank_read(slot_start, n) {
+    let fd = open(asset,n);
+    var slot_end = slot_start;
+    while slot_end < len(bank) {
+      let got = read(fd,bank,slot_end,len(bank)-slot_end);
+      if got == 0 { close(fd); return slot_end; }
+      slot_end = slot_end+got;
+    }
+    fail("artwork banks exceed 4 MiB");
+  }
+
+  proc bank_sizes(slot_row, slot_start, slot_end, slot_count, slot_depth) {
+    var p = slot_start;
+    var i = 0;
+    while i < slot_count {
+      if p+4 > slot_end { fail("short artwork size"); }
+      let side = load32(bank,p);
+      if side < 1 || side > 640 { fail("invalid artwork size"); }
+      var j = 0;
+      while j < i {
+        if image_side[16*slot_row+j] == side { fail("duplicate artwork size"); }
+        j = j+1;
+      }
+      image_side[16*slot_row+i] = side;
+      image_at[16*slot_row+i] = p+4;
+      p = p+4+side*side*slot_depth;
+      if p > slot_end { fail("short artwork pixels"); }
+      i = i+1;
+    }
+    return p;
+  }
+
+  proc bank_named(slot_row, p, n, slot_end) {
+    var i = 0;
+    while i < n {
+      if bank[p+i] == 0 || bank[p+i] > 127 { fail("invalid artwork name"); }
+      i = i+1;
+    }
+    i = 0;
+    while i < slot_row {
+      if key_n[i] == n && cmpbytes(bank,key_at[i],bank,p,n) == 0 { fail("duplicate artwork name"); }
+      i = i+1;
+    }
+    key_at[slot_row] = p;
+    key_n[slot_row] = n;
+    let body = p+n;
+    if slot_row >= 19 {
+      if (slot_end-body)%584 != 0 || slot_end-body > 409600 { fail("invalid brand image"); }
+      vector_at[slot_row] = body;
+      vector_n[slot_row] = slot_end-body;
+      return 0;
+    }
+    if body+8 > slot_end { fail("short provider record"); }
+    let bytes_ = load32(bank,body);
+    let slot_count = load32(bank,body+4);
+    if bytes_ < 48 || bytes_ >= 1048576 || body+8+bytes_ > slot_end || slot_count != 14 {
+      fail("invalid provider record");
+    }
+    vector_at[slot_row] = body+8;
+    vector_n[slot_row] = bytes_;
+    if bank_sizes(slot_row,body+8+bytes_,slot_end,slot_count,4) != slot_end { fail("extra provider data"); }
+    return 0;
+  }
+
+  proc bank_index(prefix_) {
+    let slot_end = bank_read(0,put(asset,prefix_,".art"));
+    if slot_end < 8 || cmpbytes(bank,0,params,0,put(params,0,"P3A2")) != 0 || load32(bank,4) != 22 {
+      fail("incompatible desktop artwork");
+    }
+    var p = 8;
+    var slot_row = 0;
+    while slot_row < 22 {
+      if p+8 > slot_end { fail("short artwork record"); }
+      let n = load32(bank,p);
+      let size_ = load32(bank,p+4);
+      p = p+8;
+      if n < 1 || n > 64 || size_ == 0 || p+n+size_ > slot_end { fail("invalid artwork record"); }
+      bank_named(slot_row,p,n,p+n+size_);
+      p = p+n+size_;
+      slot_row = slot_row+1;
+    }
+    if p != slot_end { fail("extra artwork data"); }
+    let stop = bank_read(slot_end,put(asset,prefix_,".strokes"));
+    if p+8 > stop || cmpbytes(bank,p,params,0,put(params,0,"P3S1")) != 0 || load32(bank,p+4) != 63 {
+      fail("incompatible control masks");
+    }
+    p = p+8;
+    while slot_row < 85 {
+      if p+8 > stop { fail("short control record"); }
+      let n = load32(bank,p);
+      let slot_count = load32(bank,p+4);
+      p = p+8;
+      if n < 1 || n > 28672 || (n%28 != 0 && n!=9) || slot_count != 16 || p+n > stop {
+        fail("invalid control record");
+      }
+      key_at[slot_row] = p;
+      key_n[slot_row] = n;
+      p = bank_sizes(slot_row,p+n,stop,slot_count,1);
+      slot_row = slot_row+1;
+    }
+    if p != stop { fail("extra control data"); }
+    return 0;
+  }
+
+  proc bank_find(first, stop, n) {
+    # Identical control paths share the last packed entry.
+    var i = stop;
+    while i > first {
+      i = i-1;
+      if key_n[i] == n && cmpbytes(bank,key_at[i],svg_ops,0,n) == 0 { return i; }
+    }
+    return -1;
+  }
+
+  proc bank_raster(slot_row, side) {
+    if slot_row < 0 { return 0; }
+    var i = 16*slot_row;
+    while i < 16*(slot_row+1) {
+      if image_side[i] == side { return image_at[i]; }
+      i = i+1;
+    }
+    return 0;
+  }

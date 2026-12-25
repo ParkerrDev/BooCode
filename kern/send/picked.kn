@@ -1,6 +1,34 @@
-  # A private KTB1 image per terminal slot and thread. The host owns
-  # source descriptors and atomic replacement. Only the accepted turn
-  # copies these rows to the workspace.
+  # One KTB1 image per locked editor slot and thread. Only accepted
+  # turns copy the private rows to the workspace.
+  # Up to 100 absolute desktop paths, plus the header and one excess byte.
+  buf pick_input[409668];
+  var pick_desktop;
+  var pick_blank;
+  var blank_workspace;
+  var blank_project;
+  var blank_parent;
+  var blank_identity;
+  # A positive count also verifies a direct desktop draft. Only an
+  # explicit queued release reads the checkpoint's immutable copy.
+  var pick_enqueuing;
+  var pick_from_queue;
+  var pick_batch;
+  var pick_batch_end;
+  buf pick_dest[4352];
+  buf pick_path[4352];
+  buf pick_source[4096];
+  buf pick_check[65536];
+  var pick_base;
+  words pick_before[12];
+  words pick_after[12];
+  words queue_stamp[12];
+  words pick_original[12];
+  var pick_owner;
+  var pick_dest_n;
+  var pick_dir_n;
+  var pick_dir_fd;
+  var pick_old;
+  var pick_source_n;
   var pick_shared;
   var pick_size;
   var pick_stale;
@@ -80,7 +108,10 @@
   }
 
   proc pick_scope(thread,project,slot_) {
-    if slot_<1 || slot_>16 || project<1 || thread<1 { fail("files: invalid scope"); }
+    if slot_<1 || slot_>16 || project<1 || thread<0 || (thread==0 && pick_blank==0) {
+      fail("files: invalid scope");
+    }
+    if thread==0 && tab_width[arch_table]!=10 { fail("files: invalid blank selection"); }
     let t=arch_table;
     let receipt=pick_receipt();
     pick_skip=pick_omissions(t);
@@ -205,39 +236,81 @@
     return 0;
   }
 
+  # A desktop send pins both visible order and the physical pane position.
+  # At acceptance derive them again under the same lock as the ticket.
+  proc pick_pane(thread) {
+    if view_n>0 { return view_order; }
+    if arch_mode!=4 && number_arg(argc()-1)>=101 {
+      let row=number_arg(argc()-1)-100;
+      if arch_mode==3 { view_arg(arena[0],thread,row,7); }
+      else { view_arg(number_arg(5),thread,row,7); }
+      return view_order;
+    }
+    let panes=panes_table();
+    check_panes(panes, -1);
+    var i=0;
+    while i<tab_rows[panes] {
+      if integer_at(panes,1,i)==thread {
+        if arch_mode!=4 && number_arg(argc()-1)!=i+1 { fail("files: pane changed"); }
+        return i*4+integer_at(panes,0,i);
+      }
+      i=i+1;
+    }
+    fail("files: thread is no longer open");
+  }
+
   proc pick_route(thread,project,m,provider,route) {
     let receipt=pick_binding(thread,m,provider);
     var slot_=0;
     if arch_mode==3 {
       slot_=arena[0];
-      arch_table=pick_table(65,pick_size-65);
+      if argc()>=9 { arch_table=pick_table(pick_base,pick_old); }
+      else { arch_table=pick_table(65,pick_size-65); }
     } else {
       slot_=arena[send_header+3];
-      let base=arch_directory();
-      let owner_=info[2];
-      let n=put(arch_path,base,"/picked.ktb");
-      try meta(arch_path,n,0,info) else { fail("files: missing private copy"); }
-      if info[0]!=33152 || info[1]!=1 || info[2]!=owner_ || info[4]<1 || info[4]>16777216 { fail("files: invalid private copy"); }
-      let start=arena_used;
-      let fd=open(arch_path,n);
-      let got=read_up_to(fd,info[4]+1);
-      close(fd);
-      if got!=info[4] { fail("files: short private copy"); }
-      arch_table=pick_table(start,got);
+      let base=arch_directory(5);
+      try let owner=realuid() else { fail("files: missing owner"); }
+      if info[2]!=owner { fail("files: unsafe staging directory"); }
+      pick_owner=owner;
+      copybytes(pick_dest,0,arch_path,0,base);
+      pick_dest_n=put(pick_dest,base,"/picked.ktb");
+      copybytes(pick_path,0,pick_dest,0,pick_dest_n);
+      pick_base=arena_used;
+      pick_old=local_read(pick_dest_n,1,16781225);
+      if pick_old==0 { fail("files: missing private copy"); }
+      let prefix=view_stage(thread,slot_);
+      if pick_old-prefix>16777216 { fail("files: oversized stage"); }
+      arch_table=pick_table(pick_base+prefix,pick_old-prefix);
     }
     pick_scope(thread,project,slot_);
-    if pick_matches(receipt)==0 || (receipt>=0 && argc()==7) { fail("files: retry binding changed"); }
+    let queued=arch_mode==3 && (argc()==7 || pick_enqueuing==1 || pick_from_queue==1);
+    if pick_matches(receipt)==0 || (receipt>=0 && queued) {
+      fail("files: retry binding changed");
+    }
     if arch_mode==3 {
       if cmpbytes(arch_hash,0,arena,1,64)!=0 { fail("files: changed after review"); }
       # Queue admission and release already need the target. Check their
       # expected project and file count here under the same store lock.
-      if argc()==7 && (number_arg(5)!=project || number_arg(6)!=arch_count) {
+      if pick_desktop==1 && !queued && number_arg(6)!=0 && number_arg(6)!=arch_count {
+        fail("files: desktop selection count changed");
+      }
+      if queued && (number_arg(5)!=project || number_arg(6)!=arch_count || arch_count<1) {
         fail("files: queued selection changed");
       }
     }
     if pick_published()!=0 { fail("files: already sent"); }
+    var pane_=0;
+    if pick_desktop==1 { pane_=pick_pane(thread); }
     let start=arena_used;
-    let at=put(arena,start,"picked-v1");
+    var at=put(arena,start,"picked-v1");
+    if pick_desktop==1 {
+      if view_n>0 {
+        at=put(arena,start,"desktop-picked-v3");
+        copybytes(arena,at,view_transport,0,9+view_n);
+        at=at+9+view_n;
+      } else { at=put(arena,start,"desktop-picked-v1"); }
+      arena[at]=pane_; at=at+1;
+    }
     copybytes(arena,at,arena,route,64);
     copybytes(arena,at+64,arch_hash,0,64);
     arena[at+128]=slot_;
@@ -255,6 +328,9 @@
     let r=lookup(t,thread);
     if arg(6,want)!=32 || cmpbytes(want,0,arena,send_workspace,32)!=0 || r<0 ||
        integer_at(t,1,r)!=project { fail("files: changed workspace or project"); }
+    if pick_desktop==1 && (pick_pane(thread)<0 || (view_n==0 && cl[cell(t,2,r)]>=0)) {
+      fail("files: expected a top-level desktop thread");
+    }
     pick_provider=cell(t,4,r);
     return 0;
   }
@@ -299,7 +375,7 @@
     return prompt;
   }
 
-  # Reconstruct the exact terminal query, including any predecessor.
+  # Reconstruct the exact client query, including any predecessor.
   # send_lookup checks the ticket chain, binding and complete scope.
   proc pick_saved_ticket(t,thread,slot_,prompt) {
     var r= -1;
@@ -322,7 +398,7 @@
        (cl[pred]!=0 && cl[pred]!=64) { fail("files: invalid acceptance"); }
     copybytes(send_wire,0,arena,cv[proof],64);
     send_wire[64]=1; send_wire[65]=2;
-    send_wire[66]=1; send_wire[67]=slot_;
+    send_wire[66]=1-pick_desktop; send_wire[67]=slot_;
     store32(send_wire,68,n);
     store64(send_wire,72,u64(thread));
     store64(send_wire,80,u64(integer_at(t,6,r)));
@@ -335,6 +411,14 @@
     return send_turn(t,thread,r,n);
   }
 
+  proc pick_proof(thread,slot_) {
+    let prompt=pick_saved_message();
+    let tickets=send_ledger(2);
+    let accepted=pick_saved_ticket(tickets,thread,slot_,prompt);
+    if accepted<=0 { fail("files: missing accepted turn"); }
+    return 0;
+  }
+
   proc pick_saved(thread,project,slot_) {
     # Reserve the original prompt area for the standard packet verifier.
     arena_used=131072;
@@ -344,22 +428,24 @@
     arch_table=pick_table(131072,n);
     if pick_receipt()>=0 { fail("files: not a queued selection"); }
     pick_scope(thread,project,slot_);
-    let prompt=pick_saved_message();
-    let tickets=send_ledger(2);
-    let accepted=pick_saved_ticket(tickets,thread,slot_,prompt);
-    if accepted<=0 { fail("files: missing accepted turn"); }
+    pick_proof(thread,slot_);
     write(1,arch_hash,0,64);
     return 0;
   }
 
-  proc pick_root(thread,project) {
-    pick_context(thread,project);
+  proc pick_folder(thread,project) {
     let f=layout(side(put(want,0,"thread_folders")),put(query,0,"thread path"),1);
     let r=lookup(f,thread);
     var a=0;
     if r>=0 { a=cell(f,1,r); }
     else { allow_root_list=1; a=turn_root(project,0); }
     if cl[a]<1 || cl[a]>4095 || arena[cv[a]]!=47 { fail("files: missing working folder"); }
+    return a;
+  }
+
+  proc pick_root(thread,project) {
+    pick_context(thread,project);
+    let a=pick_folder(thread,project);
     write(1,arena,cv[a],cl[a]);
     return 0;
   }
@@ -418,6 +504,463 @@
     return 0;
   }
 
+  proc local_stage(fd,start,n) {
+    try write(fd,arena,start,n) else { return 0; }
+    try sync(fd) else { return 0; }
+    return 1;
+  }
+
+  proc local_replace(start,n) {
+    if n==0 {
+      if pick_old==0 || local_unchanged()==0 { fail("files: selection changed"); }
+      try unlink(pick_dest,pick_dest_n) else { fail("files: cannot remove selection"); }
+    } else {
+      if len(arena)-arena_used<32 || random_hex(arena_used)==0 { fail("files: no staging name"); }
+      copybytes(pick_path,0,pick_dest,0,pick_dir_n);
+      let at=put(pick_path,pick_dir_n,"/.picked-");
+      copybytes(pick_path,at,arena,arena_used,32);
+      let end=at+32;
+      try let fd=create(pick_path,end,2,384) else { fail("files: cannot stage selection"); }
+      let ok=local_stage(fd,start,n);
+      try close(fd) else {
+        try unlink(pick_path,end) else { fail("files: cannot remove staged selection"); }
+        fail("files: cannot close selection");
+      }
+      if ok==0 || local_unchanged()==0 {
+        try unlink(pick_path,end) else { fail("files: cannot remove staged selection"); }
+        fail("files: selection changed or write failed");
+      }
+      if pick_blank!=0 && pick_old==0 {
+        if pick_publish(end)==0 {
+          try unlink(pick_path,end) else { fail("files: cannot remove staged selection"); }
+          fail("files: selection exists or atomic publish unavailable");
+        }
+      } else {
+        try rename(pick_path,end,pick_dest,pick_dest_n) else {
+          try unlink(pick_path,end) else { fail("files: cannot remove staged selection"); }
+          fail("files: cannot replace selection");
+        }
+      }
+    }
+    try sync(pick_dir_fd) else { fail("files: directory sync failed"); }
+    return 0;
+  }
+
+  proc local_name(thread,slot_,queued) {
+    pick_dest[pick_dir_n]=47;
+    copybytes(pick_dest,pick_dir_n+1,arena,send_workspace,32);
+    var middle=put(pick_dest,pick_dir_n+33,".terminal.");
+    if pick_desktop==1 { middle=put(pick_dest,pick_dir_n+33,".desktop."); }
+    let at=putnum(pick_dest,middle,slot_);
+    var end=0;
+    if queued==1 {
+      let base=putnum(pick_dest,put(pick_dest,at,".queued."),thread);
+      pick_dest[base]=46;
+      copybytes(pick_dest,base+1,arch_hash,0,64);
+      end=base+65;
+    } else {
+      if pick_blank>0 && thread==0 {
+        copybytes(pick_dest,pick_dir_n+1,arena,blank_workspace,32);
+        end=putnum(pick_dest,put(pick_dest,at,".blank."),blank_project);
+        end=putnum(pick_dest,put(pick_dest,end,"."),blank_parent);
+        end=putnum(pick_dest,put(pick_dest,end,"."),pick_blank);
+      } else { end=putnum(pick_dest,put(pick_dest,at,".files."),thread); }
+    }
+    pick_dest_n=put(pick_dest,end,".ktb");
+    copybytes(pick_path,0,pick_dest,0,pick_dest_n);
+    return 0;
+  }
+
+  proc local_directory(thread,slot_) {
+    let n=arg(7,pick_dest);
+    if n<1 || n>4000 || pick_dest[0]!=47 || pick_dest[n-1]==47 {
+      fail("files: invalid private directory");
+    }
+    try let owner=realuid() else { fail("files: missing owner"); }
+    pick_owner=owner;
+    try let fd=dir(pick_dest,n,0) else { fail("files: private directory unavailable"); }
+    try fdmark(fd,pick_after) else { fail("files: cannot inspect directory"); }
+    if pick_after[0]!=16832 || pick_after[2]!=owner { fail("files: unsafe private directory"); }
+    # Anchor the temporary and final names to the same open directory.
+    pick_dir_fd=fd;
+    pick_dir_n=putnum(pick_dest,put(pick_dest,0,"/proc/self/fd/"),fd);
+    return local_name(thread,slot_,0);
+  }
+
+  # Bind cleanup to the complete serialized image, including retry choices
+  # and table metadata. Hash at most 128 fixed-size pieces and their length.
+  proc pick_fingerprint() {
+    let base=arena_used;
+    if len(arena)-base<8264 { fail("files: no fingerprint space"); }
+    store64(arena,base,u64(pick_old));
+    arena_used=base+8;
+    var i=0;
+    while i<pick_old {
+      var n=pick_old-i;
+      if n>131072 { n=131072; }
+      if send_digest(pick_base+i,n)<0 { fail("files: cannot hash snapshot"); }
+      i=i+n;
+    }
+    return send_digest(base,arena_used-base);
+  }
+
+  # Only the live terminal which received an active acknowledgement
+  # retains this fingerprint. Recovery keeps an unconfirmed draft.
+  proc pick_consume(thread,project,slot_) {
+    if slot_<1 || slot_>16 || read_up_to(0,65)!=64 { fail("files: invalid fingerprint"); }
+    send_hex(0,64);
+    pick_context(thread,project);
+    local_directory(thread,slot_);
+    pick_base=arena_used;
+    pick_old=local_read(pick_dest_n,1,16777216);
+    if pick_old==0 || cmpbytes(arena,pick_fingerprint(),arena,0,64)!=0 {
+      fail("files: draft changed after release");
+    }
+    return local_replace(0,0);
+  }
+
+  proc pick_local_target(thread,project) {
+    if arg(8,want)!=32 || cmpbytes(want,0,arena,send_workspace,32)!=0 ||
+       arena[0]<1 || arena[0]>16 || number_arg(5)!=project {
+      fail("files: invalid delivery scope");
+    }
+    local_directory(thread,arena[0]);
+    if pick_from_queue==1 {
+      send_hex(1,64);
+      copybytes(arch_hash,0,arena,1,64);
+      local_name(thread,arena[0],1);
+    }
+    pick_base=arena_used;
+    pick_old=local_read(pick_dest_n,1,16777216);
+    if pick_old==0 { fail("files: missing selection"); }
+    return 0;
+  }
+
+  # A countdown checks the route without staging any files. At release
+  # write exactly the bytes used to compute the route, with no overwrite.
+  proc pick_dispatch() {
+    let dest=arg(9,arch_path);
+    if is(arch_path,dest,"-") { return 0; }
+    let n=arch_directory(9);
+    try let folder=dir(arch_path,n,0) else { fail("files: missing watcher directory"); }
+    try fdmark(folder,pick_after) else { fail("files: cannot inspect watcher directory"); }
+    if pick_after[0]!=16832 || pick_after[2]!=pick_owner || local_current()==0 {
+      fail("files: unsafe watcher directory or changed selection");
+    }
+    let base=putnum(pick_path,put(pick_path,0,"/proc/self/fd/"),folder);
+    let end=put(pick_path,base,"/picked.ktb");
+    try let fd=create(pick_path,end,2,384) else { fail("files: occupied watcher directory"); }
+    if view_n>0 {
+      try write(fd,view_transport,0,9+view_n) else { fail("files: cannot stage view"); }
+    }
+    try write(fd,arena,pick_base,pick_old) else { fail("files: cannot stage selection"); }
+    close(fd);
+    if local_current()==0 { fail("files: selection changed during staging"); }
+    if pick_from_queue==0 { write(1,arena,pick_fingerprint(),64); }
+    return 0;
+  }
+
+  # The checkpoint may change only after the second name is durable.
+  proc queue_copy(thread,slot_,queued) {
+    if local_current()==0 { fail("files: selection changed"); }
+    local_name(thread,slot_,queued);
+    let other=arena_used;
+    let size=pick_old;
+    pick_old=local_read(pick_dest_n,1,16777216);
+    if pick_old==0 { return local_replace(pick_base,size); }
+    if queued==0 || pick_old!=size || cmpbytes(arena,pick_base,arena,other,size)!=0 {
+      fail("files: occupied destination");
+    }
+    return 0;
+  }
+
+  proc queue_load(thread,project,slot_) {
+    pick_base=arena_used;
+    pick_old=local_read(pick_dest_n,1,16777216);
+    if pick_old==0 { fail("files: missing selection"); }
+    arch_table=pick_table(pick_base,pick_old);
+    if pick_receipt()>=0 { fail("files: not a queued selection"); }
+    pick_scope(thread,project,slot_);
+    return 0;
+  }
+
+  # Keep both names on any disagreement. On restart the only authority
+  # for ownership is the recovered queue and its unsettled job.
+  proc queue_finish(thread,slot_,owned,recover) {
+    var i=0;
+    while i<12 { queue_stamp[i]=pick_original[i]; i=i+1; }
+    local_name(thread,slot_,1);
+    let other=arena_used;
+    let size=pick_old;
+    pick_old=local_read(pick_dest_n,1,16777216);
+    if pick_old==0 {
+      if recover==1 { return 0; }
+      fail("files: missing queued copy");
+    }
+    if pick_old!=size || cmpbytes(arena,pick_base,arena,other,size)!=0 || local_current()==0 {
+      fail("files: queued copy changed");
+    }
+    if owned==1 {
+      local_name(thread,slot_,0);
+      i=0;
+      while i<12 { pick_original[i]=queue_stamp[i]; i=i+1; }
+    } else {
+      local_name(thread,slot_,0);
+      try filemark(pick_dest,pick_dest_n,pick_after) else { fail("files: draft missing"); }
+      i=0;
+      while i<12 {
+        if pick_after[i]!=queue_stamp[i] { fail("files: draft changed"); }
+        i=i+1;
+      }
+      local_name(thread,slot_,1);
+      pick_base=other;
+    }
+    return local_replace(0,0);
+  }
+
+  # Candidate discovery never removes a file. Match the same derived name
+  # as local_name and exclude every reference held by the checkpoint.
+  proc pick_candidate(start,n,owned) {
+    let base=pick_dir_n+1;
+    let prefix_=pick_dest_n-base-68;
+    if n!=prefix_+68 || cmpbytes(pick_check,start,pick_dest,base,prefix_)!=0 ||
+       cmpbytes(pick_check,start+n-4,pick_dest,pick_dest_n-4,4)!=0 { return 0; }
+    let token_=start+prefix_;
+    var i=0;
+    while i<64 {
+      let b=pick_check[token_+i];
+      if (b<48 || b>57) && (b<97 || b>102) { return 0; }
+      i=i+1;
+    }
+    i=0;
+    while i<owned {
+      if cmpbytes(pick_check,token_,arena,131072+i,64)==0 { return 0; }
+      i=i+64;
+    }
+    write(1,pick_check,token_,64);
+    return 1;
+  }
+
+  # Only a negative decision can be made before checking the workspace.
+  # Keep the directory descriptor open across the lock and identity check.
+  proc queue_directory(thread,slot_) {
+    if thread<1 || arg(6,want)!=32 { fail("files: invalid recovery scope"); }
+    send_workspace=arena_used;
+    copybytes(arena,send_workspace,want,0,32);
+    arena_used=arena_used+32;
+    send_hex(send_workspace,32);
+    return local_directory(thread,slot_);
+  }
+
+  proc queue_draft_present() {
+    try filemark(pick_dest,pick_dest_n,pick_after) else {
+      if errno()==2 { return 0; }
+      fail("files: cannot inspect draft");
+    }
+    return 1;
+  }
+
+  proc pick_scan(thread,slot_,owned) {
+    local_name(thread,slot_,1);
+    var inspected=0;
+    var found=0;
+    var pages=0;
+    while pages<4098 && inspected<4096 && found<8 {
+      try let n=entries(pick_dir_fd,pick_check) else { fail("files: cannot list selections"); }
+      if n==0 { return 0; }
+      var at=0;
+      while at<n && inspected<4096 && found<8 {
+        let entry=dirrecord(pick_check,at,n);
+        if entry<20 { fail("files: invalid directory entry"); }
+        let size=shr(entry,16);
+        if size>0 {
+          found=found+pick_candidate(at+19,size,owned);
+          inspected=inspected+1;
+        }
+        at=at+bit(entry,65535);
+      }
+      pages=pages+1;
+    }
+    return 0;
+  }
+
+  proc pick_queue(thread,project,slot_) {
+    let action=arg(8,want);
+    var restore=0;
+    let withdraw=is(want,action,"withdraw");
+    if withdraw || is(want,action,"restore") { restore=1; }
+    var retire=0;
+    if is(want,action,"retire") { retire=1; }
+    var recover=0;
+    let scan=is(want,action,"scan");
+    if scan || is(want,action,"recover") { recover=1; }
+    var owned=0;
+    if is(want,action,"queue") { owned=1; }
+    if (restore+retire+recover+owned==0 && !is(want,action,"draft")) || slot_<1 || slot_>16 {
+      fail("files: invalid transfer");
+    }
+    # Leave space for the original prompt when checking an accepted turn.
+    arena_used=131072;
+    let n=read_up_to(0,577);
+    if (recover==1 && (n>576 || n%64!=0)) || (recover==0 && n!=64+restore) {
+      fail("files: invalid queue claim");
+    }
+    send_hex(131072,n-restore);
+    # A desktop recovery claim must still identify the visible pane,
+    # including an empty recovery or a discovery-only scan.
+    if pick_desktop==1 {
+      pick_context(thread,project);
+      local_directory(thread,slot_);
+    }
+    if recover==1 || withdraw {
+      if pick_desktop==0 { queue_directory(thread,slot_); }
+      if scan { return pick_scan(thread,slot_,n); }
+      let present=queue_draft_present();
+      if recover==1 && present==0 { return 0; }
+      if withdraw && present==1 {
+        write(1,want,0,put(want,0,"occupied"));
+        return 0;
+      }
+    }
+    if pick_desktop==0 {
+      pick_context(thread,project);
+      if pick_dir_n==0 { local_directory(thread,slot_); }
+    }
+    if restore+retire==1 {
+      copybytes(arch_hash,0,arena,131072,64);
+      local_name(thread,slot_,1);
+    }
+    queue_load(thread,project,slot_);
+    if recover==1 {
+      var i=0;
+      while i<n {
+        if cmpbytes(arch_hash,0,arena,131072+i,64)==0 { owned=1; }
+        i=i+64;
+      }
+    } else {
+      if cmpbytes(arch_hash,0,arena,131072,64)!=0 { fail("files: selection changed"); }
+    }
+    if retire==1 {
+      pick_proof(thread,slot_);
+      return local_replace(0,0);
+    }
+    if restore==1 {
+      if arch_count!=arena[131136] || pick_binding(thread,write_messages(),pick_provider)!= -1 ||
+         pick_published()!=0 { fail("files: queued selection changed"); }
+      queue_copy(thread,slot_,0);
+      if withdraw { write(1,want,0,put(want,0,"ready")); }
+      return 0;
+    }
+    return queue_finish(thread,slot_,owned,recover);
+  }
+
+  proc local_source(thread,project,start_,n) {
+    if utf8(pick_input,start_,n)!=start_+n || pick_input[start_+n-1]==47 { fail("files: invalid path"); }
+    var i=start_;
+    var name=start_;
+    while i<start_+n {
+      let b=pick_input[i];
+      if b<32 || b==127 || (b==194 && pick_input[i+1]<160) { fail("files: invalid path"); }
+      if b==47 { name=i+1; }
+      i=i+1;
+    }
+    let size=start_+n-name;
+    if size<1 || size>255 { fail("files: invalid name"); }
+    var prefix=0;
+    if pick_input[start_]!=47 {
+      let a=pick_folder(thread,project);
+      prefix=cl[a];
+      copybytes(pick_source,0,arena,cv[a],prefix);
+      if pick_source[prefix-1]!=47 { pick_source[prefix]=47; prefix=prefix+1; }
+    }
+    if prefix+n>4095 { fail("files: path too long"); }
+    copybytes(pick_source,prefix,pick_input,start_,n);
+    pick_source_n=prefix+n;
+    return size;
+  }
+
+  # Validate every path before opening the first source. The complete
+  # replacement image is installed only once, after validating all bytes.
+  proc pick_paths(used) {
+    var at=68;
+    while at<used {
+      let stop=findbyte(pick_input,at,used-at,0);
+      if pick_batch>=100 || pick_input[at]!=47 || stop-at>4095 || stop==used-1 {
+        fail("files: invalid desktop path list");
+      }
+      pick_batch=pick_batch+1;
+      at=stop+1;
+    }
+    pick_batch_end=used;
+    return 0;
+  }
+
+  proc pick_add_paths(thread,project,slot_,row) {
+    var i=0;
+    var at=68;
+    var left=16777216;
+    while i<pick_batch {
+      let stop=findbyte(pick_input,at,pick_batch_end-at,0);
+      let size=local_source(thread,project,at,stop-at);
+      let start=arena_used;
+      copybytes(pick_path,0,pick_source,0,pick_source_n);
+      copybytes(arena,start,pick_input,stop-size,size);
+      arena_used=start+size;
+      let bytes_=local_read(pick_source_n,0,left);
+      left=left-bytes_;
+      pick_add(row+i,thread,project,slot_,start,size,arena_used);
+      at=stop+1; i=i+1;
+    }
+    return 0;
+  }
+
+  proc local_request(thread,project,slot_) {
+    var used=0;
+    var more=1;
+    var limit=4164;
+    if pick_desktop==1 { limit=len(pick_input); }
+    while more==1 && used<limit {
+      let got=read(0,pick_input,used,limit-used);
+      if got==0 { more=0; }
+      used=used+got;
+    }
+    if used<68 || used>=limit || thread<1 || project<1 || slot_<1 || slot_>16 {
+      fail("files: invalid local request");
+    }
+    let drop=load32(pick_input,0);
+    let n=used-68;
+    if drop>203 || (drop>0 && (drop<=100 || drop==203) && n!=0) ||
+       (drop>=101 && drop<=202 && n!=96) { fail("files: invalid operation"); }
+    pick_context(thread,project);
+    var size=0;
+    if drop==0 && n>0 {
+      if pick_desktop==1 { pick_paths(used); }
+      else { size=local_source(thread,project,68,n); }
+    }
+    local_directory(thread,slot_);
+    let base=arena_used;
+    arena_used=base+76;
+    pick_base=arena_used;
+    pick_old=local_read(pick_dest_n,1,16777216);
+    if drop>=101 && drop<=202 {
+      copybytes(arena,arena_used,pick_input,68,96);
+      arena_used=arena_used+96;
+    } else {
+      if size>0 {
+        let start=arena_used;
+        copybytes(pick_path,0,pick_source,0,pick_source_n);
+        copybytes(arena,arena_used,pick_input,used-size,size);
+        arena_used=arena_used+size;
+        let bytes_=local_read(pick_source_n,0,16777216);
+        if arena_used!=start+size+bytes_ { fail("files: invalid source length"); }
+      }
+    }
+    store32(arena,base,pick_old);
+    store32(arena,base+4,size);
+    copybytes(arena,base+8,pick_input,0,68);
+    return base;
+  }
+
   proc pick_reply(changed) {
     let start=arena_used;
     arena_used=start+76;
@@ -449,12 +992,37 @@
       var j=0;
       while j<64 { arena[start+12+j]=0; j=j+1; }
     }
+    let payload=arena_used;
     if changed==1 && (arch_count>0 || pick_skip>0) {
       let encoded=encode_table(arch_table);
       if arena_used-encoded>16777216 { fail("files: private list too large"); }
     }
-    write(1,arena,start,arena_used-start);
+    if pick_dir_n>0 {
+      if changed==1 { local_replace(payload,arena_used-payload); }
+      else { if local_current()==0 { fail("files: selection changed"); } }
+      write(1,arena,start,payload-start);
+    } else { write(1,arena,start,arena_used-start); }
     return 0;
+  }
+
+  # Only the selection and count cross stdin. Validate the digest before
+  # using it as a path component and compare it again after decoding.
+  proc pick_queue_view(thread,project,slot_) {
+    let claim=arena_used;
+    if slot_<1 || slot_>16 || read_up_to(0,66)!=65 { fail("files: invalid review claim"); }
+    send_hex(claim,64);
+    copybytes(pick_input,0,arena,claim,65);
+    if pick_input[64]<1 || pick_input[64]>100 { fail("files: invalid review count"); }
+    pick_context(thread,project);
+    local_directory(thread,slot_);
+    copybytes(arch_hash,0,pick_input,0,64);
+    local_name(thread,slot_,1);
+    queue_load(thread,project,slot_);
+    if arch_count!=pick_input[64] || cmpbytes(arch_hash,0,pick_input,0,64)!=0 ||
+       pick_binding(thread,write_messages(),pick_provider)!= -1 || pick_published()!=0 {
+      fail("files: queued selection changed");
+    }
+    return pick_reply(0);
   }
 
   # Read a private table directly through a checked, read-only descriptor.
@@ -462,6 +1030,13 @@
   proc pick_review(thread,project,slot_,queued) {
     let n=read_up_to(0,16777217);
     if n==0 || n>16777216 { fail("files: invalid private copy"); }
+    # Read the complete queue claim before taking the workspace lock.
+    if queued==1 && argc()==8 {
+      let fd=number_arg(7);
+      if fd<3 || fd>2147483647 || read_up_to(fd,66)!=65 { fail("files: invalid review claim"); }
+      copybytes(pick_input,0,arena,n,65);
+      arena_used=n;
+    }
     pick_context(thread,project);
     let current=pick_binding(thread,write_messages(),pick_provider);
     arch_table=pick_table(0,n);
@@ -469,6 +1044,10 @@
     pick_scope(thread,project,slot_);
     if pick_matches(current)==0 { pick_stale=1; }
     else { pick_stale=pick_published(); }
+    if queued==1 && argc()==8 {
+      if pick_stale!=0 || arch_count==0 || arch_count!=pick_input[64] ||
+         cmpbytes(arch_hash,0,pick_input,0,64)!=0 { fail("files: queued selection changed"); }
+    }
     return pick_reply(0);
   }
 
@@ -541,34 +1120,34 @@
   # Three little endian fields (image length, basename length, operation),
   # the prior digest and image, then basename and bytes for an addition,
   # or the 96-byte retry receipt for an edit to the saved selection.
-  proc pick_edit(thread,project,slot_) {
-    let total_=read_up_to(0,16777601);
-    if total_<76 || total_>16777600 { fail("files: oversized input"); }
-    let old=load32(arena,0);
-    let n=load32(arena,4);
-    let drop=load32(arena,8);
-    let name=76+old;
+  proc pick_apply(thread,project,slot_,base,total_,m) {
+    if total_-base<76 || total_-base>16777600 { fail("files: oversized input"); }
+    let old=load32(arena,base);
+    let n=load32(arena,base+4);
+    let drop=load32(arena,base+8);
+    let name=base+76+old;
     var end=total_;
     if drop>=101 && drop<=202 { end=total_-96; }
     if drop>203 || n>255 || old>16777216 || name+n>end || (n==0 && name!=end) ||
        (n>0 && (drop!=0 || utf8(arena,name,n)!=name+n)) { fail("files: invalid request"); }
-    pick_context(thread,project);
-    let m=write_messages();
-    let current=pick_binding(thread,m,pick_provider);
+    var current= -1;
+    if thread>0 { current=pick_binding(thread,m,pick_provider); }
+    else { if pick_blank==0 || drop>100 { fail("files: invalid blank request"); } }
     var receipt=current;
     var previous= -1;
     if old>0 {
-      previous=pick_table(76,old);
+      previous=pick_table(base+76,old);
       arch_table=previous;
       pick_scope(thread,project,slot_);
       receipt=pick_receipt();
       if pick_matches(current)==0 { pick_stale=1; }
     }
-    if n==0 && drop==0 {
+    let adding=n>0 || pick_batch>0;
+    if !adding && drop==0 {
       if old>0 && pick_stale==0 { pick_stale=pick_published(); }
       return pick_reply(0);
     }
-    if cmpbytes(arch_hash,0,arena,12,64)!=0 { fail("files: stale change"); }
+    if cmpbytes(arch_hash,0,arena,base+12,64)!=0 { fail("files: stale change"); }
     let added=arch_count;
     var count=added;
     if drop>100 {
@@ -579,22 +1158,32 @@
     } else {
       if drop>added { fail("files: stale change"); }
       if drop>0 { count=added-1; }
-      else { count=added+1; }
+      else { if pick_batch>0 { count=added+pick_batch; } else { count=added+1; } }
     }
     if count>100 { fail("files: attach up to 100 files"); }
     if count==0 && pick_skip==0 { arch_count=0; pick_stale=0; return pick_reply(1); }
-    if n>0 && (pick_stale!=0 || current== -2) { fail("files: retry binding changed"); }
+    if adding && (pick_stale!=0 || current== -2) { fail("files: retry binding changed"); }
     let r=pick_rebuild(previous,added,drop,receipt,count);
     if count==0 { pick_choices_only(thread,project,slot_,receipt); }
     if n>0 { pick_add(r,thread,project,slot_,name,n,total_); }
-    if receipt>=0 && (n>0 || drop>100) {
+    if pick_batch>0 { pick_add_paths(thread,project,slot_,r); }
+    if receipt>=0 && (adding || drop>100) {
       # A toggle already loaded and verified this exact snapshot in
       # pick_choose. Rebuilding the private table never moves those rows.
-      if n>0 { pick_originals(thread,m,receipt); }
+      if adding { pick_originals(thread,m,receipt); }
       pick_join();
     }
     pick_scope(thread,project,slot_);
     if pick_stale==0 { pick_stale=pick_published(); }
-    if pick_stale!=0 && (n>0 || drop>100) { fail("files: remove previously delivered items"); }
+    if pick_stale!=0 && (adding || drop>100) { fail("files: remove previously delivered items"); }
     return pick_reply(1);
+  }
+
+  proc pick_edit(thread,project,slot_) {
+    var base=0;
+    if argc()==8 || pick_desktop==1 { base=local_request(thread,project,slot_); }
+    else { arena_used=read_up_to(0,16777601); }
+    let total_=arena_used;
+    if argc()==7 { pick_context(thread,project); }
+    return pick_apply(thread,project,slot_,base,total_,write_messages());
   }

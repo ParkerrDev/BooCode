@@ -1,0 +1,290 @@
+  # Use the same projects task for the header check and the locked view.
+  # Only the fixed commands below may reach the worker.
+  proc project_spec(view_) {
+    try let size_=arg(0,path) else { return 0; }
+    var dir_=size_;
+    while dir_>0 && path[dir_-1]!=47 { dir_=dir_-1; }
+    if dir_==0 { return 0; }
+    copybytes(psave_spec,0,path,0,dir_);
+    var p_=psave_next(put(psave_spec,dir_,"projects"));
+    try let n_=arg(2,path) else { return 0; }
+    if n_<1 || n_>4095 { return 0; }
+    copybytes(psave_spec,p_,path,0,n_);
+    p_=psave_next(p_+n_);
+    if view_==6 { return psave_next(put(psave_spec,p_,"thread-references")); }
+    if view_==3 { return psave_next(put(psave_spec,p_,"blank-providers")); }
+    if view_==0 { return psave_next(put(psave_spec,p_,"check-format")); }
+    if view_==2 || view_==4 || view_==5 {
+      if view_==4 { p_=psave_next(put(psave_spec,p_,"init-blank")); }
+      if view_==5 { p_=psave_next(put(psave_spec,p_,"blank-created")); }
+      if view_==2 { p_=psave_next(put(psave_spec,p_,"blank-base")); }
+      try let rn_=arg(project_recovery,path) else { return 0; }
+      if rn_<2 || rn_>4000 || path[0]!=47 { return 0; }
+      copybytes(psave_spec,p_,path,0,rn_);
+      if view_==5 {
+        p_=psave_next(p_+rn_);
+        copybytes(psave_spec,p_,project_identity,0,32);
+        return psave_next(p_+32);
+      }
+      return psave_next(p_+rn_);
+    }
+    p_=psave_next(put(psave_spec,p_,"workspace"));
+    var i_=0;
+    while i_<argc()-3 {
+      try let flag_=arg(3+i_,path) else { return 0; }
+      if !is(path,flag_,"--thread") { return 0; }
+      try let width_=arg(4+i_,path) else { return 0; }
+      var start_=0;
+      if width_>0 && path[0]==43 { start_=1; }
+      while start_+1<width_ && path[start_]==48 { start_=start_+1; }
+      try let id_=parse64(path,start_,width_-start_) else { return 0; }
+      if id_<1 { return 0; }
+      var k_=0;
+      while k_<i_/2 {
+        if project_ids[k_]==id_ { return 0; }
+        k_=k_+1;
+      }
+      project_ids[i_/2]=id_;
+      p_=psave_next(putnum(psave_spec,p_,id_));
+      i_=i_+2;
+    }
+    return p_;
+  }
+
+  proc project_prefix(fd_) {
+    var n_=0;
+    while n_<33 {
+      if psave_wait(fd_,0)!=1 { return 0; }
+      try let part_=read(fd_,project_identity,n_,33-n_) else { return 0; }
+      if part_==0 { return 0; }
+      n_=n_+part_;
+    }
+    if project_identity[32]!=10 { return 0; }
+    return 1;
+  }
+
+  proc project_receive(fd_,start_,view_) {
+    if view_==2 || view_==5 {
+      if view_==5 { copybytes(asset,0,project_identity,0,32); }
+      if project_prefix(fd_)==0 { return -3; }
+      var k_=0;
+      while view_==5 && k_<32 {
+        if asset[k_]!=project_identity[k_] { return -3; }
+        k_=k_+1;
+      }
+    }
+    var total_=start_;
+    while total_<len(rf) {
+      if psave_wait(fd_,0)!=1 { return -1; }
+      try let n_=read(fd_,ar,total_,len(rf)-total_) else { return -1; }
+      if n_==0 { return total_; }
+      total_=total_+n_;
+    }
+    # Consume the remaining bounded worker output before closing the pipe.
+    # Otherwise the writer can report a broken pipe alongside the limit.
+    var left_=len(rf);
+    while left_>0 {
+      if psave_wait(fd_,0)!=1 { return -2; }
+      try let part_=read(fd_,asset,0,lesser(left_,len(asset))) else { return -2; }
+      if part_==0 { return -2; }
+      left_=left_-part_;
+    }
+    return -2;
+  }
+
+  proc project_read(view_,start_) {
+    let size_=project_spec(view_);
+    if size_==0 { fail("Expected --store DIR and up to four distinct --thread ID options."); }
+    try let pid_=spawn(psave_spec,size_,96,psave_child) else { fail("Cannot start the projects reader."); }
+    psave_drop(psave_child[1]);
+    let got_=project_receive(psave_child[2],start_,view_);
+    psave_drop(psave_child[2]);
+    let ok_=window_reap(pid_);
+    if got_== -3 && ok_==0 { return -1; }
+    if got_== -2 { fail("Workspace exceeds the desktop text limit. Open fewer threads."); }
+    if got_<0 { fail("Workspace read interrupted or timed out."); }
+    if ok_==0 { return -1; }
+    return got_;
+  }
+
+  proc ds_alias(n_) {
+    var i_=0;
+    while i_<ds_alias_count {
+      if n_==ds_alias_size[i_] && cmpbytes(path,0,ds_alias_names,16*i_,n_)==0 { return 6+i_; }
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  proc ds_profile(n_) {
+    let alias_=ds_alias(n_);
+    if alias_>0 { return alias_; }
+    if n_>0 && n_==ds_wrapper_n && cmpbytes(path,0,ds_wrapper,0,n_)==0 { return 5; }
+    if is(path,n_,"Claude") { return 1; }
+    if is(path,n_,"Codex") { return 2; }
+    if is(path,n_,"Grok") { return 3; }
+    if is(path,n_,"OpenCode") { return 4; }
+    return 0;
+  }
+
+  # One explicit wrapper for a custom name. The executable comes only from argv.
+  proc ds_stdin(index_) {
+    try let n_=arg(index_,path) else { return 0; }
+    let end_=findbyte(path,0,n_,61);
+    if ds_wrapper_n!=0 || utf8(path,0,n_)!=n_ || end_<1 || end_>16 || end_+2>=n_ || path[end_+1]!=47 ||
+       ds_profile(end_)!=0 || is(path,end_,"Brainshell") || is(path,end_,"ChatGPT") { return 0; }
+    var i_=0;
+    while i_<end_ {
+      let c_=path[i_];
+      if !(c_>=65 && c_<=90) && !(c_>=97 && c_<=122) &&
+         !(c_>=48 && c_<=57) && c_!=45 && c_!=95 { return 0; }
+      i_=i_+1;
+    }
+    copybytes(ds_wrapper,0,path,0,end_);
+    ds_wrapper_n=end_;
+    ds_program[5]=index_;
+    ds_enabled=1;
+    return 1;
+  }
+
+  # A registered home needs its own explicit mapping and revision.
+  # Do not interpret any executable or arguments from the workspace.
+  proc ds_codex(index_) {
+    if ds_alias_count>=4 || index_+2>=argc() { return 0; }
+    try let n_=arg(index_,path) else { return 0; }
+    let stop_=findbyte(path,0,n_,61);
+    if stop_<1 || stop_>16 || stop_+2>=n_ || path[stop_+1]!=47 || utf8(path,0,n_)!=n_ ||
+       is(path,stop_,"Brainshell") || is(path,stop_,"ChatGPT") { return 0; }
+    let group_=ds_profile(stop_);
+    if group_!=0 && (group_!=2 || ds_program[2]!=0) { return 0; }
+    var i_=0; var nonblank_=0;
+    while i_<stop_ {
+      let c_=path[i_];
+      if c_!=32 { nonblank_=1; }
+      if c_<128 && !(c_>=65 && c_<=90) && !(c_>=97 && c_<=122) &&
+         !(c_>=48 && c_<=57) && c_!=45 && c_!=95 && c_!=32 && c_!=46 &&
+         c_!=40 && c_!=41 { return 0; }
+      i_=i_+1;
+    }
+    if nonblank_==0 { return 0; }
+    copybytes(ds_alias_names,ds_alias_count*16,path,0,stop_);
+    ds_alias_size[ds_alias_count]=stop_;
+    try let k_=arg(index_+1,path) else { return 0; }
+    if k_<1 || k_>19 || path[0]<48 || path[0]>57 || (k_>1 && path[0]==48) { return 0; }
+    try let v_=parse64(path,0,k_) else { return 0; }
+    if v_<0 { return 0; }
+    try let size_=arg(index_+2,path) else { return 0; }
+    if size_<2 || size_>4095 || path[0]!=47 || utf8(path,0,size_)!=size_ { return 0; }
+    ds_alias_revision[ds_alias_count]=v_;
+    ds_program[6+ds_alias_count]=index_;
+    ds_alias_count=ds_alias_count+1;
+    ds_enabled=1;
+    return 1;
+  }
+
+  proc ds_config(index_) {
+    try let n_=arg(index_,path) else { return 0; }
+    let end_=findbyte(path,0,n_,61);
+    let group_=ds_profile(end_);
+    if group_==0 || group_>4 || ds_program[group_]!=0 || end_+2>=n_ || path[end_+1]!=47 { return 0; }
+    ds_program[group_]=index_;
+    ds_enabled=1;
+    return 1;
+  }
+
+  proc chip_argument(index_) {
+    if chip_requested!=0 || !is(path,arg(1,path),"--workspace") { return 0; }
+    try let size_=arg(index_,path) else { return 0; }
+    if size_<1 || size_>4095 { return 0; }
+    copybytes(gb_text,0,path,0,size_);
+    var first_=size_;
+    var last_=0;
+    var p_=0;
+    if utf8(gb_text,0,size_)!=size_ { return 0; }
+    while p_<size_ {
+      let scalar_=gb_scalar(p_);
+      if !is_white_space(scalar_) {
+        first_=lesser(first_,p_);
+        last_=p_+gb_size(scalar_);
+      }
+      p_=p_+gb_size(scalar_);
+    }
+    let n_=last_-first_;
+    if n_<=0 { return 0; }
+    # Numeric --open arguments refer to the workspace being opened.
+    # A URL keeps its explicit workspace identity for later validation.
+    if path[first_]==43 || (path[first_]>=48 && path[first_]<=57) {
+      var at_=first_;
+      if path[at_]==43 { at_=at_+1; }
+      while at_<last_ && path[at_]==48 { at_=at_+1; }
+      if at_>=last_ || last_-at_>19 || path[at_]<49 || path[at_]>57 { return 0; }
+      try let id_=parse64(path,at_,last_-at_) else { return 0; }
+      if id_<1 { return 0; }
+      chip_workspace[0]=0;
+      chip_requested=id_;
+      return 1;
+    }
+    if n_<50 || n_>68 { return 0; }
+    copybytes(chip_inp,0,path,first_,n_);
+    if put(chip_pre,0,"p3code://thread/")!=16 || chip_link_at(0,n_)!=n_ { return 0; }
+    copybytes(chip_workspace,0,chip_inp,16,32);
+    chip_requested=chip_atid;
+    return 1;
+  }
+
+  proc project_options() {
+    if argc()<5 || argc()>38 { return 0; }
+    var i_=3;
+    while i_<argc() {
+      if i_+1>=argc() { return 0; }
+      let n_=arg(i_,path);
+      if is(path,n_,"--limits-live") {
+        if quota_root!=0 || i_+2>=argc() { return 0; }
+        quota_root=i_+1;
+        if arg(quota_root,path)<2 || path[0]!=47 || arg(quota_root+1,path)<2 || path[0]!=47 { return 0; }
+        i_=i_+1;
+      } else { if is(path,n_,"--codex") {
+        if ds_codex(i_+1)==0 { return 0; }
+        i_=i_+2;
+      } else { if is(path,n_,"--stdin") {
+        if ds_stdin(i_+1)==0 { return 0; }
+      } else { if is(path,n_,"--open") {
+        if chip_argument(i_+1)==0 { return 0; }
+      } else { if is(path,n_,"--delivery") {
+        if ds_config(i_+1)==0 { return 0; }
+      } else { if is(path,n_,"--recovery") && project_recovery==0 {
+        project_recovery=i_+1;
+      } else {
+        if !is(path,n_,"--slot") || project_slot!=0 { return 0; }
+        try let width_=arg(i_+1,path) else { return 0; }
+        try let slot_=parse64(path,0,width_) else { return 0; }
+        if slot_<1 || slot_>16 { return 0; }
+        project_slot=slot_;
+      } } } } } }
+      i_=i_+2;
+    }
+    if project_recovery==0 || project_spec(2)==0 { return 0; }
+    return 1;
+  }
+
+  proc project_snapshot(view_) {
+    if view_==2 {
+      if project_options()==0 { fail("Expected --workspace DIR --recovery /PRIVATE/DIR [--slot 1..16] [--open ID_OR_URL] [--delivery NAME=/PATH] [--stdin NAME=/PATH] [--codex NAME=/PATH VERSION /HOME] [--limits-live /ROOT /PROGRAM]."); }
+    } else {
+      if argc()>11 || argc()%2==0 { fail("Expected --store DIR and up to four --thread ID options."); }
+      if project_spec(1)==0 { fail("Expected --store DIR and up to four distinct --thread ID options."); }
+    }
+    try let now_=monotonic() else { return 0; }
+    psave_deadline=now_+30000000000;
+    if project_read(0,0)!=0 { return 0; }
+    let layout_=read_source(0,1);
+    if view_==2 {
+      nav_layout=layout_;
+      copybytes(nav_scene,0,ar,0,layout_);
+    }
+    let total_=project_read(view_,layout_);
+    psave_deadline=0;
+    if total_<=layout_ { return 0; }
+    parse_source(total_);
+    return 1;
+  }

@@ -46,7 +46,7 @@
     if vl_count > 0 && n == vl_size && visual_limit == limit &&
        visual_face == nface[hit] && cmpbytes(visual_text, 0, ar, ntext_s[hit], n) == 0 {
       copybytes(gb_text, 0, visual_text, 0, n);
-      vl_set(anchors[r], carets[r], visual_side[r], visual_goal[r]);
+      vl_set(chip_position(r,anchors[r],0,0), chip_position(r,carets[r],0,0), visual_side[r], visual_goal[r]);
       return 1;
     }
     if field_shape(hit) == 0 { return 0; }
@@ -58,7 +58,7 @@
     copybytes(visual_text, 0, gb_text, 0, n);
     visual_limit = limit;
     visual_face = nface[hit];
-    vl_set(anchors[r], carets[r], visual_side[r], visual_goal[r]);
+    vl_set(chip_position(r,anchors[r],0,0), chip_position(r,carets[r],0,0), visual_side[r], visual_goal[r]);
     return 1;
   }
 
@@ -127,8 +127,8 @@
     }
     if visual_layout(hit, r, limit) == 0 { editor_warning = 4; return 0; }
     vl_move(unit, extend, 18);
-    anchors[r] = vl_caret[0].anchor;
-    carets[r] = vl_caret[0].focus;
+    anchors[r] = chip_position(r,vl_caret[0].anchor,1,0);
+    carets[r] = chip_position(r,vl_caret[0].focus,1,1+unit%2);
     visual_side[r] = vl_caret[0].side;
     visual_goal[r] = vl_caret[0].goal;
     edit_run[r] = 0;

@@ -1,0 +1,96 @@
+{
+  "effort": "max",
+  "budget": 90112,
+  "max_output": 32768,
+  "prune_at": 60,
+  "mask_to": 40,
+  "compact_at": 80,
+  "tool_bytes": 16000,
+  "read_lines": 400,
+  "providers": {
+    "nvidia": {
+      "settings": {
+        "baseURL": "https://integrate.api.nvidia.com/v1",
+        "apiKey": "{file:~/.local/share/opencode/secrets/nvidia-api-key}"
+      },
+      "models": {
+        "nemotron-3-ultra-550b-a55b": {
+          "modelID": "nvidia/nemotron-3-ultra-550b-a55b",
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          },
+          "variants": [
+            {
+              "id": "max",
+              "body": {
+                "reasoning_effort": "max"
+              }
+            }
+          ]
+        },
+        "glm-5.3-flash": {
+          "modelID": "z-ai/glm-5.3-flash",
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          },
+          "variants": [
+            {
+              "id": "max",
+              "body": {
+                "reasoning_effort": "max"
+              }
+            }
+          ]
+        },
+        "kimi-k3.1-pro": {
+          "modelID": "moonshotai/kimi-k3.1-pro",
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          },
+          "variants": [
+            {
+              "id": "max",
+              "body": {
+                "reasoning_effort": "max"
+              }
+            }
+          ]
+        },
+        "minimax-m3.1-flash": {
+          "modelID": "minimaxai/minimax-m3.1-flash",
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          },
+          "variants": [
+            {
+              "id": "max",
+              "body": {
+                "reasoning_effort": "max"
+              }
+            }
+          ]
+        },
+        "step-5-preview": {
+          "modelID": "stepfun-ai/step-5-preview",
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          },
+          "variants": [
+            {
+              "id": "max",
+              "body": {
+                "reasoning_effort": "max"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "tools": "json"
+}

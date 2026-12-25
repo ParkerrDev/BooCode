@@ -128,6 +128,7 @@ def invalid(work):
         ("ci_repos", (1, "org/repo", 3, 1, 0, 0, 0)),
         ("github_watches", (1, 61, "url", "snapshot", 0, 0, 0, 0, None)),
         ("folder_identities", (2, 3, str(work / "project"), "1:2")),
+        # Missing handoff metadata must still fail closed.
         ("threads", (61, 3, 62, "child", "Claude", "idle", None)),
     ]:
         (store / "log.ktl").write_bytes(MAGIC + record([Put(name, 1, row)]))
@@ -165,6 +166,40 @@ def invalid(work):
     _, _, _, _, _, _, request = accepted(run(store, "begin", "61", data=b"next"))
     assert request == ("Conversation history for context:\nassistant: " + "x"*8192 +
                        "\n[Middle of message omitted]\n" + "x"*24576 + "\n\nCurrent request:\nnext")
+
+
+def delegated_context(work):
+    # Imported stores can have more than 32 frozen revisions. Rust applies
+    # its message limit only after removing errors and changed revisions.
+    store, _ = prepare(work, "child-context")
+    changes = [
+        Put("threads", 1, (61, 3, 62, "New thread", "Claude", "idle", None)),
+        Put("handoffs", 1, (61, 1249)),
+        Put("messages", 1, (1249, 62, "error", "excluded error", None)),
+        Put("messages", 1, (1250, 62, "user", "later parent", None)),
+    ]
+    for i in range(1, 49):
+        changes.extend([
+            Put("messages", 1, (1200 + i, 62, "assistant", f"line {i}", None)),
+            Put("message_versions", 1, (1200 + i, 1 if i <= 32 else 2)),
+            Put("handoff_revisions", 1, (i, 61, 1200 + i, 1)),
+        ])
+    (store / "log.ktl").write_bytes(MAGIC + record(changes))
+    _, key, *_, request = accepted(run(store, "begin", "61", data=b"review"))
+    frozen = "".join(f"assistant: line {i}\n" for i in range(1, 33))
+    assert request == f"Conversation history for context:\n{frozen}\nCurrent request:\nreview"
+    accepted(run(store, "finish", "61", key, "assistant", "4", data=b"answer"))
+    compact(store)
+    threads = decode((store / "threads.ktb").read_bytes()).rows
+    assert next(row for row in threads if row[0] == 61)[2:6] == (62, "review", "Claude", "idle")
+    _, key, *_, request = accepted(run(store, "begin", "61", data=b"continue"))
+    assert request.count("assistant: line ") == 30
+    assert request.endswith("user: review\nassistant: answer\n\nCurrent request:\ncontinue")
+    accepted(run(store, "recover", "61", key))
+    compact(store)
+    threads = decode((store / "threads.ktb").read_bytes()).rows
+    assert next(row for row in threads if row[0] == 61)[2:6] == (62, "review", "Claude", "stopped")
+    print("turns: 48 delegated revisions, cutoff, filtering before limit and parent identity passed")
 
 
 def context_edges(work):
@@ -366,6 +401,7 @@ if __name__ == "__main__":
         calls(work, False)
         calls(work, True)
         invalid(work)
+        delegated_context(work)
         context_edges(work)
         contention(work)
         interrupted(work)

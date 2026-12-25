@@ -4,7 +4,9 @@
 on this device. It runs as a child of one desktop window. It never opens
 the shared store, changes project drafts, appends a message or dispatches
 a prompt. The [local workspace](../desktop/README.md#private-recovery)
-uses the pipe API below through its GTK host.
+uses the pipe API below through its GTK host. The [offline Metal
+window](../desktop/PREVIEW.md) can also start this worker directly with
+`--private`. Both require a private directory owned by the current user.
 
 ## Cross-target replay
 
@@ -122,6 +124,26 @@ window. The task takes the same exclusive slot lock and returns
 use `open-editors COUNT` to request the binary response instead.
 Use one through four panes in screen order. The terminal may also send
 `open 0` when its workspace has no threads.
+
+After reservation the native workspace sends `inspect-view`. The session
+worker signals `reading` only for an existing regular file that passed
+ownership, link and mode checks. It then reads and validates the snapshot
+and returns `checked`. If decoding fails after `reading` with exit status
+2 and no reply, the window starts a fresh worker for the exact same slot.
+The second worker must reserve that slot and accept `protect` before the
+window can open. It rechecks the file, replies `protected` and holds the
+lock until EOF. Any command on this protected connection is an error.
+The window never submits a checkpoint in this mode.
+
+After `checked`, the native workspace uses `open-view COUNT` for binary matches in
+strictly increasing slots from 1 to 4, including gaps. It can then send
+`read-view REV` for an `editors REV BYTES` reply. Version 1 returns zero
+bytes. Version 2 returns the focused thread as a little-endian 64-bit
+integer followed by four little-endian 32-bit values for column and row
+split bits, rail width in thousandths of a point and the expanded flag.
+`checkpoint-view REV THREAD COLUMNS ROWS RAIL EXPANDED COUNT` takes those
+values in decimal followed by the normal pane rows. This checkpoint and
+`match-parked` accept the same gaps as `open-view`.
 
 On the first request the task reads the whole private table once and
 validates its scope, checksum and editor data. The text command returns
@@ -394,9 +416,10 @@ version workspace client window revision project thread parent pane anchor caret
 ```
 
 `workspace`, `client` and `draft` are text. All other cells are signed
-64-bit integers. No cell is null. Every row repeats the format version
-1, workspace, client, slot and positive revision. Row zero has zeroes
-in the six editor integers and an empty draft. It keeps the revision
+64-bit integers. No cell is null. Every row repeats the format version,
+workspace, client, slot and positive revision. Row zero has an empty draft.
+Version 1 uses six zero integers in its editor fields. Desktop version 2
+stores the five view values above in order followed by a reserved zero. It keeps the revision
 and scope even after a clear. Each remaining row holds one editor.
 A mismatched identity, unsupported version, invalid checksum, repeated
 key, malformed selection or unexpected layout stops recovery before
@@ -460,3 +483,29 @@ a short write. A disposable instrumented build is killed after write,
 file sync, close, rename and directory sync. Each restart must return
 the complete old or new two-editor transaction. Physical power loss
 and other platforms have not been tested.
+
+### Private blank panes
+
+The Metal desktop saves a version 3 view when the window needs a blank
+pane. Each visible row has a physical slot from 1 to 4. A positive thread
+keeps its own identity when moved. A blank uses the project, parent and
+physical slot together. The provider is stored with the visible blank.
+Only the primary window updates the shared layout. Secondary windows keep
+their own order. Hidden editors keep their text and directed selections.
+
+After reserving and inspecting the slot, read `preview-view` before
+opening the editors. A version 3 response has a 40-byte little-endian
+header followed by one to four 80-byte records. The header contains the
+focused slot (u64), two split ratios (f32), rail width, expansion flag,
+record count and primary flag (four u32 values), then the last project ID
+(u64). Records hold project, thread and parent (three u64 values), provider
+byte length and physical slot (two u32 values), then 48 zero-padded provider
+bytes. Real threads have zero provider length. The first two versions
+remain readable. Keep older clients away from upgraded private sessions.
+
+A pending claim freezes the saved view. Resolve the shared receipt before
+binding a new thread or project, or abort only after proving absence.
+A file selection moves in two steps. Copy and check its digest before
+binding, then retire the original and acknowledge cleanup. Recovery never
+dispatches a prompt. If the worker cannot establish the outcome, preserve
+the recovery directory and the workspace together.

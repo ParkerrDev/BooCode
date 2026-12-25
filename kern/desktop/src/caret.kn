@@ -279,13 +279,13 @@
 
   # Emit only visible glyphs. All positions are relative to the field
   # before scroll. The painter uses the two exact faces by index.
-  proc mixed_ink() {
+  proc mixed_ink_at(origin_,start_,end_,rows_) {
     var rw_idx = 0;
     var count = 0;
-    while rw_idx < bh_count {
-      let top = field_origin+snap(bh_px(bh_lines[rw_idx].y0));
-      let bottom = field_origin+snap(bh_px(bh_lines[rw_idx].y1));
-      if top < field_bottom && bottom > field_top {
+    while rw_idx < rows_ {
+      let top = origin_+snap(bh_px(bh_lines[rw_idx].y0));
+      let bottom = origin_+snap(bh_px(bh_lines[rw_idx].y1));
+      if top < end_ && bottom > start_ {
         let baseline = bh_px(rw_rows[rw_idx].baseline);
         var j = rw_rows[rw_idx].first;
         while j < rw_rows[rw_idx].last {
@@ -310,6 +310,10 @@
       rw_idx = rw_idx+1;
     }
     return count;
+  }
+
+  proc mixed_ink() {
+    return mixed_ink_at(field_origin,field_top,field_bottom,bh_count);
   }
 
   proc mixed_query_frame(key) {

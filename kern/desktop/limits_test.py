@@ -9,7 +9,7 @@ from host import HERE, connect
 from limits import limits_page, unavailable
 from paint import PangoCairo, cairo
 from panes_test import fixture, image
-from statistics_test import check_text, labels, redraw
+from statistics_test import check_text, frame_fonts, labels, redraw
 
 EMPTY = b"""table limit_accounts {
 kind name enabled signed_in plan status credits expires
@@ -38,11 +38,12 @@ def frame(scene, w):
     width, height = w.tree[0].rect[2:]
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)
     layout = PangoCairo.create_layout(cairo.Context(surface))
-    for node in w.tree:
+    fonts = frame_fonts(w)
+    for i, node in enumerate(w.tree):
         x, y, dx, dy = node.rect
         assert x >= 0 and y >= 0 and x + dx <= width and y + dy <= height, node
         if node.role == 2 and not node.clip and not node.wrap:
-            check_text(node, layout)
+            check_text(node, layout, fonts[i])
     paint(scene, w)
 
 

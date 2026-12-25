@@ -9,7 +9,7 @@
   buf edit_shadow[4194304];
   words edit_length[4];
   # Optional in-memory handover, never part of the recovery snapshot.
-  buf edit_wire[4208744];
+  buf edit_wire[4208824];
   var live_base;
   var dictionary_loaded;
   var editor_warning;

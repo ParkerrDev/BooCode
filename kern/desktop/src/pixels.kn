@@ -1,0 +1,760 @@
+
+
+  include "rune/atlas/glyph_bank.kn"
+
+  # Keep the checked directory resident. A mask spans at most two
+  # 64 KiB pages because both pixel dimensions fit in one byte.
+  proc px_read_at(start_,end_) {
+    try let at_=seek(px_font_fd,start_,0) else { fail("cannot seek glyph bank"); }
+    if at_!=start_ { fail("glyph position unavailable"); }
+    var p_=start_;
+    while p_<end_ {
+      let got_=read(px_font_fd,px_glyphs,p_,end_-p_);
+      if got_==0 { fail("truncated glyph bank"); }
+      p_=p_+got_;
+    }
+    return 0;
+  }
+
+  # Optional RGE1 sits between the last shaped mask and the RGM1 records.
+  # Each scalar owns square BGRA sprites for 9..16, 18, 20, 22 and 24 px.
+  proc px_color_load(first_,stop_) {
+    if first_==stop_ { return 0; }
+    if stop_-first_<8 { fail("short emoji bank"); }
+    px_read_at(stop_-8,stop_);
+    let count_=load32(px_glyphs,stop_-4);
+    if load32(px_glyphs,stop_-8)!=826623826 || count_==0 || count_>1600 ||
+       stop_-first_!=count_*12308+8 { fail("invalid emoji bank"); }
+    let table_=stop_-8-count_*4;
+    px_read_at(table_,stop_-8);
+    var c_=8251;
+    var i_=table_;
+    while i_<stop_-8 {
+      let v_=load32(px_glyphs,i_);
+      if v_<=c_ || v_>129791 || (v_>=55296 && v_<=57343) { fail("invalid emoji key"); }
+      store32(px_color_ids,(v_-8252)*4,1+(i_-table_)/4);
+      c_=v_;
+      i_=i_+4;
+    }
+    px_color_keys=table_;
+    px_color_count=count_;
+    return 0;
+  }
+
+  # A five-face bank can carry an RGM1 footer with two shaped-glyph
+  # directories. The old Unicode pages and all their offsets stay intact.
+  proc px_mixed_load() {
+    if mixed_bank==0 || px_font_size<px_masks+12 { return 0; }
+    let tail_=px_font_size-12;
+    px_read_at(tail_,px_font_size);
+    if load32(px_glyphs,tail_)!=827148114 { return 0; }
+    let arabic_=load32(px_glyphs,tail_+4);
+    let latin_=load32(px_glyphs,tail_+8);
+    let start_=tail_-8*(arabic_+latin_);
+    if arabic_!=mfont_glyphs[0] || latin_!=mfont_glyphs[1] || start_<px_masks {
+      fail("invalid mixed glyph directory");
+    }
+    px_read_at(start_,tail_);
+    var color_=px_masks;
+    var p_=start_;
+    while p_<tail_ {
+      let at_=load32(px_glyphs,p_);
+      let end_=at_+px_glyphs[p_+4]*px_glyphs[p_+5];
+      if at_<px_masks || end_>start_ { fail("invalid mixed glyph mask"); }
+      color_=greater(color_,end_);
+      p_=p_+8;
+    }
+    px_color_load(color_,start_);
+    px_mixed_base=start_;
+    return 0;
+  }
+
+  proc px_load() {
+    let n_=arg(0,asset);
+    bank_index(n_);
+    px_font_fd=open(asset,put(asset,n_,".glyphs"));
+    try let bytes_=seek(px_font_fd,0,2) else { fail("cannot size glyph bank"); }
+    px_font_size=bytes_;
+    if px_font_size<8 || px_font_size>=len(px_glyphs) { fail("invalid glyph file size"); }
+    px_read_at(0,8);
+    let count_=load32(px_glyphs,4);
+    let end_=8+4*count_+64*(count_+1)*12;
+    if count_>8191 || end_>px_font_size { fail("invalid glyph directory"); }
+    px_read_at(8,end_);
+    if glyph_check(px_font_size)==0 { fail("invalid glyph bank"); }
+    px_masks=end_;
+    px_mixed_load();
+    mixed_size=0;
+    mixed_status=0;
+    var h_=0;
+    while h_<27 {
+      let record_=px_glyph(5,1488+h_);
+      let advance_=load32(px_glyphs,record_+8);
+      if record_!=px_glyph(5,0) && advance_<=4096 { px_hebrew[h_]=advance_; }
+      h_=h_+1;
+    }
+    var scalar_=32;
+    while scalar_<=126 {
+      mr_advance[scalar_]=load32(px_glyphs,px_glyph(37,scalar_)+8);
+      mr_advance[128+scalar_]=load32(px_glyphs,px_glyph(52,scalar_)+8);
+      scalar_=scalar_+1;
+    }
+    return 0;
+  }
+
+  proc px_mask_page(i_) {
+    if px_loaded[i_]==0 {
+      let start_=px_masks+65536*i_;
+      px_read_at(start_,lesser(start_+65536,px_font_size));
+      px_loaded[i_]=1;
+    }
+    return 0;
+  }
+
+  proc px_unit(i_) {
+    return i64(from_bits64(load64(svg_color,8+8*i_))*f64(256));
+  }
+
+  proc px_vector(n_,at_,verb_,color_) {
+    svg_ops[0]=verb_; svg_ops[1]=nrole[n_]; svg_ops[2]=paint_kind[n_];
+    svg_ops[3]=out[at_+3];
+    copybytes(svg_ops,4,out,at_+4,24);
+    store32(svg_ops,28,color_);
+    vector_shape(0,0);
+    let mode_=load32(svg_color,0);
+    let rgba_=load32(svg_color,4);
+    let a_=px_unit(0); let b_=px_unit(1);
+    let c_=px_unit(2); let d_=px_unit(3);
+    let r_=px_unit(4); let line_=px_unit(5);
+    if mode_==1 { return px_box(a_,b_,c_,d_,0,line_,rgba_); }
+    if mode_==2 { return px_box(a_-r_,b_-r_,c_-a_+2*r_,d_-b_+2*r_,r_,line_,rgba_); }
+    if mode_!=0 { px_unknown=px_unknown+1; }
+    return 0;
+  }
+
+  proc px_icon(n_,verb_,kind_,color_,x_,y_,w_,h_) {
+    if w_<=0 || h_<=0 { return 0; }
+    var row_= -1;
+    var mask_=0;
+    if verb_==7 {
+      let id_=symbol_for(n_);
+      if id_>0 { row_=21+id_; }
+      mask_=1;
+    } else {
+      var size_=0;
+      if verb_==5 {
+        if kind_==4 { size_=put(svg_ops,0,"plain"); }
+        if kind_==5 { size_=put(svg_ops,0,"mark"); }
+        if kind_==6 { size_=put(svg_ops,0,"code"); }
+      } else {
+        size_=art_n[n_];
+        if size_<1 || size_>64 { return 0; }
+        copybytes(svg_ops,0,ar,art_s[n_],size_);
+        if !is(svg_ops,size_,"antigravity") {
+          if color_==0 { size_=put(svg_ops,size_,"-dark"); }
+          else { size_=put(svg_ops,size_,"-light"); }
+        }
+      }
+      row_=bank_find(0,22,size_);
+    }
+    if row_<0 { px_unknown=px_unknown+1; return 0; }
+    var sw_=w_;
+    var sh_=w_;
+    var source_=0;
+    if row_>=19 && row_<22 {
+      sw_=vector_n[row_]/584; sh_=146;
+      source_=vector_at[row_];
+    } else {
+      source_=bank_raster(row_,w_);
+      if source_==0 {
+        sw_=image_side[16*row_]; sh_=sw_;
+        source_=image_at[16*row_];
+      }
+    }
+    px_push(x_,y_,w_,h_);
+    var j_=px_clip[px_depth+1];
+    while j_<px_clip[px_depth+3] {
+      let line_=((j_-y_)*2+1)*sh_/(h_*2);
+      var i_=px_clip[px_depth];
+      while i_<px_clip[px_depth+2] {
+        let p_=line_*sw_+((i_-x_)*2+1)*sw_/(w_*2);
+        if mask_==1 { px_mix(i_,j_,color_,bank[source_+p_],0); }
+        else {
+          let bgra_=load32(bank,source_+4*p_);
+          px_mix(i_,j_,bgra_%16777216,bgra_/16777216,1);
+        }
+        i_=i_+1;
+      }
+      j_=j_+1;
+    }
+    return px_pop();
+  }
+
+  proc px_letter(record_,x_,base_,rgba_) {
+    let start_=load32(px_glyphs,record_);
+    let w_=px_glyphs[record_+4];
+    let h_=px_glyphs[record_+5];
+    if w_==0 || h_==0 { return 0; }
+    let first_=(start_-px_masks)/65536;
+    let last_=(start_-px_masks+w_*h_-1)/65536;
+    px_mask_page(first_);
+    if first_!=last_ { px_mask_page(last_); }
+    let l_=x_+px_glyphs[record_+6]-128;
+    let t_=base_+px_glyphs[record_+7]-128;
+    let right_=lesser(l_+w_,px_clip[px_depth+2]);
+    let bottom_=lesser(t_+h_,px_clip[px_depth+3]);
+    var y_=greater(t_,px_clip[px_depth+1]);
+    while y_<bottom_ {
+      var i_=greater(l_,px_clip[px_depth]);
+      while i_<right_ {
+        let a_=px_glyphs[start_+(y_-t_)*w_+i_-l_];
+        px_mix(i_,y_,rgba_/256,(a_*(rgba_%256)+127)/255,0);
+        i_=i_+1;
+      }
+      y_=y_+1;
+    }
+    return 0;
+  }
+
+  proc px_round(v_) {
+    if v_<0 { return (v_-32)/64; }
+    return (v_+32)/64;
+  }
+
+  proc px_color(c_,page_,left_,base_,opacity_) {
+    let lo_=mixed_color_index(c_);
+    if lo_<0 { return 0; }
+    let size_=page_%16+9;
+    var side_=9;
+    var at_=px_color_keys-(px_color_count-lo_)*12304;
+    while side_<size_ && (side_<16 || side_+1<size_) {
+      at_=at_+side_*side_*4;
+      side_=side_+1;
+      if side_>16 { side_=side_+1; }
+    }
+    let first_=(at_-px_masks)/65536;
+    let last_=(at_-px_masks+4*side_*side_-1)/65536;
+    px_mask_page(first_);
+    if last_!=first_ { px_mask_page(last_); }
+    let top_=base_-(side_*55+32)/64;
+    let right_=lesser(left_+side_,px_clip[px_depth+2]);
+    let bottom_=lesser(top_+side_,px_clip[px_depth+3]);
+    var y_=greater(top_,px_clip[px_depth+1]);
+    while y_<bottom_ {
+      var x_=greater(left_,px_clip[px_depth]);
+      while x_<right_ {
+        let pixel_=load32(px_glyphs,at_+4*((y_-top_)*side_+x_-left_));
+        px_mix(x_,y_,pixel_%16777216,(pixel_/16777216*opacity_+127)/255,0);
+        x_=x_+1;
+      }
+      y_=y_+1;
+    }
+    return 1;
+  }
+
+  proc px_line(s_,end_,page_,x_,base_,rgba_) {
+    var p_=s_;
+    var pen_=x_;
+    while p_<end_ && pen_<px_clip[px_depth+2]*64 {
+      let first_=p_==s_;
+      p_=decode(p_);
+      if cp>=32 {
+        let g_=px_glyph(page_,cp);
+        # Preserve the scalar atlas for text presentation and unsupported sequences.
+        if px_color_count>0 && cp>=8252 && first_ {
+          let color_=p_+3==end_ && ar[p_]==239 && ar[p_+1]==184 && ar[p_+2]==143;
+          if color_ || (p_==end_ && g_==px_glyph(page_,0)) {
+            if px_color(cp,page_,px_round(pen_),base_,rgba_%256)==1 { return 0; }
+          }
+        }
+        px_letter(g_,px_round(pen_),base_,rgba_);
+        pen_=pen_+load32(px_glyphs,g_+8);
+      }
+    }
+    return 0;
+  }
+
+  # The same visual fragments drive mixed-direction ink and pointer hits.
+  # A logical span may split into several boxes on a single line.
+  proc px_mixed_range(x_,y_,a_,b_,ink_,chip_,mark_) {
+    if a_>=b_ || mixed_boundary(a_)==0 || mixed_boundary(b_)==0 { return 0; }
+    let boxes_=bh_select(a_,b_);
+    var i_=0;
+    while i_<boxes_ {
+      let l_=greater(field_left,snap(bh_px(bh_boxes[i_].x0)));
+      let right_=lesser(field_right,snap(bh_px(bh_boxes[i_].x1)));
+      let top_=greater(field_top,field_origin+snap(bh_px(bh_boxes[i_].y0)));
+      let end_=field_origin+snap(bh_px(bh_boxes[i_].y1));
+      let bottom_=lesser(field_bottom,end_);
+      if l_<right_ && top_<bottom_ {
+        if chip_>=0 {
+          if chip_used+6<=len(chip_hits) {
+            chip_hits[chip_used]=4*(x_+l_);
+            chip_hits[chip_used+1]=4*(x_+right_);
+            chip_hits[chip_used+2]=4*(y_+top_);
+            chip_hits[chip_used+3]=4*(y_+bottom_);
+            chip_hits[chip_used+4]=chip_/64;
+            chip_hits[chip_used+5]=chip_id[chip_];
+            chip_used=chip_used+6;
+          }
+          if bottom_-top_>128 {
+            px_box(4*(x_+l_)-256,4*(y_+top_)+256,4*(right_-l_)+512,4*(bottom_-top_)-512,1024,0,ink_);
+          }
+        } else {
+          if mark_==1 {
+            if end_<=field_bottom { px_box(4*(x_+l_),4*(y_+end_-128),4*(right_-l_),256,0,0,ink_); }
+          } else { px_box(4*(x_+l_),4*(y_+top_),4*(right_-l_),4*(bottom_-top_),0,0,ink_); }
+        }
+      }
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  proc px_external(c_,x_,base_,rgba_) {
+    if c_>=1488 && c_<=1514 { return px_letter(px_glyph(5,c_),x_,base_,rgba_); }
+    if px_color(c_,5,x_,base_,rgba_%256)==0 { fail("missing emoji in mixed paragraph"); }
+    return 0;
+  }
+
+  proc px_mixed_paint(x_,y_,rgba_,count_) {
+    var i_=0;
+    while i_<count_ {
+      let p_=i_*16;
+      let f_=load32(mixed_paint,p_);
+      let g_=load32(mixed_paint,p_+4);
+      let dx_=snap(bh_px(load32(mixed_paint,p_+8)));
+      let dy_=snap(bh_px(load32(mixed_paint,p_+12)));
+      if f_==2 { px_external(g_,px_round(x_+dx_),px_round(y_+dy_),rgba_); }
+      if f_<=1 && g_<mfont_glyphs[f_] {
+        let record_=px_mixed_base+8*(g_+f_*mfont_glyphs[0]);
+        px_letter(record_,px_round(x_+dx_),px_round(y_+dy_),rgba_);
+      }
+      i_=i_+1;
+    }
+    return 0;
+  }
+
+  # A truncated title keeps the first visual row and a trailing ellipsis.
+  # Wrapped history uses the same line bands as the composer without
+  # changing the active field's scroll, selection, or chip hit regions.
+  proc px_mixed_label(n_,page_,rgba_) {
+    let width_=i64(floor64(f64(nfw[n_])));
+    if mixed_label(n_,width_)==0 { return 0; }
+    var x_=snap(nfx[n_]);
+    let y_=snap(nfy[n_]);
+    let height_=snap(nfh[n_]);
+    var rows_=bh_count;
+    var origin_=y_+snap(mixed_inset())+greater(0,height_-snap(mixed_height()))/2;
+    if nwrap[n_]==0 {
+      rows_=1;
+      origin_=y_+(height_-snap(bh_px(bh_lines[0].y0))-snap(bh_px(bh_lines[0].y1)))/2;
+      if bh_count>1 || snap(bh_px(bh_lines[0].advance))>width_*64 {
+        let dot_=px_glyph(page_,8230);
+        let room_=width_-(load32(px_glyphs,dot_+8)+63)/64;
+        if room_>0 && mixed_label(n_,room_)==0 { return 0; }
+        var end_=x_+room_*64;
+        if bd_size[0].base==1 { end_=x_; x_=x_+(width_-room_)*64; }
+        px_letter(dot_,px_round(end_),px_round(origin_+snap(bh_px(rw_rows[0].baseline))),rgba_);
+        if room_<=0 { return 1; }
+      }
+    }
+    if cq_owner[n_]!=0 {
+      var row_=0;
+      while row_<rows_ {
+        let top_=origin_+snap(bh_px(bh_lines[row_].top));
+        let step_=snap(bh_px(bh_lines[row_].bottom))-snap(bh_px(bh_lines[row_].top));
+        var j_=rw_rows[row_].first;
+        while j_<rw_rows[row_].last {
+          let i_=bh_visual[j_];
+          cq_glyph(n_,bd_atoms[i_].start,bd_atoms[i_].stop,x_+snap(bh_left[i_]),x_+snap(bh_right[i_]),
+                   top_,step_,bd_atoms[i_].level%2);
+          j_=j_+1;
+        }
+        row_=row_+1;
+      }
+    }
+    let count_=mixed_ink_at(origin_,64*px_clip[px_depth+1],64*px_clip[px_depth+3],rows_);
+    px_mixed_paint(x_,origin_,rgba_,count_);
+    return 1;
+  }
+
+  proc px_mixed_field(n_,rgba_,editing_,focus_,lo_,hi_,mark_start_,mark_stop_) {
+    if px_mixed_base==0 { return 0; }
+    let x_=snap(nfx[n_]); let y_=snap(nfy[n_]);
+    var caret_=0; var top_=0; var h_=0;
+    if editing_==1 {
+      let at_=mixed_start(focus_);
+      if at_<0 { return 0; }
+      bh_caret(at_,visual_side[active_row()],f32(0));
+      caret_=lesser(snap(nfw[n_])-96,snap(bh_px(bh_result[0].x0)));
+      top_=snap(bh_px(bh_result[0].y0));
+      h_=snap(bh_px(bh_result[0].y1))-top_;
+      let reveal_=viewport_move(field_scroll,field_origin+top_,h_,field_view,snap(nch[n_]));
+      viewport_apply(n_,reveal_,1);
+    }
+    let owner_=row_for_slot(focus_pane[n_]);
+    if owner_>=0 && owner_<4 && chip_available()==1 {
+      var j_=owner_*64;
+      while j_<owner_*64+chip_count[owner_] {
+        px_mixed_range(x_,y_,chip_draw[j_],chip_limit[j_],rgba_/256*256+26,j_,0);
+        j_=j_+1;
+      }
+    }
+    px_mixed_range(x_,y_,lo_,hi_,load32(out,32)*256+90, -1,0);
+    px_mixed_paint(x_,y_+field_origin,rgba_,mixed_ink());
+    if editing_==1 {
+      px_mixed_range(x_,y_,mark_start_,mark_stop_,rgba_, -1,1);
+      top_=top_+field_origin;
+      px_ime_x=greater(0,px_round(x_+caret_));
+      px_ime_y=greater(0,px_round(y_+top_));
+      px_ime_h=greater(1,px_round(h_));
+      if hi_==lo_ && (im_n==0 || px_ime_hidden==0) {
+        px_box(4*(x_+caret_),4*(y_+top_),384,4*h_,0,0,load32(out,32)*256+255);
+      }
+    }
+    return 1;
+  }
+
+  # Use the same line breaks, cluster advances and caret affinity as hit testing.
+  proc px_field(n_,page_,rgba_,editing_) {
+    let slot_=viewport_slot(n_);
+    if field_frame(n_,prompt_scroll[slot_])==0 { return 1; }
+    let mixed_=mixed_field(n_);
+    if mixed_==0 && field_shape(n_)==0 { return 0; }
+    field_metrics(nface[n_]);
+    let r_=active_row();
+    let s_=ntext_s[n_]; let size_=ntext_n[n_];
+    let limit_=wrap_limit(nfw[n_]-npl[n_]-npr[n_]);
+    let x_=snap(nfx[n_]); let y_=snap(nfy[n_]);
+    var row_= -1;
+    var mark_start_=0; var mark_stop_=0;
+    var focus_=0;
+    var lo_=0; var hi_=0;
+    if editing_==1 {
+      focus_=chip_position(r_,carets[r_],0,0);
+      let anchor_=chip_position(r_,anchors[r_],0,0);
+      lo_=lesser(anchor_,focus_);
+      hi_=greater(anchor_,focus_);
+      if im_n>0 && im_row==r_ {
+        focus_=chip_position(r_,im_cursor,0,0);
+        lo_=chip_position(r_,im_target,0,1); hi_=chip_position(r_,im_end,0,2);
+        mark_start_=chip_position(r_,im_left,0,1); mark_stop_=chip_position(r_,im_right,0,2);
+      }
+    }
+    if mixed_==1 { return px_mixed_field(n_,rgba_,editing_,focus_,lo_,hi_,mark_start_,mark_stop_); }
+    if editing_==1 {
+      row_=locate_focus(n_,focus_,limit_,visual_side[r_]);
+      let reveal_=viewport_move(field_scroll,field_origin+row_*field_step,field_step,field_view,snap(nch[n_]));
+      viewport_apply(n_,reveal_,1);
+    }
+    var first_=0;
+    var line_=0;
+    while line_*field_step+field_origin<field_bottom && line_<=atom_count {
+      var stop_=next_break(s_,size_,first_,limit_,1);
+      if stop_==0 { stop_=atom_count; }
+      let top_=line_*field_step+field_origin;
+      if top_+field_step>field_top {
+        let a_=source_byte(s_,first_); let b_=source_byte(s_,stop_);
+        let owner_=row_for_slot(focus_pane[n_]);
+        if owner_>=0 && owner_<4 && chip_available()==1 {
+          var j_=owner_*64;
+          while j_<owner_*64+chip_count[owner_] {
+            if chip_draw[j_]<b_ && chip_limit[j_]>a_ {
+              let l_=snap(field_x(s_,size_,first_,stop_,greater(a_,chip_draw[j_])));
+              let right_=snap(field_x(s_,size_,first_,stop_,lesser(b_,chip_limit[j_])));
+              if chip_used+6<=len(chip_hits) {
+                chip_hits[chip_used]=4*(x_+l_);
+                chip_hits[chip_used+1]=4*(x_+right_);
+                chip_hits[chip_used+2]=4*(y_+greater(field_top,top_));
+                chip_hits[chip_used+3]=4*(y_+lesser(field_bottom,top_+field_step));
+                chip_hits[chip_used+4]=owner_; chip_hits[chip_used+5]=chip_id[j_];
+                chip_used=chip_used+6;
+              }
+              px_box(4*(x_+l_)-256,4*(y_+top_)+256,4*(right_-l_)+512,4*field_step-512,1024,0,rgba_/256*256+26);
+            }
+            j_=j_+1;
+          }
+        }
+        if hi_>a_ && lo_<b_ && hi_!=lo_ {
+          let l_=snap(field_x(s_,size_,first_,stop_,lo_));
+          let w_=snap(field_x(s_,size_,first_,stop_,hi_))-l_;
+          px_box(4*(x_+l_),4*(y_+top_),4*w_,4*field_step,0,0,load32(out,32)*256+90);
+        }
+        var i_=first_;
+        var pen_=f32(0);
+        while i_<stop_ {
+          let next_=wrap_stop(s_,size_,i_);
+          px_line(s_+source_byte(s_,i_),s_+source_byte(s_,next_),page_,x_+snap(pen_),px_round(y_+top_+field_baseline),rgba_);
+          pen_=pen_+group_advance(i_,next_);
+          i_=next_;
+        }
+        if editing_==1 && im_n>0 && mark_stop_>a_ && mark_start_<b_ {
+          let left_=snap(field_x(s_,size_,first_,stop_,greater(a_,mark_start_)));
+          let right_=snap(field_x(s_,size_,first_,stop_,lesser(b_,mark_stop_)));
+          px_box(4*(x_+left_),4*(y_+top_+field_step-128),4*(right_-left_),256,0,0,rgba_);
+        }
+        if row_==line_ {
+          let pos_=snap(field_x(s_,size_,first_,stop_,focus_));
+          px_ime_x=greater(0,px_round(x_+pos_));
+          px_ime_y=greater(0,px_round(y_+top_));
+          px_ime_h=greater(1,px_round(field_step));
+          if hi_==lo_ && (im_n==0 || px_ime_hidden==0) {
+            px_box(4*(x_+pos_),4*(y_+top_),384,4*field_step,0,0,load32(out,32)*256+255);
+          }
+        }
+      }
+      if first_==atom_count { return 1; }
+      first_=stop_;
+      line_=line_+1;
+    }
+    return 1;
+  }
+
+  proc px_style(n_,at_) {
+    if nface[n_]== -1 || (paint_kind[n_]>=11 && paint_kind[n_]<=16) { return rf[at_]%16; }
+    return 0;
+  }
+
+  proc px_page(page_,style_) {
+    if style_==7 { return 32+page_%16; }
+    if style_==8 || style_==10 { return 48+greater(0,page_%16-1); }
+    return page_;
+  }
+
+  proc px_prose_keys(i_,x_,top_,step_,rgba_) {
+    if mr_shortcut(i_)==0 { return 0; }
+    let h_=md_cap_side(14)*64;
+    let y_=top_+(step_-h_)/2;
+    var k_=0;
+    while k_<sc_caps {
+      let left_=x_+sc_x[k_]*32;
+      let w_=md_cap_width(k_,14)*32;
+      px_box(left_*4,y_*4,w_*4,h_*4,md_cap_radius(14)*128,0,load32(out,16)*256+255);
+      let first_=sc_at[k_];
+      let end_=sc_at[k_+1];
+      var width_=0;
+      var pass_=0;
+      while pass_<2 {
+        var pen_=left_+(w_-width_)/2;
+        var j_=first_;
+        while j_<end_ {
+          var c_=sc_labels[j_];
+          if c_>=128 && j_+3<=end_ {
+            c_=c_%16*4096+sc_labels[j_+1]%64*64+sc_labels[j_+2]%64;
+            j_=j_+2;
+          }
+          let glyph_=px_glyph(18,c_);
+          let advance_=load32(px_glyphs,glyph_+8);
+          if pass_==0 { width_=width_+advance_; }
+          else {
+            px_letter(glyph_,px_round(pen_),px_round(y_+h_/2+256),rgba_);
+            pen_=pen_+advance_;
+          }
+          j_=j_+1;
+        }
+        pass_=pass_+1;
+      }
+      k_=k_+1;
+    }
+    return 0;
+  }
+
+  proc px_prose_atom(n_,i_,start_,top_,base_,step_,rgba_,front_) {
+    let offset_=bd_atoms[i_].start;
+    let style_=rf[mr_at[offset_]]%16;
+    let x_=start_+snap(bh_left[i_]);
+    let stop_=start_+snap(bh_left[i_]+bh_px(bh_atoms[i_].width));
+    if front_==0 {
+      if (style_==8 || style_==15) && stop_>x_ {
+        px_box(x_*4,top_*4,(stop_-x_)*4,step_*4,0,0,load32(out,16)*256+255);
+      }
+      if cq_owner[n_]!=0 {
+        let s_=ntext_s[n_];
+        cq_glyph(n_,mr_at[offset_]-s_,mr_at[bd_atoms[i_].stop]-s_,x_,stop_,top_,step_,bd_atoms[i_].level%2);
+      }
+      return 0;
+    }
+    if style_==9 { return px_prose_keys(i_,x_,top_,step_,rgba_); }
+    if style_==15 { return 0; }
+    var ink_=rgba_;
+    if style_==8 || style_==10 || mr_link[offset_]==1 { ink_=load32(out,32)*256+255; }
+    let c_=rt_letter[i_];
+    if c_==0 && style_==10 { return 0; }
+    if c_>=32 && c_<=126 && (style_==7 || style_==8 || style_==10) {
+      return px_letter(px_glyph(px_page(5,style_),c_),px_round(x_),px_round(base_),ink_);
+    }
+    let f_=rt_clusters[i_].face;
+    if f_==2 { return px_external(c_,px_round(x_),px_round(base_),ink_); }
+    var pen_=bh_left[i_];
+    var k_=rw_first[i_];
+    let end_=k_+rt_clusters[i_].count;
+    while k_<end_ {
+      let g_=rt_glyphs[k_].glyph;
+      if f_<=1 && g_<mfont_glyphs[f_] {
+        let record_=px_mixed_base+8*(g_+f_*mfont_glyphs[0]);
+        let left_=px_round(start_+snap(pen_+bh_px(rt_glyphs[k_].x)));
+        let y_=px_round(base_+snap(bh_px(rt_glyphs[k_].y)));
+        px_letter(record_,left_,y_,ink_);
+        if style_==7 { px_letter(record_,left_+1,y_,ink_); }
+      }
+      pen_=pen_+bh_px(rt_glyphs[k_].width);
+      k_=k_+1;
+    }
+    return 0;
+  }
+
+  proc px_prose(n_,rgba_) {
+    if mixed_prose(n_,i64(floor64(f64(nfw[n_]))))==0 { return 0; }
+    let start_=snap(nfx[n_]);
+    let step_=snap(nline[n_]);
+    let origin_=snap(nfy[n_])+snap(mixed_inset());
+    var row_=0;
+    while row_<bh_count {
+      let band_=origin_+row_*step_;
+      let y_=band_-snap(bh_px(bh_lines[row_].top));
+      if y_+snap(bh_px(bh_lines[row_].y0))<px_clip[px_depth+3]*64 &&
+         y_+snap(bh_px(bh_lines[row_].y1))>px_clip[px_depth+1]*64 {
+        let base_=y_+snap(bh_px(rw_rows[row_].baseline));
+        var front_=0;
+        while front_<2 {
+          var j_=rw_rows[row_].first;
+          while j_<rw_rows[row_].last {
+            px_prose_atom(n_,bh_visual[j_],start_,band_,base_,step_,rgba_,front_);
+            j_=j_+1;
+          }
+          front_=front_+1;
+        }
+      }
+      row_=row_+1;
+    }
+    return 1;
+  }
+
+  proc px_run_label(n_,first_,stop_,page_,start_,top_,step_,rgba_,dots_) {
+    let baseline_=px_round(top_+step_/2+(page_%16+9)*23);
+    let s_=ntext_s[n_];
+    var pen_=f32(0);
+    var i_=first_;
+    while i_<stop_ && start_+snap(pen_)<px_clip[px_depth+2]*64 {
+      let p_=s_+source_byte(s_,i_);
+      let next_=wrap_stop(s_,ntext_n[n_],i_);
+      let style_=px_style(n_,p_);
+      let x_=start_+snap(pen_);
+      pen_=pen_+group_advance(i_,next_);
+      if cq_owner[n_]!=0 {
+        cq_glyph(n_,p_-s_,source_byte(s_,next_),x_,start_+snap(pen_),top_,step_,0);
+      }
+      var ink_=rgba_;
+      if style_==8 || style_==10 || style_==15 {
+        ink_=load32(out,32)*256+255;
+        let right_=start_+snap(pen_);
+        px_box(x_*4,top_*4,(right_-x_)*4,step_*4,0,0,load32(out,16)*256+255);
+      }
+      if style_!=15 {
+        px_line(p_,s_+source_byte(s_,next_),px_page(page_,style_),x_,baseline_,ink_);
+      }
+      i_=next_;
+    }
+    if dots_==1 { px_letter(px_glyph(page_,8230),px_round(start_+snap(pen_)),baseline_,rgba_); }
+    return 0;
+  }
+
+  proc px_trim(n_,page_,width_) {
+    let reserve_=load32(px_glyphs,px_glyph(page_,8230)+8);
+    var i_=0;
+    var pen_=f32(0);
+    while i_<atom_count {
+      let next_=wrap_stop(ntext_s[n_],ntext_n[n_],i_);
+      pen_=pen_+group_advance(i_,next_);
+      if snap(pen_)+reserve_>width_ { return i_; }
+      i_=next_;
+    }
+    return i_;
+  }
+
+  proc px_label(n_,at_,rgba_,editing_) {
+    let size_=lesser(24,greater(9,(load32(out,at_+16)+512)/1024));
+    let weight_=load32(out,at_+20);
+    let flags_=load32(out,at_+12);
+    var face_=0;
+    if weight_>=500 { face_=1; }
+    if weight_>=600 { face_=2; }
+    if flags_%2==1 { face_=3; }
+    let page_=face_*16+size_-9;
+    if nrole[n_]==5 && focus_pane[n_]>0 && px_field(n_,page_,rgba_,editing_)==1 { return 0; }
+    if ntext_n[n_]<=0 { return 0; }
+    if px_mixed_label(n_,page_,rgba_)==1 || px_prose(n_,rgba_)==1 { return 0; }
+    let x_=snap(nfx[n_]);
+    let width_=snap(nfw[n_]);
+    let height_=snap(nfh[n_]);
+    let align_=load32(out,at_+4);
+    let s_=ntext_s[n_];
+    let bytes_=ntext_n[n_];
+    let f_=measure_face(n_);
+    var step_=snap(nline[n_]);
+    if step_<=0 { step_=size_*80; }
+    var top_=snap(nfy[n_]);
+    if nwrap[n_]==0 {
+      top_=top_+(height_-step_)/2;
+      if prepare_wrap(s_,bytes_,f_)<0 { return 0; }
+      let span_=snap(group_advance(0,atom_count));
+      let dx_=greater(0,width_-span_)*align_/2;
+      if flags_/2%4==0 && span_>width_+32 {
+        return px_run_label(n_,0,px_trim(n_,page_,width_),page_,x_,top_,step_,rgba_,1);
+      }
+      return px_run_label(n_,0,atom_count,page_,x_+dx_,top_,step_,rgba_,0);
+    }
+    let lines_=wrap_lines(nwrap[n_],s_,bytes_,f_,nfw[n_]);
+    if nwrap[n_]==1 && load32(out,at_+24)==0 && nface[n_]==1 { step_=size_*74; }
+    top_=top_+greater(0,(height_-step_*lines_)/2);
+    var anywhere_=0;
+    if nwrap[n_]==1 && f_==1 && win(put(name,0,"welcome"))==0 { anywhere_=1; }
+    if nwrap[n_]>=2 { anywhere_=nwrap[n_]-2; }
+    let limit_=wrap_limit(nfw[n_]);
+    var first_=0;
+    while first_<atom_count && top_<64*px_clip[px_depth+3] {
+      var stop_=next_break(s_,bytes_,first_,limit_,anywhere_);
+      if stop_==0 { stop_=atom_count; }
+      let span_=snap(group_advance(first_,measured_stop(first_,stop_)));
+      let dx_=greater(0,width_-span_)*align_/2;
+      px_run_label(n_,first_,stop_,page_,x_+dx_,top_,step_,rgba_,0);
+      top_=top_+step_;
+      first_=stop_;
+    }
+    return 0;
+  }
+
+  proc px_draw() {
+    cq_used=0;
+    px_clear(load32(out,8));
+    px_unknown=0;
+    var at_=120;
+    while at_<op {
+      let n_=load32(out,at_)%65536;
+      let verb_=out[at_+2]%128;
+      let color_=load32(out,8+4*out[at_+3]);
+      let x_=px_round(snap(nfx[n_])); let y_=px_round(snap(nfy[n_]));
+      let w_=px_round(snap(nfx[n_]+nfw[n_]))-x_;
+      let h_=px_round(snap(nfy[n_]+nfh[n_]))-y_;
+      if verb_==1 { px_push(x_,y_,w_,h_); }
+      else { if verb_==2 { px_pop(); }
+      else { if verb_==3 || verb_==9 || verb_==10 || verb_==11 || verb_==23 {
+        px_vector(n_,at_,verb_,color_);
+      } else { if verb_==5 || verb_==7 || verb_==8 {
+        px_icon(n_,verb_,load32(out,at_+4),color_,x_,y_,w_,h_);
+      } else { if verb_==6 || verb_==12 {
+        var rgba_=color_*256+255;
+        var editing_=0;
+        if verb_==12 { rgba_=load32(out,at_+8); }
+        else { if load32(out,at_+8)==4294967295 { editing_=1; } }
+        px_push(x_,y_,w_,h_);
+        px_label(n_,at_,rgba_,editing_);
+        px_pop();
+      } else { px_unknown=px_unknown+1; } } } } }
+      at_=at_+28;
+    }
+    if px_depth!=0 { fail("unclosed pixel clip"); }
+    op=0;
+    return 0;
+  }

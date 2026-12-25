@@ -1,0 +1,111 @@
+{
+  "lanes": [
+    {
+      "name": "lane-1",
+      "project": 63
+    },
+    {
+      "name": "lane-2",
+      "project": 64
+    },
+    {
+      "name": "lane-3",
+      "project": 65
+    }
+  ],
+  "lanes_dir": "~/.t3/projects/boocode-metal-port-lanes",
+  "main_branch": "metal-port-qwen",
+  "turn_seconds": 5400,
+  "stall_turns": 3,
+  "providers": [
+    {
+      "id": "nim-kimi",
+      "label": "NVIDIA NIM, Kimi K3.1 Pro",
+      "profile": "Brainshell",
+      "model": "nvidia/kimi-k3.1-pro",
+      "overlay": "actionshell-nim.json",
+      "slots": 1,
+      "probe": {
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "model": "moonshotai/kimi-k3.1-pro",
+        "key_file": "~/.local/share/opencode/secrets/nvidia-api-key"
+      }
+    },
+    {
+      "id": "nim-glm",
+      "label": "NVIDIA NIM, GLM 5.3 Flash",
+      "profile": "Brainshell",
+      "model": "nvidia/glm-5.3-flash",
+      "overlay": "actionshell-nim.json",
+      "slots": 1,
+      "probe": {
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "model": "z-ai/glm-5.3-flash",
+        "key_file": "~/.local/share/opencode/secrets/nvidia-api-key"
+      }
+    },
+    {
+      "id": "nim-minimax",
+      "label": "NVIDIA NIM, MiniMax M3.1 Flash",
+      "profile": "Brainshell",
+      "model": "nvidia/minimax-m3.1-flash",
+      "overlay": "actionshell-nim.json",
+      "slots": 1,
+      "probe": {
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "model": "minimaxai/minimax-m3.1-flash",
+        "key_file": "~/.local/share/opencode/secrets/nvidia-api-key"
+      }
+    },
+    {
+      "id": "nim-step",
+      "label": "NVIDIA NIM, Step 5 Preview",
+      "profile": "Brainshell",
+      "model": "nvidia/step-5-preview",
+      "overlay": "actionshell-nim.json",
+      "slots": 1,
+      "probe": {
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "model": "stepfun-ai/step-5-preview",
+        "key_file": "~/.local/share/opencode/secrets/nvidia-api-key"
+      }
+    },
+    {
+      "id": "nim-nemotron",
+      "label": "NVIDIA NIM, Nemotron 3 Ultra",
+      "profile": "Brainshell",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "overlay": "actionshell-nim.json",
+      "slots": 1,
+      "probe": {
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "model": "nvidia/nemotron-3-ultra-550b-a55b",
+        "key_file": "~/.local/share/opencode/secrets/nvidia-api-key"
+      }
+    },
+    {
+      "id": "chatgpt-free",
+      "label": "ChatGPT free plan, GPT-5.6 Luna",
+      "profile": "ChatGPT free harness",
+      "model": "gpt-5.6-luna",
+      "effort": "xhigh",
+      "slots": 1
+    },
+    {
+      "id": "opencode-free",
+      "label": "OpenCode free, DeepSeek V4.1 Flash",
+      "profile": "OpenCode harness",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "slots": 2,
+      "env": {
+        "OPENCODE_PTY_SOCKET_DIR": "/tmp/opencode-pty"
+      }
+    },
+    {
+      "id": "antigravity",
+      "label": "Antigravity free plan, Gemini Helium xhigh",
+      "profile": "Antigravity harness",
+      "slots": 1
+    }
+  ]
+}

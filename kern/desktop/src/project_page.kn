@@ -1,0 +1,198 @@
+  proc pf_pose(r_,at_,restore_) {
+    if restore_==0 {
+      pf_anchor[at_]=anchors[r_]; pf_caret[at_]=carets[r_];
+      pf_side[at_]=visual_side[r_]; pf_goal[at_]=visual_goal[r_];
+      pf_width[at_]=column_width[r_]; pf_run[at_]=edit_run[r_];
+    } else {
+      anchors[r_]=pf_anchor[at_]; carets[r_]=pf_caret[at_];
+      visual_side[r_]=pf_side[at_]; visual_goal[r_]=pf_goal[at_];
+      column_width[r_]=pf_width[at_]; edit_run[r_]=pf_run[at_];
+    }
+    return 0;
+  }
+
+  # Native navigation keeps the renderer transfer pipe free. Save all
+  # four histories in it and keep a separate copy of the draft text.
+  proc pf_save_editor(r_) {
+    copybytes(chip_project,r_*66564,chip_steps,r_*66564,(edit_count[r_]+1)*516);
+    pf_thread[r_]=editor_thread(r_);
+    pf_project[r_]=editor_project(r_);
+    pf_parent[r_]=editor_parent(r_); pf_number[r_]=pane_number(r_);
+    let c_=draft_cell(r_);
+    copybytes(pf_drafts,pf_start[r_],ar,ca[c_],cb[c_]);
+    pf_start[r_+1]=pf_start[r_]+cb[c_];
+    pf_pose(r_,r_,0);
+    let at_=129*r_;
+    let start_=change_at[at_];
+    pf_steps[r_]=edit_count[r_]; pf_cursor[r_]=edit_cursor[r_];
+    var i_=0;
+    while i_<=pf_steps[r_] {
+      pf_offsets[at_+i_]=change_at[at_+i_]-start_;
+      i_=i_+1;
+    }
+    copybytes(edit_wire,r_*1052160,changes,start_,pf_offsets[at_+pf_steps[r_]]);
+    return 0;
+  }
+
+  proc pf_restore_editor(r_,old_) {
+    copybytes(chip_steps,r_*66564,chip_project,old_*66564,(pf_steps[old_]+1)*516);
+    let start_=r_*1052160;
+    let at_=129*old_;
+    var i_=0;
+    while i_<=pf_steps[old_] {
+      change_at[129*r_+i_]=start_+pf_offsets[at_+i_];
+      i_=i_+1;
+    }
+    copybytes(changes,start_,edit_wire,old_*1052160,pf_offsets[at_+pf_steps[old_]]);
+    edit_count[r_]=pf_steps[old_]; edit_cursor[r_]=pf_cursor[old_];
+    let c_=draft_cell(r_);
+    copybytes(edit_shadow,r_*(len(edit_shadow)/4),ar,ca[c_],cb[c_]);
+    edit_length[r_]=cb[c_];
+    pf_pose(r_,old_,1);
+    return 0;
+  }
+
+  # A newly occupied lower slot can shift any retained thread to a
+  # different display row. Never hand history to an unrelated draft.
+  proc pf_committed() {
+    if pf_active!=0 || pf_suspended!=1 { return 0; }
+    var old_=0;
+    while old_<pf_rows {
+      var r_= -1;
+      if pf_thread[old_]==0 { r_=row_for_slot(pf_number[old_]); }
+      else { r_=pane_by_id(pf_thread[old_]); }
+      if r_>=0 && editor_thread(r_)==pf_thread[old_] && editor_parent(r_)==pf_parent[old_] &&
+         editor_project(r_)==pf_project[old_] {
+        let c_=draft_cell(r_);
+        if cb[c_]==pf_start[old_+1]-pf_start[old_] &&
+           cmpbytes(ar,ca[c_],pf_drafts,pf_start[old_],cb[c_])==0 {
+          pf_restore_editor(r_,old_);
+          prompt_scroll[pane_number(r_)]=pf_scroll[pf_number[old_]];
+          prompt_manual[pane_number(r_)]=pf_manual[pf_number[old_]];
+        }
+      }
+      old_=old_+1;
+    }
+    return 0;
+  }
+
+  proc pf_clear_input() {
+    wl_clip_clear(); kb_repeat_at=0;
+    dq_press[0]=0; aa_press[0]=0; reply_pending=0;
+    task_saved=0; task_transition=0; task_focus=0; task_pressed=0;
+    picture_focus=0; link_focus_node=0; drag_axis=0;
+    return 0;
+  }
+
+  proc pf_open_fields(reopen_) {
+    let width_=tb_cols[st_panes];
+    pf_rows=tb_rows[st_panes]; pf_cells=tb_cell[st_panes];
+    pf_focus=win(put(name,0,"pane"));
+    pf_messages=tb_rows[st_messages];
+    pf_bytes=base_ap-live_base;
+    copybytes(dq_original,0,ar,live_base,pf_bytes);
+    var i_=1;
+    while i_<=4 {
+      pf_scroll[i_]=prompt_scroll[i_]; pf_manual[i_]=prompt_manual[i_];
+      i_=i_+1;
+    }
+    viewport_reset(1);
+    i_=0;
+    pf_start[0]=0;
+    while i_<pf_rows { pf_save_editor(i_); i_=i_+1; }
+    tb_rows[st_messages]=0;
+    tb_cell[st_panes]=cells; tb_rows[st_panes]=2;
+    base_ap=live_base;
+    i_=0;
+    while i_<2*width_ {
+      ck[cells+i_]=2; ca[cells+i_]=0; cb[cells+i_]=0;
+      i_=i_+1;
+    }
+    i_=0;
+    while i_<2 {
+      let number_=cell_at(st_panes,i_,column(st_panes,put(name,0,"number")));
+      ck[number_]=0; ca[number_]=i_+1;
+      let c_=draft_cell(i_);
+      ck[c_]=1; ca[c_]=base_ap; anchors[i_]=0; carets[i_]=0;
+      clear_edits(i_); column_width[i_]=0;
+      if reopen_==1 {
+        copybytes(ar,base_ap,dq_pending,i_*pf_length[0],pf_length[i_]);
+        cb[c_]=pf_length[i_]; base_ap=base_ap+pf_length[i_];
+        dq_thaw(i_,i_); pf_pose(i_,i_+4,1);
+        prompt_scroll[i_+1]=pf_scroll[i_+5]; prompt_manual[i_+1]=pf_manual[i_+5];
+      }
+      i_=i_+1;
+    }
+    if reopen_==0 { pf_field=1; }
+    ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=pf_field;
+    pf_active=1; pf_suspended=0; pf_clear_input(); refresh();
+    return 1;
+  }
+
+  proc pf_ready() {
+    if px_native!=7 || pf_active!=0 || ds_pid!=0 || af_pid!=0 || dq_modal!=0 ||
+       psave_dialog!=0 || im_ticket!=0 || ds_closing!=0 ||
+       tb_rows[st_panes]<1 || tb_rows[st_panes]>4 || cells+2*tb_cols[st_panes]>len(ck) ||
+       live_base<=0 || base_ap<live_base || base_ap-live_base>len(dq_original) ||
+       workspace_key(0,put(name,0,"workspace"))==0 { return 0; }
+    return 1;
+  }
+
+  proc pf_enter() {
+    if pf_suspended!=0 || nav_uncertain!=0 || psave_failed!=0 || pf_ready()==0 { return 0; }
+    if psave_flush()==0 { psave_warn(); return 0; }
+    return pf_open_fields(0);
+  }
+
+  proc pf_forget() {
+    pf_suspended=0; pf_length[0]=0; pf_length[1]=0;
+    return 0;
+  }
+
+  proc pf_leave() {
+    if pf_active==0 || im_ticket!=0 { return 0; }
+    pf_clear_input();
+    tb_cell[st_panes]=pf_cells; tb_rows[st_panes]=pf_rows;
+    tb_rows[st_messages]=pf_messages;
+    ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=pf_focus;
+    copybytes(ar,live_base,dq_original,0,pf_bytes);
+    base_ap=live_base+pf_bytes;
+    var i_=0;
+    while i_<2 {
+      clear_edits(i_);
+      if i_<pf_rows { pf_restore_editor(i_,i_); }
+      i_=i_+1;
+    }
+    i_=1;
+    while i_<=4 {
+      prompt_scroll[i_]=pf_scroll[i_]; prompt_manual[i_]=pf_manual[i_];
+      i_=i_+1;
+    }
+    pf_active=0; refresh();
+    return 1;
+  }
+
+  proc pf_suspend() {
+    if pf_active==0 || im_ticket!=0 || af_pid!=0 { return 0; }
+    pf_field=win(put(name,0,"pane"));
+    var i_=0;
+    var at_=0;
+    while i_<2 {
+      let c_=draft_cell(i_);
+      if cb[c_]>len(dq_pending)-at_ { return 0; }
+      pf_length[i_]=cb[c_];
+      copybytes(dq_pending,at_,ar,ca[c_],cb[c_]);
+      at_=at_+cb[c_];
+      pf_pose(i_,i_+4,0); dq_freeze(i_,i_);
+      pf_scroll[i_+5]=prompt_scroll[i_+1]; pf_manual[i_+5]=prompt_manual[i_+1];
+      i_=i_+1;
+    }
+    pf_suspended=1;
+    return pf_leave();
+  }
+
+  proc pf_resume() {
+    if pf_suspended==0 || pf_ready()==0 ||
+       live_base+pf_length[0]+pf_length[1]>len(rf) { return 0; }
+    return pf_open_fields(1);
+  }

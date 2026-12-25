@@ -1,10 +1,10 @@
 """Synthetic Grok requests through the bound watcher and a private PTY."""
 from pathlib import Path
 import re
-import shutil
 import signal
 import subprocess
 import sys
+import test_host
 
 import delivery_test as d
 from compare import HERE, LEFT, PAGE_DOWN, PAGE_UP, QUIT, TAB
@@ -379,8 +379,7 @@ if __name__ == "__main__":
     d.CLI.mkdir(parents=True)
     (d.CLI.parent / "desktop").symlink_to(HERE.parent / "desktop")
     (d.CLI / ".build").symlink_to(d.BIN)
-    for name in ("terminal.py", "transport.py"):
-        shutil.copyfile(HERE / name, d.CLI / name)
+    test_host.fixture(d.CLI)
     failures = []
     for case in (defaults, repeated, maximum, changing, spoof, refusals, followup, replacement, stopping):
         if len(sys.argv) > 2 and case.__name__ not in sys.argv[2:]:

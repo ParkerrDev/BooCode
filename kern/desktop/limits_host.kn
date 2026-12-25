@@ -1,0 +1,211 @@
+# HOST_DECL
+  buf request[8];
+  buf safe_root[4096];
+  buf original[1050672];
+  buf results[262144];
+  words original_at[64];
+  words states[64];
+  words widths[64];
+  var root_n;
+  var baseline;
+  var public_n;
+  var pending;
+  var online;
+
+# HOST_READER
+# HOST_PAGE
+
+  proc render() {
+    bp=0; owners=0; supplied=0;
+# HOST_RENDER
+    return 0;
+  }
+
+  proc snapshot_frame(code_) {
+    var payload_=0;
+    if code_!=3 {
+      used=20+public_n;
+      copybytes(wire,0,request,0,8);
+      store32(wire,8,online*2); store32(wire,12,public_n); store32(wire,16,rows);
+      var i=0;
+      while i<rows {
+        copybytes(wire,used,packet,offsets[i],12);
+        store32(wire,used+12,states[i]); store32(wire,used+16,widths[i]);
+        copybytes(wire,used+20,results,i*4096,widths[i]);
+        used=used+20+widths[i];
+        i=i+1;
+      }
+      render();
+      payload_=op;
+    }
+    store32(header,0,payload_); store32(header,4,code_);
+    try write(1,header,0,8) else { cancelled=1; return 0; }
+    if payload_>0 { try write(1,page,0,payload_) else { cancelled=1; return 0; } }
+    return 1;
+  }
+
+  proc collect() {
+    let a=argument(2,end(put(spec,argument(1,0)-1,"/accounts")));
+    var n=0;
+    if online==1 { n=end(put(spec,a,"limits-plan")); }
+    else { n=end(put(spec,a,"list")); }
+    deadline=clock_ms()+15000;
+    try let pid=spawn(spec,n,81,pipes) else { return 0; }
+    let got=receive(2097152);
+    let code=finish(pid);
+    if code!=0 { return 0; }
+    return got;
+  }
+
+  proc current() {
+    let got=collect();
+    if got!=size+public_n || cmpbytes(packet,0,reply,0,size)!=0 ||
+       cmpbytes(wire,20,reply,size,public_n)!=0 { return 0; }
+    return 1;
+  }
+
+  proc save_identity(at) {
+    store64(packet,at,bitcast_u64(marks[7]));
+    store64(packet,at+8,bitcast_u64(marks[8]));
+    store64(packet,at+16,bitcast_u64(marks[6]));
+    return 0;
+  }
+
+  proc same_link(i) {
+    if baseline==0 { return 1; }
+    let b=load32(original,0);
+    if cmpbytes(original,b,packet,size,48)!=0 { return 0; }
+    let at=offsets[i];
+    let n=load32(packet,at+20);
+    let m=load32(packet,at+24);
+    var j=0;
+    while j<load32(original,4) {
+      let previous=original_at[j];
+      if load32(original,previous+20)==n && load32(original,previous+24)==m &&
+         cmpbytes(original,previous+28,packet,at+28,n+m)==0 &&
+         cmpbytes(original,b+48+32*j+8,packet,pin(i)+8,24)==0 { return 1; }
+      j=j+1;
+    }
+    return 0;
+  }
+
+  proc approve(i) {
+    let at=offsets[i];
+    let n=load32(packet,at+24);
+    let p=at+28+load32(packet,at+20);
+    if n<=root_n+1 || n>4095 || cmpbytes(packet,p,safe_root,0,root_n)!=0 ||
+       packet[p+root_n]!=47 { return 0; }
+    copybytes(path,0,packet,p,n);
+    try let uid=realuid() else { return 0; }
+    if inspect(n)==0 || bit(marks[0],61440)!=16384 || bit(marks[0],18)!=0 ||
+       marks[2]!=uid { return 0; }
+    save_identity(pin(i)+8);
+    return same_link(i);
+  }
+
+  proc plan(got) {
+    if got<8 { return 0; }
+    size=load32(reply,0); rows=load32(reply,4);
+    if size<8 || size>1048576 || got<=size || rows>64 { return 0; }
+    copybytes(packet,0,reply,0,size);
+    var k=size;
+    while k<pin(rows) { packet[k]=0; k=k+1; }
+    if parse_plan()==0 { return 0; }
+    try let n=arg(4,path) else { return 0; }
+    if inspect(n)==0 || bit(marks[0],61440)!=32768 || bit(marks[0],73)==0 { return 0; }
+    save_identity(size);
+    store64(packet,size+24,bitcast_u64(marks[4]));
+    store64(packet,size+32,bitcast_u64(marks[5]));
+    store64(packet,size+40,bitcast_u64(marks[9]));
+    var i=0;
+    while i<rows {
+      widths[i]=0; states[i]=load32(packet,offsets[i]+16);
+      if states[i]!=0 && approve(i)==0 { states[i]=8; }
+      if states[i]==1 { packet[pin(i)]=1; pending=pending+1; }
+      if baseline==0 { original_at[i]=offsets[i]; }
+      i=i+1;
+    }
+    if baseline==0 { copybytes(original,0,packet,0,pin(rows)); baseline=1; }
+    return 1;
+  }
+
+  proc display() {
+    var i=0;
+    while i<rows {
+      if word(pin(i))==1 && unchanged(i)==0 { return 0; }
+      i=i+1;
+    }
+    if stopped(0)==1 { return 0; }
+    if pending>0 { return snapshot_frame(1); }
+    return snapshot_frame(2);
+  }
+
+  proc publish(i,state,n) {
+    states[i]=state; widths[i]=n;
+    copybytes(results,4096*i,reading,0,n);
+    pending=pending-1;
+    return display();
+  }
+
+# HOST_PROBE
+
+  proc refresh() {
+    pending=0; rows=0; size=0;
+    let got=collect();
+    if got<=0 || (online==1 && plan(got)==0) { return 0; }
+    public_n=got-size;
+    let prefix=put(path,0,"id version name command enabled supported lean");
+    if public_n<=prefix || public_n>524288 || cmpbytes(reply,size,path,0,prefix)!=0 ||
+       reply[size+prefix]!=10 || reply[got-1]!=10 { return 0; }
+    copybytes(wire,20,reply,size,public_n);
+    if display()==0 { return 0; }
+    var i=0;
+    while i<rows {
+      if word(pin(i))==1 {
+        if stopped(0)==1 || current()==0 || unchanged(i)==0 || stopped(0)==1 || probe(i)==0 {
+          return 0;
+        }
+      }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc next_request() {
+    var at=0;
+    while at<8 {
+      try let n=read(0,request,at,8-at) else { return -1; }
+      if n==0 { if at==0 { return 0; } return -1; }
+      at=at+n;
+    }
+    if load32(request,4)>65 { return -1; }
+    return 1;
+  }
+
+  proc main() {
+    if argc()!=6 { return 64; }
+    try let n=arg(5,path) else { return 64; }
+    if n<1 || n>5 { return 64; }
+    try let ms=parse64(path,0,n) else { return 64; }
+    if ms<1 || ms>20000 { return 64; }
+    timeout_ms=ms;
+    try let a=arg(3,safe_root) else { return 64; }
+    try let b=arg(4,path) else { return 64; }
+    if a==1 && safe_root[0]==45 && b==1 && path[0]==45 { online=0; }
+    else {
+      if a<2 || a>4095 || b<2 || b>4095 || safe_root[0]!=47 || path[0]!=47 { return 64; }
+      online=1; root_n=a;
+    }
+    var event_=next_request();
+    while event_==1 {
+      if refresh()==0 {
+        if cancelled==1 { return 14; }
+        if snapshot_frame(3)==0 { return 14; }
+        return 3;
+      }
+      event_=next_request();
+    }
+    if event_!=0 { return 64; }
+    return 0;
+  }
+}

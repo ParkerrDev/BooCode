@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import json
 import os
+import runpy
 import select
 import subprocess
 import sys
@@ -24,7 +25,7 @@ from launch_test import ENTER, ESC, replace
 from retry_test import pending, prepare
 from providers_test import no_tickets, setup_cli
 from pty_test import window
-from transport import wire
+from test_host.transport import wire
 
 FILES = [
     ('notes "π".txt', "text/plain", b"original", "txt"),
@@ -892,43 +893,40 @@ def choice_bounds(root):
     print("files: replaced original 100, refused 101, restored canonical all-files state")
 
 
-# Run the real private adapter in a short-lived process. Exit without
-# cleanup, including the temporary-file finally block, at a chosen edge.
-INTERRUPT_EDIT = r"""
-from pathlib import Path
-import os, stat, sys
-from terminal import Picks
+def interrupted_store(root, op, edge, reader=None):
+    # Only a disposable test build can pause or exit at these boundaries.
+    here = Path(__file__).resolve().parents[1]
+    build = runpy.run_path(str(here / "branch/build.py"))["build"]
+    picked = here / "send" / ("archive_store.kn" if edge == "source" else "picked.kn")
+    source = picked.read_text()
+    line = "      try rename(pick_path,end,pick_dest,pick_dest_n)"
+    if op == 202:
+        line = "      try unlink(pick_dest,pick_dest_n)"
+    anchor = {"temporary": "      try close(fd) else {\n        try unlink(pick_path,end)",
+              "handoff": "    let queued=arch_mode==3",
+              "source": "    if local_same(n,fd)==0",
+              "publication": "      if ok==0 || local_unchanged()==0",
+              "before": line, "after": "    try sync(pick_dir_fd)",
+              "directory": "    try sync(pick_dir_fd)"}[edge]
+    assert source.count(anchor) == 1
+    at = source.index(anchor)
+    if edge == "directory":
+        at = source.index("\n", at) + 1
+    hook = '    if argc()==8 { fail("test interruption"); }\n'
+    if reader is not None:
+        guard = {"source": "private_==0", "handoff": "arch_mode==4"}.get(edge, "argc()==8")
+        hook = (f'    if {guard} {{ byte(1,33); '
+                f'if read({reader},pick_check,0,1)!=1 {{ fail("test pipe"); }} }}\n')
+    source = source[:at] + hook + source[at:]
+    read = Path.read_text
 
-step, folder, store, workspace, op = sys.argv[1:]
-host = Picks(Path(folder), Path(store), workspace)
-path = host.path(1, 63)
-sync, rename, remove = os.fsync, os.replace, os.unlink
+    def instrument(path, *args, **kwargs):
+        return source if path == picked else read(path, *args, **kwargs)
 
-def stop(edge):
-    if edge == step:
-        os._exit(73)
-
-def flush(fd):
-    sync(fd)
-    stop("directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "temporary")
-
-def publish(source, target):
-    assert Path(target) == path
-    stop("before")
-    rename(source, target)
-    stop("after")
-
-def unlink(target, *args, **kwargs):
-    if Path(target) == path:
-        stop("before")
-        remove(target, *args, **kwargs)
-        stop("after")
-    else:
-        remove(target, *args, **kwargs)
-
-os.fsync, os.replace, os.unlink = flush, publish, unlink
-host.change(1, 63, 3, int(op), sys.stdin.buffer.read(64), sys.stdin.buffer.read())
-"""
+    binary = root / f"interrupt-{op}-{edge}"
+    with TemporaryDirectory() as work, patch.object(Path, "read_text", instrument):
+        build(Path(work), binary)
+    return binary
 
 
 def interrupted_choice(root, op, edge):
@@ -947,10 +945,10 @@ def interrupted_choice(root, op, edge):
     text = saved(private, store)[63][-1]
     assert " updated" in text
     before = image(private, store).read_bytes()
-    result = subprocess.run([sys.executable, "-B", "-c", INTERRUPT_EDIT, edge, private,
-                             store, identity(store), str(op)], cwd=d.CLI, input=key+receipt,
-                            capture_output=True, timeout=15)
-    assert result.returncode == 73 and not result.stderr, (label, result)
+    binary = interrupted_store(root, op, edge)
+    result = subprocess.run([binary, store, "pick-local", "63", "3", "1", identity(store), private],
+                            input=pack("<I", op)+key+receipt, capture_output=True, timeout=15)
+    assert result.returncode == 2 and result.stderr == b"test interruption\n" and not result.stdout, (label, result)
     published = edge in ("after", "directory")
     omitted = {101: 1, 102: 2, 202: 0}[op] if published else int(op != 101)
     assert path.exists() == bool(omitted)
@@ -972,7 +970,106 @@ def interrupted_choice(root, op, edge):
     no_tickets(store)
 
 
+def change_during_handoff(root):
+    store, private = d.fixture(root, "handoff-race")
+    private.mkdir(mode=0o700)
+    replace(store, "attachments", [])
+    workspace = d.command(store, "workspace-id").decode().strip()
+    host = terminal.Picks(private, store, workspace)
+    (root / "handoff-race-project/note.txt").write_bytes(b"reviewed")
+    view = host.change(1, 62, 3, 0, bytes(64), b"note.txt")
+    image = host.path(1, 62).read_bytes()
+    claim = b"\x01" + view[12:76] + image
+    launch, probe = packets(store, private, claim, thread=62, verb="send-picked")
+    log = store / "log.ktl"
+    before = log.read_bytes()
+    with TemporaryDirectory(dir="/var/tmp", prefix="p3-files-") as folder:
+        path = Path(folder) / "picked.ktb"
+        path.write_bytes(image)
+        path.chmod(0o600)
+        args = [store, "watch-picked", "62", "Claude", folder]
+        reader, writer = os.pipe()
+        try:
+            binary = interrupted_store(root, 0, "handoff", reader)
+            with subprocess.Popen([binary, *args], pass_fds=(reader,), stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+                try:
+                    child.stdin.write(launch)
+                    child.stdin.close()
+                    assert select.select([child.stdout], [], [], 5)[0] and child.stdout.read(1) == b"!"
+                    other = path.with_suffix(".new")
+                    other.write_bytes(image)
+                    other.chmod(0o600)
+                    inode = other.stat().st_ino
+                    other.replace(path)
+                    os.write(writer, b"!")
+                    assert child.wait(timeout=5) == 2 and not child.stdout.read()
+                    assert b"staged table changed" in child.stderr.read()
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+        finally:
+            os.close(reader)
+            os.close(writer)
+        assert log.read_bytes() == before and list(path.parent.iterdir()) == [path]
+        assert path.stat().st_ino == inode and path.read_bytes() == image
+        result = d.command(*args, data=launch)
+        assert not path.exists() and (Path(folder) / "file-0.txt").read_bytes() == b"reviewed"
+        assert d.command(store, "send-resolve", 62, data=probe)[64:96] == result[:32]
+    print("files: staged replacement retained without acceptance, clean retry verified")
+
+
+def change_during_pick(root):
+    store, private = d.fixture(root, "file-races")
+    private.mkdir(mode=0o700)
+    workspace = d.command(store, "workspace-id").decode().strip()
+    host = terminal.Picks(private, store, workspace)
+    path = host.path(1, 62)
+    source = root / "file-races-project/note.txt"
+    source.write_bytes(b"old")
+    key = host.change(1, 62, 3, 0, bytes(64), b"note.txt")[12:76]
+    original = path.read_bytes()
+    for stage in ("source", "publication"):
+        reader, writer = os.pipe()
+        try:
+            binary = interrupted_store(root, 0, stage, reader)
+            command = [binary, store, "pick-local", "62", "3", "1", workspace, private]
+            with subprocess.Popen(command, pass_fds=(reader,), stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+                try:
+                    child.stdin.write(pack("<I", 0) + key + b"note.txt")
+                    child.stdin.close()
+                    assert select.select([child.stdout], [], [], 5)[0] and child.stdout.read(1) == b"!"
+                    if stage == "source":
+                        old = source.stat()
+                        source.write_bytes(b"new")
+                        os.utime(source, ns=(old.st_atime_ns, old.st_mtime_ns))
+                        assert source.stat().st_ctime_ns != old.st_ctime_ns
+                    else:
+                        replacement = private / "other"
+                        replacement.write_bytes(original)
+                        replacement.chmod(0o600)
+                        inode = replacement.stat().st_ino
+                        replacement.replace(path)
+                    os.write(writer, b"!")
+                    assert child.wait(timeout=5) == 2 and not child.stdout.read()
+                    error = child.stderr.read()
+                    assert (b"file changed" if stage == "source" else b"selection changed") in error, error
+                    if stage == "publication":
+                        assert path.stat().st_ino == inode
+                    assert path.read_bytes() == original and not list(private.glob(".picked-*"))
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+        finally:
+            os.close(reader)
+            os.close(writer)
+    print("files: refused same-size source change with restored mtime and identical private replacement")
+
+
 def interrupted_choices(root):
+    change_during_pick(root)
+    change_during_handoff(root)
     for op in (101, 102, 202):
         for edge in ("temporary", "before", "after", "directory"):
             if op != 202 or edge != "temporary":

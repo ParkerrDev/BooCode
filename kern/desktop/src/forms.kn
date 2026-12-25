@@ -217,9 +217,8 @@
     return at;
   }
 
-  # Reads every table in ar[0, end).
-  proc read_tables(end) {
-    var at = skip(0, end);
+  proc read_from(begin_, end) {
+    var at = skip(begin_, end);
     while at < end {
       let t = tables;
       tables = tables + 1;
@@ -260,12 +259,21 @@
     return 0;
   }
 
+  # Reads every table in ar[0, end).
+  proc read_tables(end) {
+    return read_from(0, end);
+  }
+
   # Reads the forms file named by argument i.
-  proc read_file(i) {
+  proc read_source(i,workspace_) {
     try let n = arg(i, path) else {
       fail("no state file argument");
     }
-    let fd = open(path, n);
+    var length_=n;
+    if workspace_==1 { length_=put(path,n,".workspace"); } else {
+      if i==0 { length_=put(path,n,".scene"); }
+    }
+    let fd = open(path, length_);
     var total = 0;
     var got = read(fd, ar, 0, len(rf));
     while got > 0 {
@@ -276,12 +284,18 @@
       got = read(fd, ar, total, len(rf) - total);
     }
     close(fd);
+    return total;
+  }
+
+  proc parse_source(total) {
     if utf8(ar, 0, total) != total {
       fail("the state file is not UTF-8");
     }
     ap = total;
     return read_tables(total);
   }
+
+  proc read_file(i) { return parse_source(read_source(i,0)); }
 
   # The table named name[0, n), or -1.
   proc find_table(n) {

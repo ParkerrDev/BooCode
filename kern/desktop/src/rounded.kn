@@ -1,0 +1,63 @@
+  # Keep virtual rows outside the rasterizer's fixed point limit. Leave
+  # one pixel beyond each corner so artificial edges stay outside the clip.
+  proc round_radius(w_:f64,h_:f64,r_:f64):f64 {
+    var v_=r_;
+    if v_>w_/f64(2) { v_=w_/f64(2); }
+    if v_>h_/f64(2) { v_=h_/f64(2); }
+    return v_;
+  }
+
+  proc round_record(x_:f64,y_:f64,w_:f64,h_:f64,r_:f64,line_:f64) {
+    var kind_=1;
+    if w_<=f64(0) || h_<=f64(0) { kind_=0; }
+    if kind_==1 && r_>f64(0) {
+      kind_=2;
+      card_rect(8,x_+r_,y_+r_,x_+w_-r_,y_+h_-r_,r_);
+    } else {
+      card_rect(8,x_,y_,w_,h_,f64(0));
+    }
+    store32(svg_color,0,kind_);
+    store32(svg_color,4,0);
+    store64(svg_color,48,to_bits(line_));
+    bank_reply(56);
+    write(1,svg_color,0,56);
+    return 0;
+  }
+
+  proc rounded_plan() {
+    let mode_=load32(svg_ops,4);
+    var x_=cast_number(8);
+    var y_=cast_number(16);
+    var w_=cast_number(24);
+    var h_=cast_number(32);
+    var r_=cast_number(40);
+    let a_=cast_number(48);
+    let b_=cast_number(56);
+    let c_=cast_number(64);
+    let d_=cast_number(72);
+    if !is(svg_ops,4,"P3R1") || mode_>2 || w_<f64(0) || h_<f64(0) || r_<f64(0) {
+      fail("invalid rounded bounds");
+    }
+    if mode_==1 {
+      if c_<a_ || d_<b_ { fail("inverted rounded clip"); }
+      r_=round_radius(w_,h_,r_);
+      var end_x_=x_+w_;
+      var end_y_=y_+h_;
+      if x_<a_-r_-f64(1) { x_=a_-r_-f64(1); }
+      if y_<b_-r_-f64(1) { y_=b_-r_-f64(1); }
+      if end_x_>c_+r_+f64(1) { end_x_=c_+r_+f64(1); }
+      if end_y_>d_+r_+f64(1) { end_y_=d_+r_+f64(1); }
+      w_=end_x_-x_;
+      h_=end_y_-y_;
+    } else {
+      if b_!=f64(0) || c_!=f64(0) || d_!=f64(0) || a_<f64(0) ||
+         (mode_==0 && a_!=f64(0)) || (mode_==2 && a_==f64(0)) { fail("invalid rounded stroke"); }
+      if mode_==2 {
+        let pad_=a_/f64(2);
+        r_=r_-pad_;
+        if r_<f64(0) { r_=f64(0); }
+        return round_record(x_+pad_,y_+pad_,w_-a_,h_-a_,round_radius(w_-a_,h_-a_,r_),a_);
+      }
+    }
+    return round_record(x_,y_,w_,h_,round_radius(w_,h_,r_),f64(0));
+  }

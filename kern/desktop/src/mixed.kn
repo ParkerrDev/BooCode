@@ -1,27 +1,69 @@
-  # Only invoke the two-face shaper on a complete regular editor field
-  # containing Arabic. Never apply a partial layout after a refusal.
-  proc mixed_field(hit) {
-    if hit < 0 || mixed_bank == 0 || nrole[hit] != 5 || nface[hit] != 1 ||
-       nwrap[hit] != 1 { return 0; }
+  proc mixed_color_index(c_) {
+    if c_<8252 || c_>129791 { return -1; }
+    return load32(px_color_ids,(c_-8252)*4)-1;
+  }
+
+  # The native atlas supplies fallback ink while Rune owns byte ranges,
+  # bidi order, wrapping, caret motion and selection for the original text.
+  proc mixed_external(size_) {
+    rt_external=0;
+    if px_mixed_base==0 || px_color_count==0 { return 0; }
+    var p_=0;
+    while p_<size_ {
+      let c_=gb_scalar(p_);
+      var advance_=0;
+      if c_>=1488 && c_<=1514 { advance_=px_hebrew[c_-1488]; }
+      if c_>=8252 && mixed_color_index(c_)>=0 { advance_=14*64; }
+      rt_advance[p_]=advance_;
+      if advance_!=0 { rt_external=1; }
+      p_=p_+gb_size(c_);
+    }
+    return 0;
+  }
+
+  # Fields and labels share the exact text and width cache. Both use the
+  # regular Arabic and Inter pair at 14 pixels, including bold titles.
+  proc mixed_prepare(hit,width_) {
     let n = ntext_n[hit];
     if n <= 0 || n > len(mixed_bytes) { return 0; }
     let s = ntext_s[hit];
-    let width_ = i64(floor64(f64(nfw[hit] - npl[hit] - npr[hit])));
     if width_ < 1 || width_ > 65535 { return 0; }
-    if mixed_width == width_ && mixed_size == n && cmpbytes(mixed_bytes,0,ar,s,n) == 0 {
+    if mixed_size == n && cmpbytes(mixed_bytes,0,ar,s,n) == 0 {
       copybytes(gb_text,0,mixed_bytes,0,n);
-      return mixed_status;
+      if mixed_width == width_ { return mixed_status; }
+      # Only a successful plain measurement can be reused across widths.
+      # Rebuild the visual order, hit map and caret for the new rows.
+      if mixed_status == 1 {
+        mixed_width = width_;
+        mixed_status = 0;
+        if rw_reflow(n,14,width_,1) == 0 && nv_set(0,0,0,4294967295) == 0 { mixed_status = 1; }
+        return mixed_status;
+      }
     }
     var i = 0;
-    while i < n && (ar[s+i] < 216 || ar[s+i] > 219) { i = i+1; }
+    while i < n && (ar[s+i] < 215 || ar[s+i] > 219) { i = i+1; }
     if i == n { return 0; }
     mixed_size = n;
     mixed_width = width_;
     mixed_status = 0;
     copybytes(mixed_bytes,0,ar,s,n);
     copybytes(gb_text,0,ar,s,n);
-    if nv_prepare(n,0,18,14,width_,5) == 0 { mixed_status = 1; }
+    mixed_external(n);
+    if nv_prepare(n,0,18,14,width_,5+8*rt_external) == 0 { mixed_status = 1; }
+    rt_external=0;
     return mixed_status;
+  }
+
+  proc mixed_field(hit) {
+    if hit < 0 || mixed_bank == 0 || nrole[hit] != 5 || nface[hit] != 1 ||
+       nwrap[hit] != 1 { return 0; }
+    return mixed_prepare(hit,i64(floor64(f64(nfw[hit] - npl[hit] - npr[hit]))));
+  }
+
+  proc mixed_label(hit,width_) {
+    if mixed_bank == 0 || px_mixed_base == 0 ||
+       (mixed_label_node[hit] == 0 && plain_reply[hit] == 0) { return 0; }
+    return mixed_prepare(hit,width_);
   }
 
   proc mixed_start(at) {
@@ -46,8 +88,8 @@
   }
 
   proc mixed_state(r) {
-    let a = mixed_start(anchors[r]);
-    let b = mixed_start(carets[r]);
+    let a = mixed_start(chip_position(r,anchors[r],0,0));
+    let b = mixed_start(chip_position(r,carets[r],0,0));
     if a < 0 || b < 0 { return 0; }
     var goal = visual_goal[r];
     if goal == -1 { goal = 4294967295; }
@@ -60,8 +102,13 @@
     nv_move(unit,extend);
     # Explicit scalar placement may lie between a base and a mark.
     # Move from that cluster's leading byte but keep the exact Shift anchor.
-    if extend == 0 { anchors[r] = nv_state[0].anchor; }
-    carets[r] = nv_state[0].focus;
+    var mode_=1+unit%2;
+    if unit<2 {
+      mode_=1;
+      if nv_state[0].focus>chip_position(r,carets[r],0,0) { mode_=2; }
+    }
+    carets[r] = chip_position(r,nv_state[0].focus,1,mode_);
+    if extend == 0 { anchors[r] = carets[r]; }
     visual_side[r] = nv_state[0].side;
     visual_goal[r] = mixed_goal(nv_state[0].goal);
     edit_run[r] = 0;
@@ -79,4 +126,146 @@
 
   proc mixed_height():f32 {
     return mixed_inset()+bh_px(bh_lines[bh_count-1].y1);
+  }
+
+  # The wrapping profile accepts ordinary spaces. Keep a back pointer
+  # for each normalized byte and restore the inline code pad advances
+  # and break rules after measuring. Do not edit the displayed label.
+  proc mr_project(n_) {
+    let start_=ntext_s[n_];
+    let end_=start_+ntext_n[n_];
+    var link_=link_at[n_];
+    let limit_=link_+link_bytes[n_];
+    var p_=start_;
+    var j_=0;
+    while p_<end_ {
+      let offset_=p_-start_;
+      while link_<limit_ && offset_>=load32(link_data,link_+4) {
+        link_=link_+20+load32(link_data,link_+8);
+      }
+      mr_link[j_]=0;
+      if link_<limit_ && offset_>=load32(link_data,link_) { mr_link[j_]=1; }
+      mr_at[j_]=p_;
+      let style_=rf[p_]%16;
+      if style_==9 {
+        # Keep a shortcut atomic, including both inline-code insets.
+        let face_=rf[p_]%64;
+        gb_text[j_]=120;
+        while p_<end_ && rf[p_]%64==face_ { p_=p_+1; }
+      } else { if style_==15 {
+        if p_+3>end_ || ar[p_]!=226 || ar[p_+1]!=128 ||
+           (ar[p_+2]!=175 && ar[p_+2]!=139) { return 0; }
+        # Anchor both nonbreaking pads to the LTR code span. An ordinary
+        # space here can migrate to the far side of the next Latin word.
+        gb_text[j_]=120;
+        if ar[p_+2]==139 { gb_text[j_]=32; }
+        p_=p_+3;
+      } else {
+        if style_!=1 && style_!=7 && style_!=8 && style_!=10 { return 0; }
+        if style_==10 && ar[p_]==226 && p_+3<=end_ && ar[p_+1]==129 &&
+           (ar[p_+2]==166 || ar[p_+2]==169) {
+          # The enclosing link owns these two invisible isolate markers.
+          gb_text[j_]=120;
+          p_=p_+3;
+        } else {
+          gb_text[j_]=ar[p_];
+          p_=p_+1;
+        }
+      } }
+      j_=j_+1;
+    }
+    mr_at[j_]=end_;
+    return j_;
+  }
+
+  proc mr_shortcut(i_) {
+    let start_=mr_at[bd_atoms[i_].start];
+    let end_=mr_at[bd_atoms[i_].stop];
+    if end_-start_<=12 { return 0; }
+    let strokes_=md_shortcut(start_+6,end_-6);
+    if strokes_==0 { return 0; }
+    return md_chord_width(strokes_,14);
+  }
+
+  proc mr_metrics(i_) {
+    let at_=mr_at[bd_atoms[i_].start];
+    let style_=rf[at_]%16;
+    let c_=rt_letter[i_];
+    if style_==9 {
+      let chord_=mr_shortcut(i_);
+      if chord_==0 { return 0; }
+      bh_atoms[i_].width=i64(to_bits(f32(chord_)/f32(2)));
+      return 1;
+    }
+    if style_==15 {
+      var width_=f32(0);
+      if ar[at_+2]==175 {
+        width_=inline_pad/f32(2);
+        rt_letter[i_]=8239;
+        rw_soft[i_]=0;
+        if i_+1<bd_size[0].atoms { rw_soft[i_+1]=0; }
+      }
+      bh_atoms[i_].width=i64(to_bits(width_));
+    }
+    if style_==10 && ar[at_]==226 && c_==120 {
+      bh_atoms[i_].width=0;
+      rt_letter[i_]=0;
+      return 1;
+    }
+    if c_>=32 && c_<=126 && (style_==7 || style_==8 || style_==10) {
+      let width_=mr_advance[bd_min(1,style_-7)*128+c_];
+      if width_<=0 || width_>8192 { return 0; }
+      bh_atoms[i_].width=i64(to_bits(f32(width_)/f32(64)));
+    }
+    return 1;
+  }
+
+  # A styled paragraph depends on more than the UTF-8 and width.
+  # Invalidate the editor cache before sharing Rune's shaping arrays.
+  proc mixed_prose(n_,width_) {
+    if nface[n_]!= -1 || nrole[n_]!=2 || (nwrap[n_]!=2 && nwrap[n_]!=3) || mixed_bank==0 ||
+       px_mixed_base==0 || width_<1 || width_>65535 || ntext_n[n_]<2 ||
+       ntext_n[n_]>=len(mr_at) || (paint_kind[n_]>=27 && paint_kind[n_]<=29) ||
+       custom_inline_font()!=0 { return 0; }
+    var i_=ntext_s[n_];
+    let end_=i_+ntext_n[n_];
+    while i_<end_ && (ar[i_]<215 || ar[i_]>219) { i_=i_+1; }
+    if i_==end_ { return 0; }
+    # Status 2 with zero editor bytes owns the shaped paragraph. Rune's
+    # advances depend on styles and pad size. Line breaks, visual order,
+    # link marks and source offsets are recomputed for every layout.
+    let start_=ntext_s[n_];
+    let bytes_=ntext_n[n_];
+    let cached_=mixed_status==2 && mr_size==bytes_ && mr_pad==inline_pad &&
+                cmpbytes(mixed_bytes,0,ar,start_,bytes_)==0 && cmpbytes(mr_styles,0,rf,start_,bytes_)==0;
+    mixed_size=0;
+    mixed_status=0;
+    let size_=mr_project(n_);
+    if size_==0 { return 0; }
+    if !cached_ {
+      mixed_external(size_);
+      let status_=rw_measure_policy(size_,0,18,14,2+2*rt_external);
+      rt_external=0;
+      if status_!=0 { return 0; }
+      i_=0;
+      while i_<bd_size[0].atoms {
+        if mr_metrics(i_)==0 { return 0; }
+        i_=i_+1;
+      }
+      copybytes(mixed_bytes,0,ar,start_,bytes_);
+      copybytes(mr_styles,0,rf,start_,bytes_);
+      mr_size=bytes_;
+      mr_pad=inline_pad;
+    }
+    mixed_status=2;
+    let lines_=rw_breaks(bd_size[0].atoms,14,width_,nwrap[n_]-2);
+    if bh_index(size_,lines_)!=0 { return 0; }
+    return 1;
+  }
+
+  # Keep the Markdown line step and avoid clipping the first ascender
+  # or last descender of the fallback face.
+  proc mr_height(step_:f32):f32 {
+    let last_=bh_count-1;
+    return mixed_height()-bh_px(bh_lines[last_].top)+step_*f32(last_);
   }

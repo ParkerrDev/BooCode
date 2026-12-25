@@ -1,0 +1,614 @@
+include "rune/markdown/task_outline.kn"
+include "rune/markdown/missing.kn"
+task {
+  buf svg_data[65536];
+  buf svg_ops[1048576];
+  buf pixels[409600];
+  buf params[8];
+  buf query[12];
+  buf bank[4194305];
+  words key_at[85];
+  words key_n[85];
+  words vector_at[22];
+  words vector_n[22];
+  words image_side[1360];
+  words image_at[1360];
+  buf svg_color[1638400];
+  buf asset[256];
+  buf label_[64];
+  buf svg_field[82944];
+  words art_sides[14];
+  words stroke_sides[16];
+include "rune/svg/fill_storage.kn"
+include "rune/svg/stroke_storage.kn"
+include "rune/svg/analytic_storage.kn"
+include "rune/svg/storage.kn"
+include "rune/svg/document_storage.kn"
+include "rune/svg/draw_storage.kn"
+include "rune/svg/pixel_storage.kn"
+include "rune/paint/blur_storage.kn"
+include "rune/svg/number.kn"
+include "rune/svg/path.kn"
+include "rune/svg/angles.kn"
+include "rune/svg/arc.kn"
+include "rune/svg/draw.kn"
+include "rune/svg/xml.kn"
+include "rune/svg/attributes.kn"
+include "rune/svg/document.kn"
+
+  # The kernel radius and alpha values are bounded by 256.
+  proc floor32(x: f32): f32 {
+    let bias = f64(6755399441055744);
+    let near = f32(f64(x) + bias - bias);
+    if near > x { return near - f32(1); }
+    return near;
+  }
+include "rune/paint/gaussian.kn"
+include "rune/svg/pixels.kn"
+include "rune/svg/fill.kn"
+include "rune/svg/composite.kn"
+include "rune/svg/color.kn"
+include "rune/svg/stroke.kn"
+include "rune/svg/analytic.kn"
+include "rune/svg/hairline.kn"
+include "rune/markdown/task_check.kn"
+
+include "src/symbol_data.kn"
+
+  proc art_controls() {
+    # Pack all desktop button sizes at 1x and 2x, with tight A8 rows.
+    let mark_ = put(params, 0, "P3S1");
+    store32(params, mark_, 63);
+    write(1, params, 0, 8);
+    var j = 0;
+    while j < 8 {
+      stroke_sides[j] = 12 + j;
+      stroke_sides[j + 8] = 2 * (12 + j);
+      j = j + 1;
+    }
+    var id = 1;
+    while id <= 63 {
+      let n = symbol_data(id);
+      svg_used = 0;
+      if n == 0 || svg_draw(0, n) != 0 { fail("invalid control"); }
+      store32(params, 0, svg_used);
+      store32(params, 4, len(stroke_sides));
+      write(1, params, 0, 8);
+      write(1, svg_ops, 0, svg_used);
+      j = 0;
+      while j < len(stroke_sides) {
+        let side = stroke_sides[j];
+        svg_stroke(side, f32(24), f32(165) / f32(100));
+        store32(params, 0, side);
+        write(1, params, 0, 4);
+        write(1, pixels, 0, side * side);
+        j = j + 1;
+      }
+      id = id + 1;
+    }
+    return 0;
+  }
+
+  proc art_render(mono) {
+    var n = 0;
+    while n < 8 {
+      let got = read(0, params, n, 8 - n);
+      if got == 0 { return 1; }
+      n = n + got;
+    }
+    svg_used = 0;
+    var more = 1;
+    while more == 1 && svg_used < len(svg_ops) {
+      let got = read(0, svg_ops, svg_used, len(svg_ops) - svg_used);
+      if got == 0 { more = 0; }
+      svg_used = svg_used + got;
+    }
+    if more != 0 { return 1; }
+    let w = load32(params, 0);
+    let h = load32(params, 4);
+    if mono == 1 {
+      if w != h { return 1; }
+      svg_stroke(w, f32(24), f32(165) / f32(100));
+      write(1, pixels, 0, w * h);
+      return 0;
+    }
+    svg_render(w, h, 144);
+    write(1, svg_color, 0, w * h * 4);
+    return 0;
+  }
+
+  proc art_read(n) {
+    let fd = open(asset, n);
+    var used = 0;
+    var more = 1;
+    while used < len(pixels) && more == 1 {
+      let got = read(fd, pixels, used, len(pixels) - used);
+      if got == 0 { more = 0; }
+      used = used + got;
+    }
+    close(fd);
+    if used == 0 || more != 0 { fail("invalid artwork size"); }
+    return used;
+  }
+
+  proc art_header(n, bytes_) {
+    store32(params, 0, n);
+    store32(params, 4, bytes_);
+    write(1, params, 0, 8);
+    write(1, label_, 0, n);
+    return 0;
+  }
+
+  proc art_mark(n) {
+    let a = put(asset, 0, "desktop/providers/");
+    copybytes(asset, a, label_, 0, n);
+    let size_ = art_read(put(asset, a + n, ".svg"));
+    if size_ > len(svg_data) { fail("provider document too large"); }
+    copybytes(svg_data, 0, pixels, 0, size_);
+    svg_document(size_);
+    if load32(svg_ops, 32) == 2 {
+      let boundary = svg_filtered(144);
+      copybytes(svg_ops, boundary, svg_field, 0, len(svg_field));
+      svg_used = boundary + len(svg_field);
+    }
+    let count = len(art_sides);
+    var bytes_ = 8 + svg_used;
+    var i = 0;
+    while i < count {
+      let side = art_sides[i];
+      bytes_ = bytes_ + 4 + 4 * side * side;
+      i = i + 1;
+    }
+    art_header(n, bytes_);
+    store32(params, 0, svg_used);
+    store32(params, 4, count);
+    write(1, params, 0, 8);
+    write(1, svg_ops, 0, svg_used);
+    i = 0;
+    while i < count {
+      let side = art_sides[i];
+      svg_render(side, side, 144);
+      store32(params, 0, side);
+      write(1, params, 0, 4);
+      write(1, svg_color, 0, 4 * side * side);
+      i = i + 1;
+    }
+    return 0;
+  }
+
+  proc art_pair(n) {
+    art_mark(put(label_, n, "-dark"));
+    return art_mark(put(label_, n, "-light"));
+  }
+
+  proc art_brand(n) {
+    let a = put(asset, 0, "assets/brain/");
+    copybytes(asset, a, label_, 0, n);
+    let size_ = art_read(put(asset, a + n, ".rgba"));
+    if size_ % 584 != 0 || svg_premultiply(size_) != 0 { fail("invalid brand pixels"); }
+    art_header(n, size_);
+    write(1, pixels, 0, size_);
+    return 0;
+  }
+
+  # Index the two installed banks once. Rows 0..21 are named images,
+  # rows 22..84 are controls keyed by their serialized path.
+include "src/bank.kn"
+  proc bank_reply(n) {
+    store32(params,0,n);
+    write(1,params,0,4);
+    return 0;
+  }
+
+  proc bank_color(w,h,n) {
+    if is(svg_ops,n,"missing-dark") || is(svg_ops,n,"missing-light") {
+      if w == 0 { fail("missing image width"); }
+      var y = 0;
+      while y < h {
+        var x = 0;
+        while x < w {
+          let i = (y*16/h)*16+x*16/w;
+          store32(svg_color,(y*w+x)*4,md_missing[i]);
+          x = x+1;
+        }
+        y = y+1;
+      }
+      bank_reply(4*w*h);
+      write(1,svg_color,0,4*w*h);
+      return 0;
+    }
+    let row = bank_find(0,22,n);
+    if row < 0 { fail("unknown artwork"); }
+    if row >= 19 {
+      if w != 0 || h != 146 { fail("invalid brand dimensions"); }
+      bank_reply(vector_n[row]);
+      write(1,bank,vector_at[row],vector_n[row]);
+      return 0;
+    }
+    if w == 0 { fail("invalid provider width"); }
+    let at = bank_raster(row,w);
+    let bytes_ = 4*w*h;
+    if w == h && at != 0 {
+      bank_reply(bytes_);
+      write(1,bank,at,bytes_);
+    } else {
+      svg_used = vector_n[row];
+      copybytes(svg_ops,0,bank,vector_at[row],svg_used);
+      svg_render(w,h,144);
+      bank_reply(bytes_);
+      write(1,svg_color,0,bytes_);
+    }
+    return 0;
+  }
+
+  proc bank_mask(side,n) {
+    let row = bank_find(22,85,n);
+    let at = bank_raster(row,side);
+    if n==13 && is(svg_ops,9,"kit-check") {
+      md_check_mask(side,from_bits32(u64(load32(svg_ops,9))));
+    } else {
+      if at == 0 {
+        if n%28 != 0 { fail("invalid control path"); }
+        svg_used = n;
+        svg_stroke(side,f32(24),f32(165)/f32(100));
+      }
+    }
+    # Cairo A8 rows end on a four-byte boundary. Zero every padding byte
+    # because the same output buffer also carries full-color images.
+    let stride = (side+3)/4*4;
+    var y = 0;
+    while y < side {
+      if at == 0 { copybytes(svg_color,y*stride,pixels,y*side,side); }
+      else { copybytes(svg_color,y*stride,bank,at+y*side,side); }
+      var x = side;
+      while x < stride { svg_color[y*stride+x] = 0; x = x+1; }
+      y = y+1;
+    }
+    bank_reply(stride*side);
+    write(1,svg_color,0,stride*side);
+    return 0;
+  }
+
+include "rune/paint/alpha.kn"
+include "rune/paint/edge.kn"
+include "rune/paint/round_half.kn"
+include "rune/paint/edge_stops.kn"
+
+  proc word(n): f32 {
+    return from_bits32(u64(n));
+  }
+
+  proc fmin(a: f32, b: f32): f32 {
+    if a < b {
+      return a;
+    }
+    return b;
+  }
+
+  proc fmax(a: f32, b: f32): f32 {
+    if a > b {
+      return a;
+    }
+    return b;
+  }
+
+  proc fabs(v: f32): f32 {
+    return word(bit(i64(to_bits(v)), 2147483647));
+  }
+
+include "rune/paint/shadow_integral.kn"
+
+  proc bank_scalar(offset_): f32 {
+    let v_ = word(load32(svg_ops,offset_));
+    if !isfinite(v_) || fabs(v_) > f32(1000000000000) { fail("invalid shadow coordinate"); }
+    return v_;
+  }
+
+  # Sample a clipped tile in device pixels relative to the cast center.
+  proc bank_shadow() {
+    let w_ = load32(svg_ops,0);
+    let h_ = load32(svg_ops,4);
+    let inset_ = load32(svg_ops,8);
+    let x_ = bank_scalar(12);
+    let y_ = bank_scalar(16);
+    let hx_ = bank_scalar(20);
+    let hy_ = bank_scalar(24);
+    let r_ = bank_scalar(28);
+    let s_ = bank_scalar(32);
+    if w_==0 || w_>2048 || h_==0 || h_>128 || inset_>1 ||
+       hx_<=f32(0) || hy_<=f32(0) || r_<f32(0) || r_>fmin(hx_,hy_) ||
+       s_<f32(1)/f32(2) { fail("invalid shadow tile"); }
+    let stride_ = (w_+3)/4*4;
+    let middle_ = hy_-r_-f32(3)*s_;
+    var previous_ = -1;
+    var j = 0;
+    while j<h_ {
+      let dy_ = y_+f32(j);
+      let row_ = j*stride_;
+      if previous_>=0 && fabs(dy_)<=middle_ {
+        copybytes(svg_color,row_,svg_color,previous_,stride_);
+      } else {
+        var i = 0;
+        while i<w_ {
+          var a_ = saturate(shadow_integral(x_+f32(i),dy_,hx_,hy_,s_,r_,r_,r_,r_));
+          if inset_==1 { a_=f32(1)-a_; }
+          svg_color[row_+i]=i64(floor32(a_*f32(255)+f32(1)/f32(2)));
+          i=i+1;
+        }
+        while i<stride_ { svg_color[row_+i]=0; i=i+1; }
+        if fabs(dy_)<=middle_ { previous_=row_; }
+      }
+      j=j+1;
+    }
+    return stride_*h_;
+  }
+
+  # Keep the host's binary64 clip edges through device rounding. Pixel
+  # centers become binary32 only at the input to Rune's shadow sampler.
+  proc cast_number(offset_):f64 {
+    let v_=from_bits64(load64(svg_ops,offset_));
+    if !isfinite(v_) || v_<f64(-1000000000000) || v_>f64(1000000000000) {
+      fail("invalid shadow bounds");
+    }
+    return v_;
+  }
+
+include "src/rounding.kn"
+include "src/signed.kn"
+include "src/card_plan.kn"
+include "src/text_plan.kn"
+include "src/vector_shape.kn"
+include "src/vector_plan.kn"
+include "src/device_plan.kn"
+include "src/rounded.kn"
+
+  # Rune system help uses a six-point gap on both sides of a bottom
+  # anchor. Flip only when the entire card fits above the picture.
+  proc help_dimension(at_,v_:f32,scale_:f32) {
+    store32(svg_color,at_,i64(to_bits(v_)));
+    let pixels_=f32(floor64(f64(v_*scale_)+0.5f64));
+    store32(svg_color,16+at_,i64(to_bits(pixels_)));
+    return 0;
+  }
+
+  proc picture_help_plan() {
+    let left_=f32(art_signed(4))/f32(64);
+    let top_=f32(art_signed(8))/f32(64);
+    let width_=art_signed(12);
+    let height_=art_signed(16);
+    let vw_=art_signed(20);
+    let vh_=art_signed(24);
+    let tw_=art_signed(28);
+    let th_=art_signed(32);
+    let sx_=bank_scalar(36);
+    let sy_=bank_scalar(40);
+    if !is(svg_ops,4,"P3H1") || width_<0 || height_<0 || (width_==0 && height_==0) ||
+       vw_<=0 || vh_<=0 || tw_<0 || th_<0 || sx_<=f32(0) || sy_<=f32(0) {
+      fail("invalid picture help");
+    }
+    let right_=left_+f32(width_)/f32(64);
+    let bottom_=top_+f32(height_)/f32(64);
+    let w_=f32(tw_+14);
+    let h_=f32(th_+8);
+    let margin_=f32(4);
+    let last_=f32(vh_)/f32(64)-margin_;
+    let center_=(left_+right_-w_)/f32(2);
+    let x_=fmax(margin_,fmin(center_,f32(vw_)/f32(64)-w_-margin_));
+    var y_=bottom_+f32(6);
+    let above_=top_-f32(6)-h_;
+    if y_+h_>last_ && above_>=margin_ { y_=above_; }
+    y_=fmax(margin_,fmin(y_,last_-h_));
+    help_dimension(0,x_,sx_);
+    help_dimension(4,y_,sy_);
+    help_dimension(8,w_,sx_);
+    help_dimension(12,h_,sy_);
+    bank_reply(32);
+    write(1,svg_color,0,32);
+    return 0;
+  }
+
+  proc cast_tile() {
+    let x_=cast_number(0);
+    let y_=cast_number(8);
+    let w_=cast_number(16);
+    let h_=cast_number(24);
+    var left_=cast_number(32);
+    var top_=cast_number(40);
+    var right_=cast_number(48);
+    var bottom_=cast_number(56);
+    let radius_=cast_number(64);
+    let sigma_=cast_number(72);
+    let scale_=cast_number(80);
+    let inset_=load32(svg_ops,88);
+    let index_=load32(svg_ops,92);
+    if w_<=f64(0) || h_<=f64(0) || radius_<f64(0) || sigma_<0.5f64 ||
+       scale_<=f64(0) || scale_>f64(4096) || inset_>1 { fail("invalid shadow cast"); }
+    if inset_==0 {
+      let halo_=f64(3)*sigma_/scale_;
+      if left_<x_-halo_ { left_=x_-halo_; }
+      if top_<y_-halo_ { top_=y_-halo_; }
+      if right_>x_+w_+halo_ { right_=x_+w_+halo_; }
+      if bottom_>y_+h_+halo_ { bottom_=y_+h_+halo_; }
+    }
+    let x0_=i64(floor64(left_*scale_));
+    let y0_=i64(floor64(top_*scale_));
+    let x1_=0-i64(floor64(-right_*scale_));
+    let y1_=0-i64(floor64(-bottom_*scale_));
+    if right_<=left_ || bottom_<=top_ || x1_<=x0_ || y1_<=y0_ {
+      if index_!=0 { fail("invalid empty tile"); }
+      bank_reply(4);
+      store32(params,0,0);
+      write(1,params,0,4);
+      return 0;
+    }
+    let rows_=(y1_-y0_+127)/128;
+    let cols_=(x1_-x0_+2047)/2048;
+    if rows_>65536 || cols_>65536 || rows_*cols_>65536 || index_>=rows_*cols_ {
+      fail("invalid shadow tile index");
+    }
+    let dx_=x0_+index_/rows_*2048;
+    let dy_=y0_+index_%rows_*128;
+    var width_=x1_-dx_;
+    var height_=y1_-dy_;
+    if width_>2048 { width_=2048; }
+    if height_>128 { height_=128; }
+    let hx_=w_*scale_/f64(2);
+    let hy_=h_*scale_/f64(2);
+    let r_=fmin(f32(radius_*scale_),fmin(f32(hx_),f32(hy_)));
+    store32(svg_ops,0,width_);
+    store32(svg_ops,4,height_);
+    store32(svg_ops,8,inset_);
+    store32(svg_ops,12,i64(to_bits(f32(f64(dx_)+0.5f64-(x_+w_/f64(2))*scale_))));
+    store32(svg_ops,16,i64(to_bits(f32(f64(dy_)+0.5f64-(y_+h_/f64(2))*scale_))));
+    store32(svg_ops,20,i64(to_bits(f32(hx_))));
+    store32(svg_ops,24,i64(to_bits(f32(hy_))));
+    store32(svg_ops,28,i64(to_bits(r_)));
+    store32(svg_ops,32,i64(to_bits(f32(sigma_))));
+    let size_=bank_shadow();
+    store32(svg_ops,0,rows_*cols_);
+    store64(svg_ops,4,bitcast_u64(dx_));
+    store64(svg_ops,12,bitcast_u64(dy_));
+    store32(svg_ops,20,width_);
+    store32(svg_ops,24,height_);
+    bank_reply(28+size_);
+    write(1,svg_ops,0,28);
+    write(1,svg_color,0,size_);
+    return 0;
+  }
+
+  proc bank_edge_width(bits_,width_,flags_):f32 {
+    if bit(flags_,16384)!=0 {
+      if bits_>65535 || bit(bits_,31744)==31744 { fail("invalid edge half"); }
+      return clip_half(bits_);
+    }
+    if bits_>65536 { fail("invalid edge strength"); }
+    if bits_==0 { return f32(0); }
+    return f32(width_)*f32(1024)/f32(bits_);
+  }
+
+  # Rune packs widths in device pixels. Clamp before rounding to half.
+  proc bank_device_width(w:f32,scale_:f32):f32 {
+    let scaled_=w*scale_;
+    if scaled_>f32(65504) { return f32(65504); }
+    if scaled_<f32(-65504) { return f32(-65504); }
+    return clip_half(rounded_half(scaled_,1));
+  }
+
+  # A zero by zero artwork request returns one padded A8 row. Sample
+  # both edges at each pixel center, including where the two ramps overlap.
+  proc bank_edge() {
+    let count_=load32(svg_ops,0);
+    let span_=from_bits32(u64(load32(svg_ops,4)));
+    let width_=load32(svg_ops,16);
+    let flags_=load32(svg_ops,20);
+    let lo_=clip_stop_word(load32(svg_ops,24));
+    let hi_=clip_stop_word(load32(svg_ops,28));
+    if count_==0 || count_>65536 || !isfinite(span_) || span_<f32(1)/f32(64) || span_>f32(16777216) ||
+       width_==0 || width_>4192256 || flags_>=131072 || lo_>=16777216 || hi_>=16777216 {
+      fail("invalid edge mask");
+    }
+    let scale_=f32(count_)/span_;
+    let left_=bank_device_width(bank_edge_width(load32(svg_ops,8),width_,flags_),scale_);
+    let right_=bank_device_width(bank_edge_width(load32(svg_ops,12),width_,flags_),scale_);
+    let a=flags_%128+128*(flags_/32768%2);
+    let b=flags_/128%128+128*(flags_/65536);
+    let half_=f32(1)/f32(2);
+    var i=0;
+    while i<count_ {
+      let x=f32(i)+half_;
+      let l=clip_packed_edge(x,left_,a,lo_,hi_);
+      let r=clip_packed_edge(f32(count_)-x,right_,b,lo_,hi_);
+      svg_color[i]=i64(floor32(saturate(l*r)*f32(255)+half_));
+      i=i+1;
+    }
+    let stride_=(count_+3)/4*4;
+    while i<stride_ { svg_color[i]=0; i=i+1; }
+    bank_reply(stride_);
+    write(1,svg_color,0,stride_);
+    return 0;
+  }
+
+  proc bank_serve() {
+    bank_index(put(asset,0,"desktop"));
+    while 1 == 1 {
+      var p = 0;
+      while p < 12 {
+        let got = read(0,query,p,12-p);
+        if got == 0 {
+          if p == 0 { return 0; }
+          fail("short artwork query");
+        }
+        p = p+got;
+      }
+      let w = load32(query,0);
+      let h = load32(query,4);
+      let n = load32(query,8);
+      let vectors_=n>=40 && n<=65544 && n%32==8;
+      let cards_=n>=52 && n<=244 && (n-52)%24==0;
+      if w==0 && h==0 {
+        if !vectors_ && n!=32 && n!=36 && n!=44 && n!=64 && n!=80 && n!=96 && !cards_ { fail("invalid mask request"); }
+      }
+      if (w!=0 || h!=0) && (w > 640 || h > 640 || n == 0 || (h == 0 && (n > 28672 || (n%28 != 0 && n!=13))) ||
+         (h != 0 && n > 64)) { fail("invalid artwork query"); }
+      p = 0;
+      while p < n {
+        let got = read(0,svg_ops,p,n-p);
+        if got == 0 { fail("short artwork key"); }
+        p = p+got;
+      }
+      if w==0 && h==0 {
+        if n==32 { bank_edge(); }
+        if n==44 { picture_help_plan(); }
+        if n==64 { device_plan(); }
+        if n==80 { rounded_plan(); }
+        if n==96 { cast_tile(); }
+        if vectors_ { vector_plan(n); }
+        if cards_ { card_plan(n); }
+        if n==36 {
+          let size_=bank_shadow();
+          bank_reply(size_);
+          write(1,svg_color,0,size_);
+        }
+      }
+      else {
+        if h == 0 { bank_mask(w,n); }
+        else { bank_color(w,h,n); }
+      }
+    }
+    return 0;
+  }
+
+  proc main() {
+    if argc() == 2 && is(asset, arg(1, asset), "serve") { return bank_serve(); }
+    if argc() == 2 && is(asset, arg(1, asset), "render") { return art_render(0); }
+    if argc() == 2 && is(asset, arg(1, asset), "stroke") { return art_render(1); }
+    if argc() == 2 && is(asset, arg(1, asset), "controls") { return art_controls(); }
+    if argc() != 1 { return 1; }
+    # The seven logical mark sizes used by the desktop at 1x and 2x.
+    art_sides[0] = 13;
+    art_sides[1] = 14;
+    art_sides[2] = 16;
+    art_sides[3] = 17;
+    art_sides[4] = 18;
+    art_sides[5] = 24;
+    art_sides[6] = 30;
+    var i = 0;
+    while i < 7 { art_sides[7 + i] = 2 * art_sides[i]; i = i + 1; }
+    let tag = put(params, 0, "P3A2");
+    store32(params, tag, 22);
+    write(1, params, 0, 8);
+    art_mark(put(label_, 0, "antigravity"));
+    art_pair(put(label_, 0, "claudeAgent"));
+    art_pair(put(label_, 0, "codex"));
+    art_pair(put(label_, 0, "cursor"));
+    art_pair(put(label_, 0, "grok"));
+    art_pair(put(label_, 0, "kiro"));
+    art_pair(put(label_, 0, "muse"));
+    art_pair(put(label_, 0, "opencode"));
+    art_pair(put(label_, 0, "openrouter"));
+    art_pair(put(label_, 0, "pi"));
+    art_brand(put(label_, 0, "plain"));
+    art_brand(put(label_, 0, "mark"));
+    return art_brand(put(label_, 0, "code"));
+  }
+}

@@ -38,7 +38,15 @@ Slop repository. Use independent examples and tests there.
 ## Build and check
 
 The [desktop host](desktop/window.py) still uses Python, GTK, Cairo and
-Pango. Python also connects the [terminal](terminal/terminal.py) to POSIX.
+Pango. The [terminal task](terminal/terminal.kn) reads keys, tracks
+window size and writes frames directly. The [Metal launcher](terminal/viewer.kn)
+creates and opens workspaces, edits drafts and manages attachments
+without Python. [Native delivery](terminal/relay.kn) handles the
+countdown, queues, provider processes, receipt checks, live previews
+and Grok permission review. The [file relay](terminal/file_relay.kn)
+handles queued files and archived retries. The [standalone bundle](terminal/bundle.py)
+contains only Metal executables and their notices and checksums. Tests
+create the [reference adapter](terminal/test_host/) in temporary directories.
 Run `bin/guard python3 -B tests/boundaries.py` for the current source
 counts and [counting method](../docs/boundaries.md#slop-port).
 The [completion rule](../docs/goal.md#completion-rule) measures verified

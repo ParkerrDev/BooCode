@@ -14,6 +14,10 @@
         let p = limit_card_count + 1;
         let title = limit_string(t, r, put(name, 0, "name"), 0);
         if cb[title] > 48 { fail("invalid profile name"); }
+        if quota_mode!=0 {
+          if limit_number(t,r,put(name,0,"id"),64,0)!=r+1 { fail("Invalid profile order"); }
+          quota_rows[p]=r+1;
+        }
         limit_profiles[p].title = title;
         limit_profiles[p].version = limit_number(t, r, put(name, 0, "version"), 9223372036854775807, 0);
         limit_profiles[p].enabled = limit_number(t, r, put(name, 0, "enabled"), 1, 0);
@@ -100,6 +104,11 @@
     usage_line(42);
     usage_text(5, put(ar, ap, "Codex profiles"));
     limit_space();
+    if quota_mode!=0 {
+      up();
+      if limit_live==1 { return usage_text(0, put(ar, ap, "Read only. Ctrl+R refreshes usage.")); }
+      return usage_text(0, put(ar, ap, "Offline. Remaining usage is unknown."));
+    }
     button(put(ar, ap, "limits-add"));
     usage_label(put(ar, ap, "Add Codex"));
     up();
@@ -114,6 +123,7 @@
     limit_space();
     limit_visibility(p);
     gap(cur, 10);
+    if quota_mode!=0 && (limit_live!=0 || quota_root!=0) { return up(); }
     if limit_live == 1 {
       if limit_source[p] > 0 {
         button(put(ar, ap, "limits-unlink"));
@@ -139,6 +149,7 @@
     limit_profile_controls(p);
     if limit_live == 1 {
       usage_text(1, limit_connection(p));
+      if quota_mode!=0 { return up(); }
       if limit_source[p] == 0 || limit_source[p] == 3 {
         usage_text(0, put(ar, ap, "Choose the folder you use to sign in with Codex."));
       } else {

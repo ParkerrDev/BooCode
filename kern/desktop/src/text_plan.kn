@@ -1,0 +1,113 @@
+  # Pango distances are signed 1/1024-point units. Use ties-to-even for
+  # font properties, including fractional advances and negative tracking.
+  proc text_nearest(v_:f64) {
+    let lo_=floor64(v_);
+    let i_=i64(lo_);
+    let part_=v_-lo_;
+    if part_>0.5f64 || (part_==0.5f64 && i_%2!=0) { return i_+1; }
+    return i_;
+  }
+
+  proc text_metrics(at_,out_,table_,size_,line_) {
+    let tracking_=f64(word(load32(svg_ops,at_+20)));
+    let scale_=cast_number(at_+40);
+    let weight_=cast_number(at_+48);
+    let height_=cast_number(at_+56);
+    if !isfinite(tracking_) || tracking_<f64(-16) || tracking_>f64(16) ||
+       scale_<=f64(0) || scale_>f64(61) || weight_<f64(1) || weight_>f64(1000) ||
+       height_<f64(0) || height_>f64(65536) { fail("invalid inline metrics"); }
+    var code_=text_nearest(f64(size_)*scale_);
+    if table_==1 {
+      if code_<1024 { code_=1024; }
+      if code_>1048576 { code_=1048576; }
+    }
+    var spacing_=text_nearest(tracking_*f64(1024));
+    if spacing_<0 { spacing_=spacing_+4294967296; }
+    store32(svg_color,out_+20,spacing_);
+    store32(svg_color,out_+24,code_);
+    store32(svg_color,out_+28,text_nearest(weight_));
+    var code_line_=text_nearest(height_*f64(1024));
+    var extra_=0;
+    if code_line_>line_ { extra_=code_line_-line_; }
+    else { code_line_=0; }
+    store32(svg_color,out_+32,code_line_);
+    store32(svg_color,out_+36,extra_);
+    return 0;
+  }
+
+  proc text_bounds(at_,out_,exact_,marker_,flags_,wrap_mode_) {
+    var w_=cast_number(at_+24);
+    var h_=cast_number(at_+32);
+    if w_<f64(0) || h_<f64(0) { fail("negative text bounds"); }
+    if marker_==1 && h_>22.40625f64 { h_=22.40625f64; }
+    var dx_=f64(0);
+    if flags_>=64 {
+      let inset_=f64(flags_/64)/f64(64);
+      w_=w_-inset_;
+      if w_<f64(0) { w_=f64(0); }
+      if svg_ops[at_+4]==0 { dx_=inset_; }
+    }
+    # Fractional editors and markers must keep their hit-test width.
+    # Ordinary labels round up to avoid clipping a final word.
+    if exact_==0 { w_=-floor64(-w_); }
+    var width_=4294967295;
+    if wrap_mode_!=3 {
+      if w_>=f64(2097152) { fail("text width exceeds layout range"); }
+      width_=i64(w_*f64(1024));
+    }
+    store32(svg_color,out_+8,width_);
+    store64(svg_color,out_+40,to_bits(dx_));
+    store64(svg_color,out_+48,to_bits(h_));
+    return 0;
+  }
+
+  proc text_plan(at_,out_) {
+    let role_=svg_ops[at_+1];
+    let kind_=svg_ops[at_+2];
+    let wrap_=svg_ops[at_+3];
+    let align_=svg_ops[at_+4];
+    let flags_=load32(svg_ops,at_+8);
+    let size_=load32(svg_ops,at_+12);
+    let leading_=art_signed(at_+16);
+    if (role_!=2 && role_!=5) || wrap_>4 || align_>2 || svg_ops[at_+5]>1 ||
+       svg_ops[at_+6]>1 || svg_ops[at_+7]>1 || flags_>=4194368 || flags_/2%4==3 ||
+       (flags_>=64 && kind_!=19) || size_<1 || size_>262144 ||
+       leading_<-1048576 || leading_>1024 { fail("invalid text plan"); }
+    var table_=0;
+    var marker_=0;
+    var exact_=0;
+    var field_=0;
+    if kind_>=27 && kind_<=29 { table_=1; }
+    if kind_==19 { marker_=1; }
+    if role_==5 || marker_==1 { exact_=1; }
+    if exact_==1 || table_==1 || svg_ops[at_+5]==1 { field_=1; }
+    var mode_=0;
+    if flags_/2%2==1 {
+      mode_=2;
+      if wrap_==2 { mode_=1; }
+      if wrap_==4 { mode_=3; }
+    } else {
+      if flags_/4%2==1 { mode_=3; }
+    }
+    var direction_=0;
+    if table_==1 || svg_ops[at_+6]==1 { direction_=1; }
+    if flags_/16%2==1 { direction_=2; }
+    svg_color[out_]=field_;
+    svg_color[out_+1]=field_;
+    if mode_!=0 { svg_color[out_+1]=1; }
+    svg_color[out_+2]=mode_;
+    svg_color[out_+3]=direction_;
+    svg_color[out_+4]=align_;
+    svg_color[out_+5]=table_;
+    svg_color[out_+6]=0;
+    if svg_ops[at_]==12 { svg_color[out_+6]=table_; }
+    svg_color[out_+7]=flags_%64;
+    var tab_=0;
+    if svg_ops[at_+7]==1 && wrap_>=2 { tab_=(size_*12+2)/5; }
+    var line_=leading_*1024;
+    if leading_<0 { line_=-leading_; }
+    store32(svg_color,out_+12,tab_);
+    store32(svg_color,out_+16,line_);
+    text_bounds(at_,out_,exact_,marker_,flags_,mode_);
+    return text_metrics(at_,out_,table_,size_,line_);
+  }

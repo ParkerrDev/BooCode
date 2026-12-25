@@ -282,11 +282,14 @@ task(1) {
   var turn_path_count;
   var allow_root_list;
   var watch_packet;
+  var stdin_wrapper;
   buf out[1048576];
   # One 128 KiB draft can expand sixfold when quoted as JSON.
   buf shelf_rows[786560];
   var shelf_title;
   var shelf_size;
+  var preserve_slots;
+  words scene_positions[4];
   var scene_mode;
   var out_n;
 
@@ -370,6 +373,9 @@ task(1) {
   var draft_time;
   var draft_fresh;
 
+  var context_parent;
+  var context_end;
+  var context_versions;
   var shared_count;
   var shared_bytes;
   var first_user;
@@ -2012,7 +2018,7 @@ task(1) {
     return 0;
   }
 
-  # Gaps are legal in imported layouts. Saves always number from zero.
+  # Gaps are legal. Only the native editor retains them on pane changes.
   proc check_panes(panes,threads) {
     var i=0;
     while i<tab_rows[panes] {
@@ -4910,7 +4916,9 @@ task(1) {
     }
     i=0;
     while i<count {
-      tx_row(n,2,i);
+      var physical_=i;
+      if preserve_slots==1 { physical_=scene_positions[i]; }
+      tx_row(n,2,physical_);
       tx_integer(picks[i]);
       i=i+1;
     }
@@ -4958,6 +4966,7 @@ task(1) {
       if rows==0 {
         let pane_position=integer_at(saved,0,i);
         if pane_position<0 || pane_position>3 { fail("store: invalid pane position"); }
+        if preserve_slots==1 { scene_positions[i]=pane_position; }
         id=integer_at(saved,1,i);
       } else {
         id=number_arg(3+i);
@@ -4995,6 +5004,18 @@ task(1) {
     return emit_text(cv[a],cl[a]);
   }
 
+  proc scene_thread(t,tm,i) {
+    let id=integer_at(t,0,i);
+    emit_int(id); emit(32);
+    emit_int(integer_at(t,1,i)); emit(32);
+    scene_text(t,3,i); emit(32);
+    scene_text(t,4,i); emit(32);
+    let model=lookup(tm,id);
+    if model<0 { emit(126); } else { scene_text(tm,1,model); }
+    emit(32); scene_text(t,5,i); emit(10);
+    return 0;
+  }
+
   proc scene_overview(p,t,tm,count,desktop) {
     room(64);
     out_n=put(out,out_n,"table projects {"); emit(10);
@@ -5020,14 +5041,7 @@ task(1) {
         if selected_row(project,count,1)==1 { show=1; recent=recent+1; }
       }
       if show==1 {
-        let id=integer_at(t,0,i);
-        emit_int(id); emit(32);
-        emit_int(integer_at(t,1,i)); emit(32);
-        scene_text(t,3,i); emit(32);
-        scene_text(t,4,i); emit(32);
-        let model=lookup(tm,id);
-        if model<0 { emit(126); } else { scene_text(tm,1,model); }
-        emit(32); scene_text(t,5,i); emit(10);
+        scene_thread(t,tm,i);
       }
       i=i-1;
     }
@@ -5042,7 +5056,9 @@ task(1) {
     var i=0;
     while i<count {
       let r=picks[i];
-      emit_int(i+1); emit(32);
+      var physical_=i;
+      if preserve_slots==1 { physical_=scene_positions[i]; }
+      emit_int(physical_+1); emit(32);
       emit_int(integer_at(t,1,r)); emit(32);
       emit_int(integer_at(t,0,r)); emit(32);
       scene_text(t,4,r); emit(32);
@@ -5265,7 +5281,17 @@ task(1) {
     } else {
       if enabled_provider(n)==0 { fail("store: unknown or disabled turn provider"); }
     }
-    if preset_ok(n)==0 { fail("store: configured profile needs a compatible launcher"); }
+    if stdin_wrapper==1 {
+      let row_=profile_named(n);
+      if row_<0 || n>16 || is(source_key,n,"Claude") || is(source_key,n,"Codex") ||
+         is(source_key,n,"Grok") || is(source_key,n,"OpenCode") || is(source_key,n,"Brainshell") ||
+         is(source_key,n,"ChatGPT") || cl[cell(profile_rows,5,row_)]>=0 ||
+         cl[cell(profile_rows,6,row_)]>=0 || cl[cell(profile_rows,7,row_)]>=0 {
+        fail("store: plain stdin requires a custom text profile");
+      }
+    } else {
+      if preset_ok(n)==0 { fail("store: configured profile needs a compatible launcher"); }
+    }
     if lookup(layout(side(put(want,0,"thread_models")),put(query,0,"thread model"),1),thread)>=0 ||
        lookup(layout(side(put(want,0,"thread_effort")),put(query,0,"thread level"),1),thread)>=0 ||
        lookup(layout(side(put(want,0,"thread_speed")),put(query,0,"thread tier"),1),thread)>=0 ||
@@ -5348,18 +5374,77 @@ task(1) {
     return size;
   }
 
+  # Rust run::context includes only the immediate parent's messages
+  # frozen at delegation. Later messages and changed revisions stay out.
+  proc child_scope(t,r,thread) {
+    if cl[cell(t,2,r)]<0 { return 0; }
+    context_parent=integer_at(t,2,r);
+    let p=lookup(t,context_parent);
+    if context_parent<1 || context_parent==thread || p<0 || integer_at(t,1,p)!=integer_at(t,1,r) {
+      fail("store: invalid delegated parent");
+    }
+    let h=layout(side(put(want,0,"handoffs")),put(query,0,"child last_message"),3);
+    let hr=lookup(h,thread);
+    if hr<0 { fail("store: missing delegated context"); }
+    context_end=integer_at(h,1,hr);
+    if context_end<0 { fail("store: invalid delegated cutoff"); }
+    return 0;
+  }
+
+  # The 32-message limit applies after filtering. Imported stores can
+  # have more than 32 revision rows. Keep the prefix used by history_line
+  # free and index frozen versions by the existing message row.
+  proc child_versions(m,thread) {
+    if context_end==0 { return 0; }
+    if tab_rows[m]>len(picks)-32 { fail("store: delegated context exceeds message capacity"); }
+    context_versions=layout(side(put(want,0,"message_versions")),put(query,0,"message version"),3);
+    let history=layout(side(put(want,0,"handoff_revisions")),put(query,0,"rowid child message version"),15);
+    var i=0;
+    while i<tab_rows[m] {
+      picks[i+32]=0;
+      i=i+1;
+    }
+    i=0;
+    while i<tab_rows[history] {
+      if integer_at(history,1,i)==thread {
+        let message=integer_at(history,2,i);
+        let version=integer_at(history,3,i);
+        let r=lookup(m,message);
+        if r<0 || version<0 { fail("store: invalid delegated revision"); }
+        picks[r+32]=version;
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc child_shared(id,row) {
+    if id<1 || id>context_end { return 0; }
+    let expected=picks[row+32];
+    let r=lookup(context_versions,id);
+    if r<0 {
+      if expected==0 { return 1; }
+      return 0;
+    }
+    if integer_at(context_versions,1,r)==expected { return 1; }
+    return 0;
+  }
+
   proc turn_history(m,thread,materialize) {
     var messages_=0;
     let moves=layout(side(put(want,0,"provider_transfers")),put(query,0,"message sender recipient"),1);
+    if context_parent>0 { child_versions(m,thread); }
     first_user=1;
     var answered=0;
     var full=0;
     var i=tab_rows[m]-1;
     while i>=0 {
-      if integer_at(m,1,i)==thread {
+      let owner=integer_at(m,1,i);
+      if owner==thread || (context_parent>0 && owner==context_parent && shared_count<32 &&
+         full==0 && child_shared(integer_at(m,0,i),i)==1) {
         messages_=messages_+1;
         let role=cell(m,2,i);
-        if materialize==1 {
+        if materialize==1 && owner==thread {
           if matches(role,put(want,0,"user"))==1 { first_user=0; }
           if answered==0 && pending_transfer==0 {
             let id=integer_at(m,0,i);
@@ -5412,6 +5497,7 @@ task(1) {
     if matches(provider,put(want,0,"OpenCode"))==1 { return put(arena,start,"opencode"); }
     if matches(provider,put(want,0,"Brainshell"))==1 { return put(arena,start,"bs"); }
     if matches(provider,put(want,0,"ChatGPT"))==1 { return put(arena,start,"tasto"); }
+    if stdin_wrapper==1 { return put(arena,start,"stdin"); }
     fail("store: unsupported turn provider");
   }
 
@@ -5814,7 +5900,7 @@ task(1) {
       if r>=0 && calls_turn(cell(w,1,r))==1 {
         let total=calls_amount(w,6,r);
         let elapsed=calls_amount(w,5,r);
-        if total>0 || elapsed>=2000 {
+        if total>0 || elapsed>=2000 || matches(cell(m,2,i),put(want,0,"assistant"))==1 {
           let key=cell(w,1,r);
           let issues=calls_problems(problems,size,key,total);
           if emitted==0 {
@@ -5916,7 +6002,7 @@ task(1) {
   proc turn_status(t,r,status,size,n) {
     tx_row(put(want,0,"threads"),7,integer_at(t,0,r));
     tx_integer(integer_at(t,1,r));
-    tx_text(0,-1);
+    if cl[cell(t,2,r)]<0 { tx_text(0,-1); } else { tx_integer(integer_at(t,2,r)); }
     if first_user==1 {
       let start=trimmed_start(0,n);
       tx_text(start,title_end(start,n)-start);
@@ -5962,7 +6048,7 @@ task(1) {
   # request against its stdin contract before saving anything.
   proc watch_target(provider,n) {
     try let size=arg(4,want) else { fail("store: invalid watched provider"); }
-    if (!is(want,size,"Claude") && !is(want,size,"Codex") && !is(want,size,"Grok") &&
+    if (stdin_wrapper==0 && !is(want,size,"Claude") && !is(want,size,"Codex") && !is(want,size,"Grok") &&
         !is(want,size,"OpenCode")) || matches(provider,size)==0 {
       fail("store: watched provider unavailable or changed");
     }
@@ -5982,7 +6068,7 @@ task(1) {
     if matches(cell(t,5,r),put(want,0,"running"))==1 || lookup(live,thread)>=0 {
       fail("Thread already has a running agent");
     }
-    if cl[cell(t,2,r)]>=0 { fail("store: child turns need delegated context"); }
+    child_scope(t,r,thread);
     let state=cell(t,5,r);
     if matches(state,put(want,0,"idle"))==0 && matches(state,put(want,0,"stopped"))==0 &&
        matches(state,put(want,0,"failed"))==0 { fail("store: unsupported thread status"); }
@@ -6532,7 +6618,6 @@ task(1) {
     if thread<1 || r<0 || l<0 || matches(cell(t,5,r),put(want,0,"running"))==0 || turn_find(live,key)!=l {
       fail("The running turn changed before saving its reply");
     }
-    if cl[cell(t,2,r)]>=0 { fail("store: child turns need delegated context"); }
     if recovery { abandoned(thread); }
     if !recovery && kind!=2 && integer_at(live,3,l)!=0 {
       fail("store: turn is stopping");

@@ -96,7 +96,7 @@ def check(binary, directory, rust):
         view = run("desktop-view").decode()
         assert "item-" not in view and "unrelated" not in view
         summary = parse(view.split("table saved_work {", 1)[1].split("}", 1)[0].strip()).rows
-        first = ((12, 8, ms, count, issues, key),) if count or ms >= 2000 else ()
+        first = ((12, 8, ms, count, issues, key),)
         assert summary == first + ((22, 6, 61002, 1, 1, OTHER),), summary
         raw = run(*ARGS)
         result = unpack(raw, ARGS[1:])

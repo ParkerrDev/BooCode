@@ -57,6 +57,29 @@
     return used_;
   }
 
+  proc clipboard_prepare(n_,skip_) {
+    var used_=0;
+    let invalid_=utf8(gb_text,0,n_)!=n_ || findbyte(gb_text,0,n_,0)!=n_;
+    if !invalid_ && skip_==0 && clipboard_locked()==0 { used_=clipboard_clean(n_); }
+    var i_=0;
+    while i_<n_ { gb_text[i_]=0; i_=i_+1; }
+    if skip_!=0 { return 3; }
+    if invalid_ || clipboard_locked()!=0 { return 2; }
+    if used_==0 { return 0; }
+    if paste_fits(used_)==0 {
+      i_=0;
+      while i_<used_ { drafts[i_]=0; i_=i_+1; }
+      return 2;
+    }
+    # Enter the normal discrete edit path only after the whole paste fits.
+    store32(packet,0,14);
+    store32(packet,4,0);
+    store32(packet,8,0);
+    store32(packet,12,0);
+    store32(packet,16,used_);
+    return 1;
+  }
+
   proc clipboard_event() {
     let mode_=load32(packet,4);
     let n_=load32(packet,16);
@@ -73,24 +96,6 @@
       if stale_ { return clipboard_reply(0); }
       return clipboard_copy(r_,mode_);
     }
-    var used_=0;
-    let invalid_=utf8(gb_text,0,n_)!=n_ || findbyte(gb_text,0,n_,0)!=n_;
-    if !invalid_ && !stale_ && clipboard_locked()==0 { used_=clipboard_clean(n_); }
-    var i_=0;
-    while i_<n_ { gb_text[i_]=0; i_=i_+1; }
-    if stale_ { return clipboard_reply(3); }
-    if invalid_ || clipboard_locked()!=0 { return clipboard_reply(2); }
-    if used_==0 { return clipboard_reply(0); }
-    if paste_fits(used_)==0 {
-      i_=0;
-      while i_<used_ { drafts[i_]=0; i_=i_+1; }
-      return clipboard_reply(2);
-    }
-    # Enter the normal discrete edit path only after the whole paste fits.
-    store32(packet,0,14);
-    store32(packet,4,0);
-    store32(packet,8,0);
-    store32(packet,12,0);
-    store32(packet,16,used_);
-    return clipboard_reply(1);
+    if stale_ { return clipboard_reply(clipboard_prepare(n_,1)); }
+    return clipboard_reply(clipboard_prepare(n_,0));
   }

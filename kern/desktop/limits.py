@@ -37,7 +37,7 @@ def limits_page(scene, path=None, *, now=None, target=0):
         raise ValueError("Invalid limits clock.")
     data = b""
     if isinstance(path, Live):
-        batch = Batch(path, lambda: _accounts(scene, "limits-profiles"))
+        batch = Batch(path, lambda: _accounts(scene, "limits-plan"), scene.directory)
         page = LimitsPage(scene, b"", True, stamp, target, batch=batch)
         batch.start()
         return page

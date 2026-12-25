@@ -42,8 +42,8 @@ kern/desktop/window.py --workspace /absolute/workspace --limits-codex /absolute/
    batch finishes while the page stays open. The name editor defers
    replacements. Closing the page cancels the active read.
 
-The [host](../desktop/codex_limits.py) checks up to 64 Codex profiles
-serially on a dedicated worker. It accepts canonical directories under
+The [desktop host](../desktop/codex_limits.py) approves up to 64 Codex
+profiles. It accepts canonical directories under
 the user's home, owned by that user and without group or world write
 access. It pins their filesystem identities and the resolved executable
 for the session. Repeated paths, moved directories and externally added
@@ -92,10 +92,15 @@ Build the [accounts executable](../accounts/README.md) alongside the
 desktop, using `python3 -B ../accounts/build.py build/accounts` from
 `kern/desktop` under the same guard as the desktop build. Both checks
 below do this. For offline pages the [host](../desktop/limits.py) reads
-`accounts DIR list` once per page. Live pages use `accounts DIR limits-profiles`
+`accounts DIR list` once per page. Live pages use `accounts DIR limits-plan`
 to read the same public list and the private usage plan under one lock.
 The account manager marks all profiles sharing a Codex home as unavailable.
-The host checks the plan against the original before each read and refresh.
+The [Metal worker](../desktop/limits_batch.kn) checks profiles in order.
+It verifies the private plan, folder and executable before and after
+each read. It sends the host a row index, status and optional reading as
+soon as that row finishes. Closing the control pipe cancels the current
+reader and stops further launches. The host rechecks the plan before
+displaying updates.
 Only the public list and display results reach the page builder. It wraps
 the list as `limit_profiles` and appends the clock and snapshot tables.
 Its reply gives the snapshot offset and supplied flag so the host can

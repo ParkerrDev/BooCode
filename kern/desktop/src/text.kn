@@ -1,3 +1,7 @@
+include "rune/markdown/shortcuts.kn"
+include "rune/markdown/shortcut_metrics.kn"
+include "rune/markdown/cell_scan.kn"
+
   proc fmax(a: f32, b: f32): f32 {
     if a > b {
       return a;
@@ -24,39 +28,112 @@
     return p + 4;
   }
 
-  # The height of one line of ar[s, s+n): rich lines holding inline code
-  # take the inline box height from the Rust markdown probe.
-  proc line_h(s, n, f): f32 {
-    if f < 0 {
-      var p = s;
-      while p < s + n {
-        if rf[p] == 8 {
-          return f32(23797) / f32(1000);
-        }
-        p = p + 1;
-      }
-    }
-    return f32(22);
+  proc table_text_height(lines_): f32 {
+    if table_leading==f32(112)/f32(5) { return f32(md_table_text64(lines_))/f32(64); }
+    return f32(font_round(f64(lines_)*f64(table_leading)*f64(64)))/f32(64);
   }
 
-  # At magnitude 2^52 every binary64 number is already integral.
-  proc floor64(v: f64): f64 {
-    let bias = f64(4503599627370496);
-    var a = v;
-    if a < f64(0) {
-      a = -a;
+  # Rune quantizes each font's ascent and descent independently at 1x.
+  # The line must fit the larger reach on each side of the baseline.
+  proc inline_above(size_:f32,line_:f32,a_,d_,em_):f32 {
+    let asc_=floor64(f64(size_*f32(a_)/f32(em_))+f64(1)/f64(2));
+    let desc_=floor64(f64(size_*f32(d_)/f32(em_))+f64(1)/f64(2));
+    return f32(floor64((f64(line_)+asc_-desc_)/f64(2)));
+  }
+
+  proc inline_base(f):f32 {
+    if f==-2 || f==-3 { return table_leading; }
+    if f==11 || f==12 { return f32(24); }
+    if f==13 { return f32(20); }
+    return f32(112)/f32(5);
+  }
+
+  proc inline_height(f,padded_):f32 {
+    var size_=f32(14);
+    if f==-2 || f==-3 { size_=table_size; }
+    if f>=11 && f<=13 { size_=f32(text_pixels[f]); }
+    let line_=inline_base(f);
+    let mono_=line_*inline_scale;
+    # Inter and IBM Plex Mono hhea metrics from the pinned Rune faces.
+    let a_=inline_above(size_,line_,1984,494,2048);
+    var b_=inline_above(code_pixels(size_),mono_,1025,275,1000);
+    if f==-2 || f==-3 {
+      # Native Rune resolves ui-monospace to JetBrains Mono on this host.
+      b_=inline_above(code_pixels(size_),mono_,1020,300,1000);
     }
-    if a >= bias {
-      return v;
+    var below_=fmax(line_-a_,mono_-b_);
+    if padded_==1 && below_<f32(0) && (f==-2 || f==-3) {
+      # At very tight leading Rune reduces the padding span to a zero
+      # line box. Its two narrow Inter spaces still share the baseline.
+      var units_=372;
+      var weight_=face_weight(41);
+      if f==-3 { weight_=face_weight(40); }
+      if weight_>500 { units_=339; }
+      let fit_=inline_pad*f32(1024)/f32(units_);
+      if fit_<size_ { below_=fmax(below_,-inline_above(fit_,f32(0),1984,494,2048)); }
     }
-    var near = a + bias - bias;
-    if v < f64(0) {
-      near = -near;
+    return fmax(a_,b_)+below_;
+  }
+
+  # A smaller table face can change the baseline of an inline code run
+  # even when the inline font itself still uses the default scale.
+  proc mixed_table_font() {
+    if custom_table_font()==1 || custom_inline_font()==1 { return 1; }
+    return 0;
+  }
+
+  # Markdown uses the fallback font grid for East Asian text and
+  # one color emoji advance per joined pictographic cluster.
+  proc prose_grid(c,next,end) {
+    if c==9 { return 1; }
+    if c<128 { return 0; }
+    let cat_=gb_property(c,18)%16;
+    if cat_==15 { return 3; }
+    if cat_==14 && next+3<=end && ar[next]==239 && ar[next+1]==184 && ar[next+2]==143 { return 3; }
+    if c<4352 { return 0; }
+    if c>=44032 && c<=55203 { return 2; }
+    let type_=md_cell_class(c);
+    if cat_==14 && type_==3 { return 3; }
+    if type_==1 { return 4; }
+    if type_>1 { return 5; }
+    return 0;
+  }
+
+  proc line_h(s, n, f): f32 {
+    if f>=0 && (f<11 || f>13) { return f32(22); }
+    let native_=f==-1 && prose_style==0;
+    if f==-2 || f==-3 {
+      if mixed_table_font()==0 { return table_leading; }
+    } else {
+      if !native_ && custom_inline_font()==0 { return inline_base(f); }
     }
-    if near > v {
-      return near - f64(1);
+    var p=s;
+    var keycap_=0;
+    var height_=inline_base(f);
+    while p<s+n {
+      let face_=rf[p]%16;
+      if face_==9 { keycap_=1; }
+      if face_==8 || face_==10 {
+        if f==-2 || f==-3 {
+          height_=fmax(height_,inline_height(f,1-face_/10));
+        } else {
+          if !native_ || custom_inline_font()==1 { return inline_height(f,1-face_/10); }
+          if face_==8 { return f32(23797)/f32(1000); }
+        }
+      }
+      if (f==-2 || f==-3) && ar[p]>=192 {
+        p=decode(p);
+        # Noto Color Emoji and Inter share the requested line height
+        # but their rounded baselines may differ by a device pixel.
+        if prose_grid(cp,p,s+n)==3 {
+          let base_=inline_above(table_size,table_leading,1984,494,2048);
+          let icon_=inline_above(table_size,table_leading,1900,500,2048);
+          height_=fmax(height_,table_leading+fmax(base_-icon_,icon_-base_));
+        }
+      } else { p=p+1; }
     }
-    return near;
+    if native_ && keycap_==0 && markdown_anywhere==0 { return f32(22); }
+    return height_;
   }
 
   # A run's width as Rune keeps it (rune-text text_width).
@@ -141,7 +218,8 @@
     copybytes(font_text, 0, ar, s, n);
     var length_ = n;
     if dots == 1 { length_ = put(font_text, n, "…"); }
-    let home = run_slot(f, length_);
+    let style_ = f+16*font_tabular;
+    let home = run_slot(style_, length_);
     var slot_ = home;
     if home >= 0 {
       # Repeated fragments can share a hash. Use the first empty slot,
@@ -149,7 +227,7 @@
       let probes = 6;
       var step = 0;
       while step < probes && run_count[slot_] > 0 {
-        if reuse_run(slot_, f, length_, s) == 1 { return 0; }
+        if reuse_run(slot_, style_, length_, s) == 1 { return 0; }
         step = step + 1;
         if length_ > 256 {
           slot_ = 383 + (home - 383 + step) % 31;
@@ -163,8 +241,8 @@
     font_request[0].length = length_;
     unicode_measure(4, 2, 0);
     let count = font_metrics[0].count;
-    if font_request[0].mono == 1 { mono_widths(count); }
-    if slot_ >= 0 { save_run(slot_, f, length_, count); }
+    if font_request[0].mono == 1 { mono_widths(count,f); }
+    if slot_ >= 0 { save_run(slot_, style_, length_, count); }
     var i = 0;
     while i < count {
       let a = atom_count + i;
@@ -181,18 +259,41 @@
     return 0;
   }
 
-  # Inline code uses two narrow spaces on each side for 3.5pt padding.
+  # The table fallback uses Liberation Sans for Hebrew. Only kern
+  # adjacent letters within the same style and shaping span.
+  proc hebrew_adjust(p,c) {
+    if atom_count == 0 || p < 2 || ar[p-2] != 215 || ar[p-1] < 144 || ar[p-1] > 170 ||
+       rf[p-2]%32 != rf[p]%32 { return 0; }
+    let pair_ = (ar[p-1]-144)*27+c-1488;
+    var lo = 0;
+    var hi = len(hebrew_pairs);
+    while lo < hi {
+      let mid = (lo+hi)/2;
+      let item_ = hebrew_pairs[mid];
+      if item_/256 == pair_ { return item_%256-128; }
+      if item_/256 < pair_ { lo = mid+1; } else { hi = mid; }
+    }
+    return 0;
+  }
+
+  # Inline code uses two narrow spaces per side, sharing one inset.
   # Outside Rune's repertoire reserve one em per base. Combining
   # marks, joiners and variation selectors attach without extra width.
-  proc special(stop, f, c) {
-    var width_ = f32(7) / f32(4);
+  proc special(p, stop, f, c, block_face) {
+    var width_ = inline_pad / f32(2);
+    if f == 15 && (c == 8203 || c == 8294 || c == 8297) { width_ = f32(0); }
     if f != 15 {
       fallback = fallback + 1;
       width_ = face_pixels(f);
+      if (block_face == -4 || block_face == -2 || block_face == -3 || (block_face == -1 && (prose_style>0 || markdown_anywhere==1))) && c >= 1488 && c <= 1514 && face_mono(f) == 0 {
+        var units_ = hebrew_regular[c-1488];
+        if face_weight(f) > 500 { units_ = hebrew_bold[c-1488]; }
+        width_ = width_*f32(units_+hebrew_adjust(p,c))/f32(2048);
+      }
       if (c >= 12289 && c <= 12305) || (c >= 65281 && c <= 65376) {
         width_ = east_asian_width(f, c);
       }
-      if c == 12288 && (f == 5 || f == 6 || f == 8) { width_ = east_asian_width(f, c); }
+      if c == 12288 && face_mono(f) == 1 { width_ = east_asian_width(f, c); }
       if lb_kind(c) == 2 || (c >= 768 && c <= 879) || (c >= 8203 && c <= 8205) ||
          c == 8288 || (c >= 65024 && c <= 65039) {
         width_ = f32(0);
@@ -246,7 +347,7 @@
 
   # Keep the base advance and the whole byte interval for unsupported
   # mark combinations. The original bytes still go to the paint host.
-  proc estimated(p, stop, f) {
+  proc estimated(p, stop, f, block_face) {
     let next = decode(p);
     if f != 15 && unicode_base(cp) == 1 {
       shape_run(p, next - p, f, 0);
@@ -254,7 +355,7 @@
       atom_face[atom_count-1] = 4;
       fallback = fallback + 1;
     } else {
-      special(stop, f, cp);
+      special(p, stop, f, cp, block_face);
     }
     return 0;
   }
@@ -278,30 +379,332 @@
     return 0;
   }
 
+  proc table_alef(c) {
+    if c == 1570 || c == 1571 || c == 1573 || c == 1575 { return 1; }
+    return 0;
+  }
+
+  proc naskh_slot(c,form_,before_,after_) {
+    if c==1604 && table_alef(after_)==1 { return 168+form_%2; }
+    if table_alef(c)==1 && before_==1604 { return 170; }
+    if c==1607 && form_==0 && before_>=1569 && before_<=1610 { return 171; }
+    return 4*(c-1569)+form_;
+  }
+
+  proc code_join(c) {
+    if c<1569 || c>1610 { return 0; }
+    return rt_join0[c-1536];
+  }
+
+  # Use the same logical joining context as the editor, with Rune's
+  # Linux prose fallback advances. A lam and alef take alternate forms.
+  proc table_advance(i, count, f):f32 {
+    let c = rt_letter[i];
+    var weight_=400;
+    var size_=f32(14);
+    if f==-2 || f==-3 { size_=table_size; }
+    if f==-2 { weight_=face_weight(41); }
+    if f == -3 { weight_=face_weight(40); }
+    # Inter substitutes space.tf under tnum, including between Arabic words.
+    if c == 32 {
+      var space_ = 550;
+      if font_tabular == 0 {
+        space_ = 576;
+        if weight_>400 { space_=546; }
+        if weight_>500 { space_=516; }
+      }
+      return f32(space_)*(size_/f32(2048));
+    }
+    if c < 1569 || c > 1610 { return bh_px(bh_atoms[i].width); }
+    let form_ = rt_context(i,count);
+    var before_=0;
+    var after_=0;
+    if i>0 { before_=rt_letter[i-1]; }
+    if i+1<count { after_=rt_letter[i+1]; }
+    let slot_=naskh_slot(c,form_,before_,after_);
+    var units_ = naskh_regular[slot_];
+    if weight_>400 { units_=naskh_medium[slot_]; }
+    if weight_>500 { units_=naskh_bold[slot_]; }
+    return f32(units_)*(size_/f32(1000));
+  }
+
+  # The editor excludes U+063B through U+0640. The table font covers
+  # them. For plain letters and spaces each scalar is a whole cluster.
+  proc plain_naskh(s,n) {
+    copybytes(lb_text,0,ar,s,n);
+    let count_=lb_analyze(n);
+    if count_<=0 || count_>len(rt_letter) { return 0; }
+    var i=0;
+    while i<count_ {
+      let c=lb_chars[i].scalar;
+      if c!=32 && (c<1569 || c>1610) { return 0; }
+      rt_letter[i]=c;
+      rt_mask[i]=code_join(c);
+      rt_control[i]=0;
+      rw_soft[i]=lb_flags[i];
+      bh_atoms[i].stop=lb_chars[i].start+gb_size(c);
+      i=i+1;
+    }
+    return count_;
+  }
+
+  # Measure plain Arabic table cells as joining sequences. The editor
+  # cache shares the RTL shaper's scratch, so invalidate it before use.
+  proc table_arabic(s,n,f) {
+    if mixed_bank == 0 || n < 2 || n > 4096 || ar[s] < 216 || ar[s] > 219 { return 0; }
+    var p = s;
+    while p < s+n {
+      if rf[p]%16 != 1 { return 0; }
+      if ar[p] == 32 { p = p+1; }
+      else {
+        if ar[p] < 216 || ar[p] > 219 { return 0; }
+        p = p+2;
+      }
+    }
+    mixed_size = 0;
+    mixed_status = 0;
+    copybytes(gb_text,0,ar,s,n);
+    var count_=plain_naskh(s,n);
+    if count_==0 {
+      if rw_measure(n,0,18,14) != 0 { return 0; }
+      count_=bd_size[0].atoms;
+    }
+    var i = 0;
+    while i < count_ {
+      atom_face[i] = 4;
+      atoms[i].glyph = 0;
+      atoms[i].stop = s+bh_atoms[i].stop;
+      let step_ = table_advance(i,count_,f);
+      atoms[i].width = i64(to_bits(step_));
+      atoms[i].advance = font_round(f64(step_)*f64(16384));
+      atoms[i].kind = lb_kind(rt_letter[i]);
+      atoms[i].soft = rw_soft[i];
+      i = i+1;
+    }
+    atom_count = i;
+    return 1;
+  }
+
+
+  # Rune protects the gap before a guarded color bitmap. Its left
+  # bearing is zero. Snap the preceding outline edge to 1/64 point.
+  proc code_clearance(before_,size_:f32) {
+    if before_<33 || before_>126 || atom_count==0 { return 0; }
+    let right_=font_round(f64(md_code_right[before_-33])*f64(size_)*f64(64)/f64(1000));
+    let step_=f32(right_)/f32(64)+fmax(f32(1),size_*f32(8)/f32(100));
+    let i=atom_count-1;
+    if step_>from_bits32(u64(atoms[i].width))+f32(1)/f32(4) {
+      atoms[i].width=i64(to_bits(step_));
+      atoms[i].advance=font_round(f64(step_)*f64(16384));
+    }
+    return 0;
+  }
+
+  # The code face uses a three-fifths em grid. Keep one atom per
+  # grapheme so a join sequence cannot introduce an emergency break.
+  proc code_shape(s,n) {
+    copybytes(gb_text,0,ar,s,n);
+    let size_=face_pixels(5);
+    var column_=0;
+    var before_=0;
+    var p=0;
+    while p<n {
+      let c=gb_scalar(p);
+      var end=p+1;
+      if c>=128 || c==13 || (end<n && gb_text[end]>=128) { end=gb_scan(p,n,18,1); }
+      let cells_=md_cell_span(p,end,column_);
+      var w=size_*f32(cells_*3)/f32(5);
+      if c>=1488 && c<=1514 { w=size_*f32(1229)/f32(2048); }
+      if c>=1569 && c<=1610 {
+        var after_=0;
+        if end<n { after_=gb_scalar(end); }
+        let form_=rt_form(code_join(before_),code_join(c),code_join(after_));
+        w=size_*f32(naskh_regular[naskh_slot(c,form_,before_,after_)])/f32(1000);
+      }
+      if cells_==2 && md_symbol_guard(c)==1 { code_clearance(before_,size_); }
+      before_=c;
+      let i=atom_count;
+      atom_face[i]=5;
+      atoms[i].glyph=0;
+      atoms[i].stop=s+end;
+      atoms[i].width=i64(to_bits(w));
+      atoms[i].advance=font_round(f64(w)*f64(16384));
+      atoms[i].kind=lb_kind(c);
+      atoms[i].soft=0;
+      if i>0 && (atoms[i-1].kind==1 || cells_==2) { atoms[i].soft=1; }
+      atom_count=i+1;
+      column_=column_+cells_;
+      if atoms[i].kind==2 { column_=0; }
+      p=end;
+    }
+    return 0;
+  }
+
+  proc grid_atom(stop,style,c,grid_) {
+    let size_=face_pixels(style);
+    var w=size_;
+    if grid_==1 { w=size_*f32(576)/f32(2048); }
+    if grid_==2 { w=size_*f32(920)/f32(1000); }
+    if grid_==3 { w=size_*f32(2550)/f32(2048); }
+    if grid_==4 { w=size_/f32(2); }
+    let i=atom_count;
+    atom_face[i]=4;
+    atoms[i].glyph=0;
+    atoms[i].stop=stop;
+    atoms[i].width=i64(to_bits(w));
+    atoms[i].advance=font_round(f64(w)*f64(16384));
+    atoms[i].kind=lb_kind(c);
+    atoms[i].soft=1;
+    atom_count=i+1;
+    return 0;
+  }
+
+  proc shortcut_size(f) {
+    if f==-2 || f==-3 {
+      let size_=font_round(f64(table_size));
+      if size_==13 || size_==15 || size_==17 { return size_; }
+    }
+    if f>=11 && f<=13 { return text_pixels[f]; }
+    return 14;
+  }
+
+  # One atom keeps the keycaps together across line breaks.
+  proc shortcut_atom(p,end,f) {
+    var q=p+1;
+    while q<end && rf[q]%64==rf[p]%64 { q=q+1; }
+    let strokes_=md_shortcut(p+6,q-6);
+    if strokes_==0 { fail("invalid shortcut run"); }
+    let width_=md_chord_width(strokes_,shortcut_size(f));
+    atom_face[atom_count]=4;
+    atoms[atom_count].glyph=0;
+    atoms[atom_count].stop=q;
+    atoms[atom_count].width=i64(to_bits(f32(width_)/f32(2)));
+    atoms[atom_count].advance=width_*8192;
+    atoms[atom_count].kind=lb_kind(8288);
+    atoms[atom_count].soft=0;
+    atom_count=atom_count+1;
+    return q;
+  }
+
+  # Rune uses the primary mono face's fixed-point advance for grid
+  # corrections. ASCII retains its shaped fractional advance.
+  proc tracked_mono(c,width_:f32):f32 {
+    let size_=code_pixels(table_size);
+    let height_=i64(floor64(f64(size_)*f64(64)));
+    let ratio_=(height_*65536+500)/1000;
+    let cell_=f32((ratio_*600+32)/64)/f32(65536)+table_tracking;
+    if cell_<=f32(0) {
+      if md_cell_class(c)>=2 { return size_+table_tracking; }
+      return width_+table_tracking;
+    }
+    return cell_*f32(md_cell_count(md_cell_class(c),0,0));
+  }
+
+  # Apply spacing after cache lookup, including the last visible cluster.
+  # Padding, bidi controls and shortcut shapes keep their reserved widths.
+  proc track_table(s,f) {
+    if f!=-2 && f!=-3 { return 0; }
+    var i=0;
+    var p=s;
+    while i<atom_count {
+      let style_=rf[p]%16;
+      if style_!=15 && style_!=9 && atoms[i].kind!=2 && (table_tracking!=f32(0) || ar[p]>=128) {
+        let width_=from_bits32(u64(atoms[i].width));
+        var spaced_=width_+table_tracking;
+        if width_==f32(0) { spaced_=f32(0); }
+        if ar[p]>=128 {
+          let next_=decode(p);
+          if cp==173 || cp==1564 || cp==8203 || cp==8206 || cp==8207 ||
+             (cp>=8234 && cp<=8238) || (cp>=8288 && cp<=8292) || (cp>=8294 && cp<=8297) || cp==65279 {
+            spaced_=f32(0);
+          } else {
+            if (style_==8 || style_==10) && next_<=atoms[i].stop && width_>f32(0) {
+              spaced_=tracked_mono(cp,width_);
+            }
+          }
+        }
+        atoms[i].width=i64(to_bits(spaced_));
+        if spaced_<f32(0) {
+          atoms[i].advance=-font_round(-f64(spaced_)*f64(16384));
+        } else {
+          atoms[i].advance=font_round(f64(spaced_)*f64(16384));
+        }
+      }
+      p=atoms[i].stop;
+      i=i+1;
+    }
+    return 0;
+  }
+
   # Flush at a style change or before crossing the work bound, always
   # between clusters. Prefer a recent word break to splitting a word.
   proc shape(s, n, f, dots) {
+    font_tabular = 0;
+    # Ordered markers always measure tabular digits, independent of table style.
+    if f == 16 { font_tabular = 1; }
+    if (f == -2 || f == -3) && markdown_flags/128%2 == 0 { font_tabular = 1; }
     atom_count = 0;
     fallback = 0;
+    if f == -5 { return code_shape(s,n); }
+    if (f == -2 || f == -3 || ((f == -1 && (prose_style>0 || markdown_anywhere==1)) || f == -4)) && dots == 0 && table_arabic(s,n,f) == 1 {
+      font_tabular = 0;
+      return track_table(s,f);
+    }
     var p = s;
     var start = s;
     var last = s;
     var face = f;
+    var copied_=0;
     let end = s + n;
     while p < end {
       var style = f;
-      if f < 0 { style = rf[p]; }
-      let stop = cluster_end(p, end);
+      if f == 16 { style = 1; }
+      if f<0 || (f>=11 && f<=13) {
+        let run_=rf[p]%16;
+        if f<0 || run_==15 || run_==9 { style=run_; }
+        if run_==7 {
+          style=36;
+          if f>0 { style=f+26; }
+        }
+        if run_==8 || run_==10 {
+          style=35;
+          # Unconstrained desktop prose keeps its native label advance.
+          if f==-1 && prose_style==0 && custom_inline_font()==0 { style=8; }
+          if f>0 { style=f+21; }
+          if run_==10 && ar[p]==226 && decode(p)>p && (cp==8294 || cp==8297) { style=15; }
+        }
+      }
+      if f==-2 || f==-3 {
+        if style==1 {
+          style=41;
+          if f==-3 { style=40; }
+        }
+        if style==36 { style=42; }
+        if style==35 { style=43; }
+      }
+      var stop = cluster_end(p, end);
       var ok = 0;
-      if style != 15 { ok = shapeable(p, stop, style); }
+      if style != 15 && (f==9 || style!=9) { ok = shapeable(p, stop, style); }
       let next = decode(p);
-      if p > start && (style != face || ok == 0 || unicode_class(cp) != 0) {
+      var grid_=0;
+      if (f<0 || (f>=11 && f<=13)) && style!=15 && face_mono(style)==0 {
+        grid_=prose_grid(cp,next,end);
+        if grid_>0 { ok=0; }
+      }
+      if p > start && (style != face || (f < 0 && rf[p]%32 != rf[p-1]%32) || ok == 0 || unicode_class(cp) != 0) {
         shaped_span(start, p, face, 0);
         start = p;
       }
       face = style;
       if ok == 0 {
-        estimated(p, stop, face);
+        if grid_>0 {
+          if copied_==0 { copybytes(gb_text,0,ar,s,n); copied_=1; }
+          stop=s+gb_scan(p-s,n,18,1);
+          grid_atom(stop,face,gb_scalar(p-s),grid_);
+        } else {
+          if f!=9 && face==9 { stop=shortcut_atom(p,end,f); }
+          else { estimated(p, stop, face, f); }
+        }
         start = stop;
       } else {
         if stop - start > 1024 {
@@ -323,16 +726,29 @@
       p = stop;
     }
     if start < end || dots == 1 { shaped_span(start, end, face, dots); }
-    return 0;
+    font_tabular = 0;
+    return track_table(s,f);
   }
 
   proc atom_width(i): f64 {
     return f64(from_bits32(u64(atoms[i].width)));
   }
 
+  # Rune adds its wrapping allowance before rounding the table cell.
+  proc intrinsic_run(w:f64,precise_) : f32 {
+    if precise_==1 {
+      return fmax(f32(0),f32(w))+f32(1)/f32(100);
+    }
+    return run_width(w);
+  }
+
   # Widest hard line and widest word from the same shaped text.
   proc text_max(s, n, f): f32 {
     shape(s, n, f, 0);
+    # All table cells share Rune's natural-width allowance, including
+    # header and body runs whose advances are already exact 64ths.
+    var precise_=0;
+    if f == -2 || f == -3 { precise_=1; }
     var best = f32(0);
     narrow = f32(0);
     var line = f64(0);
@@ -340,21 +756,25 @@
     var i = 0;
     while i < atom_count {
       if atoms[i].kind == 2 {
-        best = fmax(best, run_width(line));
+        best = fmax(best, intrinsic_run(line,precise_));
         line = f64(0);
       } else {
-        line = line + atom_width(i);
+        # Rune accumulates intrinsic cell advances in binary32.
+        # A subpixel residual can change the landing frame of a column.
+        if precise_==1 { line=f64(f32(line)+f32(atom_width(i))); }
+        else { line = line + atom_width(i); }
       }
       if atoms[i].kind != 0 {
-        narrow = fmax(narrow, run_width(word));
+        narrow = fmax(narrow, intrinsic_run(word,precise_));
         word = f64(0);
       } else {
-        word = word + atom_width(i);
+        if precise_==1 { word=f64(f32(word)+f32(atom_width(i))); }
+        else { word = word + atom_width(i); }
       }
       i = i + 1;
     }
-    narrow = fmax(narrow, run_width(word));
-    return fmax(best, run_width(line));
+    narrow = fmax(narrow, intrinsic_run(word,precise_));
+    return fmax(best, intrinsic_run(line,precise_));
   }
 
   proc hard_lines(s, n) {
@@ -411,11 +831,15 @@
     return 0;
   }
 
+  proc visible_advance(value_) {
+    if value_<0 { return 0; }
+    return value_;
+  }
+
   # The line analyzer sees the complete original paragraph, even if
   # shaping split it across cache slots, families or 1024-byte chunks.
-  proc paragraph_breaks(s, n, f) {
+  proc paragraph_breaks(s, n) {
     if n > len(lb_text) { return 0; }
-    if f < 0 && countbyte(rf, s, n, 15) > 0 { return 0; }
     let slot_ = break_slot(s, n);
     if slot_ >= 0 && reuse_breaks(slot_, s, n) == 1 { return 2; }
     copybytes(lb_text, 0, ar, s, n);
@@ -424,7 +848,7 @@
     var i = 0;
     while i < atom_count {
       lb_atoms[i].end = atoms[i].stop - s;
-      lb_atoms[i].advance = atoms[i].advance;
+      lb_atoms[i].advance = visible_advance(atoms[i].advance);
       i = i + 1;
     }
     lb_project(n, scalars, atom_count);
@@ -484,7 +908,7 @@
     if first > 0 { p = atoms[first-1].stop; }
     var q = p;
     if last > first { q = atoms[last-1].stop; }
-    tall = tall + line_h(p, q - p, f);
+    if (f != -2 && f != -3) || mixed_table_font()==1 { tall = tall + line_h(p, q - p, f); }
     let width_ = measured_width(first, last, stop, limit);
     widest = fmax(widest, width_);
     if record_ == 1 {
@@ -506,7 +930,19 @@
   proc prepare_wrap(s, n, f) {
     shape(s, n, f, 0);
     copybytes(gb_text, 0, ar, s, n);
-    return paragraph_breaks(s, n, f);
+    let analyzed = paragraph_breaks(s, n);
+    # Preserve explicit opportunities even beyond the line analyzer limit.
+    if analyzed == 0 && f < 0 {
+      var i = 1;
+      while i < atom_count {
+        let p = atoms[i-1].stop;
+        if p >= s+3 && rf[p-1]%16 == 15 && ar[p-1] == 139 && ar[p-2] == 128 && ar[p-3] == 226 {
+          atoms[i].soft = 1;
+        }
+        i = i+1;
+      }
+    }
+    return analyzed;
   }
 
   proc wrap_limit(w: f32) {
@@ -522,7 +958,10 @@
     var regular = 0;
     var i = first;
     while i < atom_count {
-      regular = greedy_mark(i, regular, used, atoms[i].soft);
+      # Negative tracking can overlap glyphs. Keep the signed pen
+      # position and pass only its visible extent to the greedy rules.
+      let extent_=visible_advance(used);
+      regular = greedy_mark(i, regular, extent_, atoms[i].soft);
       let end = wrap_stop(s, n, i);
       var advance = atoms[i].advance;
       var j = i + 1;
@@ -530,7 +969,8 @@
         advance = advance + atoms[j].advance;
         j = j + 1;
       }
-      let stop = greedy_break(i, regular, used, limit, advance, atoms[i].kind, anywhere);
+      let step_=visible_advance(used+advance-extent_);
+      let stop = greedy_break(i, regular, extent_, limit, step_, atoms[i].kind, anywhere);
       if stop < 0 { fail("invalid cluster geometry"); }
       if stop == 0 {
         used = used + advance;
@@ -563,12 +1003,17 @@
       stop = next_break(s, n, first, limit, anywhere);
     }
     note_line(s, first, atom_count, f, record_, w);
+    if (f == -2 || f == -3) && mixed_table_font()==0 { tall = table_text_height(count+1); }
+    if (f == -1 && (prose_style>0 || markdown_anywhere==1 || custom_inline_font()==1)) || f == -4 || (mixed_table_font()==1 && (f==-2 || f==-3)) {
+      tall = f32(floor64(f64(tall)*f64(64)+f64(1)/f64(2)))/f32(64);
+    }
     return count + 1;
   }
 
-  # Wrapped body text in conversations and both editors uses
-  # wrap_anywhere. The welcome label and Markdown use regular wrapping.
-  proc wrap_lines(s, n, f, w: f32) {
+  # Mode 1 follows the application field. Markdown uses 2 for word
+  # boundaries and 3 for emergency breaks at shared cluster boundaries.
+  proc wrap_lines(mode_, s, n, f, w: f32) {
+    if mode_>=2 { return wrap_mode(s,n,f,w,mode_-2,0); }
     var anywhere = 0;
     if f == 1 && win(put(name, 0, "welcome")) == 0 { anywhere = 1; }
     return wrap_mode(s, n, f, w, anywhere, 0);

@@ -1,0 +1,96 @@
+  # An explicit primary refresh follows the shared slots. Keep a
+  # private blank at its physical position unless a real thread took
+  # that slot. The caller also supplies a parked key for a blank with
+  # selected files, even if its text is empty.
+  proc blank_refresh_keep(saved) {
+    var i=0;
+    var kept=0;
+    while i<blank_count {
+      if blank_threads[i]==0 {
+        let slot_=blank_slots[i];
+        if lookup(saved,slot_-1)<0 {
+          blank_copy(kept,i);
+          kept=kept+1;
+        } else {
+          if blank_draft(blank_projects[i],0,blank_parents[i],slot_)!=0 {
+            fail("A private draft occupies a changed pane.");
+          }
+        }
+      }
+      i=i+1;
+    }
+    blank_count=kept;
+    return 0;
+  }
+
+  proc blank_refresh_real(t,saved,i) {
+    let slot_=integer_at(saved,0,i)+1;
+    let thread=integer_at(saved,1,i);
+    let r=lookup(t,thread);
+    if thread<1 || r<0 || blank_count>=4 { fail("Invalid shared pane."); }
+    let project=integer_at(t,1,r);
+    let parent=blank_parent(t,r);
+    if blank_draft(project,thread,parent,slot_)>1 { fail("Ambiguous thread draft."); }
+    var row=blank_count;
+    while row>0 && blank_slots[row-1]>slot_ {
+      blank_copy(row,row-1);
+      row=row-1;
+    }
+    blank_count=blank_count+1;
+    blank_slots[row]=slot_;
+    blank_projects[row]=project;
+    blank_threads[row]=thread;
+    blank_parents[row]=parent;
+    blank_names[row]=0;
+    blank_lengths[row]=0;
+    return 0;
+  }
+
+  proc blank_refresh_merge(p) {
+    let thread=blank_threads[blank_focus];
+    let slot_=blank_slots[blank_focus];
+    let t=write_threads();
+    let saved=panes_table();
+    check_panes(saved,t);
+    blank_refresh_keep(saved);
+    var i=0;
+    while i<tab_rows[saved] {
+      blank_refresh_real(t,saved,i);
+      i=i+1;
+    }
+    blank_focus=0;
+    if blank_count==0 {
+      blank_count=1;
+      blank_slots[0]=1;
+      blank_projects[0]=blank_revision;
+      blank_threads[0]=0;
+      blank_parents[0]=0;
+      blank_names[0]=0;
+      blank_lengths[0]=0;
+    }
+    i=0;
+    while i<blank_count {
+      if blank_threads[i]==thread && (thread>0 || blank_slots[i]==slot_) { blank_focus=i; }
+      i=i+1;
+    }
+    blank_mode=3;
+    return blank_check(p);
+  }
+
+  proc blank_refresh() {
+    blank_mode=2;
+    blank_window=number_arg(3);
+    lock_store(0,1);
+    pane_identity();
+    parked_read();
+    blank_packet();
+    log_load();
+    check_log_tail();
+    let p=layout(projects_table(),put(query,0,"id name roots source"),1);
+    blank_check(p);
+    if blank_window==1 { blank_refresh_merge(p); }
+    scene_render(1,blank_threads[blank_focus]);
+    store32(head,0,out_n);
+    write(1,head,0,4);
+    return flush();
+  }

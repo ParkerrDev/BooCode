@@ -6,6 +6,7 @@ import fcntl
 import shutil
 import subprocess
 import sys
+import test_host
 from tempfile import TemporaryDirectory
 
 import delivery_test as delivery
@@ -148,8 +149,7 @@ def ui(root):
     app.mkdir()
     (root / "desktop").symlink_to(HERE.parent / "desktop")
     shutil.copytree(BIN, app / ".build")
-    for name in ("terminal.py", "transport.py"):
-        shutil.copyfile(HERE / name, app / name)
+    test_host.fixture(app)
     return app
 
 

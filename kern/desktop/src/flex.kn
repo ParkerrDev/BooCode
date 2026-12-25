@@ -34,20 +34,162 @@
     return x;
   }
 
+  proc list_row(n) {
+    if n<0 || paint_kind[n]!=18 || nfirst[n]<0 { return 0; }
+    return 1;
+  }
+
+  # Preserve rich text in the tree. The two table styles select the
+  # same features for intrinsic widths, wrapping and mounted rows.
+  # List text uses fractional leading both directly in the row and
+  # inside a body column with further paragraphs or a nested list.
+  proc measure_face(n) {
+    if nface[n]==5 && nwrap[n]>=2 {
+      # Wide code uses Rune's intrinsic mono grid. Ordinary ASCII
+      # keeps the desktop font's exact advance in the layout trace.
+      if nwrap[n]==4 { return -5; }
+      var p=ntext_s[n];
+      let end=p+ntext_n[n];
+      while p<end {
+        if ar[p]==9 || ar[p]>=128 { return -5; }
+        p=p+1;
+      }
+    }
+    if margins_custom==1 && margin_kind[n]==1 { return -4; }
+    if nface[n]==-1 && nrole[n]==2 {
+      let parent_ = np[n];
+      if list_row(parent_)==1 || (parent_>=0 && margin_kind[parent_]==16) { return -4; }
+      if parent_>=0 && ncol[parent_]==1 && list_row(np[parent_])==1 { return -4; }
+    }
+    if paint_kind[n]>=27 && paint_kind[n]<=29 {
+      if paint_kind[np[np[n]]] == 25 { return -3; }
+      return -2;
+    }
+    return nface[n];
+  }
+
   proc intrinsic_text(n) {
     let pads = npl[n] + npr[n];
-    let m = text_max(ntext_s[n], ntext_n[n], nface[n]);
+    if mixed_label(n,65535) == 1 || mixed_prose(n,65535) == 1 {
+      var widest_ = f32(0);
+      var row_ = 0;
+      while row_ < bh_count {
+        widest_ = fmax(widest_,bh_px(bh_lines[row_].advance));
+        row_ = row_+1;
+      }
+      var whole_ = f32(floor64(f64(widest_)));
+      if whole_ < widest_ { whole_ = whole_+f32(1); }
+      nmaxc[n] = whole_ + pads;
+      nminc[n] = nmaxc[n];
+      if nwrap[n] != 0 { nminc[n] = pads; }
+      return 0;
+    }
+    let m = text_max(ntext_s[n], ntext_n[n], measure_face(n));
     nmaxc[n] = m + pads;
     nminc[n] = m + pads;
-    if nwrap[n] == 1 {
+    if nwrap[n] != 0 {
       nminc[n] = narrow + pads;
     }
     return 0;
   }
 
+  # Measure the header and selected body rows. Every row receives the
+  # same widths, including rows that did not contribute to the maxima.
+  proc intrinsic_table(n) {
+    let cols = nkids[nfirst[n]];
+    var k = 0;
+    while k < cols {
+      md_natural[k] = f32(0);
+      md_column_floor[k] = f32(0);
+      k = k + 1;
+    }
+    var line_ = nfirst[n];
+    while line_ >= 0 {
+      var child = nfirst[line_];
+      if table_measure[line_] == 0 { child = -1; }
+      k = 0;
+      while child >= 0 {
+        md_natural[k] = fmax(md_natural[k], nmaxc[child]);
+        var cap_ = table_min_column+npl[child]+npr[child];
+        if table_text_milli>0 { cap_ = nminc[child]; }
+        md_column_floor[k] = fmax(md_column_floor[k], fmin(nminc[child],cap_));
+        child = nnext[child];
+        k = k + 1;
+      }
+      line_ = nnext[line_];
+    }
+    var j = 0;
+    while j < vt_count[n] {
+      let slot_ = vt_base[n]+j*cols;
+      if vt_selected[slot_] == 1 {
+        k = 0;
+        var body_cell = nfirst[nnext[nfirst[n]]];
+        while k < cols {
+          let pads_ = npl[body_cell]+npr[body_cell];
+          body_cell = nnext[body_cell];
+          let natural_ = text_max(vt_start[slot_+k],vt_len[slot_+k],-2);
+          md_natural[k] = fmax(md_natural[k],natural_+pads_);
+          var fit_ = fmin(narrow,table_min_column);
+          if table_text_milli>0 { fit_ = narrow; }
+          md_column_floor[k] = fmax(md_column_floor[k],fit_+pads_);
+          k = k+1;
+        }
+      }
+      j = j+1;
+    }
+    var total = f32(0);
+    k = 0;
+    while k < cols {
+      total = total + md_natural[k];
+      k = k + 1;
+    }
+    let natural_sum = total;
+    total = total+npl[n]+npr[n];
+    let full_ = markdown_flags/512%2;
+    var centered_ = prose_center;
+    if table_indent[n]>=f32(0) { centered_ = 0; }
+    var fixed_ = 0;
+    if table_text_milli>0 {
+      fixed_ = 1;
+      let text_ = md_prose_target(f32(table_text_milli)/f32(1000),prose_width,total,table_indent[n],centered_);
+      total = md_fixed_table(cols,text_,npl[n],full_,markdown_flags/256%2);
+    }
+    nmaxw[n] = md_prose_cap(total,prose_width,full_,centered_,fixed_);
+    if markdown_flags>=4096 { nmaxw[np[n]] = nmaxw[n]; }
+    line_ = nfirst[n];
+    while line_ >= 0 {
+      var cell = nfirst[line_];
+      k = 0;
+      while cell >= 0 {
+        if table_text_milli>0 {
+          nw[cell] = md_width[k];
+        } else { if markdown_flags/512%2 == 1 && (markdown_flags>=4096 || markdown_flags/256%2 == 0) && natural_sum > f32(0) {
+          nwp[cell] = md_natural[k]/natural_sum;
+          nw[cell] = f32(-1);
+        } else {
+          nw[cell] = md_natural[k];
+        } }
+        nminw[cell] = md_column_floor[k];
+        cell = nnext[cell];
+        k = k + 1;
+      }
+      line_ = nnext[line_];
+    }
+    nmaxc[n] = total;
+    nminc[n] = f32(0);
+    return 0;
+  }
+
   # Max-content and min-content widths from the children's contributions.
   proc intrinsic(n) {
+    if paint_kind[n] == 24 { return intrinsic_table(n); }
     if ntext_n[n] >= 0 {
+      # A skipped row stretches to its column and will wrap at final width.
+      if paint_kind[n] >= 27 && paint_kind[n] <= 29 && table_measure[np[np[n]]] == 0 {
+        nmaxc[n] = f32(0);
+        nminc[n] = f32(0);
+        return 0;
+      }
       return intrinsic_text(n);
     }
     var big = f32(0);
@@ -140,7 +282,7 @@
     if axis == 1 {
       return nch[c];
     }
-    if nwrap[c] == 1 {
+    if nwrap[c] != 0 {
       return fmin(nmaxc[c], inner);
     }
     return nmaxc[c];
@@ -492,12 +634,48 @@
     return 0;
   }
 
+  # Solve once per table. The header carries the sampled maxima, even
+  # when only a moving window of body rows is mounted.
+  proc widest_rows(n, iw:f32) {
+    let head_ = nfirst[n];
+    var c = nfirst[head_];
+    var k = 0;
+    while c >= 0 {
+      md_natural[k] = nw[c];
+      md_column_floor[k] = nminw[c];
+      k = k+1;
+      c = nnext[c];
+    }
+    md_auto_layout(k,fmax(iw,f32(0)),markdown_flags/512%2,1);
+    var row_ = head_;
+    while row_ >= 0 {
+      c = nfirst[row_];
+      k = 0;
+      while c >= 0 {
+        nfw[c] = fmin(md_width[k],md_natural[k]);
+        table_extra[c] = md_width[k]-nfw[c];
+        c = nnext[c];
+        k = k+1;
+      }
+      row_ = nnext[row_];
+    }
+    return 0;
+  }
+
   proc widths(n) {
     let iw = nfw[n] - npl[n] - npr[n];
     if ncol[n] == 0 {
-      flex(n, 0, iw);
+      if (paint_kind[n] != 25 && paint_kind[n] != 26) || markdown_flags/256%2 == 0 || markdown_flags>=4096 {
+        flex(n, 0, iw);
+      }
     } else {
       col_widths(n, iw);
+      if paint_kind[n] == 37 && nclip[n]==1 {
+        let frame_ = nfirst[n];
+        nfw[frame_] = fmax(nmaxc[frame_],iw);
+        if paint_kind[frame_]==24 && table_text_milli>0 { nfw[frame_] = nmaxc[frame_]; }
+      }
+      if paint_kind[n] == 24 && markdown_flags<4096 && markdown_flags/256%2 == 1 { widest_rows(n,iw); }
     }
     var c = nfirst[n];
     while c >= 0 {
@@ -516,7 +694,149 @@
     return 0;
   }
 
+  # Plain alphanumeric words have no soft breaks in Markdown.
+  proc table_word(s,n) {
+    var p = s;
+    while p < s+n {
+      let c = ar[p];
+      if !(c>=48 && c<=57 || c>=65 && c<=90 || c>=97 && c<=122) { return 0; }
+      p = p+1;
+    }
+    return 1;
+  }
+
+  proc compact_cell(k,width_: f32): f32 {
+    let s = vt_start[k];
+    let n = vt_len[k];
+    if markdown_anywhere==0 && table_word(s,n) == 1 { return table_text_height(1); }
+    if wrap_mode(s,n,-2,width_,markdown_anywhere,0) < 1 { fail("invalid Markdown row height"); }
+    return tall;
+  }
+
+  # A windowed card assigns the divider to the following logical row.
+  # The threshold is independent of how many nodes fit in the desktop pool.
+  proc leading_rules(count_) {
+    if windowed_cards==1 && count_>32 { return 1; }
+    return 0;
+  }
+
+  proc card_divider(index_,count_) {
+    if leading_rules(count_)==1 { return md_min(index_,1); }
+    return md_min(count_-index_-1,1);
+  }
+
+  proc card_padding(node_,index_,count_) {
+    npt[node_]=f32(0);
+    npb[node_]=f32(0);
+    if card_divider(index_,count_)==1 {
+      if leading_rules(count_)==1 { npt[node_]=f32(1); }
+      else { npb[node_]=f32(1); }
+    }
+    return 0;
+  }
+
+  # Serialize length-prefixed keys from block through pane. Unkeyed
+  # wrappers carry no identity and may change between streaming frames.
+  proc wide_identity(n) {
+    var parent_ = n;
+    var size_ = 0;
+    while parent_ >= 0 {
+      let l_ = nkey_n[parent_];
+      if l_ > 0 {
+        if size_+4+l_ > len(wide_path) { return 0; }
+        store32(wide_path,size_,l_);
+        copybytes(wide_path,size_+4,ar,nkey_s[parent_],l_);
+        size_ = size_+4+l_;
+      }
+      parent_ = np[parent_];
+    }
+    return size_;
+  }
+
+  proc wide_slot(size_) {
+    if size_ == 0 { return -1; }
+    var slot_ = 0;
+    while slot_ < len(wide_sizes) && wide_sizes[slot_] != 0 {
+      if wide_sizes[slot_] == size_ && cmpbytes(wide_paths,slot_*512,wide_path,0,size_) == 0 {
+        return slot_;
+      }
+      slot_ = slot_+1;
+    }
+    return -1;
+  }
+
+  proc estimate_path(n) {
+    if windowed_rows==0 || table_body_fill>0 || vt_count[n]<=32 || live_table[n]==0 ||
+       stream_motion==0 || table_text_milli==0 || np[n]<0 || paint_kind[np[n]]!=37 { return 0; }
+    return wide_identity(np[n]);
+  }
+
+  # Use a body row for text widths when padding differs. Store prefix
+  # heights including each leading rule for scroll and hit geometry.
+  proc compact_height(n): f32 {
+    let head_ = nfirst[n];
+    let cache_=wide_slot(estimate_path(n));
+    var precise_=f64(0);
+    var total = f32(0);
+    var j = 0;
+    while j < vt_count[n] {
+      let slot_ = vt_base[n]+j*nkids[head_];
+      var height_ = f32(0);
+      var cell = nfirst[nnext[head_]];
+      var k = slot_;
+      while cell >= 0 {
+        height_ = fmax(height_,compact_cell(k,nfw[nfirst[cell]]));
+        cell = nnext[cell];
+        k = k+1;
+      }
+      vt_estimated[slot_]=0;
+      if cache_>=0 && known_count[cache_]>0 && known_count[cache_]<=vt_count[n] {
+        var step_=ngap[n]+height_+f32(2)*table_pad[1];
+        if (j<known_from[cache_] || j>=known_to[cache_]) && height_==table_text_height(1) {
+          vt_estimated[slot_]=1;
+          step_=md_row_estimate(f32(1),table_leading,table_pad[1],0,1,f32(0));
+        }
+        precise_=precise_+f64(step_);
+        total=f32(precise_);
+      } else {
+        total = total+ngap[n]+height_+f32(2)*table_pad[1];
+      }
+      if table_body_fill>0 && card_divider(j,vt_count[n])==1 { total=total+f32(1); }
+      vt_end[slot_] = total;
+      j = j+1;
+    }
+    return npt[n]+npb[n]+nch[head_]+total;
+  }
+
+include "rune/markdown/picture.kn"
+
+  # Reserve the presented height in the conversation while the table's
+  # own layout and mask retain its full measured extent.
+  proc growth_view(n) {
+    if table_growth==1 && stream_motion==1 && table_text_milli>0 &&
+       paint_kind[n]==37 && nclip[n]==1 && nfirst[n]>=0 &&
+       paint_kind[nfirst[n]]==24 && live_table[nfirst[n]]==1 { return 1; }
+    return 0;
+  }
+
+  proc growth_measure(n) {
+    let s_=wide_slot(wide_identity(n));
+    if s_>=0 && glide_known[s_]==1 && glide_columns[s_]==nkids[nfirst[nfirst[n]]] {
+      nch[n]=fmin(nch[n],f32(snap(f32(grow_h[s_])))/f32(64));
+    }
+    return 0;
+  }
+
   proc content_h(n) {
+    if paint_kind[n]==38 {
+      let id_=picture_slot[n];
+      nch[n]=md_picture_height(nfw[n],picture_width[id_],picture_height[id_]);
+      return 0;
+    }
+    if paint_kind[n] == 24 && vt_count[n] > 0 {
+      nch[n] = compact_height(n);
+      return 0;
+    }
     var h = f32(0);
     if ntext_n[n] >= 0 {
       var lines = hard_lines(ntext_s[n], ntext_n[n]);
@@ -524,22 +844,38 @@
       if nclip[n] == 1 && nwrap[n] == 0 && ntw[n] > nfw[n] + f32(1) / f32(2) {
         ntw[n] = elided(ntext_s[n], ntext_n[n], nface[n], nfw[n]);
       }
-      if nwrap[n] == 1 {
-        lines = wrap_lines(ntext_s[n], ntext_n[n], nface[n], nfw[n] - npl[n] - npr[n]);
-        ntw[n] = widest;
+      # A measured one-line cell that fits already has its exact advance.
+      if paint_kind[n] >= 27 && paint_kind[n] <= 29 && lines == 1 &&
+         table_measure[np[np[n]]] == 1 && nmaxc[n] <= nfw[n] && mixed_table_font()==0 {
+        nch[n] = nline[n];
+        return 0;
       }
-      h = nline[n] * f32(lines);
-      if mixed_field(n) == 1 {
-        h = mixed_height();
+      if mixed_prose(n,i64(floor64(f64(nfw[n])))) == 1 {
         ntw[n] = f32(0);
-        var line = 0;
-        while line < bh_count {
-          ntw[n] = fmax(ntw[n],bh_px(bh_lines[line].advance));
-          line = line+1;
+        var row_ = 0;
+        while row_ < bh_count {
+          ntw[n] = fmax(ntw[n],bh_px(bh_lines[row_].advance));
+          row_ = row_+1;
         }
-      }
-      if nface[n] < 0 {
-        h = tall;
+        h = mr_height(nline[n]);
+      } else {
+        if nwrap[n] != 0 && nwrap[n]!=4 {
+          lines = wrap_lines(nwrap[n], ntext_s[n], ntext_n[n], measure_face(n), nfw[n] - npl[n] - npr[n]);
+          ntw[n] = widest;
+        }
+        h = nline[n] * f32(lines);
+        if mixed_field(n) == 1 || (nwrap[n] != 0 && mixed_label(n,i64(floor64(f64(nfw[n])))) == 1) {
+          h = mixed_height();
+          ntw[n] = f32(0);
+          var line = 0;
+          while line < bh_count {
+            ntw[n] = fmax(ntw[n],bh_px(bh_lines[line].advance));
+            line = line+1;
+          }
+        }
+        if nface[n] < 0 || (nface[n]>=11 && nface[n]<=13 && nwrap[n]!=0 && custom_inline_font()==1) {
+          h = tall;
+        }
       }
     } else {
       var count = 0;
@@ -564,6 +900,7 @@
       h = nh[n];
     }
     nch[n] = clamp_h(n, h);
+    if growth_view(n)==1 { growth_measure(n); }
     return 0;
   }
 
@@ -584,13 +921,17 @@
       gaps = ngap[n] * f32(count - 1);
     }
     let free = inner - used - gaps - margins(n, axis);
+    # Keep small fractional tracking adjustments when a table starts
+    # far from the window origin. Snap the local offset before translation.
+    let local_=axis==0 && table_tracking!=f32(0) && (paint_kind[n]==25 || paint_kind[n]==26);
     var at = origin;
+    if local_ { at=f32(0); }
     var extra = f32(0);
     if njust[n] == 1 {
-      at = origin + free / f32(2);
+      at = at + free / f32(2);
     }
     if njust[n] == 2 {
-      at = origin + free;
+      at = at + free;
     }
     if njust[n] == 3 && count > 1 && free > f32(0) {
       extra = free / f32(count - 1);
@@ -600,6 +941,15 @@
       if npin[c] == 0 {
         if axis == 0 {
           nfx[c] = at;
+          # Rune places spare width before, around or after the cell.
+          if (paint_kind[n] == 25 || paint_kind[n] == 26) && markdown_flags<4096 && markdown_flags/256%4 == 3 {
+            let align_ = paint_kind[nfirst[c]]-27;
+            nfx[c] = at+table_extra[c]*f32(align_)/f32(2);
+            at = at+table_extra[c];
+          }
+          if local_ {
+            nfx[c]=origin+f32(floor64(f64(nfx[c])*f64(64)+f64(1)/f64(2)))/f32(64);
+          }
         } else {
           at = at + nmt[c];
           nfy[c] = at;
@@ -684,7 +1034,190 @@
   }
 
   # Heights and positions of n's children once n's box is known.
+  proc compact_first(n,origin: f32,cols) {
+    var viewport_ = np[n];
+    while viewport_ >= 0 && nscroll[viewport_] == 0 { viewport_ = np[viewport_]; }
+    if viewport_ < 0 { return 0; }
+    let view = snap(nfh[viewport_]);
+    let top = snap(nfy[viewport_]);
+    var lo = 0;
+    var hi = vt_count[n];
+    while lo < hi {
+      let mid = (lo+hi)/2;
+      let pos = snap(origin+vt_end[vt_base[n]+mid*cols])-top;
+      if md_table_before(0,pos,view) == 1 { lo = mid+1; }
+      else { hi = mid; }
+    }
+    return md_min(lo,vt_count[n]-nkids[n]+1);
+  }
+
+  proc compact_place(n) {
+    let head_ = nfirst[n];
+    let cols = nkids[head_];
+    let left = nfx[n]+npl[n];
+    nfx[head_] = left;
+    nfy[head_] = nfy[n]+npt[n];
+    nfh[head_] = nch[head_];
+    let origin = nfy[head_]+nfh[head_];
+    let start = compact_first(n,origin,cols);
+    vt_first[n]=start;
+    vt_top[n]=0;
+    if start==0 { vt_top[n]=1; }
+    vt_bottom[n] = 0;
+    if start+nkids[n]-1 == vt_count[n] { vt_bottom[n] = 1; }
+    var slot_ = vt_base[n]+start*cols;
+    var before_ = f32(0);
+    if start > 0 { before_ = vt_end[slot_-cols]; }
+    var row_ = nnext[head_];
+    while row_ >= 0 {
+      var cell = nfirst[row_];
+      var k = slot_;
+      while cell >= 0 {
+        let text_ = nfirst[cell];
+        reading_dir[text_] = vt_dir[k];
+        ntext_s[text_] = vt_start[k];
+        ntext_n[text_] = vt_len[k];
+        link_at[text_] = vt_link[k];
+        link_bytes[text_] = vt_bytes[k];
+        content_h(text_);
+        content_h(cell);
+        cell = nnext[cell];
+        k = k+1;
+      }
+      if table_body_fill>0 {
+        card_padding(row_,(slot_-vt_base[n])/cols,vt_count[n]);
+      }
+      content_h(row_);
+      nfx[row_] = left;
+      nfy[row_] = origin+before_+ngap[n];
+      nfh[row_] = nch[row_];
+      before_ = vt_end[slot_];
+      slot_ = slot_+cols;
+      row_ = nnext[row_];
+    }
+    return 0;
+  }
+
+  proc bar_clear(slot_) {
+    bar_hold[slot_]=0;
+    bar_age[slot_]=0;
+    bar_elapsed[slot_]=200000;
+    bar_target[slot_]=0;
+    bar_start[slot_]=f32(0);
+    bar_opacity[slot_]=f32(0);
+    bar_tint[slot_]=f32(0);
+    bar_speed[slot_]=f32(0);
+    if bar_grip==slot_+1 { bar_grip=0; }
+    return 0;
+  }
+
+  proc wide_remember(size_) {
+    var slot_=wide_slot(size_);
+    if slot_>=0 { return slot_; }
+    slot_=wide_next;
+    wide_next=(wide_next+1)%len(wide_sizes);
+    bar_clear(slot_);
+    known_count[slot_]=0;
+    glide_known[slot_]=0;
+    glide_view[slot_]=0;
+    wide_sizes[slot_]=size_;
+    wide_offsets[slot_]=0;
+    copybytes(wide_paths,slot_*512,wide_path,0,size_);
+    return slot_;
+  }
+
+  proc wide_place(n) {
+    let frame_ = nfirst[n];
+    # Resolve the two layout edges in document coordinates before
+    # measuring overflow. Small rounding differences affect edge fades.
+    let origin_ = nfx[n]-nfx[table_document[frame_]];
+    let far_ = origin_+nfw[n];
+    var content_ = origin_+nfw[frame_]-origin_;
+    if reading_dir[frame_]==2 { content_ = far_-(far_-nfw[frame_]); }
+    var hidden_ = content_-(far_-origin_);
+    if nfw[frame_]<=nfw[n] { hidden_ = f32(0); }
+    # Left-aligned content uses the destination viewport. A mirrored
+    # table follows its moving right edge as the viewport widens.
+    if glide_dirty==0 && glide_slot[n]>0 {
+      let base_=(glide_slot[n]-1)*4;
+      if reading_dir[frame_]==2 {
+        hidden_=fmax(f32(0),glide_value[base_+1]-glide_value[base_]);
+      } else { hidden_=fmax(f32(0),content_-glide_goal[base_]); }
+    }
+    let limit_ = md_scroll_extent(i64(floor64(f64(hidden_)*f64(65536)+f64(1)/f64(2))));
+    var pos_ = 0;
+    let slot_ = wide_slot(wide_identity(n));
+    if slot_ >= 0 {
+      pos_ = md_min(wide_offsets[slot_],limit_);
+      wide_offsets[slot_] = pos_;
+    }
+    wide_max[n] = limit_;
+    wide_left[n] = md_scroll_left(limit_,pos_,reading_dir[frame_]-1);
+    nfx[frame_] = nfx[n]-f32(wide_left[n])/f32(65536);
+    if reading_dir[frame_]==2 && nfw[n]>nfw[frame_] {
+      nfx[frame_] = nfx[n]+nfw[n]-nfw[frame_];
+    }
+    return 0;
+  }
+
+  proc glide_columns_place(row_) {
+    let frame_=np[row_];
+    let view_=np[frame_];
+    if view_<0 || glide_slot[view_]==0 || glide_dirty==1 { return 0; }
+    let base_=glide_row[row_];
+    var actual_=glide_value[base_];
+    let scroll_=f32(wide_offsets[glide_slot[view_]-1])/f32(65536);
+    let shift_=f32(snap(scroll_))/f32(64)-scroll_;
+    var final_=glide_goal[base_];
+    var x_=nfx[row_];
+    var k_=0;
+    var c_=nfirst[row_];
+    while c_>=0 && k_<128 {
+      let i_=base_+1+k_;
+      actual_=actual_-glide_value[i_];
+      final_=final_-glide_goal[i_];
+      if reading_dir[frame_]==2 {
+        # Position from the physical left edge of the content, keeping
+        # spring residuals until both cell edges have been resolved.
+        var edge_=actual_;
+        if glide_outside[i_]==1 { edge_=final_; }
+        if nnext[c_]<0 { edge_=f32(0); }
+        nfx[c_]=nfx[row_]+edge_+shift_;
+        let span_=snap(nfx[c_]+glide_value[i_])-snap(nfx[c_]);
+        nfw[c_]=f32(span_)/f32(64);
+        if md_table_lands(span_-snap(glide_goal[i_]))==1 { nfw[c_]=glide_goal[i_]; }
+        col_widths(c_,fmax(f32(0),nfw[c_]-npl[c_]-npr[c_]));
+      } else {
+        if glide_outside[i_]==1 { nfx[c_]=x_; }
+      }
+      x_=x_+glide_goal[i_];
+      k_=k_+1;
+      c_=nnext[c_];
+    }
+    return 0;
+  }
+
+  # Offset the rows before their descendants get absolute coordinates.
+  # Pick, clip and raster paths then share one set of scrolled boxes.
+  proc rail_place(n) {
+    let last_=nlast[n];
+    let height_=snap(nfh[n]);
+    let end_=snap(nfy[last_]+nfh[last_]-nfy[n]);
+    rail_limit=end_-height_;
+    if rail_limit<0 { rail_limit=0; }
+    if rail_offset>rail_limit { rail_offset=rail_limit; }
+    if rail_offset==0 { return 0; }
+    var child_=nfirst[n];
+    while child_>=0 {
+      nfy[child_]=nfy[child_]-f32(rail_offset)/f32(64);
+      child_=nnext[child_];
+    }
+    return 0;
+  }
+
   proc place(n) {
+    if growth_view(n)==1 { nfh[n]=nch[nfirst[n]]; }
+    if paint_kind[n] == 24 && vt_count[n] > 0 { return compact_place(n); }
     let iw = nfw[n] - npl[n] - npr[n];
     let ih = nfh[n] - npt[n] - npb[n];
     let ox = nfx[n] + npl[n];
@@ -710,6 +1243,10 @@
       }
       if npin[c] == 0 {
         if ncol[n] == 0 {
+          if ((paint_kind[n] == 25 || paint_kind[n] == 26) && reading_dir[np[n]] == 2) ||
+             ((paint_kind[n]==18 || paint_kind[n]==23) && reading_dir[n]==2) {
+            nfx[c] = ox+iw-(nfx[c]-ox)-nfw[c];
+          }
           nfy[c] = oy + cross_offset(c, n, ih - nfh[c]);
         } else {
           nfx[c] = ox + cross_offset(c, n, iw - nfw[c]);
@@ -717,6 +1254,9 @@
       }
       c = nnext[c];
     }
+    if n==rail_list { rail_place(n); }
+    if paint_kind[n]==25 || paint_kind[n]==26 { glide_columns_place(n); }
+    if paint_kind[n] == 37 && nclip[n]==1 { wide_place(n); }
     if nscroll[n] > 0 {
       stick_bottom(n);
     }

@@ -5,6 +5,12 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../env.sh"
 cd "$here"
+check_glyph_bank() {
+  local programs=$1
+  "$KERN" build "$KERN_TREE/rune/atlas/glyph_check.kn" --io --opt --include "$KERN_TREE" -o "$programs/glyph-check"
+  timeout 30s "$programs/glyph-check" < "$programs/desktop.glyphs"
+}
+
 compare_desktop_scenes() {
   local scene status=0
   for scene in chat-black chat-light compact-black split-black edited-black tail-black previous-black next-black grid-light unequal-light clamped-light history-black tabs-black zoom-black draft-black empty-light welcome-black; do
@@ -20,13 +26,108 @@ if [[ ${1:-} == --arm-scenes ]]; then
   export KERN="$here/../arm_check.py"
   programs="$work/desktop/build"
   python3 -B build.py --out "$programs"
+  check_glyph_bank "$programs"
   timeout 60s python3 -B presentation_test.py --program "$programs/outbox"
   timeout 45s python3 -B launch_test.py "$programs/launch"
-  "$KERN" build ../watch/preview.kn --include ../watch --io --opt -o "$programs/preview-wire"
   timeout 60s python3 -B preview_wire_test.py "$programs/preview-wire"
   timeout 45s python3 -B transfer_test.py "$programs/transfer"
   timeout 45s python3 -B limits_page_test.py "$programs/limits-page"
   compare_desktop_scenes "$programs/desktop"
+  # Run the same host and fixtures against a private set of Arm executables.
+  timeout 60s python3 -B diagnose_native_test.py "$programs"
+  python3 -B search_build.py "$programs/search"
+  python3 -B rewind_build.py "$programs/rewind"
+  cp host.py recovery.py recovery_test.py workspace.kn ime.py delivery_editor.py delivery_change_test.py "$work/desktop/"
+  cp artwork_test.py artwork_reference.py paint.py pointer_test.py "$work/desktop/"
+  timeout 60s python3 -B "$work/desktop/artwork_test.py" --worker
+  ln -s "$here/../store" "$work/store"
+  timeout 90s python3 -B "$work/desktop/recovery_test.py"
+  timeout 45s python3 -B "$work/desktop/delivery_change_test.py"
+  python3 -B picker_build.py "$programs/picker"
+  cp rewind_test.py search_test.py handoff_test.py reply_test.py preview_test.py queue_test.py catalog.kn "$work/desktop/"
+  cp revision.py revision_test.py catalog.py catalog_test.py panes_test.py project_form.py project_form.kn project_test.py "$work/desktop/"
+  timeout 90s python3 -B "$work/desktop/catalog_test.py"
+  timeout 90s python3 -B "$work/desktop/revision_test.py"
+  PYTHONPATH="$work/desktop" timeout 90s python3 -B -P "$here/sent_test.py"
+  ln -s "$here/reference" "$work/desktop/reference"
+  cp wayland_test.py "$work/desktop/"
+  timeout 120s python3 -B "$work/desktop/wayland_test.py" "$programs/wayland"
+  timeout 120s python3 -B pixel_test.py "$programs/desktop"
+  timeout 120s python3 -B private_window_test.py "$programs/desktop"
+  timeout 120s python3 -B clipboard_window_test.py "$programs/desktop"
+  timeout 120s python3 -B ime_window_test.py "$programs/desktop"
+  timeout 120s python3 -B ime_hold_window_test.py "$programs/desktop"
+  timeout 120s python3 -B park_window_test.py "$programs/desktop"
+  timeout 120s python3 -B layout_window_test.py "$programs/desktop"
+  timeout 120s python3 -B protected_window_test.py "$programs/desktop"
+  timeout 300s python3 -B queue_window_test.py "$programs/desktop"
+  timeout 120s python3 -B project_window_test.py "$programs/desktop"
+  timeout 120s python3 -B workspace_window_test.py "$programs/desktop"
+  timeout 210s python3 -B pane_window_test.py "$programs/desktop"
+  timeout 320s python3 -B send_window_test.py "$programs/desktop"
+  timeout 120s python3 -B reference_window_test.py "$programs/desktop"
+  timeout 120s python3 -B link_argument_window_test.py "$programs/desktop"
+  timeout 120s python3 -B citation_restore_window_test.py "$programs/desktop"
+  timeout 120s python3 -B quote_comment_window_test.py "$programs/desktop"
+  timeout 120s python3 -B bidi_emoji_window_test.py "$programs/desktop"
+  timeout 120s python3 -B emoji_window_test.py "$programs/desktop"
+  timeout 150s python3 -B live_quote_window_test.py "$programs/desktop"
+  timeout 150s python3 -B side_quote_window_test.py "$programs/desktop"
+  timeout 120s python3 -B live_window_test.py "$programs/desktop"
+  timeout 120s python3 -B arabic_width_test.py "$programs/desktop"
+  timeout 120s python3 -B citation_window_test.py "$programs/desktop"
+  timeout 120s python3 -B arabic_citation_window_test.py "$programs/desktop"
+  timeout 120s python3 -B arabic_markdown_window_test.py "$programs/desktop"
+  timeout 120s python3 -B arabic_history_window_test.py "$programs/desktop"
+  timeout 120s python3 -B arabic_links_window_test.py "$programs/desktop"
+  timeout 120s python3 -B link_literal_window_test.py "$programs/desktop"
+  timeout 120s python3 -B link_ime_window_test.py "$programs/desktop"
+  timeout 120s python3 -B thread_paste_window_test.py "$programs/desktop"
+  timeout 120s python3 -B first_hold_window_test.py "$programs/desktop"
+  timeout 120s python3 -B queue_nine_window_test.py "$programs/desktop"
+  timeout 120s python3 -B early_edit_window_test.py "$programs/desktop"
+  timeout 120s python3 -B codex_home_window_test.py "$programs/desktop"
+  timeout 120s python3 -B stdin_window_test.py "$programs/desktop"
+  timeout 120s python3 -B stdin_provider_test.py "$programs/desktop"
+  timeout 60s python3 -B ../send/early_edit_recovery_test.py "$programs"
+  timeout 120s python3 -B hold_first_window_test.py "$programs/desktop"
+  timeout 120s python3 -B hold_files_window_test.py "$programs/desktop"
+  timeout 300s python3 -B blank_window_test.py "$programs/desktop"
+  timeout 300s python3 -B first_workspace_window_test.py "$programs/desktop"
+  timeout 300s python3 -B first_workspace_guard_test.py "$programs/desktop"
+  timeout 300s python3 -B profile_window_test.py "$programs/desktop"
+  timeout 300s python3 -B parked_profile_window_test.py "$programs/desktop"
+  timeout 300s python3 -B parked_files_window_test.py "$programs/desktop"
+  timeout 300s python3 -B presets_window_test.py "$programs/desktop"
+  timeout 300s python3 -B setting_window_test.py "$programs/desktop"
+  timeout 450s python3 -B project_registration_window_test.py "$programs/desktop"
+  timeout 300s python3 -B project_form_window_test.py "$programs/desktop"
+  timeout 60s python3 -B project_ime_window_test.py "$programs/desktop"
+  timeout 180s python3 -B path_window_test.py "$programs/desktop"
+  timeout 180s python3 -B attachment_window_test.py "$programs/desktop"
+  timeout 540s python3 -B queue_files_worker_test.py "$programs/desktop"
+  timeout 540s python3 -B archive_worker_test.py "$programs/desktop"
+  timeout 540s python3 -B history_files_window_test.py "$programs/desktop"
+  timeout 540s python3 -B queue_files_window_test.py "$programs/desktop"
+  cp diagnose.py diagnose_test.py reports_test.py "$work/desktop/"
+  PYTHONPATH="$here:$here/../statistics${PYTHONPATH:+:$PYTHONPATH}" timeout 120s python3 -B "$work/desktop/reports_test.py"
+  timeout 60s python3 -B "$work/desktop/pointer_test.py"
+  PYTHONPATH="$here:$here/../statistics${PYTHONPATH:+:$PYTHONPATH}" timeout 90s python3 -B "$work/desktop/project_test.py" --fields
+  ln -s "$here/../limits" "$work/limits"
+  timeout 100s python3 -B limits_batch_test.py "$programs"
+  timeout 120s python3 -B limits_host_test.py "$programs"
+  timeout 90s python3 -B quota_window_test.py "$programs/desktop"
+  timeout 120s python3 -B quota_visibility_window_test.py "$programs/desktop"
+  cp limits.py codex_limits.py limits_test.py limits_profiles_test.py live_limits_test.py window.py "$work/desktop/"
+  for test in limits_test.py limits_profiles_test.py live_limits_test.py; do
+    PYTHONPATH="$here:$here/../statistics${PYTHONPATH:+:$PYTHONPATH}" timeout 180s python3 -B "$work/desktop/$test"
+  done
+  PYTHONPATH="$here:$here/../statistics${PYTHONPATH:+:$PYTHONPATH}" timeout 180s python3 -B "$work/desktop/search_test.py"
+  PYTHONPATH="$here:$here/../statistics${PYTHONPATH:+:$PYTHONPATH}" timeout 180s python3 -B "$work/desktop/rewind_test.py"
+  PYTHONPATH="$here:$here/../statistics${PYTHONPATH:+:$PYTHONPATH}" timeout 90s python3 -B "$work/desktop/queue_test.py" QueueTest.test_projection QueueTest.test_cursor QueueTest.test_timers
+  PYTHONPATH="$here:$here/../statistics${PYTHONPATH:+:$PYTHONPATH}" timeout 90s python3 -B "$work/desktop/preview_test.py" --batch
+  PYTHONPATH="$here:$here/../statistics${PYTHONPATH:+:$PYTHONPATH}" timeout 300s python3 -B "$work/desktop/reply_test.py" --markdown
+  PYTHONPATH="$here:$here/../statistics${PYTHONPATH:+:$PYTHONPATH}" timeout 180s python3 -B "$work/desktop/handoff_test.py"
   exit 0
 fi
 if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
@@ -39,20 +140,76 @@ if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then
   python3 -B reply_reference.py | cmp - reference/reply/actions.kn
 fi
 python3 build.py
-python3 -B ../projects/build.py build/projects
+check_glyph_bank build
+timeout 60s python3 -B wayland_test.py build/wayland
+timeout 60s python3 -B pixel_test.py build/desktop
+timeout 60s python3 -B private_window_test.py build/desktop
+timeout 60s python3 -B clipboard_window_test.py build/desktop
+timeout 60s python3 -B ime_window_test.py build/desktop
+timeout 60s python3 -B ime_hold_window_test.py build/desktop
+timeout 60s python3 -B park_window_test.py build/desktop
+timeout 60s python3 -B layout_window_test.py build/desktop
+timeout 60s python3 -B protected_window_test.py build/desktop
+timeout 120s python3 -B queue_window_test.py build/desktop
+timeout 60s python3 -B project_window_test.py build/desktop
+timeout 60s python3 -B workspace_window_test.py build/desktop
+timeout 60s python3 -B pane_window_test.py build/desktop
+timeout 135s python3 -B send_window_test.py build/desktop
+timeout 60s python3 -B reference_window_test.py build/desktop
+timeout 60s python3 -B link_argument_window_test.py build/desktop
+timeout 60s python3 -B citation_restore_window_test.py build/desktop
+timeout 60s python3 -B quote_comment_window_test.py build/desktop
+timeout 60s python3 -B bidi_emoji_window_test.py build/desktop
+timeout 60s python3 -B emoji_window_test.py build/desktop
+timeout 90s python3 -B live_quote_window_test.py build/desktop
+timeout 90s python3 -B side_quote_window_test.py build/desktop
+timeout 60s python3 -B live_window_test.py build/desktop
+timeout 60s python3 -B arabic_width_test.py build/desktop
+timeout 60s python3 -B citation_window_test.py build/desktop
+timeout 60s python3 -B arabic_citation_window_test.py build/desktop
+timeout 60s python3 -B arabic_markdown_window_test.py build/desktop
+timeout 60s python3 -B arabic_history_window_test.py build/desktop
+timeout 60s python3 -B arabic_links_window_test.py build/desktop
+timeout 60s python3 -B link_literal_window_test.py build/desktop
+timeout 60s python3 -B link_ime_window_test.py build/desktop
+timeout 60s python3 -B thread_paste_window_test.py build/desktop
+timeout 60s python3 -B first_hold_window_test.py build/desktop
+timeout 60s python3 -B queue_nine_window_test.py build/desktop
+timeout 60s python3 -B early_edit_window_test.py build/desktop
+timeout 60s python3 -B codex_home_window_test.py build/desktop
+timeout 60s python3 -B stdin_window_test.py build/desktop
+timeout 60s python3 -B stdin_provider_test.py build/desktop
+timeout 60s python3 -B ../send/early_edit_recovery_test.py build
+timeout 60s python3 -B hold_first_window_test.py build/desktop
+timeout 60s python3 -B hold_files_window_test.py build/desktop
+timeout 120s python3 -B blank_window_test.py build/desktop
+timeout 120s python3 -B first_workspace_window_test.py build/desktop
+timeout 120s python3 -B first_workspace_guard_test.py build/desktop
+timeout 120s python3 -B profile_window_test.py build/desktop
+timeout 120s python3 -B parked_profile_window_test.py build/desktop
+timeout 120s python3 -B parked_files_window_test.py build/desktop
+timeout 120s python3 -B presets_window_test.py build/desktop
+timeout 120s python3 -B setting_window_test.py build/desktop
+timeout 120s python3 -B project_registration_window_test.py build/desktop
+timeout 90s python3 -B project_form_window_test.py build/desktop
+timeout 30s python3 -B project_ime_window_test.py build/desktop
+timeout 90s python3 -B path_window_test.py build/desktop
+timeout 90s python3 -B attachment_window_test.py build/desktop
+timeout 180s python3 -B queue_files_worker_test.py build/desktop
+timeout 180s python3 -B archive_worker_test.py build/desktop
+timeout 180s python3 -B history_files_window_test.py build/desktop
+timeout 180s python3 -B queue_files_window_test.py build/desktop
 python3 -B ../sync/build.py build/sync
-../watch/build.sh "$here/build"
-python3 -B ../send/build.py build/durable
-python3 -B ../accounts/build.py build/accounts
 "$KERN" build ../limits/report.kn --io --include ../limits -o build/limits-report
-"$KERN" build ../limits/live.kn --io --spawn --include ../limits -o build/limits-live
+timeout 60s python3 -B limits_batch_test.py build
+timeout 120s python3 -B limits_host_test.py build
+timeout 90s python3 -B quota_window_test.py build/desktop
+timeout 120s python3 -B quota_visibility_window_test.py build/desktop
 python3 -B search_build.py
 python3 -B rewind_build.py
 python3 -B picker_build.py
 python3 -B ../statistics/build.py build/statistics
-"$KERN" build ../recovery/session.kn --io --files --include "$KERN_TREE" -o build/session
 status=0
-timeout 60s python3 -B presentation_test.py || status=1
 compare_desktop_scenes build/desktop || status=1
 timeout 60s python3 -B font_test.py || status=1
 timeout 60s python3 -B geometry_test.py || status=1
@@ -76,22 +233,25 @@ timeout 40s python3 -B drag_test.py || status=1
 timeout 40s python3 -B history_test.py || status=1
 timeout 40s python3 -B history_transfer_test.py || status=1
 timeout 40s python3 -B paint_test.py || status=1
+timeout 40s python3 -B frame_test.py || status=1
+timeout 45s python3 -B launch_test.py || status=1
 timeout 40s python3 -B keyboard_test.py || status=1
 timeout 40s python3 -B pointer_test.py || status=1
 timeout 40s python3 -B viewport_test.py || status=1
+timeout 40s python3 -B symbol_test.py || status=1
+timeout 40s python3 -B artwork_test.py || status=1
 timeout 40s python3 -B workspace_test.py || status=1
 timeout 55s python3 -B panes_test.py || status=1
-timeout 45s python3 -B launch_test.py || status=1
 timeout 60s python3 -B project_test.py || status=1
 timeout 60s python3 -B revision_test.py || status=1
 timeout 45s python3 -B recovery_test.py || status=1
-timeout 30s python3 -B transfer_test.py || status=1
+timeout 60s python3 -B preview_wire_test.py || status=1
 timeout 45s python3 -B delivery_change_test.py || status=1
 timeout 90s python3 -B delivery_test.py || status=1
 timeout 60s python3 -B markdown_budget_test.py || status=1
+timeout 60s python3 -B presentation_test.py || status=1
 timeout 90s python3 -B outbox_test.py || status=1
 timeout 60s python3 -B queue_test.py || status=1
-timeout 60s python3 -B preview_wire_test.py || status=1
 timeout 65s python3 -B preview_test.py || status=1
 work_args=()
 if [[ ${P3_VERIFY_GUARDED:-} == 1 ]]; then work_args+=(--rust); fi
@@ -101,6 +261,7 @@ timeout 45s python3 -B draft_peer_test.py || status=1
 timeout 40s python3 -B harness_test.py || status=1
 timeout 60s python3 -B picker_test.py || status=1
 timeout 60s python3 -B handoff_test.py || status=1
+timeout 30s python3 -B transfer_test.py || status=1
 timeout 75s python3 -B search_test.py || status=1
 timeout 90s python3 -B rewind_test.py || status=1
 timeout 90s python3 -B rewind_final_test.py || status=1
@@ -116,6 +277,7 @@ timeout 60s python3 -B statistics_test.py || status=1
   timeout 120s python3 -B kern/desktop/diagnose_test.py "${rust[@]}" || exit 1
   timeout 120s python3 -B kern/desktop/reports_test.py "${rust[@]}"
 ) || status=1
+timeout 60s python3 -B diagnose_native_test.py build || status=1
 timeout 30s python3 -B limits_page_test.py build/limits-page || status=1
 timeout 60s python3 -B limits_test.py || status=1
 timeout 60s python3 -B limits_profiles_test.py || status=1

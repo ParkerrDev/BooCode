@@ -52,8 +52,8 @@
 
   # The POSIX adapter creates an empty, private directory for the
   # lifetime of this watcher. No stored name becomes part of a path.
-  proc arch_directory() {
-    let n=arg(5,arch_path);
+  proc arch_directory(index_) {
+    let n=arg(index_,arch_path);
     let prefix_=put(arch_literal,0,"/var/tmp/p3-files-");
     if n<=prefix_ || n>128 || cmpbytes(arch_path,0,arch_literal,0,prefix_)!=0 ||
        findbyte(arch_path,prefix_,n-prefix_,47)!=n || utf8(arch_path,0,n)!=n {
@@ -64,21 +64,105 @@
     return n;
   }
 
+  # Read a regular file only if its path and descriptor agree throughout.
+  proc local_same(n,fd) {
+    try fdmark(fd,pick_after) else { return 0; }
+    var i=0;
+    while i<12 {
+      if pick_before[i]!=pick_after[i] { return 0; }
+      i=i+1;
+    }
+    try filemark(pick_path,n,pick_after) else { return 0; }
+    i=0;
+    while i<12 {
+      if pick_before[i]!=pick_after[i] { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc local_read(n,private_,limit) {
+    try filemark(pick_path,n,pick_before) else {
+      if private_==1 && errno()==2 { return 0; }
+      fail("files: cannot inspect file");
+    }
+    let size=pick_before[4];
+    if bit(pick_before[0],61440)!=32768 || size<0 || size>limit {
+      fail("files: expected a regular file within the turn limit");
+    }
+    if private_==1 {
+      if size==0 || pick_before[0]!=33152 || pick_before[1]!=1 || pick_before[2]!=pick_owner {
+        fail("files: unsafe private copy");
+      }
+      var i=0;
+      while i<12 { pick_original[i]=pick_before[i]; i=i+1; }
+    }
+    try let fd=openplain(pick_path,n) else { fail("files: cannot open file"); }
+    if local_same(n,fd)==0 || read_up_to(fd,size+1)!=size || local_same(n,fd)==0 {
+      fail("files: file changed");
+    }
+    close(fd);
+    return size;
+  }
+
+  proc local_current() {
+    try filemark(pick_dest,pick_dest_n,pick_after) else {
+      if pick_old==0 && errno()==2 { return 1; }
+      return 0;
+    }
+    if pick_old==0 { return 0; }
+    var i=0;
+    while i<12 {
+      if pick_after[i]!=pick_original[i] { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  # Recheck the exact bytes too, including on coarse timestamp filesystems.
+  proc local_equal(fd) {
+    var i=0;
+    while i<pick_old {
+      try let got=read(fd,pick_check,0,len(pick_check)) else { return 0; }
+      if got<1 || got>pick_old-i || cmpbytes(pick_check,0,arena,pick_base+i,got)!=0 { return 0; }
+      i=i+got;
+    }
+    try let more=read(fd,pick_check,0,1) else { return 0; }
+    if more!=0 { return 0; }
+    try fdmark(fd,pick_after) else { return 0; }
+    i=0;
+    while i<12 {
+      if pick_after[i]!=pick_original[i] { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc local_unchanged() {
+    if local_current()==0 { return 0; }
+    if pick_old==0 { return 1; }
+    try let fd=openplain(pick_dest,pick_dest_n) else { return 0; }
+    let equal=local_equal(fd);
+    try close(fd) else { return 0; }
+    if equal==0 { return 0; }
+    return local_current();
+  }
+
   proc arch_source(i) {
     if i<arch_prefix { return pick_shared; }
     return arch_table;
   }
 
   proc arch_stage(prompt) {
-    arch_root=arch_directory();
+    arch_root=arch_directory(5);
     let owner_=info[2];
     var table_=arch_table;
     if arch_mode==4 {
       table_=pick_shared;
       # The reviewed table is transport data. Only the individual files
       # belong in the directory when the provider starts.
-      let review_n=put(arch_path,arch_root,"/picked.ktb");
-      try unlink(arch_path,review_n) else { fail("files: cannot retire staged table"); }
+      if owner_!=pick_owner || local_unchanged()==0 { fail("files: staged table changed"); }
+      try unlink(pick_dest,pick_dest_n) else { fail("files: cannot retire staged table"); }
     }
     let id=next_key(table_);
     var i=0;

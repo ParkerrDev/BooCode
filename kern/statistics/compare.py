@@ -7,6 +7,7 @@ import shutil
 from struct import pack
 import subprocess
 import sys
+from time import time_ns
 
 BIN, TREE = (Path(x).resolve() for x in sys.argv[1:3])
 REF = Path(__file__).resolve().parent / "reference"
@@ -29,6 +30,17 @@ def run(root, *args, code=0, verb="statistics"):
     else:
         assert not p.stderr and 0 < len(p.stdout) <= 1048576
     return p.stdout
+
+
+def live_clock(root):
+    for verb in ("statistics", "usage-page"):
+        before = time_ns() // 10**9
+        live = run(root, "day", "now", "UTC", verb=verb)
+        after = time_ns() // 10**9
+        assert live in (run(root, "day", str(stamp), "UTC", verb=verb)
+                        for stamp in {before, after})
+        for bad in ("Now", "now ", "now0", "2145916800"):
+            run(root, "day", bad, "UTC", code=64, verb=verb)
 
 
 def compare(root):
@@ -257,6 +269,7 @@ def additional_dates(root, reference):
 assert {p.stem for p in REF.glob("*.out")} == {case for case, *_ in CASES}
 base = shutil.copytree(REF / "store", WORK / "tables")
 compare(base)
+live_clock(base)
 if len(sys.argv) == 4:
     additional_dates(base, Path(sys.argv[3]).resolve())
 invalid(base)

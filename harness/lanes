@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""One round of parallel agent turns for the BooCode Metal port.
+
+Usage: lanes HARNESS_DIR MAIN_WORKTREE STATE
+
+Each lane is a git worktree on its own branch with its own BooCode project,
+so its turns show live in the app. A lane is given one area of the failing
+gate steps. It takes the first provider in lanes.json's order that is not
+cooling down and has a free slot; a provider that fails without doing any
+work cools down and the lane falls to the next one. When every lane has had
+its turn, the lanes are merged into the main branch, where the Metal gate
+judges them. Exit 0 when at least one lane ran, 75 when every provider was
+cooling down."""
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+HOME = Path.home()
+BOOCODE = str(HOME / '.local/bin/boocode')
+DB = HOME / '.local/share/omarchycode/state.db'
+QUOTA = re.compile(r'rate.?limit|quota|\b429\b|too many requests|usage limit|limit reached|'
+                   r'credits|exceeded|unauthori[sz]ed|\b40[13]\b|not supported|insufficient|'
+                   r'capacity|overloaded', re.I)
+QUOTA_COOL, OTHER_COOL = 7200, 1200
+lock = threading.Lock()
+
+
+def git(cwd, *args, check=False):
+    r = subprocess.run(['git', '-C', str(cwd), *args], capture_output=True, text=True)
+    if check and r.returncode:
+        raise RuntimeError(f'git {" ".join(args)}: {r.stderr.strip()[:400]}')
+    return r
+
+
+def load(path, default):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, value):
+    tmp = Path(f'{path}.tmp')
+    tmp.write_text(json.dumps(value, indent=1))
+    tmp.replace(path)
+
+
+def report_steps(report):
+    """(passed, failing step names, report text)."""
+    text = Path(report).read_text() if Path(report).exists() else ''
+    passed = len(re.findall(r'^PASS ', text, re.M))
+    failing = [re.sub(r' (exit \d+|not run: .*|timed out.*)$', '', m)
+               for m in re.findall(r'^FAIL (.+)$', text, re.M)]
+    return passed, failing, text
+
+
+def areas(failing):
+    """Group failing steps into areas, one per lane: the steps before the
+    black-box tests come first as one area, then each black-box family."""
+    early = [s for s in failing if not s.startswith(('black-box:', 'final:'))]
+    out = [early] if early else []
+    families = {}
+    for s in failing:
+        if s.startswith('black-box: '):
+            families.setdefault(s.split()[1], []).append(s)
+    return out + list(families.values())
+
+
+def excerpt(text, step):
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith('FAIL ' + step):
+            body = []
+            for nxt in lines[i + 1:i + 120]:
+                if nxt == '--- end ---':
+                    break
+                if nxt != '--- last output ---':
+                    body.append(nxt[:300])
+            return '\n'.join(body[-40:])
+    return ''
+
+
+def thread_status(thread):
+    try:
+        with sqlite3.connect(f'file:{DB}?mode=ro', uri=True, timeout=30) as c:
+            row = c.execute('select status from threads where id=?', (thread,)).fetchone()
+            return row[0] if row else None
+    except sqlite3.Error:
+        return None
+
+
+def healthy(probe):
+    """Whether an API model answers a one-line request within 90 seconds."""
+    import urllib.request
+    try:
+        key = Path(os.path.expanduser(probe['key_file'])).read_text().strip()
+        body = json.dumps({'model': probe['model'], 'max_tokens': 16,
+                           'messages': [{'role': 'user', 'content': 'Reply with: ok'}]}).encode()
+        req = urllib.request.Request(probe['url'], data=body, headers={
+            'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
+        with urllib.request.urlopen(req, timeout=90) as r:
+            return bool(json.loads(r.read()).get('choices'))
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+class Pool:
+    """Provider slots and cooldowns, shared by the lanes of one round."""
+
+    def __init__(self, providers, path):
+        self.providers, self.path = providers, path
+        self.cool = load(path, {})
+        self.busy = {p['id']: 0 for p in providers}
+
+    def take(self, tried):
+        with lock:
+            now = time.time()
+            for p in self.providers:
+                if p['id'] in tried or self.cool.get(p['id'], 0) > now:
+                    continue
+                if self.busy[p['id']] < p.get('slots', 1):
+                    self.busy[p['id']] += 1
+                    return p
+        return None
+
+    def give(self, p, cool=0):
+        with lock:
+            self.busy[p['id']] -= 1
+            if cool:
+                self.cool[p['id']] = time.time() + cool
+                save(self.path, self.cool)
+
+    def next_free(self):
+        return min((t for t in self.cool.values() if t > time.time()), default=None)
+
+
+class Lane:
+    def __init__(self, conf, cfg, h, w, state):
+        self.name, self.project = conf['name'], conf['project']
+        self.cfg, self.h, self.w = cfg, h, w
+        self.dir = Path(os.path.expanduser(cfg['lanes_dir'])) / self.name
+        self.home = Path(state) / 'lanes' / self.name
+        self.home.mkdir(parents=True, exist_ok=True)
+        self.mem = load(self.home / 'lane.json', {})
+        self.notes = []
+
+    def log(self, *words):
+        line = time.strftime('%F %T ') + ' '.join(str(w) for w in words)
+        with open(self.home / 'lane.log', 'a') as f:
+            f.write(line + '\n')
+
+    def prepare(self, area):
+        if not self.dir.exists():
+            git(self.w, 'worktree', 'add', '-B', self.name, str(self.dir),
+                self.cfg['main_branch'], check=True)
+        if git(self.dir, 'merge', '--no-edit', self.cfg['main_branch']).returncode:
+            git(self.dir, 'merge', '--abort')
+            self.notes.append(f'The harness could not merge {self.cfg["main_branch"]} into your '
+                              f'branch {self.name}: run git merge {self.cfg["main_branch"]}, resolve '
+                              'the conflicts and commit before anything else.')
+        target = area[0] if area else 'none'
+        if self.mem.get('target') == target:
+            self.mem['turns'] = self.mem.get('turns', 0) + 1
+        else:
+            self.mem.update(target=target, turns=0)
+        self.area = area
+        if self.mem.get('head') == git(self.dir, 'rev-parse', 'HEAD').stdout.strip():
+            self.notes.append('Your last turn ended without a commit. Write code, build it '
+                              'and commit before you reply.')
+
+    def first_message(self, p, gate, text):
+        steps = '\n'.join(f'- {s}' for s in self.area) or '- (none listed yet: run the gate)'
+        return (
+            f'{Path(self.h, "turn.txt").read_text().strip()}\n\n'
+            f'You are {self.name}, one of {len(self.cfg["lanes"])} agents working in parallel. '
+            f'Work only in your own git worktree {self.dir} (branch {self.name}); never edit '
+            f'{self.w}, which the harness merges your branch into after each turn. Your area '
+            f'is these failing gate steps:\n{steps}\n\nOther lanes work on other steps; stay '
+            'in your area so your commits merge cleanly. Build with '
+            f'`kern/package /tmp/boocode-pkg` from your worktree (your /tmp is your own). '
+            f'Model: {p["label"]}. The last gate: {gate}.\n\n' + self.evidence(text))
+
+    def evidence(self, text):
+        if not self.area:
+            return ''
+        quote = excerpt(text, self.area[0])
+        return (f'The first step of your area is "{self.area[0]}". The end of its output:\n\n'
+                f'```\n{quote}\n```\n') if quote else ''
+
+    def follow_up(self, gate, text):
+        return (' '.join(self.notes) + ('\n\n' if self.notes else '') +
+                f'The harness ran the gate after the last round: {gate}. Your area is still '
+                f'{", ".join(self.area) or "unassigned"}. ' + self.evidence(text) +
+                '\nYou are not done and may not stop. Fix the first step of your area, run its '
+                'check yourself, commit with a lowercase message, add a short entry to '
+                'docs/metal-port-log.md and keep going.')
+
+    def thread_for(self, p, gate, text):
+        """(thread, message): the lane's thread with this provider, or a new one."""
+        t = self.mem.get('thread')
+        stalled = self.mem.get('turns', 0) >= self.cfg['stall_turns']
+        if (t and self.mem.get('provider') == p['id'] and not stalled
+                and thread_status(t) not in (None, 'stopped')):
+            return t, self.follow_up(gate, text)
+        out = subprocess.run([BOOCODE, 'new', str(self.project), p['profile']],
+                             capture_output=True, text=True)
+        t = out.stdout.strip().splitlines()[-1] if out.stdout.strip() else ''
+        if out.returncode or not t.isdigit():
+            raise RuntimeError(f'boocode new: {out.stderr.strip()[:300]}')
+        if p.get('model'):
+            args = [BOOCODE, 'model', t, p['model']] + ([p['effort']] if p.get('effort') else [])
+            subprocess.run(args, capture_output=True, text=True, check=True)
+        msg = ' '.join(self.notes) + '\n\n' + self.first_message(p, gate, text)
+        if stalled:
+            msg += (f'\nThis is a fresh thread: the lane made no progress on "{self.mem["target"]}" '
+                    f'in {self.mem["turns"]} turns. Read docs/metal-port-log.md, remove any debug '
+                    'code left behind, read the Rust source for the behavior the test expects, '
+                    'and try a different way.\n')
+            self.mem['turns'] = 0
+        self.mem.update(thread=int(t), provider=p['id'])
+        return int(t), msg
+
+    def send(self, p, thread, msg):
+        """Run one turn in a nested sandbox with a private /tmp."""
+        env = dict(os.environ, TMPDIR='/tmp')
+        if p.get('overlay'):
+            env['BS_OVERLAY'] = str(Path(self.h, p['overlay']))
+        env.update(p.get('env', {}))
+        argv = ['/usr/bin/bwrap', '--dev-bind', '/', '/', '--tmpfs', '/tmp',
+                '--chdir', str(self.dir), '--', BOOCODE, 'send', str(thread), '-']
+        with open(self.home / 'turn.log', 'a') as out:
+            out.write(f'\n== {time.strftime("%F %T")} {p["id"]} thread {thread}\n')
+            out.flush()
+            try:
+                r = subprocess.run(argv, input=msg, text=True, stdout=out, stderr=subprocess.STDOUT,
+                                   env=env, timeout=self.cfg['turn_seconds'])
+                return r.returncode
+            except subprocess.TimeoutExpired:
+                out.write('\n[harness: turn time limit]\n')
+                return 124
+
+    def tail(self, n=4000):
+        try:
+            return (self.home / 'turn.log').read_text()[-n:]
+        except OSError:
+            return ''
+
+    def did_work(self, head):
+        return (git(self.dir, 'rev-parse', 'HEAD').stdout.strip() != head
+                or bool(git(self.dir, 'status', '--porcelain').stdout.strip()))
+
+    def keep_leftovers(self):
+        """Commit what the turn left uncommitted, never a program."""
+        git(self.dir, 'add', '-A')
+        names = git(self.dir, 'diff', '--cached', '--name-only', '-z').stdout.split('\0')
+        for f in filter(None, names):
+            try:
+                with open(self.dir / f, 'rb') as fh:
+                    if fh.read(4) == b'\x7fELF':
+                        git(self.dir, 'reset', '-q', '--', f)
+            except OSError:
+                pass
+        if git(self.dir, 'diff', '--cached', '--quiet').returncode:
+            git(self.dir, 'commit', '-qm', 'wip: unfinished work saved by the harness at the end of a turn')
+
+    def turn(self, pool, gate, text):
+        """Try providers in order until one does a turn. True if one ran."""
+        tried = set()
+        for _ in range(len(pool.providers)):
+            p = pool.take(tried)
+            if p is None:
+                self.log('no provider free; skipped')
+                return False
+            tried.add(p['id'])
+            if p.get('probe') and not healthy(p['probe']):
+                pool.give(p, OTHER_COOL)
+                self.log(p['id'], 'did not answer a health check; cooling 20 min')
+                continue
+            head = git(self.dir, 'rev-parse', 'HEAD').stdout.strip()
+            try:
+                thread, msg = self.thread_for(p, gate, text)
+            except (RuntimeError, subprocess.CalledProcessError) as e:
+                self.log(p['id'], 'could not start a thread:', e)
+                pool.give(p, OTHER_COOL)
+                continue
+            self.log(p['id'], 'thread', thread, 'target', self.mem.get('target'))
+            status = self.send(p, thread, msg)
+            worked = self.did_work(head)
+            if status == 0 or worked:
+                pool.give(p)
+                self.log(p['id'], 'turn ended', status, 'worked' if worked else 'no changes')
+                self.keep_leftovers()
+                self.mem['head'] = git(self.dir, 'rev-parse', 'HEAD').stdout.strip()
+                return True
+            cool = QUOTA_COOL if QUOTA.search(self.tail()) else OTHER_COOL
+            pool.give(p, cool)
+            self.mem.pop('thread', None)
+            self.log(p['id'], 'failed with no work, cooling', cool // 60, 'min; falling back')
+        return False
+
+    def save(self):
+        save(self.home / 'lane.json', self.mem)
+
+
+def merge(w, lanes, main_branch):
+    """Merge every lane into the main branch; a conflict is aborted and named
+    to that lane next round."""
+    for lane in lanes:
+        r = git(w, 'merge', '--no-edit', '-m', f'merge {lane.name}', lane.name)
+        if r.returncode:
+            git(w, 'merge', '--abort')
+            lane.mem['conflict'] = True
+            lane.log('merge into', main_branch, 'conflicted; left for the lane')
+        else:
+            lane.mem.pop('conflict', None)
+
+
+def main():
+    if len(sys.argv) != 4:
+        print(__doc__, file=sys.stderr)
+        return 64
+    h, w, state = sys.argv[1:4]
+    cfg = json.loads(Path(h, 'lanes.json').read_text())
+    Path(state, 'lanes').mkdir(parents=True, exist_ok=True)
+    passed, failing, text = report_steps(Path(state, 'report.txt'))
+    gate = next((l for l in reversed(text.splitlines()) if l.startswith('GATE')),
+                'the gate has not run yet')
+    lanes = [Lane(c, cfg, h, w, state) for c in cfg['lanes']]
+    groups = areas(failing)
+    for i, lane in enumerate(lanes):
+        lane.prepare(groups[i % len(groups)] if groups else [])
+    pool = Pool(cfg['providers'], Path(state, 'lanes', 'cooldown.json'))
+    ran = []
+    threads = [threading.Thread(target=lambda l=lane: ran.append(l.turn(pool, gate, text)))
+               for lane in lanes]
+    for t in threads:
+        t.start()
+        time.sleep(20)
+    for t in threads:
+        t.join()
+    merge(w, lanes, cfg['main_branch'])
+    for lane in lanes:
+        lane.save()
+    if any(ran):
+        return 0
+    wake = pool.next_free()
+    time.sleep(max(60, min(1800, (wake or time.time() + 600) - time.time())))
+    return 75
+
+
+if __name__ == '__main__':
+    sys.exit(main())

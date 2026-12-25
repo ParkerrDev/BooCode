@@ -2,10 +2,14 @@
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
+
+from build import change, program
 
 from catalog_test import visible
 from compare import B, DOWN, END, HERE, HOME, LEFT, PAGE_DOWN, PAGE_UP, QUIT, RIGHT, TAB, UP, frame
@@ -37,10 +41,26 @@ def snapshot(store):
 
 
 @contextmanager
-def drive(store, private=None, clock=NOW, task=None):
+def fixed_report(store, private=None):
+    # Compile outside the timed loop. Both frontends use the same statistics binary.
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        for binary in d.BIN.iterdir():
+            if binary.name not in ("terminal", "terminal.arm"):
+                (root / binary.name).symlink_to(binary)
+        source = root / "fixed.kn"
+        source.write_text(change(program(), 'put(rw_spec,n,"now")', f'put(rw_spec,n,"{NOW}")'))
+        target = root / "terminal"
+        subprocess.run([os.environ["KERN"], "--json", "build", source, "--include",
+                        os.environ["KERN_TREE"], "--io", "--files", "--spawn", "-o", target], check=True)
+        with drive(store, private, task=target) as send:
+            yield send
+
+
+@contextmanager
+def drive(store, private=None, task=None):
     output = []
     with patch.object(terminal, "TASK", task or d.BIN / "terminal"), \
-            patch.object(terminal, "time_ns", return_value=clock * 10**9), \
             patch.object(terminal, "write", output.append), \
             terminal.launch(private, "0", [store]) as proc:
         def send(keys=b"", width=120, height=22):
@@ -153,17 +173,16 @@ def references(root):
     for line in (REF / "cases.txt").read_text().splitlines():
         case, span, clock, zone = line.split()
         key, periods = RANGES[span]
-        # Inject only the zone. The real terminal constructs the helper path,
-        # workspace, verb, range and clock, just as it does during live use.
+        # Check the live request before substituting the fixture date and zone.
         task = proxy(root / ("tools-"+case), f"""
-assert len(sys.argv)==5 and sys.argv[2]=='usage-page' and sys.argv[4]=={clock!r}
+assert len(sys.argv)==5 and sys.argv[2]=='usage-page' and sys.argv[4]=='now'
 binary={str(d.BIN / 'statistics')!r}
-os.execv(binary, [binary, *sys.argv[1:], {zone!r}])
+os.execv(binary, [binary, *sys.argv[1:4], {clock!r}, {zone!r}])
 """)
         native = subprocess.check_output([d.BIN / "statistics", store, "usage-page", span, clock, zone],
                                          timeout=15)
         page = compare_page((REF / (case+".out")).read_bytes(), native)
-        with drive(store, clock=int(clock), task=task) as send:
+        with drive(store, task=task) as send:
             send()
             assert "Overview" in visible(send(OPEN))
             view = send(key)
@@ -181,7 +200,7 @@ os.execv(binary, [binary, *sys.argv[1:], {zone!r}])
 def private_view(root):
     store, private = fixture(root, "private")
     original = snapshot(store)
-    with drive(store, private) as send:
+    with fixed_report(store, private) as send:
         send("draft π".encode()+SHIFT_LEFT)
         send(TAB + b"other")
         send(TAB)
@@ -290,7 +309,7 @@ def pty(root):
         w.finish(0, QUIT)
     no_tickets(store)
     assert snapshot(store) == after_cancel and saved(private, store)[62][-1] == "draft"
-    print("usage: PTY with live host clock, viewer, held countdown, cancellation and terminal restoration")
+    print("usage: PTY with native system clock, viewer, held countdown, cancellation and terminal restoration")
 
 
 def check_delivered(w, count):

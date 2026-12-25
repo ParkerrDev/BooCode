@@ -1,0 +1,63 @@
+  # Keep the previous view intact until the projects worker confirms a
+  # durable commit. Recovery can request the exact outcome by token.
+  proc pj_token(at_) {
+    if psave_used!=at_+32 { return 0; }
+    var i_=0;
+    while i_<32 {
+      let c_=psave_line[at_+i_];
+      if (c_<48 || c_>57) && (c_<97 || c_>102) { return 0; }
+      bp_token[i_]=c_; i_=i_+1;
+    }
+    return 1;
+  }
+
+  proc pj_claim() {
+    if psave_rev<1 || psave_rev>=9223372036854775806 || pj_id<=bp_revision { return 0; }
+    bp_slot=bitcast_i64(load64(bp_view,0));
+    var n_=putnum(out,put(out,0,"claim-project "),psave_rev);
+    n_=putnum(out,put(out,n_," "),bp_slot);
+    n_=putnum(out,put(out,n_," "),pj_id);
+    n_=putnum(out,put(out,n_," "),pj_width);
+    out[n_]=10;
+    copybytes(out,n_+1,pj_provider,0,pj_width);
+    if nav_send(psave_tx,n_+1+pj_width)==0 || psave_read_line()==0 { return 0; }
+    let at_=put(out,putnum(out,put(out,0,"claimed "),psave_rev+1)," ");
+    if pj_token(at_)==0 || cmpbytes(psave_line,0,out,0,at_)!=0 { return 0; }
+    psave_rev=psave_rev+1;
+    return 1;
+  }
+
+  proc pj_finish(commit_) {
+    var n_=putnum(out,put(out,0,"abort-project "),psave_rev);
+    if commit_==1 {
+      n_=putnum(out,put(out,0,"bind-project "),psave_rev);
+      n_=putnum(out,put(out,n_," "),bp_slot);
+      n_=putnum(out,put(out,n_," "),pj_id);
+    }
+    out[n_]=32;
+    copybytes(out,n_+1,bp_token,0,32);
+    out[n_+33]=10;
+    if nav_send(psave_tx,n_+34)==0 || psave_read_line()==0 { return 0; }
+    let start_=put(out,putnum(out,put(out,0,"ok "),psave_rev+1)," ");
+    if psave_used<=start_ || cmpbytes(out,0,psave_line,0,start_)!=0 { return 0; }
+    let rows_=psave_number(start_,psave_used);
+    if rows_<0 || rows_>68 { return 0; }
+    psave_rev=psave_rev+1;
+    return 1;
+  }
+
+  proc pj_pending() {
+    var at_=putnum(out,put(out,0,"project "),psave_rev);
+    at_=put(out,putnum(out,put(out,at_," "),bp_slot)," ");
+    if psave_used<=at_ || cmpbytes(out,0,psave_line,0,at_)!=0 { return 0; }
+    let end_=findbyte(psave_line,at_,psave_used-at_,32);
+    if end_>=psave_used { return 0; }
+    pj_id=psave_number(at_,end_);
+    at_=end_+1;
+    let key_=findbyte(psave_line,at_,psave_used-at_,32);
+    if key_>=psave_used || pj_token(key_+1)==0 || pj_id<1 { return 0; }
+    pj_width=psave_number(at_,key_);
+    if pj_width<0 || pj_width>48 || nav_take(psave_rx,0,pj_width)==0 { return 0; }
+    copybytes(pj_provider,0,out,0,pj_width);
+    return 4;
+  }

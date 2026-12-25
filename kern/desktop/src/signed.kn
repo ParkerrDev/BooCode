@@ -1,0 +1,5 @@
+  proc art_signed(at_) {
+    let v_=load32(svg_ops,at_);
+    if v_>=2147483648 { return v_-4294967296; }
+    return v_;
+  }

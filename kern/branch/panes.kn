@@ -8,9 +8,15 @@
     while i<count {
       let id=number_arg(8+i);
       if id<=0 || integer_at(panes,1,i)!=id { fail("Workspace changed. Reload before editing panes."); }
+      scene_positions[i]=integer_at(panes,0,i);
+      if preserve_slots==1 {
+        if parked_slots%8!=scene_positions[i]+1 { fail("Workspace changed. Reload before editing panes."); }
+        parked_slots=parked_slots/8;
+      }
       picks[i]=id;
       i=i+1;
     }
+    if parked_slots!=0 { fail("Workspace changed. Reload before editing panes."); }
     return count;
   }
 
@@ -51,7 +57,10 @@
       if count<2 { fail("Keep at least one pane open."); }
       let prior=picks[active];
       var i=slot_;
-      while i+1<count { picks[i]=picks[i+1]; i=i+1; }
+      while i+1<count {
+        picks[i]=picks[i+1]; scene_positions[i]=scene_positions[i+1];
+        i=i+1;
+      }
       tx_begin();
       plan_layout(panes,count-1);
       if active==slot_ { return picks[0]; }
@@ -78,7 +87,18 @@
       }
     }
     if kind==1 || kind==2 || ((kind==5 || kind==10) && count<4) {
-      picks[count]=next;
+      var physical_=count;
+      if preserve_slots==1 {
+        physical_=0;
+        while physical_<count && scene_positions[physical_]==physical_ { physical_=physical_+1; }
+        var j=count;
+        while j>physical_ {
+          picks[j]=picks[j-1]; scene_positions[j]=scene_positions[j-1];
+          j=j-1;
+        }
+        scene_positions[physical_]=physical_;
+      }
+      picks[physical_]=next;
       plan_layout(panes,count+1);
     } else {
       picks[slot_]=next;
@@ -87,10 +107,46 @@
     return next;
   }
 
+  # The caller supplies the 32 hex digits from the original private view.
+  # A path may now point to another workspace with identical thread IDs.
+  proc pane_identity() {
+    var got=0;
+    while got<32 {
+      let part=read(0,query,got,32-got);
+      if part==0 { fail("Missing workspace identity."); }
+      got=got+part;
+    }
+    let n=put(path,dir_n,"/sync-id");
+    if regular(n)!=1 { fail("Missing workspace identity."); }
+    let start=arena_used;
+    let fd=open(path,n);
+    if read_up_to(fd,17)!=16 { fail("Invalid workspace identity."); }
+    close(fd);
+    var i=0;
+    while i<16 {
+      let b=arena[start+i];
+      if query[i*2]!=hex(b/16) || query[i*2+1]!=hex(b%16) { fail("Workspace identity changed."); }
+      i=i+1;
+    }
+    arena_used=start;
+    return 0;
+  }
+
+  proc pane_reload(private_) {
+    read_lock();
+    pane_identity();
+    if private_==1 { parked_read(); }
+    log_load();
+    scene_render(1,0);
+    store32(head,0,out_n);
+    write(1,head,0,4);
+    return flush();
+  }
+
   # Preview the staged KTL1 record under the same lock. The host starts
   # the replacement renderer with the user's drafts before acknowledging.
   # EOF, a rejected preview or a failed launch leaves every table intact.
-  proc pane_change() {
+  proc pane_change(bound_) {
     if argc()<9 || argc()>12 { fail("Invalid workspace request."); }
     let kind=number_arg(3);
     let slot_=number_arg(4);
@@ -102,6 +158,7 @@
     }
     # Only edited messages have a length and body before the preview.
     # Leave the acknowledgement byte unread until the host has swapped.
+    if bound_!=0 && kind>6 { fail("Invalid private pane operation."); }
     var n=0-1;
     if kind==7 || kind==10 {
       var nread=0;
@@ -116,11 +173,19 @@
     let start=arena_used;
     if kind==1 || kind==3 || kind==4 || kind==6 { begin_conversation(0); }
     else { begin_linked_write(); }
+    if bound_!=0 { pane_identity(); }
+    if bound_==2 { parked_read(); }
     br_check_tail(start);
     let panes=panes_table();
     let t=write_threads();
     let count=pane_expect(panes,t);
-    let focus=pane_update(panes,t,kind,slot_-1,value,version,active-1,count,n);
+    var action=kind;
+    var target_=value;
+    if bound_==2 && kind==4 {
+      let prior=parked_blank(t,slot_,count);
+      if prior>0 { action=6; target_=prior; }
+    }
+    let focus=pane_update(panes,t,action,slot_-1,target_,version,active-1,count,n);
     let off=tx_finish();
     let size=arena_used-off;
     tx_frame(off,size,1);
@@ -128,6 +193,8 @@
     store32(head,0,out_n);
     write(1,head,0,4);
     flush();
-    if read(0,head,0,1)!=1 || head[0]!=1 { fail("Workspace change cancelled."); }
+    if read(0,head,0,1)!=1 { fail("Workspace change cancelled."); }
+    if bound_==2 && head[0]==0 { return 0; }
+    if head[0]!=1 { fail("Workspace change cancelled."); }
     return publish_frame(off,size);
   }

@@ -16,6 +16,26 @@ task {
   var cursor;
   var editors;
   var revision;
+  # Four scratch editors and 68 saved rows. Counts precede up to
+  # 16 citations of up to 116 bytes per editor, packed little endian.
+  buf quotes[135780];
+  buf quote_tmp[4352];
+  var view_version;
+  var side_slot;
+  var view_bytes;
+  # 0 normal, 1 claimed, 2 bound, 3 aborted.
+  # 4 claimed with files, 5 awaiting retirement, 6 retirement confirmed.
+  var claim_status;
+  buf claim_digest[64];
+  buf claim_token[32];
+  # 7 pending project, 8 bound project, 9 aborted project.
+  # Bytes 360..419 are private proposal data, never sent as view rows.
+  buf view_map[470];
+  # Saved editor index, provider width and 48 padded name bytes.
+  # The high bit carries a selected file through offline edits.
+  # Index zero means the old image has no provider for this draft.
+  buf park_names[3450];
+  words park_file[4];
   var state;
   var total_text;
   buf response[384];
@@ -52,7 +72,9 @@ task {
     try meta(path,n,0,metadata) else { fail("recovery: cannot inspect directory"); }
     # 040700, including file type.
     if metadata[0]!=16832 { fail("recovery: need a private directory"); }
-    owner_id=metadata[2];
+    try let owner_=realuid() else { fail("recovery: cannot determine session owner"); }
+    if metadata[2]!=owner_ { fail("recovery: wrong directory owner"); }
+    owner_id=owner_;
     directory_fd=open(path,n);
     return 0;
   }
@@ -143,6 +165,196 @@ task {
   proc at(c,r) { return col_cells[tab_first[state]+c]+r; }
   proc value(c,r) { return cv[at(c,r)]; }
 
+  # CQ01 stores only positions and source identity, never a second copy
+  # of a draft. Its revision and checksums must match the actual KTB.
+  proc quotes_clear() {
+    var r_=0;
+    while r_<73 { store32(quotes,r_*1860,0); r_=r_+1; }
+    return 0;
+  }
+
+  proc quotes_file() {
+    return putnum(path,put(path,stem,".quotes."),revision%2);
+  }
+
+  # Rows with a stream quote carry the original 52 bytes plus turn and
+  # prefix digest per item. Old untagged saved-message rows stay compact.
+  proc quotes_width(tag_) {
+    if (tag_>=1 && tag_<=16) || (tag_>=131073 && tag_<=131088) { return 52; }
+    if (tag_>=65537 && tag_<=65552) || (tag_>=196609 && tag_<=196624) { return 116; }
+    return 0;
+  }
+
+  proc quotes_size(tag_) {
+    return (tag_%65536)*quotes_width(tag_);
+  }
+
+  proc quotes_identity(p_,tag_) {
+    let message_=bitcast_i64(load64(quotes,p_+8));
+    if message_<0 { return 0; }
+    if quotes_width(tag_)==52 {
+      if message_==0 { return 0; }
+      return 1;
+    }
+    if message_==0 && load64(quotes,p_+16)!=u64(0) { return 0; }
+    var i_=0;
+    while i_<64 {
+      let c_=quotes[p_+52+i_];
+      if message_>0 && c_!=0 { return 0; }
+      if message_==0 && i_<32 && !(c_>=48 && c_<=57) && !(c_>=97 && c_<=102) { return 0; }
+      i_=i_+1;
+    }
+    return 1;
+  }
+
+  proc quotes_prefix(r_) {
+    let offset_=r_*1860;
+    let tag_=load32(quotes,offset_);
+    let count_=tag_%65536;
+    if quotes_width(tag_)==0 { return 0; }
+    let body_=value(11,r_);
+    var start_=0;
+    var i_=0;
+    while i_<count_ {
+      let at_=offset_+4+quotes_width(tag_)*i_;
+      let a_=load32(quotes,at_+24); let b_=load32(quotes,at_+28);
+      let size_=load32(quotes,at_+32); let text_=load32(quotes,at_+36);
+      let x_=load32(quotes,at_+44); let y_=load32(quotes,at_+48);
+      if (tag_<131072 && load64(quotes,at_)!=u64(value(6,r_))) ||
+         bitcast_i64(load64(quotes,at_))<=0 || quotes_identity(at_,tag_)==0 ||
+         bitcast_i64(load64(quotes,at_+16))<0 || a_>=b_ || b_>33554432 ||
+         load32(quotes,at_+40)>=4096 || x_>=y_ || y_>65536 || y_-x_<text_ ||
+         text_<1 || text_>24000 || size_<5 || size_>72005 ||
+         start_+size_>131072 || start_+size_>cl[at(11,r_)] { return 0; }
+      let end_=body_+start_+size_-2;
+      var p_=body_+start_;
+      if arena[p_]!=62 || arena[p_+1]!=32 || arena[end_]!=10 || arena[end_+1]!=10 { return 0; }
+      p_=p_+2;
+      var bytes_=0;
+      var units_=0;
+      var visible_=0;
+      while p_<end_ && bytes_<text_ {
+        let c_=arena[p_];
+        if c_>=240 { units_=units_+1; }
+        if c_<128 || c_>=192 { units_=units_+1; }
+        if c_>32 { visible_=1; }
+        bytes_=bytes_+1;
+        p_=p_+1;
+        if c_==10 {
+          if p_+2>end_ || arena[p_]!=62 || arena[p_+1]!=32 { return 0; }
+          p_=p_+2;
+        }
+      }
+      if units_>8000 || bytes_!=text_ || visible_==0 { return 0; }
+      if p_<end_ {
+        if arena[p_]!=10 || p_+1>=end_ || end_-p_-1>24000 { return 0; }
+        p_=p_+1;
+        units_=0;
+        while p_<end_ {
+          if arena[p_]>=240 { units_=units_+1; }
+          if arena[p_]<128 || arena[p_]>=192 { units_=units_+1; }
+          p_=p_+1;
+        }
+        if units_>8000 { return 0; }
+      }
+      start_=start_+size_; i_=i_+1;
+    }
+    return start_;
+  }
+
+  proc quotes_decode(p_,n_,checksum_) {
+    let end_=p_+n_-4;
+    if n_<60 || i64(crc(p_,n_-4))!=load32(arena,end_) || load32(arena,p_)!=825250115 {
+      return 0;
+    }
+    if cmpbytes(arena,p_+4,workspace_id,0,32)!=0 || load32(arena,p_+36)!=window ||
+       load64(arena,p_+40)!=u64(revision) || load32(arena,p_+48)!=checksum_ ||
+       load32(arena,p_+52)!=editors { return 0; }
+    var at_=p_+56; var last_=0;
+    while at_<end_ {
+      if at_+36>end_ { return 0; }
+      let r_=load32(arena,at_); let count_=load32(arena,at_+32);
+      if r_<=last_ || r_>editors || quotes_width(count_)==0 || at_+36+quotes_size(count_)>end_ ||
+         load64(arena,at_+4)!=u64(value(5,r_)) || load64(arena,at_+12)!=u64(value(6,r_)) ||
+         load64(arena,at_+20)!=u64(value(7,r_)) { return 0; }
+      copybytes(quotes,1860*r_,arena,at_+32,4+quotes_size(count_));
+      let prefix_=quotes_prefix(r_);
+      if prefix_==0 || i64(crc(value(11,r_),prefix_))!=load32(arena,at_+28) { return 0; }
+      last_=r_; at_=at_+36+quotes_size(count_);
+    }
+    return 1;
+  }
+
+  proc quotes_load(checksum_) {
+    let size_=quotes_file();
+    try meta(path,size_,0,metadata) else { return 0; }
+    let bytes_=metadata[4];
+    if metadata[0]!=33152 || metadata[1]!=1 || metadata[2]!=owner_id ||
+       bytes_<60 || bytes_>128716 || arena_used+bytes_>len(arena) { return 0; }
+    try let fd_=open(path,size_) else { return 0; }
+    var used_=0;
+    while used_<bytes_ {
+      try let got_=read(fd_,arena,arena_used+used_,bytes_-used_) else { close(fd_); return 0; }
+      if got_==0 { close(fd_); return 0; }
+      used_=used_+got_;
+    }
+    close(fd_);
+    if quotes_decode(arena_used,bytes_,checksum_)==0 { quotes_clear(); }
+    return 0;
+  }
+
+  # Write the next companion first, leaving the current parity intact.
+  # Publishing the matching KTB is the sole commit point.
+  proc quotes_publish(checksum_) {
+    let start_=arena_used;
+    if start_+128716>len(arena) { fail("recovery: quote capacity"); }
+    var p_=put(arena,start_,"CQ01");
+    copybytes(arena,p_,workspace_id,0,32); p_=p_+32;
+    store32(arena,p_,window); store64(arena,p_+4,u64(revision));
+    store32(arena,p_+12,checksum_); store32(arena,p_+16,editors);
+    p_=p_+20;
+    var r_=1;
+    while r_<=editors {
+      let count_=load32(quotes,1860*r_);
+      if count_>0 {
+        let width_=quotes_prefix(r_);
+        if width_==0 { fail("recovery: invalid quote"); }
+        store32(arena,p_,r_);
+        store64(arena,p_+4,u64(value(5,r_))); store64(arena,p_+12,u64(value(6,r_)));
+        store64(arena,p_+20,u64(value(7,r_))); store32(arena,p_+28,i64(crc(value(11,r_),width_)));
+        copybytes(arena,p_+32,quotes,1860*r_,4+quotes_size(count_));
+        p_=p_+36+quotes_size(count_);
+      }
+      r_=r_+1;
+    }
+    let size_=quotes_file();
+    let present_=safe(size_);
+    if p_==start_+56 {
+      if present_==1 { try unlink(path,size_) else { fail("recovery: quote publication failed"); } try sync(directory_fd) else { fail("recovery: quote publication failed"); } }
+      return 0;
+    }
+    store32(arena,p_,i64(crc(start_,p_-start_)));
+    let stage_=put(path,stem,".quotes.pending");
+    if safe(stage_)==1 { try unlink(path,stage_) else { fail("recovery: quote publication failed"); } }
+    try let fd_=create(path,stage_,2,384) else { fail("recovery: quote publication failed"); }
+    if safe(stage_)!=1 { fail("recovery: cannot stage quotes"); }
+    try write(fd_,arena,start_,p_-start_+4) else { fail("recovery: quote write failed"); }
+    try sync(fd_) else { fail("recovery: quote publication failed"); }
+    try close(fd_) else { fail("recovery: quote close failed"); }
+    copybytes(quote_tmp,0,path,0,stage_);
+    let dest_=quotes_file();
+    try rename(quote_tmp,stage_,path,dest_) else { fail("recovery: quote publication failed"); } try sync(directory_fd) else { fail("recovery: quote publication failed"); }
+    return 0;
+  }
+
+  proc publish_editor(start_,n_) {
+    if n_>16777216 { fail("Session exceeds 16 MiB"); }
+    if is(client_name,client_n,"desktop") {
+      quotes_publish(load32(arena,start_+n_-4));
+    }
+    return publish(start_,n_);
+  }
+
   proc shape(previous,n) {
     state=tabs_used;
     tabs_used=tabs_used+1;
@@ -196,9 +408,23 @@ task {
   }
 
   proc check_editor(r) {
-    check_key(r);
     let a=at(11,r);
-    boundary(cv[a],cl[a],value(9,r));
+    var left_=value(9,r);
+    # Only the local session can create a parked side-chat predecessor.
+    # Wire keys keep their original physical slot range.
+    if value(8,r)>4 {
+      if r>68 || view_version!=3 || value(8,r)>8 || value(6,r)!=0 || value(7,r)!=0 ||
+         value(5,r)<=0 || left_<562949953421312 || cl[a]==0 || park_names[50*r]>=128 {
+        fail("recovery: invalid side predecessor");
+      }
+      left_=left_-562949953421312;
+    } else { check_key(r); }
+    if left_>=281474976710656 {
+      if client_n!=7 || value(6,r)<1 || left_>=316659348799488 ||
+         left_<281474977234944 || cl[a]>262144 { fail("recovery: invalid hold"); }
+      left_=left_%524288;
+    }
+    boundary(cv[a],cl[a],left_);
     boundary(cv[a],cl[a],value(10,r));
     return 0;
   }
@@ -235,8 +461,329 @@ task {
     tabs_used=0;
     cols_used=0;
     cells_used=0;
+    quotes_clear();
+    view_version=1;
+    var i_=0;
+    while i_<=68 { park_names[i_*50]=0; i_=i_+1; }
+    i_=0;
+    while i_<4 { park_file[i_]=0; i_=i_+1; }
+    claim_status=0;
     revision=0;
     editors=0;
+    return 0;
+  }
+
+  # Version 3 keeps the visible map outside the 68 draft rows. Its wire
+  # suffix is encoded as lowercase hex in the header's unused text cell.
+  # Each ordered slot carries project, thread, parent, name length, pane
+  # and a zero padded 48 byte name. Empty slots have no record.
+  proc view_digit(x) {
+    if x<10 { return x+48; }
+    return x+87;
+  }
+
+  proc view_nibble(x) {
+    if x>=48 && x<=57 { return x-48; }
+    if x>=97 && x<=102 { return x-87; }
+    fail("recovery: invalid view encoding");
+  }
+
+  proc claim_waiting() {
+    if claim_status==1 || claim_status==4 { return 1; }
+    return 0;
+  }
+
+  proc claim_frozen() {
+    if claim_waiting()==1 || claim_status==5 || claim_status==7 { return 1; }
+    return 0;
+  }
+
+  proc claim_valid_digest() {
+    var i=0;
+    while i<64 {
+      let b=claim_digest[i];
+      if (b<48 || b>57) && (b<97 || b>102) { return 0; }
+      i=i+1;
+    }
+    return 1;
+  }
+
+  proc view_provider(start,n) {
+    if n<0 || n>48 || utf8(view_map,start,n)!=start+n { fail("recovery: invalid provider"); }
+    var i=0;
+    var present=0;
+    while i<48 {
+      let b=view_map[start+i];
+      if i<n {
+        if b<32 || b==127 { fail("recovery: invalid provider"); }
+        if b!=32 { present=1; }
+      } else {
+        if b!=0 { fail("recovery: invalid provider padding"); }
+      }
+      i=i+1;
+    }
+    if n!=0 && present==0 { fail("recovery: blank provider"); }
+    return 0;
+  }
+
+  proc park_visible(r) {
+    var i=40;
+    while i<view_bytes {
+      if load64(view_map,i+8)==0u && load32(view_map,i+28)==value(8,r) &&
+         bitcast_i64(load64(view_map,i))==value(5,r) &&
+         bitcast_i64(load64(view_map,i+16))==value(7,r) { return i; }
+      i=i+80;
+    }
+    return 0;
+  }
+
+  # A tilde separates the unchanged visible map from optional parked
+  # labels and active selection markers. Claim data still comes last.
+  proc park_pack() {
+    var r=1;
+    var count=0;
+    while r<=editors {
+      let start=r*50;
+      if value(6,r)==0 && park_names[start]>0 && (park_names[start]>=128 || park_visible(r)==0) {
+        if count==0 { arena[arena_used]=126; arena_used=arena_used+1; }
+        count=count+1;
+        if park_names[start]>=128 {
+          let row=park_visible(r);
+          if row!=0 {
+            park_names[start+1]=load32(view_map,row+24);
+            copybytes(park_names,start+2,view_map,row+32,48);
+          }
+        }
+        park_names[start]=r+bit(park_names[start],128);
+        var j=start;
+        while j<start+50 {
+          arena[arena_used]=view_digit(shr(park_names[j],4));
+          arena[arena_used+1]=view_digit(bit(park_names[j],15));
+          arena_used=arena_used+2;
+          j=j+1;
+        }
+      }
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc park_unpack(a,n) {
+    let split=findbyte(arena,a,n,126)-a;
+    if split==n { return n; }
+    if split<192 || n-split<101 || n-split>6801 || (n-split-1)%100!=0 {
+      fail("recovery: invalid parked profile size");
+    }
+    var j=a+split+1;
+    var last=0;
+    while j<a+n {
+      var i=420;
+      while i<470 {
+        view_map[i]=view_nibble(arena[j])*16+view_nibble(arena[j+1]);
+        i=i+1; j=j+2;
+      }
+      let r=bit(view_map[420],127);
+      if r<=last || r>editors || value(6,r)!=0 { fail("recovery: invalid parked profile owner"); }
+      view_provider(422,view_map[421]);
+      copybytes(park_names,r*50,view_map,420,50);
+      last=r;
+    }
+    return split;
+  }
+
+  # Cache visible labels before a checkpoint or resolved project
+  # replaces the map. Row moves below carry that same cached owner.
+  proc park_capture() {
+    var r=1;
+    while r<=editors {
+      if value(6,r)==0 {
+        let row=park_visible(r);
+        if row!=0 {
+          let dst=r*50;
+          if park_names[dst]>0 && (park_names[dst]<128 || park_names[dst+1]!=load32(view_map,row+24) ||
+             cmpbytes(park_names,dst+2,view_map,row+32,48)!=0) { fail("recovery: conflicting provider"); }
+          park_names[dst]=r+bit(park_names[dst],128);
+          park_names[dst+1]=load32(view_map,row+24);
+          copybytes(park_names,dst+2,view_map,row+32,48);
+        }
+      }
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc view_pack() {
+    let start=arena_used;
+    var i=24;
+    while i<view_bytes {
+      arena[arena_used]=view_digit(shr(view_map[i],4));
+      arena[arena_used+1]=view_digit(bit(view_map[i],15));
+      arena_used=arena_used+2;
+      i=i+1;
+    }
+    park_pack();
+    if claim_status!=0 {
+      copybytes(arena,arena_used,claim_token,0,32);
+      arena_used=arena_used+32;
+    }
+    if claim_status==7 {
+      i=360;
+      while i<420 {
+        arena[arena_used]=view_digit(shr(view_map[i],4));
+        arena[arena_used+1]=view_digit(bit(view_map[i],15));
+        arena_used=arena_used+2;
+        i=i+1;
+      }
+    }
+    if claim_status>=4 && claim_status<=6 {
+      copybytes(arena,arena_used,claim_digest,0,64);
+      arena_used=arena_used+64;
+    }
+    cv[at(11,0)]=start;
+    cl[at(11,0)]=arena_used-start;
+    return 0;
+  }
+
+  proc view_unpack() {
+    let a=at(11,0);
+    var n=cl[a];
+    claim_status=value(10,0);
+    if claim_status==7 {
+      n=n-120;
+      if n<224 { fail("recovery: missing project proposal"); }
+      var k=0;
+      while k<120 {
+        let j=cv[a]+n+k;
+        view_map[360+k/2]=view_nibble(arena[j])*16+view_nibble(arena[j+1]);
+        k=k+2;
+      }
+    }
+    if claim_status>=4 && claim_status<=6 {
+      n=n-64;
+      if n<224 { fail("recovery: missing file digest"); }
+      copybytes(claim_digest,0,arena,cv[a]+n,64);
+      if claim_valid_digest()==0 { fail("recovery: invalid file digest"); }
+    }
+    if claim_status!=0 {
+      n=n-32;
+      if n<192 { fail("recovery: missing claim token"); }
+      copybytes(claim_token,0,arena,cv[a]+n,32);
+      var k=0;
+      while k<32 { claim_token[k]=view_digit(view_nibble(claim_token[k])); k=k+1; }
+    }
+    n=park_unpack(cv[a],n);
+    if n<192 || n>672 || (n-32)%160!=0 { fail("recovery: invalid view size"); }
+    var i=0;
+    while i<n {
+      let j=cv[a]+i;
+      view_map[24+i/2]=view_nibble(arena[j])*16+view_nibble(arena[j+1]);
+      i=i+2;
+    }
+    view_bytes=24+n/2;
+    return 0;
+  }
+
+  proc view_primary() {
+    if window==1 { return 1; }
+    return 0;
+  }
+
+  # The old focused draft remains parked after a successful bind.
+  # Reject a 65th parked editor before authorizing the shared append.
+  proc project_room() {
+    let next=bitcast_i64(load64(view_map,360));
+    if next<=1 || next-1!=bitcast_i64(load64(view_map,32)) { return 0; }
+    var hidden=editors;
+    var i=40;
+    var focus=0;
+    while i<view_bytes {
+      let project=bitcast_i64(load64(view_map,i));
+      if project>=next { return 0; }
+      let pane=load32(view_map,i+28);
+      if pane==value(5,0) { focus=i; }
+      else {
+        let thread=bitcast_i64(load64(view_map,i+8));
+        let parent=bitcast_i64(load64(view_map,i+16));
+        if find_editor(project,thread,parent,pane,editors)!=0 { hidden=hidden-1; }
+      }
+      i=i+80;
+    }
+    if hidden>64 { return 0; }
+    i=1;
+    while i<=editors {
+      if value(5,i)==next { return 0; }
+      i=i+1;
+    }
+    return focus;
+  }
+
+  proc validate_map() {
+    let count=load32(view_map,24);
+    if count<1 || count>4 || view_bytes!=40+80*count ||
+       load32(view_map,28)!=view_primary() || bitcast_i64(load64(view_map,32))<=0 {
+      fail("recovery: invalid visible map");
+    }
+    var i=40;
+    var last=0;
+    var focus_found=0;
+    var hidden=editors;
+    while i<view_bytes {
+      let project=bitcast_i64(load64(view_map,i));
+      let thread=bitcast_i64(load64(view_map,i+8));
+      let parent=bitcast_i64(load64(view_map,i+16));
+      let k=load32(view_map,i+24);
+      let pane=load32(view_map,i+28);
+      if project<=0 || thread<0 || parent<0 || pane<=last || pane>4 || (thread>0 && k!=0) {
+        fail("recovery: invalid visible pane");
+      }
+      view_provider(i+32,k);
+      var j=40;
+      while j<i {
+        if thread!=0 && bitcast_i64(load64(view_map,j+8))==thread { fail("recovery: duplicate thread"); }
+        j=j+80;
+      }
+      let r=find_editor(project,thread,parent,pane,editors);
+      if r!=0 {
+        if value(8,r)!=pane { fail("recovery: inconsistent draft position"); }
+        hidden=hidden-1;
+      }
+      if pane==value(5,0) {
+        if claim_status==8 && (thread!=0 || parent!=0 || project!=bitcast_i64(load64(view_map,32))) {
+          fail("recovery: inconsistent project receipt");
+        }
+        if ((claim_status==2 || claim_status==5 || claim_status==6) && thread==0) ||
+           ((claim_waiting()==1 || claim_status==3) && thread!=0) {
+          fail("recovery: inconsistent claim");
+        }
+        focus_found=1;
+      }
+      last=pane;
+      i=i+80;
+    }
+    if focus_found==0 { fail("recovery: missing focused pane"); }
+    if claim_status==7 {
+      if project_room()==0 { fail("recovery: invalid project proposal"); }
+      view_provider(372,load32(view_map,368));
+    }
+    if claim_status!=0 && (revision<2 || (claim_waiting()==0 && claim_status!=7 && revision<3) ||
+       (claim_frozen()==1 && revision==9223372036854775807) ||
+       (claim_status==4 && revision>9223372036854775805) ||
+       (claim_status==6 && revision<4)) { fail("recovery: invalid claim revision"); }
+    if hidden>64 { fail("recovery: too many parked editors"); }
+    return 0;
+  }
+
+  # Desktop v2 keeps the focused thread, two split ratios, rail width
+  # and expanded state in the same atomic snapshot as the editors.
+  proc validate_view() {
+    if (view_version!=2 && view_version!=3) || !is(client_name,client_n,"desktop") ||
+       value(5,0)<=0 || value(6,0)<1041865114 || value(6,0)>1062836634 ||
+       value(7,0)<1041865114 || value(7,0)>1062836634 ||
+       value(8,0)<210000 || value(8,0)>384000 ||
+       value(9,0)<0 || value(9,0)>1 || value(10,0)<0 || value(10,0)>9 ||
+       (view_version==2 && value(10,0)!=0) {
+      fail("recovery: invalid desktop layout");
+    }
     return 0;
   }
 
@@ -254,11 +801,12 @@ task {
     }
     shape(previous,put(names,0,"version workspace client window revision project thread parent pane anchor caret draft"));
     if previous<0 { return 0; }
+    view_version=value(0,0);
     revision=value(4,0);
     if revision<=0 { fail("recovery: invalid revision"); }
     var r=0;
     while r<=editors {
-      if value(0,r)!=1 || value(3,r)!=window || value(4,r)!=revision ||
+      if value(0,r)!=view_version || value(3,r)!=window || value(4,r)!=revision ||
          cl[at(1,r)]!=32 || cmpbytes(arena,value(1,r),workspace_id,0,32)!=0 ||
          cl[at(2,r)]!=client_n || cmpbytes(arena,value(2,r),client_name,0,client_n)!=0 {
         fail("recovery: wrong version or session");
@@ -266,12 +814,25 @@ task {
       r=r+1;
     }
     var c=5;
+    # Old desktops inspect this header before writing. A side quote
+    # cannot be round-tripped there, so force their protected session
+    # path. Only the on-disk expanded flag carries the compatibility tag.
+    if view_version==3 && (value(9,0)==1397310464 || value(9,0)==1397310465) {
+      cv[at(9,0)]=value(9,0)-1397310464;
+    }
+    if view_version!=1 { validate_view(); c=11; }
     while c<=10 {
       if value(c,0)!=0 { fail("recovery: invalid header"); }
       c=c+1;
     }
-    if cl[at(11,0)]!=0 { fail("recovery: invalid header"); }
-    return validate_rows();
+    if view_version==3 { view_unpack(); validate_map(); park_capture(); }
+    if view_version!=3 && cl[at(11,0)]!=0 { fail("recovery: invalid header"); }
+    validate_rows();
+    if is(client_name,client_n,"desktop") {
+      quotes_load(load32(arena,lim));
+      file_n=put(path,stem,".ktb");
+    }
+    return 0;
   }
 
   # An intentional deletion revokes the hint for this pair, even if
@@ -311,7 +872,24 @@ task {
     return 0;
   }
 
+  # Restore the parked predecessor only after its side chat is both
+  # empty and absent. A parked unsent side draft keeps its own key.
+  proc restore_side() {
+    var r_=1;
+    while r_<=editors {
+      let slot_=value(8,r_)-4;
+      if slot_>0 && find_editor(value(5,r_),0,0,slot_,editors)==0 {
+        cv[at(8,r_)]=slot_;
+        if park_visible(r_)==0 { cv[at(9,r_)]=value(9,r_)-562949953421312; }
+        else { cv[at(8,r_)]=slot_+4; }
+      }
+      r_=r_+1;
+    }
+    return 0;
+  }
+
   proc plan_save() {
+    if view_version==3 { restore_side(); }
     validate_rows();
     if revision==9223372036854775807 { fail("recovery: revision exhausted"); }
     revision=revision+1;
@@ -322,7 +900,7 @@ task {
     arena_used=client+client_n;
     var r=0;
     while r<=editors {
-      cv[at(0,r)]=1;
+      cv[at(0,r)]=view_version;
       cv[at(1,r)]=w;
       cl[at(1,r)]=32;
       cv[at(2,r)]=client;
@@ -332,22 +910,41 @@ task {
       r=r+1;
     }
     var c=5;
+    if view_version==2 { validate_view(); c=11; }
+    if view_version==3 { validate_view(); validate_map(); view_pack(); c=12; }
     while c<=11 {
       cv[at(c,0)]=0;
       cl[at(c,0)]=0;
       c=c+1;
     }
     tab_rows[state]=editors+1;
-    return encode_table(state);
+    let expanded_=value(9,0);
+    if view_version==3 {
+      r=1;
+      while r<=editors {
+        if value(8,r)>4 || load32(quotes,r*1860)>=131072 {
+          cv[at(9,0)]=expanded_+1397310464;
+        }
+        r=r+1;
+      }
+    }
+    let result_=encode_table(state);
+    cv[at(9,0)]=expanded_;
+    return result_;
   }
 
   proc save(clear_count) {
+    if claim_frozen()==1 { fail("recovery: unresolved thread claim"); }
+    if claim_status!=0 {
+      claim_status=0;
+      cv[at(10,0)]=0;
+    }
     let start=plan_save();
     if clear_count>0 {
       if arena_used-start>16777216 { fail("Session exceeds 16 MiB"); }
       record_clears(clear_count);
     }
-    return publish(start,arena_used-start);
+    return publish_editor(start,arena_used-start);
   }
 
   proc read_header() {
@@ -399,6 +996,7 @@ task {
   }
 
   proc editor_row(r,end) {
+    store32(quotes,1860*r,0);
     read_key(r);
     var a=decimal();
     var b=decimal();
@@ -430,6 +1028,11 @@ task {
   proc read_editor(r) { return editor_row(r,0); }
 
   proc copy_editor(src,dest) {
+    copybytes(quotes,1860*dest,quotes,1860*src,1860);
+    if dest<=68 {
+      if src<=68 { copybytes(park_names,dest*50,park_names,src*50,50); }
+      else { park_names[dest*50]=0; }
+    }
     var c=5;
     while c<=11 {
       cv[at(c,dest)]=value(c,src);
@@ -507,17 +1110,17 @@ task {
         }
       }
     }
-    if expected!=revision { return send_status(put(response,0,"conflict "),previous); }
+    if expected!=revision || claim_frozen()==1 { return send_status(put(response,0,"conflict "),previous); }
     save(0);
     return send_status(put(response,0,"ok "),editors);
   }
 
-  # An open pane has an existing thread. Keep the other editors parked.
+  # Keep other editors parked, including drafts from blank slots.
   # Clear empty editors before inserting, even when all slots are used.
   proc checkpoint(count,clear_count) {
     var r=69;
     while r<69+count {
-      if cl[at(11,r)]==0 {
+      if cl[at(11,r)]==0 && value(9,r)<281474976710656 && park_file[r-69]==0 {
         var i=lookup(r,editors);
         if i>0 {
           while i<editors { copy_editor(i+1,i); i=i+1; }
@@ -528,7 +1131,7 @@ task {
     }
     r=69;
     while r<69+count {
-      if cl[at(11,r)]>0 {
+      if cl[at(11,r)]>0 || value(9,r)>=281474976710656 || park_file[r-69]==1 {
         var i=lookup(r,editors);
         if i==0 {
           if editors==68 { fail("recovery: too many editors"); }
@@ -536,6 +1139,7 @@ task {
           i=editors;
         }
         copy_editor(r,i);
+        if park_file[r-69]==1 { park_names[i*50]=128+i; }
       }
       r=r+1;
     }
@@ -562,8 +1166,15 @@ task {
       store64(response,8,u64(value(6,r)));
       store64(response,16,u64(value(7,r)));
       store32(response,24,value(8,r));
-      store32(response,28,value(9,r));
-      store32(response,32,value(10,r));
+      var left_=value(9,r);
+      var right_=value(10,r);
+      if left_>=281474976710656 {
+        let owner_=(left_-281474976710656)/524288;
+        left_=left_%524288+(owner_%8192)*524288;
+        right_=right_+(owner_/8192)*524288;
+      }
+      store32(response,28,left_);
+      store32(response,32,right_);
       let a=at(11,r);
       store32(response,36,cl[a]);
       write(1,response,0,40);
@@ -573,14 +1184,29 @@ task {
     return 0;
   }
 
+  # A second shadow would make a later split ambiguous. File selections
+  # share this physical path, so even a file-only blank rejects reuse.
+  proc side_ready(r_,prior_) {
+    if value(6,r_)!=0 || value(7,r_)!=0 ||
+       find_editor(value(5,r_),0,0,value(8,r_)+4,editors)!=0 { return 0; }
+    if prior_>0 && (park_names[prior_*50]>=128 || cl[at(11,prior_)]==0) { return 0; }
+    return 1;
+  }
+
   # Match by project, thread and parent. Address the reply to the new
   # pane position and never overwrite a live editor from a handover.
   proc match_panes(count,binary_) {
     var matched=0;
+    var hidden=editors;
     var r=69;
     while r<69+count {
-      let i=lookup(r,editors);
-      if i!=0 && cl[at(11,r)]==0 && cl[at(11,i)]>0 {
+      var i=lookup(r,editors);
+      if side_slot==value(8,r) {
+        if side_ready(r,i)==0 || cl[at(11,r)]!=0 { hidden=100; }
+        i=0;
+      }
+      if i!=0 { hidden=hidden-1; }
+      if i!=0 && cl[at(11,r)]==0 && (cl[at(11,i)]>0 || value(9,i)>=281474976710656) {
         let slot_=value(8,r);
         copy_editor(i,69+matched);
         cv[at(8,69+matched)]=slot_;
@@ -588,7 +1214,14 @@ task {
       }
       r=r+1;
     }
-    if binary_==1 { return desktop_rows(matched); }
+    # A declined swap must leave the current recovery session usable.
+    if binary_==2 && hidden>64 {
+      send_status(put(response,0,"editors "),1);
+      response[0]=1;
+      write(1,response,0,1);
+      return 0;
+    }
+    if binary_>0 { return desktop_rows(matched); }
     return rows(69,matched);
   }
 
@@ -648,16 +1281,17 @@ task {
     return send_status(put(response,0,"offers "),mask);
   }
 
-  proc pane_rows(count,end) {
+  proc pane_rows(count,end,sparse_) {
     total_text=0;
     var r=69;
     while r<69+count {
       if pane_header(end)==0 { fail("recovery: missing pane"); }
       editor_row(r,end);
-      if value(6,r)==0 || value(8,r)!=r-68 { fail("recovery: invalid pane identity"); }
+      if (value(6,r)==0 && sparse_!=2) || (value(8,r)!=r-68 && sparse_==0) ||
+         (r>69 && value(8,r)<=value(8,r-1)) { fail("recovery: invalid pane identity"); }
       var i=69;
       while i<r {
-        if value(6,i)==value(6,r) { fail("recovery: duplicate thread"); }
+        if value(6,r)!=0 && value(6,i)==value(6,r) { fail("recovery: duplicate thread"); }
         i=i+1;
       }
       r=r+1;
@@ -665,9 +1299,111 @@ task {
     return 0;
   }
 
+  proc view_request(count) {
+    view_bytes=40+80*count;
+    store32(view_map,24,count);
+    store32(view_map,28,view_primary());
+    let last_project=decimal();
+    if last_project<=0 { fail("recovery: invalid last project"); }
+    store64(view_map,32,u64(last_project));
+    var i=40;
+    while i<view_bytes {
+      var k=decimal();
+      # Width +256 carries a file selection. +512 means the file
+      # worker has not checked this key and an old marker must survive.
+      if k>=256 && k<=560 { park_file[(i-40)/80]=k/256; k=k%256; }
+      if k<0 || k>48 { fail("recovery: invalid provider size"); }
+      store32(view_map,i+24,k);
+      i=i+80;
+    }
+    complete();
+    i=40;
+    while i<view_bytes {
+      let end=i+32+load32(view_map,i+24);
+      var j=i+32;
+      while j<end {
+        let n=read(0,view_map,j,end-j);
+        if n==0 { fail("recovery: incomplete provider"); }
+        j=j+n;
+      }
+      while j<i+80 { view_map[j]=0; j=j+1; }
+      i=i+80;
+    }
+    return 0;
+  }
+
+  proc view_rows(count) {
+    var r=69;
+    while r<69+count {
+      let i=40+(r-69)*80;
+      if park_file[r-69]>0 {
+        if value(6,r)!=0 { fail("recovery: invalid blank file marker"); }
+        if park_file[r-69]==2 {
+          park_file[r-69]=0;
+          let before=lookup(r,editors);
+          if before>0 && park_names[before*50]>=128 { park_file[r-69]=1; }
+        }
+      }
+      store64(view_map,i,u64(value(5,r)));
+      store64(view_map,i+8,u64(value(6,r)));
+      store64(view_map,i+16,u64(value(7,r)));
+      store32(view_map,i+28,value(8,r));
+      r=r+1;
+    }
+    return 0;
+  }
+
+  proc quotes_take(p_,n_) {
+    var j_=0;
+    while j_<n_ {
+      let got_=read(0,quotes,p_+j_,n_-j_);
+      if got_==0 { fail("recovery: missing quote"); }
+      j_=j_+got_;
+    }
+    return 0;
+  }
+
+  proc quotes_receive(rows_) {
+    var r_=69;
+    while r_<69+rows_ {
+      let base_=r_*1860;
+      quotes_take(base_,4);
+      let count_=load32(quotes,base_);
+      if count_!=0 && quotes_width(count_)==0 { fail("recovery: too many quotes"); }
+      if count_>0 {
+        quotes_take(base_+4,quotes_size(count_));
+        if quotes_prefix(r_)==0 { fail("recovery: invalid citation range"); }
+      }
+      r_=r_+1;
+    }
+    return 0;
+  }
+
+  proc quotes_read() {
+    let expected_=decimal();
+    read_key(69); complete();
+    if expected_!=revision { return send_status(put(response,0,"conflict "),editors); }
+    let r_=lookup(69,editors);
+    if r_==0 || load32(quotes,1860*r_)==0 { return send_status(put(response,0,"editors "),0); }
+    let n_=quotes_prefix(r_);
+    let packet_=4+quotes_size(load32(quotes,1860*r_));
+    send_status(put(response,0,"editors "),packet_+n_);
+    write(1,quotes,1860*r_,packet_);
+    write(1,arena,value(11,r_),n_);
+    return 0;
+  }
+
   proc panes(saving,opening,binary_) {
     var expected=revision;
     if opening==0 { expected=decimal(); }
+    if saving==3 || saving==4 {
+      if saving==3 && view_version==3 { fail("recovery: cannot downgrade desktop layout"); }
+      view_version=saving-1;
+      var c=5;
+      while c<=9 { cv[at(c,0)]=decimal(); c=c+1; }
+      cv[at(10,0)]=0;
+      validate_view();
+    }
     let count=decimal();
     if expected<0 || count<0 || count>4 || (count==0 && (opening!=1 || !is(client_name,client_n,"terminal"))) {
       fail("recovery: invalid pane batch");
@@ -676,8 +1412,14 @@ task {
       var i=0;
       while i<count { source_ids[i]=decimal(); i=i+1; }
     }
-    complete();
-    pane_rows(count,0);
+    if saving==4 { view_request(count); }
+    else { complete(); }
+    var sparse_=0;
+    if saving==3 { sparse_=1; }
+    if saving==4 || binary_==3 || binary_==2 { sparse_=2; }
+    pane_rows(count,0,sparse_);
+    if binary_==4 { quotes_receive(count); }
+    if saving!=0 && claim_frozen()==1 { return send_status(put(response,0,"conflict "),editors); }
     if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
     if saving==2 {
       var i=0;
@@ -697,7 +1439,30 @@ task {
       if found==0 { fail("recovery: missing handoff clear"); }
       return checkpoint(count,count);
     }
-    if saving==1 { return checkpoint(count,0); }
+    if saving==4 {
+      if side_slot>0 {
+        var key_=69;
+        while key_<69+count && value(8,key_)!=side_slot { key_=key_+1; }
+        if key_==69+count || value(5,0)!=side_slot || load32(quotes,key_*1860)==0 {
+          fail("recovery: missing side quote");
+        }
+        # A fresh side quote always came from a real pane in this project.
+        let thread_=bitcast_i64(load64(quotes,key_*1860+4));
+        var source_=69;
+        while source_<69+count && value(6,source_)!=thread_ { source_=source_+1; }
+        if source_==69+count || value(5,source_)!=value(5,key_) || park_file[key_-69]==1 {
+          fail("recovery: side source mismatch");
+        }
+        let prior_=lookup(key_,editors);
+        if side_ready(key_,prior_)==0 { fail("recovery: occupied side draft"); }
+        if prior_!=0 {
+          cv[at(8,prior_)]=side_slot+4;
+          cv[at(9,prior_)]=value(9,prior_)+562949953421312;
+        }
+      }
+      claim_status=0; view_rows(count);
+    }
+    if saving==1 || saving==3 || saving==4 { return checkpoint(count,0); }
     if opening==2 { source_offers(count); }
     return match_panes(count,binary_);
   }
@@ -739,7 +1504,7 @@ task {
     let count=decimal();
     complete();
     if count<1 || count>4 { fail("recovery: invalid live pane count"); }
-    pane_rows(count,end);
+    pane_rows(count,end,0);
     if arena_used!=end { fail("recovery: trailing live pane data"); }
     return count;
   }
@@ -810,6 +1575,8 @@ task {
       cl[at(c,0)]=cl[a];
       c=c+1;
     }
+    # The independent handoff receipt format remains version 1.
+    cv[at(0,0)]=1;
     cv[at(5,0)]=project;
     cv[at(6,0)]=origin;
     cv[at(7,0)]=dest;
@@ -1139,11 +1906,331 @@ task {
     return retry_remove();
   }
 
+  # The private pane planner needs identities, never the draft contents.
+  proc parked_providers() {
+    let expected=decimal();
+    complete();
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    var i=1;
+    var start=arena_used;
+    while i<=editors {
+      if value(8,i)<=4 && park_names[i*50]>0 && park_visible(i)==0 {
+        store64(arena,arena_used,u64(value(5,i)));
+        store64(arena,arena_used+8,u64(value(7,i)));
+        store32(arena,arena_used+16,value(8,i));
+        store32(arena,arena_used+20,park_names[i*50+1]);
+        copybytes(arena,arena_used+24,park_names,i*50+2,48);
+        arena_used=arena_used+72;
+      }
+      i=i+1;
+    }
+    send_status(put(response,0,"editors "),arena_used-start);
+    write(1,arena,start,arena_used-start);
+    return 0;
+  }
+
+  proc desktop_keys() {
+    let expected=decimal();
+    complete();
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    var i=1;
+    var size_=0;
+    while i<=editors {
+      if value(8,i)<=4 { size_=size_+32; }
+      i=i+1;
+    }
+    send_status(put(response,0,"editors "),size_);
+    i=1;
+    while i<=editors {
+      if value(8,i)<=4 {
+        store64(response,0,u64(value(5,i)));
+        store64(response,8,u64(value(6,i)));
+        store64(response,16,u64(value(7,i)));
+        store64(response,24,u64(value(8,i)));
+        write(1,response,0,32);
+      }
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc preview_view() {
+    if view_version==1 { return send_status(put(response,0,"editors "),0); }
+    var size_=24;
+    if view_version==3 { size_=view_bytes; }
+    send_status(put(response,0,"editors "),size_);
+    store64(response,0,u64(value(5,0)));
+    var c=6;
+    while c<=9 { store32(response,8+4*(c-6),value(c,0)); c=c+1; }
+    if view_version==3 { copybytes(response,24,view_map,24,size_-24); }
+    write(1,response,0,size_);
+    return 0;
+  }
+
+  proc read_view() {
+    let expected=decimal();
+    complete();
+    if expected!=revision { return send_status(put(response,0,"conflict "),editors); }
+    return preview_view();
+  }
+
+  # The claim and the draft are one publication. No editor mutation
+  # between claim and resolution can change the provider or the draft.
+  proc claim_random() {
+    let fd=open(response,put(response,0,"/dev/urandom"));
+    var done=0;
+    while done<16 {
+      let got=read(fd,response,done,16-done);
+      if got==0 { fail("recovery: cannot generate claim"); }
+      done=done+got;
+    }
+    close(fd);
+    var i=0;
+    while i<16 {
+      claim_token[2*i]=view_digit(shr(response[i],4));
+      claim_token[2*i+1]=view_digit(bit(response[i],15));
+      i=i+1;
+    }
+    return 0;
+  }
+
+  proc project_pending() {
+    let width_=load32(view_map,368);
+    var n=putnum(response,put(response,0,"project "),revision);
+    n=putnum(response,put(response,n," "),value(5,0));
+    n=putnum(response,put(response,n," "),bitcast_i64(load64(view_map,360)));
+    n=putnum(response,put(response,n," "),width_);
+    response[n]=32;
+    copybytes(response,n+1,claim_token,0,32);
+    response_n=n+33;
+    send_line();
+    write(1,view_map,372,width_);
+    return 0;
+  }
+
+  proc claim_pending() {
+    if claim_status==7 { return project_pending(); }
+    if claim_frozen()==0 { return send_status(put(response,0,"none "),0); }
+    var n=0;
+    if claim_status==5 { n=putnum(response,put(response,0,"cleanup "),revision-1); }
+    else { n=putnum(response,put(response,0,"claimed "),revision); }
+    let pos_=put(response,n," ");
+    copybytes(response,pos_,claim_token,0,32);
+    response_n=pos_+32;
+    if claim_status>=4 && claim_status<=6 {
+      response[response_n]=32;
+      copybytes(response,response_n+1,claim_digest,0,64);
+      response_n=response_n+65;
+    }
+    return send_line();
+  }
+
+  proc claim_conflict() {
+    return send_status(put(response,0,"conflict "),editors);
+  }
+
+  proc claim_save(mode) {
+    claim_status=mode;
+    cv[at(10,0)]=mode;
+    let start=plan_save();
+    # Reserve room for changed integer columns, token/receipt data
+    # and a newly parked label. All earlier labels already fit.
+    if (claim_waiting()==1 || mode==7) && arena_used-start>16777216-4096 {
+      revision=revision-1;
+      return claim_conflict();
+    }
+    publish_editor(start,arena_used-start);
+    if mode==7 {
+      let n=putnum(response,put(response,0,"claimed "),revision);
+      response[n]=32;
+      copybytes(response,n+1,claim_token,0,32);
+      response_n=n+33;
+      return send_line();
+    }
+    if claim_waiting()==1 { return claim_pending(); }
+    return send_status(put(response,0,"ok "),editors);
+  }
+
+  proc claim_matches(slot_,project,parent) {
+    if view_version!=3 || slot_!=value(5,0) { return 0; }
+    var i=40;
+    while i<view_bytes {
+      if load32(view_map,i+28)==slot_ &&
+         bitcast_i64(load64(view_map,i))==project &&
+         bitcast_i64(load64(view_map,i+16))==parent { return i; }
+      i=i+80;
+    }
+    return 0;
+  }
+
+  proc claim_start() {
+    let expected=decimal();
+    let slot_=decimal();
+    let project=decimal();
+    let parent=decimal();
+    var mode=1;
+    if cursor<=line_n {
+      if line_n-cursor!=64 { return claim_conflict(); }
+      copybytes(claim_digest,0,header,cursor,64);
+      if claim_valid_digest()==0 || revision>9223372036854775804 { return claim_conflict(); }
+      mode=4;
+    }
+    let row=claim_matches(slot_,project,parent);
+    if row==0 || load64(view_map,row+8)!=0u || expected!=revision ||
+       claim_frozen()==1 || revision>9223372036854775805 { return claim_conflict(); }
+    claim_random();
+    return claim_save(mode);
+  }
+
+  proc claim_same(with_files) {
+    if claim_status==0 { return 0; }
+    if with_files==1 && claim_status>=4 && claim_status<=6 {
+      if line_n-cursor!=97 || header[cursor+32]!=32 ||
+         cmpbytes(claim_digest,0,header,cursor+33,64)!=0 { return 0; }
+    } else {
+      if line_n-cursor!=32 { return 0; }
+    }
+    if cmpbytes(claim_token,0,header,cursor,32)!=0 { return 0; }
+    return 1;
+  }
+
+  proc claim_abort() {
+    let expected=decimal();
+    if claim_same(0)==0 { return claim_conflict(); }
+    if claim_status==3 && expected==revision-1 { return send_status(put(response,0,"ok "),editors); }
+    if claim_waiting()==0 || expected!=revision { return claim_conflict(); }
+    return claim_save(3);
+  }
+
+  proc claim_bind() {
+    let expected=decimal();
+    let slot_=decimal();
+    let project=decimal();
+    let parent=decimal();
+    let thread=decimal();
+    let row=claim_matches(slot_,project,parent);
+    if row==0 || thread<=0 || thread==parent || claim_same(1)==0 { return claim_conflict(); }
+    let actual=bitcast_i64(load64(view_map,row+8));
+    if (claim_status==2 || claim_status==5) && expected==revision-1 && actual==thread {
+      return send_status(put(response,0,"ok "),editors);
+    }
+    if expected!=revision || claim_waiting()==0 || actual!=0 { return claim_conflict(); }
+    var i=40;
+    while i<view_bytes {
+      if bitcast_i64(load64(view_map,i+8))==thread { return claim_conflict(); }
+      i=i+80;
+    }
+    i=1;
+    while i<=editors {
+      if value(6,i)==thread { return claim_conflict(); }
+      i=i+1;
+    }
+    let r=find_editor(project,0,parent,slot_,editors);
+    if r!=0 { cv[at(6,r)]=thread; }
+    store64(view_map,row+8,u64(thread));
+    # The shared receipt binds the provider. A real row has no override.
+    store32(view_map,row+24,0);
+    i=row+32;
+    while i<row+80 { view_map[i]=0; i=i+1; }
+    if claim_status==4 { return claim_save(5); }
+    return claim_save(2);
+  }
+
+  # Only the file worker can establish that the copied selection is
+  # intact and the old selection has retired. Keep the map frozen until
+  # its caller acknowledges that exact operation.
+  proc claim_retire() {
+    let expected=decimal();
+    if claim_same(1)==0 { return claim_conflict(); }
+    if claim_status==6 && expected==revision-1 { return send_status(put(response,0,"ok "),editors); }
+    if claim_status!=5 || expected!=revision { return claim_conflict(); }
+    return claim_save(6);
+  }
+
+  proc project_start() {
+    let expected=decimal();
+    let slot_=decimal();
+    let project=decimal();
+    let n=decimal();
+    complete();
+    if n<0 || n>48 { fail("recovery: invalid project provider size"); }
+    var i=372;
+    while i<372+n {
+      let got=read(0,view_map,i,372+n-i);
+      if got==0 { fail("recovery: missing project provider"); }
+      i=i+got;
+    }
+    while i<420 { view_map[i]=0; i=i+1; }
+    if view_version!=3 || project<=0 || slot_!=value(5,0) || expected!=revision ||
+       claim_frozen()==1 || revision>9223372036854775805 { return claim_conflict(); }
+    store64(view_map,360,u64(project));
+    store32(view_map,368,n);
+    view_provider(372,n);
+    if project_room()==0 { return claim_conflict(); }
+    claim_random();
+    return claim_save(7);
+  }
+
+  proc project_finish(binding_) {
+    let expected=decimal();
+    var slot_=0;
+    var project=0;
+    if binding_==1 { slot_=decimal(); project=decimal(); }
+    if claim_same(0)==0 || view_version!=3 { return claim_conflict(); }
+    if binding_==1 && (slot_!=value(5,0) || project<=0) { return claim_conflict(); }
+    if expected==revision-1 && ((claim_status==9 && binding_==0) ||
+       (claim_status==8 && binding_==1 && bitcast_i64(load64(view_map,32))==project)) {
+      return send_status(put(response,0,"ok "),editors);
+    }
+    if claim_status!=7 || expected!=revision { return claim_conflict(); }
+    if binding_==0 { return claim_save(9); }
+    let row=project_room();
+    if row==0 || bitcast_i64(load64(view_map,360))!=project { return claim_conflict(); }
+    store64(view_map,32,u64(project));
+    store64(view_map,row,u64(project));
+    store64(view_map,row+8,0u);
+    store64(view_map,row+16,0u);
+    copybytes(view_map,row+24,view_map,368,4);
+    copybytes(view_map,row+32,view_map,372,48);
+    return claim_save(8);
+  }
+
+  proc claim_command(n) {
+    if is(header,n,"preview-view") { complete(); preview_view(); return 1; }
+    if is(header,n,"pending-view3") { complete(); claim_pending(); return 1; }
+    if is(header,n,"claim-project") { project_start(); return 1; }
+    if is(header,n,"abort-project") { project_finish(0); return 1; }
+    if is(header,n,"bind-project") { project_finish(1); return 1; }
+    if is(header,n,"claim-view3") { claim_start(); return 1; }
+    if is(header,n,"abort-view3") { claim_abort(); return 1; }
+    if is(header,n,"retire-view3") { claim_retire(); return 1; }
+    if is(header,n,"bind-view3") { claim_bind(); return 1; }
+    return 0;
+  }
+
   proc command() {
     let n=findbyte(header,0,line_n,32);
     cursor=n+1;
     if is(header,n,"probe") && is(client_name,client_n,"desktop") { return handoff_offer(1,0); }
     restore();
+    side_slot=0;
+    if is(client_name,client_n,"desktop") {
+      if is(header,n,"match-side") || is(header,n,"checkpoint-side3") {
+        side_slot=decimal();
+        if side_slot<1 || side_slot>4 { fail("recovery: invalid side pane"); }
+        if is(header,n,"match-side") { return panes(0,0,2); }
+        return panes(4,0,4);
+      }
+      if claim_command(n)!=0 { return 0; }
+      if is(header,n,"read-quotes") { return quotes_read(); }
+      if is(header,n,"checkpoint-quotes3") { return panes(4,0,4); }
+      if is(header,n,"checkpoint-quotes") { return panes(3,0,4); }
+      if is(header,n,"checkpoint-view3") { return panes(4,0,0); }
+      if is(header,n,"checkpoint-view") { return panes(3,0,0); }
+      if is(header,n,"read-view") { return read_view(); }
+      if is(header,n,"parked-providers") { return parked_providers(); }
+    }
+    if is(header,n,"editor-keys") && is(client_name,client_n,"desktop") { return desktop_keys(); }
     if is(header,n,"list") { complete(); return rows(1,editors); }
     if is(header,n,"get") {
       read_key(69);
@@ -1156,6 +2243,7 @@ task {
     if is(header,n,"clear") { return update(2); }
     if is(header,n,"replace") { return update(3); }
     if is(header,n,"checkpoint") { return panes(1,0,0); }
+    if is(header,n,"match-parked") && is(client_name,client_n,"desktop") { return panes(0,0,2); }
     if is(header,n,"match-editors") && is(client_name,client_n,"desktop") { return panes(0,0,1); }
     if is(header,n,"match") { return panes(0,0,0); }
     if is(client_name,client_n,"terminal") {
@@ -1259,7 +2347,6 @@ task {
     store64(response,40,u64(pending));
     store64(response,48,u64(first));
     store64(response,56,u64(last));
-    write(1,response,0,64);
     return 0;
   }
 
@@ -1272,6 +2359,7 @@ task {
         n=n+got;
       }
       autosave_step();
+      write(1,response,0,64);
       n=read(0,header,0,72);
     }
     return 0;
@@ -1310,14 +2398,50 @@ task {
     response_n=putnum(response,greeting,window);
     send_line();
     if read_header()==0 { fail("recovery: missing opening panes"); }
+    # A desktop may fall back to in-memory editing only after a safe
+    # regular file fails decoding. A guard can hold the lock but cannot
+    # accept any editor commands or publish a replacement.
+    if is(client_name,client_n,"desktop") && is(header,line_n,"protect") {
+      if safe(file_n)!=1 { fail("recovery: missing protected session"); }
+      response_n=put(response,0,"protected");
+      send_line();
+      if read_header()!=0 { fail("recovery: protected session is read only"); }
+      return 0;
+    }
+    var inspected=0;
+    if is(client_name,client_n,"desktop") && is(header,line_n,"inspect-view") {
+      if safe(file_n)==1 {
+        response_n=put(response,0,"reading");
+        send_line();
+      }
+      restore();
+      inspected=1;
+      response_n=put(response,0,"checked");
+      send_line();
+      if read_header()==0 { fail("recovery: missing opening panes"); }
+      var steps=0;
+      while steps<8 {
+        let length_=findbyte(header,0,line_n,32);
+        cursor=length_+1;
+        if claim_command(length_)==0 { steps=8; }
+        else {
+          restore();
+          if read_header()==0 { fail("recovery: missing opening panes"); }
+          steps=steps+1;
+        }
+      }
+    }
     let n=findbyte(header,0,line_n,32);
     var mode=1;
     var binary_=0;
-    if is(header,n,"open-editors") && is(client_name,client_n,"desktop") { binary_=1; }
+    if (is(header,n,"open-editors") || is(header,n,"open-view")) && is(client_name,client_n,"desktop") {
+      binary_=1;
+      if is(header,n,"open-view") { binary_=3; }
+    }
     else { if is(header,n,"open-sources") && is(client_name,client_n,"terminal") { mode=2; }
     else { if !is(header,n,"open") { fail("recovery: open panes first"); } } }
     cursor=n+1;
-    restore();
+    if inspected==0 { restore(); }
     return panes(0,mode,binary_);
   }
 

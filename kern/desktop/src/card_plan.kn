@@ -1,0 +1,124 @@
+  # The body and up to eight layers use the same 1/128 point fields
+  # as the paint stream. Keep binary64 until raster sampling.
+  proc card_pixel(v_:f64,scale_:f64):f64 {
+    return floor64(v_*scale_+0.5f64)/scale_;
+  }
+
+  proc card_snap(v_:f64,scale_:f64):f64 {
+    let units_=scale_*f64(64);
+    if v_<f64(0) { return -card_pixel(-v_,units_); }
+    return card_pixel(v_,units_);
+  }
+
+  proc card_rect(at_,x_:f64,y_:f64,w_:f64,h_:f64,r_:f64) {
+    store64(svg_color,at_,to_bits(x_));
+    store64(svg_color,at_+8,to_bits(y_));
+    store64(svg_color,at_+16,to_bits(w_));
+    store64(svg_color,at_+24,to_bits(h_));
+    store64(svg_color,at_+32,to_bits(r_));
+    return 0;
+  }
+
+  proc card_layer(at_,out_,scale_:f64,cut_) {
+    let a_=art_signed(at_);
+    let b_=art_signed(at_+4);
+    let blur_=art_signed(at_+8);
+    let d_=art_signed(at_+12);
+    let ink_=load32(svg_ops,at_+16);
+    let flags_=load32(svg_ops,at_+20);
+    if a_<-16384 || a_>16384 || b_<-16384 || b_>16384 || blur_<0 || blur_>16384 ||
+       d_<-16384 || d_>16384 || ink_>16777215 || flags_>511 { fail("invalid card layer"); }
+    if flags_%256==0 { return out_; }
+    let inset_=flags_/256;
+    var spread_=f64(d_)/f64(128);
+    if inset_==1 { spread_=-spread_; }
+    else { spread_=card_snap(spread_,scale_); }
+    var dx_=f64(a_)/f64(128)-spread_;
+    var dy_=f64(b_)/f64(128)-spread_;
+    if inset_==0 {
+      dx_=card_snap(dx_,scale_);
+      dy_=card_snap(dy_,scale_);
+    }
+    let w_=from_bits64(load64(svg_color,16))+f64(2)*spread_;
+    let h_=from_bits64(load64(svg_color,24))+f64(2)*spread_;
+    var radius_=from_bits64(load64(svg_color,32));
+    if radius_>f64(0) || (inset_==1 && blur_>0) { radius_=radius_+spread_; }
+    if radius_<f64(0) { radius_=f64(0); }
+    # 1 solid, 2 blur, 3 ring, 4 collapsed inset. Bit 3 clips to the
+    # body. Bit 4 cuts it out when painting behind translucent fills.
+    var mode_=1;
+    var sigma_=f64(0);
+    if w_<=f64(0) || h_<=f64(0) {
+      if inset_==0 { return out_; }
+      mode_=4;
+    } else {
+      if blur_>0 {
+        mode_=2;
+        sigma_=f64(blur_)*scale_/f64(256);
+        if sigma_<0.5f64 { sigma_=0.5f64; }
+      } else {
+        if inset_==0 && a_==0 && b_==0 {
+          if spread_<=f64(0) { return out_; }
+          mode_=3;
+        }
+      }
+    }
+    store32(svg_color,out_,mode_+8*inset_+16*cut_);
+    store32(svg_color,out_+4,ink_*256+flags_%256);
+    let x_=from_bits64(load64(svg_color,0))+dx_;
+    let y_=from_bits64(load64(svg_color,8))+dy_;
+    card_rect(out_+8,x_,y_,w_,h_,radius_);
+    store64(svg_color,out_+48,to_bits(sigma_));
+    return out_+56;
+  }
+
+  proc card_plan(bytes_) {
+    if !is(svg_ops,4,"P3C1") { fail("invalid card plan"); }
+    let owner_=cast_number(4);
+    let width_=cast_number(12);
+    let scale_=cast_number(20);
+    let x_=f64(art_signed(28))/f64(128);
+    let y_=f64(art_signed(32))/f64(128);
+    let h_=f64(art_signed(40))/f64(128);
+    let ink_=load32(svg_ops,44);
+    let flags_=load32(svg_ops,48);
+    if scale_<0.000001f64 || scale_>f64(4096) || width_<f64(0) || art_signed(36)<=0 ||
+       h_<=f64(0) || ink_>16777215 || flags_/256>131072 { fail("invalid card geometry"); }
+    let left_=card_pixel(x_,scale_);
+    let top_=card_pixel(y_,scale_);
+    let inset_=left_-card_pixel(owner_,scale_);
+    var w_=card_pixel(owner_+width_,scale_)-inset_-left_;
+    var height_=card_pixel(y_+h_,scale_)-top_;
+    if w_<f64(0) { w_=f64(0); }
+    if height_<f64(0) { height_=f64(0); }
+    var r_=f64(flags_/256)/f64(128);
+    if r_>w_/f64(2) { r_=w_/f64(2); }
+    if r_>height_/f64(2) { r_=height_/f64(2); }
+    card_rect(0,left_,top_,w_,height_,r_);
+    var out_=40;
+    var cut_=0;
+    if flags_%256>0 && flags_%256<255 { cut_=1; }
+    var pass_=0;
+    while pass_<2 {
+      if pass_==1 && flags_%256>0 {
+        store32(svg_color,out_,1);
+        store32(svg_color,out_+4,ink_*256+flags_%256);
+        card_rect(out_+8,left_,top_,w_,height_,r_);
+        store64(svg_color,out_+48,0u);
+        out_=out_+56;
+      }
+      var at_=52;
+      while at_<bytes_ {
+        let side_=load32(svg_ops,at_+20)/256;
+        if side_>1 { fail("invalid card side"); }
+        if side_==pass_ { out_=card_layer(at_,out_,scale_,cut_); }
+        at_=at_+24;
+      }
+      cut_=0;
+      pass_=pass_+1;
+    }
+    if w_==f64(0) || height_==f64(0) { out_=40; }
+    bank_reply(out_);
+    write(1,svg_color,0,out_);
+    return 0;
+  }

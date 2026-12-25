@@ -1,0 +1,475 @@
+  # A preview is owned by one accepted thread, token and turn. Never
+  # authorize a live selection from a recycled pane or a later retry.
+  proc cs_live(r_) {
+    if r_<0 || r_>=tb_rows[st_panes] || preview_state[r_]!=1 ||
+       ds_phase[r_]!=4 || ds_cancel[r_]!=0 || pane_thread(r_)!=cq_thread ||
+       bitcast_i64(load64(preview_key,r_*48))!=cq_thread ||
+       cmpbytes(preview_key,r_*48,ds_binding,r_*48,48)!=0 { return 0; }
+    return 1;
+  }
+
+  proc cs_saved() {
+    let table_=saved_work_table;
+    if table_<0 { return -1; }
+    let turn_=column(table_,put(name,0,"turn"));
+    var i_=0; var found_= -1;
+    while i_<tb_rows[table_] {
+      let at_=text_s(table_,i_,turn_);
+      if cmpbytes(ar,at_,cs_turn,0,32)==0 {
+        if found_>=0 { return -1; }
+        found_=i_;
+      }
+      i_=i_+1;
+    }
+    if found_<0 { return -1; }
+    let id_=saved_number(found_,put(name,0,"message"));
+    let m_=reply_row(id_);
+    if m_<0 || int_cell(st_messages,m_,msg_col(put(name,0,"thread")))!=cq_thread { return -1; }
+    copybytes(cs_turn,32,ar,text_s(table_,found_,turn_),32);
+    cq_id=id_;
+    cq_version=int_cell(st_messages,m_,msg_col(put(name,0,"version")));
+    return m_;
+  }
+
+  proc cs_route(r_,index_) {
+    let at_=index_*8;
+    copybytes(cs_turn,0,cs_receipt,at_,32);
+    copybytes(cs_digest,0,cs_receipt,at_+32,32);
+    var start_=0; var len_=0;
+    if cs_live(r_)==1 && cmpbytes(cs_turn,0,preview_key,r_*48+16,32)==0 {
+      copybytes(cs_owner,0,preview_key,r_*48,48);
+      copybytes(cs_turn,32,cs_owner,16,32);
+      start_=len(rf)+r_*2097152; len_=preview_good[r_];
+      cq_id=0-cq_slot; cq_version=0;
+    } else {
+      let m_=cs_saved();
+      if m_<0 { cq_stage=8; return 0; }
+      let c_=msg_col(put(name,0,"body"));
+      start_=text_s(st_messages,m_,c_); len_=text_n(st_messages,m_,c_);
+    }
+    let width_=cq_links[index_+7];
+    var p_=r_*131072+cq_links[index_+5]+2;
+    var j_=0;
+    while j_<width_ {
+      cs_needle[j_]=cq_prefix[p_];
+      if cq_prefix[p_]==10 { p_=p_+2; }
+      p_=p_+1; j_=j_+1;
+    }
+    let result_=cs_locate(start_,len_,cq_links[index_+3],cq_links[index_+4],width_,0,1);
+    if result_!=1 { return 0; }
+    return 1;
+  }
+
+  proc cq_valid() {
+    if cq_node<=0 || cq_node>=nodes || cq_owner[cq_node]!=cq_id ||
+       ntext_n[cq_node]<greater(cq_anchor,cq_focus) { return 0; }
+    if cq_id<0 {
+      if cq_id!=0-cq_slot || cs_live(cq_slot-1)==0 ||
+         cmpbytes(cs_owner,0,preview_key,(cq_slot-1)*48,48)!=0 { return 0; }
+      return 1;
+    }
+    if reply_matches(cq_slot,cq_thread,cq_id,cq_version)<0 { return 0; }
+    return 1;
+  }
+
+  proc cq_point(x_,y_,begin_) {
+    var at_=cq_used;
+    var nearest_=2147483647;
+    var pos_= -1;
+    while at_>0 {
+      at_=at_-28;
+      let n_=load32(cq_cells,at_);
+      let top_=load32(cq_cells,at_+20);
+      let step_=load32(cq_cells,at_+24);
+      let left_=load32(cq_cells,at_+12);
+      let right_=load32(cq_cells,at_+16);
+      if n_<nodes && (begin_==1 || n_==cq_node) && y_>=top_ && y_<top_+step_ {
+        var distance_=greater(0,greater(left_-x_,x_-right_));
+        if distance_<nearest_ && (begin_==0 || distance_<=128) {
+          if begin_==0 || unclipped(n_,f32(x_)/f32(64),f32(y_)/f32(64))==1 {
+            nearest_=distance_;
+            pos_=load32(cq_cells,at_+4);
+            if 2*x_>=left_+right_ { pos_=load32(cq_cells,at_+8); }
+            if begin_==1 {
+              cq_node=n_;
+              cq_left=greater(4,lesser(px_width-244,px_round(snap(nfx[n_]))));
+              cq_top=px_round(top_)-42;
+              if cq_top<4 { cq_top=px_round(top_+step_)+4; }
+            }
+          }
+        }
+      }
+    }
+    return pos_;
+  }
+
+  proc cq_start(x_,y_) {
+    let edge_=cq_point(x_,y_,1);
+    if edge_<0 { return 0; }
+    cq_id=cq_owner[cq_node];
+    if cq_id<0 {
+      cq_slot=0-cq_id;
+      if cq_slot>tb_rows[st_panes] { return 0; }
+      cq_thread=pane_thread(cq_slot-1); cq_version=0;
+      if cs_live(cq_slot-1)==0 { return 0; }
+      copybytes(cs_owner,0,preview_key,(cq_slot-1)*48,48);
+    } else {
+      let m_=reply_row(cq_id);
+      if m_<0 { return 0; }
+      cq_thread=int_cell(st_messages,m_,msg_col(put(name,0,"thread")));
+      cq_version=int_cell(st_messages,m_,msg_col(put(name,0,"version")));
+      cq_slot=pane_by_id(cq_thread)+1;
+      if cq_slot<1 || cq_version<0 { return 0; }
+    }
+    cq_anchor=edge_; cq_focus=edge_; cq_stage=1; cq_focused=0;
+    kb_repeat_at=0;
+    refresh();
+    if cq_valid()==0 { cq_stage=0; }
+    return 1;
+  }
+
+  # Keep the displayed text separate from the span in the original reply.
+  proc cq_extract() {
+    cq_bytes=0; cq_begin= -1; cq_end=0;
+    if cq_valid()==0 || cq_anchor==cq_focus { return 0; }
+    let s_=ntext_s[cq_node];
+    var p_=lesser(cq_anchor,cq_focus);
+    let stop_=greater(cq_anchor,cq_focus);
+    if stop_>65536 || p_<0 || stop_<=p_ { return 0; }
+    while p_<stop_ {
+      var from_=p_+1;
+      var to_=p_+1;
+      if plain_reply[cq_node]==0 {
+        from_=load32(cq_source,p_*8);
+        to_=load32(cq_source,p_*8+4);
+      }
+      if from_>0 {
+        if cq_bytes>=len(cq_text) { return 0; }
+        cq_text[cq_bytes]=ar[s_+p_]; cq_bytes=cq_bytes+1;
+        if cq_begin<0 { cq_begin=from_-1; }
+        cq_end=to_;
+      }
+      p_=p_+1;
+    }
+    if cq_begin<0 || cq_end<=cq_begin || cq_end>33554432 ||
+       utf8(cq_text,0,cq_bytes)!=cq_bytes || findbyte(cq_text,0,cq_bytes,0)!=cq_bytes { return 0; }
+    if cq_id<0 {
+      if cq_end>preview_good[cq_slot-1] || cs_prefix(len(rf)+(cq_slot-1)*2097152,cq_end)!=1 { return 0; }
+    } else {
+      let m_=reply_matches(cq_slot,cq_thread,cq_id,cq_version);
+      if m_<0 || cq_end>text_n(st_messages,m_,msg_col(put(name,0,"body"))) { return 0; }
+    }
+    copybytes(gb_text,0,cq_text,0,cq_bytes);
+    var units_=0; var visible_=0;
+    p_=0;
+    while p_<cq_bytes {
+      let scalar_=gb_scalar(p_);
+      if !is_white_space(scalar_) { visible_=1; }
+      units_=units_+1;
+      if scalar_>65535 { units_=units_+1; }
+      p_=p_+gb_size(scalar_);
+    }
+    if units_>8000 { return 0; }
+    return visible_;
+  }
+
+  proc cq_format() {
+    var n_=put(cq_prompt,0,"> ");
+    var i_=0;
+    while i_<cq_bytes {
+      cq_prompt[n_]=cq_text[i_]; n_=n_+1;
+      if cq_text[i_]==10 { n_=put(cq_prompt,n_,"> "); }
+      i_=i_+1;
+    }
+    cq_prompt[n_]=10; cq_prompt[n_+1]=10;
+    return n_+2;
+  }
+
+  # Keep the directed selection around the insertion for Undo. Only
+  # committed, nonempty edits enter this path.
+  proc cq_undo(r_,a_,b_) {
+    if edit_cursor[r_]<1 { return 0; }
+    let at_=change_at[r_*129+edit_cursor[r_]-1];
+    store32(changes,at_+16,a_); store32(changes,at_+20,b_);
+    store32(changes,at_+24,carets[r_]);
+    return 0;
+  }
+
+  proc cq_write() {
+    let r_=cq_slot-1;
+    let cell_=draft_cell(r_);
+    let size_=cb[cell_];
+    let base_=r_*131072;
+    cq_items[r_]=cq_count(r_);
+    cq_length[r_]=0;
+    if cq_items[r_]>0 {
+      let t_=r_*128+(cq_items[r_]-1)*8;
+      cq_length[r_]=cq_links[t_+5]+cq_links[t_+6];
+    }
+    if cq_items[r_]>=16 { return 0; }
+    let n_=cq_format();
+    let total_=size_+n_;
+    if total_>131072 || fits_edit(r_,total_)==0 || base_ap+total_+n_+65536>len(rf) { return 0; }
+    let at_=cq_length[r_];
+    let old_a_=anchors[r_]; let old_b_=carets[r_];
+    copybytes(ar,base_ap+total_,cq_prompt,0,n_);
+    anchors[r_]=at_; carets[r_]=at_;
+    replace_range(r_,11,base_ap+total_,n_,0);
+    anchors[r_]=greater(old_a_,at_)+n_; carets[r_]=greater(old_b_,at_)+n_;
+    cq_undo(r_,old_a_,old_b_);
+    let index_=r_*128+cq_items[r_]*8;
+    let pos_=r_*48+cq_items[r_]*3;
+    var ordinal_=0; var node_=1;
+    while node_<cq_node {
+      if cq_owner[node_]==cq_id { ordinal_=ordinal_+1; }
+      node_=node_+1;
+    }
+    if cq_side_save>0 { ordinal_=cq_side_ordinal; }
+    cq_pick[pos_]=ordinal_;
+    cq_pick[pos_+1]=lesser(cq_anchor,cq_focus); cq_pick[pos_+2]=greater(cq_anchor,cq_focus);
+    cq_links[index_]=cq_thread; cq_links[index_+1]=cq_id; cq_links[index_+2]=cq_version;
+    if cq_id<0 {
+      cq_links[index_+1]=0;
+      copybytes(cs_receipt,index_*8,cs_owner,16,32);
+      copybytes(cs_receipt,index_*8+32,cs_digest,0,32);
+    } else {
+      var k_=0;
+      while k_<64 { cs_receipt[index_*8+k_]=0; k_=k_+1; }
+    }
+    cq_links[index_+3]=cq_begin; cq_links[index_+4]=cq_end; cq_links[index_+5]=at_;
+    cq_links[index_+6]=n_; cq_links[index_+7]=cq_bytes;
+    copybytes(cq_prefix,base_+at_,cq_prompt,0,n_);
+    cq_length[r_]=at_+n_; cq_items[r_]=cq_items[r_]+1; cq_thread_key[r_]=editor_thread(r_);
+    ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=pane_number(r_);
+    compact_drafts(live_base); refresh(); psave_changed(); ds_edit();
+    return 1;
+  }
+
+  proc cq_space() {
+    if tb_rows[st_panes]>=4 || px_width<248 || ds_pid!=0 || psave_pid==0 ||
+       cq_id<=0 || cc_edit!=0 || pf_active!=0 || psave_failed!=0 || nav_uncertain!=0 { return 0; }
+    return 1;
+  }
+
+  proc cq_split() {
+    if cq_valid()==0 || cq_space()==0 { cq_stage=7; return 1; }
+    let source_=cq_slot-1;
+    let project_=editor_project(source_);
+    let n_=cq_format();
+    if fits_edit(source_,cb[draft_cell(source_)]+n_)==0 { cq_stage=3; return 1; }
+    pane_text(source_,put(name,0,"provider"));
+    if cell_n>48 { cq_stage=7; return 1; }
+    cq_side_provider=cell_n;
+    copybytes(cq_side_name,0,ar,cell_s,cell_n);
+    cq_side_ordinal=0;
+    var j_=1;
+    while j_<cq_node {
+      if cq_owner[j_]==cq_id { cq_side_ordinal=cq_side_ordinal+1; }
+      j_=j_+1;
+    }
+    var slot_=1;
+    while slot_<=4 && row_for_slot(slot_)>=0 { slot_=slot_+1; }
+    if slot_>4 { cq_stage=7; return 1; }
+    j_=0;
+    while j_<68 { out[j_]=0; j_=j_+1; }
+    if af_call(source_,8,0,slot_,68)<76 || load32(out,0)!=0 || load32(out,8)!=0 {
+      cq_stage=9; return 1;
+    }
+    cq_stage=0;
+    nav_capture=1;
+    workspace_request(1,source_,0,0);
+    nav_capture=0;
+    cq_side=slot_;
+    let ready_=nav_commit(0);
+    cq_side=0; op=0;
+    if ready_==0 { nav_notice=0; cq_stage=9; return 1; }
+    let row_=row_for_slot(slot_);
+    if row_<0 || editor_thread(row_)!=0 || editor_parent(row_)!=0 ||
+       editor_project(row_)!=project_ || cb[draft_cell(row_)]!=0 {
+      nav_uncertain=1; psave_warn(); return 1;
+    }
+    cq_slot=row_+1;
+    cq_side_save=slot_;
+    let added_=cq_write();
+    let saved_=psave_flush();
+    cq_side_save=0;
+    if added_==0 || saved_==0 { nav_uncertain=1; psave_warn(); return 1; }
+    af_restore(); aa_restore(); refresh(); ax_quote();
+    return 1;
+  }
+
+  proc cq_action() {
+    if cq_valid()==0 { cq_stage=0; return 1; }
+    if cq_count(cq_slot-1)>=16 { cq_stage=6; return 1; }
+    if cq_write()==0 { cq_stage=3; return 1; }
+    ax_quote();
+    cq_stage=0;
+    return 1;
+  }
+
+  proc cq_source_action(r_,i_) {
+    let index_=r_*128+i_*8;
+    let pos_=r_*48+i_*3;
+    cq_stage=4;
+    cq_thread=cq_links[index_];
+    cq_id=cq_links[index_+1]; cq_version=cq_links[index_+2]; cq_slot=r_+1;
+    let source_=pane_by_id(cq_thread);
+    if source_<0 || editor_project(source_)!=editor_project(r_) { return 1; }
+    cq_slot=source_+1;
+    let stream_=cq_id==0;
+    if stream_ && cs_route(source_,index_)==0 { return 1; }
+    var k_=0; var node_=1;
+    while node_<nodes {
+      if cq_owner[node_]==cq_id {
+        if k_==cq_pick[pos_] {
+          cq_node=node_;
+          cq_anchor=cq_pick[pos_+1]; cq_focus=cq_pick[pos_+2];
+          var first_=cq_links[index_+3]; var last_=cq_links[index_+4];
+          if stream_ {
+            first_=cs_from; last_=cs_to;
+            if first_!=cq_links[index_+3] || last_!=cq_links[index_+4] {
+              cq_anchor=first_; cq_focus=last_;
+            }
+          }
+          if cq_valid()==0 { return 1; }
+          cq_stage=1;
+          refresh();
+          if cq_extract()==0 || cq_begin!=first_ || cq_end!=last_ ||
+             cq_bytes!=cq_links[index_+7] { cq_stage=4; return 1; }
+          let head_=cq_format()-1;
+          if head_!=cc_start(r_,index_)-cq_links[index_+5] ||
+             cmpbytes(cq_prompt,0,cq_prefix,r_*131072+cq_links[index_+5],head_)!=0 {
+            cq_stage=4; return 1;
+          }
+          let x_=nfx[node_]+f32(1);
+          let y_=nfy[node_]+f32(1);
+          if unclipped(node_,x_,y_)==0 { cq_stage=4; return 1; }
+          if active_row()!=source_ {
+            ca[cell_at(st_window,0,column(st_window,put(name,0,"pane")))]=pane_number(source_);
+            psave_changed();
+          }
+          cq_stage=5;
+          return 1;
+        }
+        k_=k_+1;
+      }
+      node_=node_+1;
+    }
+    return 1;
+  }
+
+  proc cq_click(x_,y_) {
+    let hit_=pick(f32(x_)/f32(64),f32(y_)/f32(64));
+    if hit_<0 || nrole[hit_]!=1 { return 0; }
+    let key_=workspace_id(hit_,put(name,0,"quote-source-"));
+    var r_=key_-1;
+    if key_==0 { r_=workspace_id(hit_,put(name,0,"quote-remove-"))-1; }
+    let edit_=workspace_id(hit_,put(name,0,"quote-edit-"));
+    if edit_>0 { r_=edit_-1; }
+    if r_<0 || r_>=tb_rows[st_panes] { return 0; }
+    let i_=cq_count(r_)-1;
+    if i_<0 { return 0; }
+    if edit_>0 { return cc_open(r_,i_); }
+    if key_>0 { return cq_source_action(r_,i_); }
+    let index_=r_*128+i_*8;
+    let start_=cq_links[index_+5];
+    let size_=cq_links[index_+6];
+    let old_a_=anchors[r_]; let old_b_=carets[r_];
+    anchors[r_]=start_; carets[r_]=start_+size_;
+    replace_range(r_,11,0,0,0);
+    if old_a_<=start_ { anchors[r_]=old_a_; }
+    else { anchors[r_]=greater(start_,old_a_-size_); }
+    if old_b_<=start_ { carets[r_]=old_b_; }
+    else { carets[r_]=greater(start_,old_b_-size_); }
+    cq_undo(r_,old_a_,old_b_);
+    compact_drafts(live_base); refresh(); psave_changed(); ds_edit();
+    return 1;
+  }
+
+  proc cq_input(kind_,a_,b_,mods_,button_) {
+    if chip_available()==0 || psave_failed!=0 || nav_uncertain!=0 || ref_menu!=0 || bp_menu!=0 ||
+       im_ticket!=0 || drag_axis!=0 || kind_==1 || kind_==7 || kind_==10 || kind_==11 {
+      cq_stage=0; return 0;
+    }
+    if kind_==13 && cq_stage>0 {
+      if a_==65307 { cq_stage=0; return 1; }
+      if cq_stage==2 && mods_==1 && (a_==65289 || a_==65056) && cq_focused==2 {
+        kb_repeat_at=0; cq_focused=1; return 1;
+      }
+      if cq_stage==2 && mods_==0 {
+        if a_==65289 && cq_focused==1 && cq_space()==1 {
+          kb_repeat_at=0; cq_focused=2; return 1;
+        }
+        if cq_focused==2 && (a_==65293 || a_==65421 || a_==32) {
+          kb_repeat_at=0; return cq_split();
+        }
+        if a_==65289 && cq_focused==0 {
+          kb_repeat_at=0; cq_focused=1;
+          return 1;
+        }
+        if cq_focused==1 && (a_==65293 || a_==65421 || a_==32) {
+          kb_repeat_at=0;
+          return cq_action();
+        }
+      }
+      if cq_stage==2 && mods_==4 && (a_==99 || a_==67) {
+        let slot_=wl_copy_slot();
+        if slot_>=0 && cq_valid()==1 {
+          copybytes(wl_copies,slot_*131072,cq_text,0,cq_bytes);
+          if wl_publish(slot_,cq_bytes,load32(wl_in,8))==0 { ref_note=3; }
+        }
+        return 1;
+      }
+      cq_stage=0; return 0;
+    }
+    if kind_!=8 && kind_!=9 && kind_!=6 { return 0; }
+    let x_=pointer_signed(a_)/4;
+    let y_=pointer_signed(b_)/4;
+    if kind_==8 {
+      if button_==272 && cq_stage==2 && x_>=cq_left*64 && x_<(cq_left+80)*64 &&
+         y_>=cq_top*64 && y_<(cq_top+38)*64 { return cq_action(); }
+      if button_==272 && cq_stage==2 && cq_space()==1 &&
+         x_>=(cq_left+80)*64 && x_<(cq_left+240)*64 &&
+         y_>=cq_top*64 && y_<(cq_top+38)*64 { return cq_split(); }
+      cq_stage=0;
+      if button_==272 && cq_click(x_,y_)==1 { return 1; }
+      if button_==272 { return cq_start(x_,y_); }
+    }
+    if cq_stage==1 && (kind_==6 || (kind_==9 && button_==272)) {
+      let edge_=cq_point(x_,y_,0);
+      if edge_>=0 { cq_focus=edge_; }
+      if kind_==9 {
+        if cq_extract()==1 { cq_stage=2; } else { cq_stage=0; }
+      }
+      return 1;
+    }
+    return 0;
+  }
+
+  proc cq_present() {
+    if cq_stage==9 { return window_notice(put(asset,0,"Cannot open a fresh side chat. Check the source and parked files.")); }
+    if cq_stage==8 { return window_notice(put(asset,0,"This turn has no saved reply. Your quote is saved.")); }
+    if cq_stage==7 { return window_notice(put(asset,0,"Finish the current action before editing a quote.")); }
+    if cq_stage==6 { return window_notice(put(asset,0,"Keep up to 16 quotes in a draft.")); }
+    if cq_stage==4 { return window_notice(put(asset,0,"The original passage is no longer in view.")); }
+    if cq_stage==3 { return window_notice(put(asset,0,"Shorten the quoted text or comments.")); }
+    if cq_stage!=2 { return 0; }
+    if cq_valid()==0 { cq_stage=0; return 0; }
+    let x_=cq_left*256; let y_=cq_top*256;
+    let ink_=load32(out,20)*256;
+    let width_=80+160*cq_space();
+    px_box(x_,y_+512,width_*256,38*256,10*256,0,32);
+    px_box(x_,y_,width_*256,38*256,10*256,0,load32(out,16)*256+255);
+    px_box(x_,y_,width_*256,38*256,10*256,256,ink_+41);
+    if cq_focused==1 {
+      px_box(x_+512,y_+512,76*256,34*256,8*256,384,load32(out,32)*256+255);
+    }
+    if width_>80 {
+      px_box(x_+80*256,y_+8*256,256,22*256,0,0,ink_+41);
+      if cq_focused==2 {
+        px_box(x_+82*256,y_+512,156*256,34*256,8*256,384,load32(out,32)*256+255);
+      }
+      discard_label(put(asset,0,"Ask in side chat"),5,cq_left+160,cq_top+24,ink_+255,1);
+    }
+    return discard_label(put(asset,0,"Cite"),5,cq_left+40,cq_top+24,ink_+255,1);
+  }

@@ -25,7 +25,7 @@ def build(folder, compiler, optimized):
     shutil.copyfile(HERE / "build/desktop.faces", directory / "desktop.faces")
     binary = directory / "desktop"
     flags = ["--opt"] if optimized else []
-    subprocess.run([compiler, "build", HERE / "build/desktop.kn", "--io", *flags,
+    subprocess.run([compiler, "build", HERE / "build/desktop.kn", "--io", "--spawn", *flags,
                     "--include", os.environ["KERN_TREE"], "-o", binary], check=True, timeout=120)
     print(folder.name, sha256(binary.read_bytes()).hexdigest(), binary.stat().st_size, "bytes")
     return folder

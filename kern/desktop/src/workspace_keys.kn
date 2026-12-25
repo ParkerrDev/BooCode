@@ -17,6 +17,7 @@
   }
 
   proc workspace_reply(end) {
+    if nav_capture==1 { op=end; return 0; }
     out[end] = 10;
     op = end + 1;
     return flush();

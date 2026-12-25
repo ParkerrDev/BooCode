@@ -1,4 +1,6 @@
 """Route GTK signals to the focused workspace composer, including synchronous commits."""
+from enum import IntEnum
+
 from ime import Composition, delete_surrounding, surrounding
 
 
@@ -28,8 +30,17 @@ def platform_runs(text, attrs):
     return spans
 
 
+class Signal(IntEnum):
+    FILTER, RESULT, DETACH, START, CHANGE, COMMIT, END, FINISH = range(1, 9)
+    RETRIEVE, TICKET, DELETE, DELETED, COMMITTED = range(9, 14)
+
+
+class Decision(IntEnum):
+    IGNORE, HANDLE, RESET, HISTORY, BEGIN, CONVERT, REFUSE, DEFER, READ, USE = range(10)
+
+
 class InputMethod:
-    def __init__(self, widget, factory, defer, redraw, notify, *, available=lambda: True):
+    def __init__(self, widget, factory, defer, redraw, notify, *, router, available=lambda: True):
         self.widget = widget
         self.factory = factory
         self.defer = defer
@@ -37,21 +48,23 @@ class InputMethod:
         self.notify = notify
         self.available = available
         self.context = self.window = self.mark = None
-        self.filtering = self.handled = self.reconvert = False
-        self.ending = self.cursor = None
-        self.ticket = None
+        self.cursor = None
+        self.route = router.composition
+
+    def signal(self, signal, **fields):
+        return self.route(signal, self.mark is not None, **fields)
 
     def focus(self, window, *, history=False):
         if window is self.window:
             return
         old, self.context = self.context, None
-        self.ticket = None
         if old:
+            self.signal(Signal.DETACH)
             # Reset and focus_out can both synchronously emit commit.
             if self.mark:
                 self.mark.cancel(self.window, history=history)
                 self.redraw(False)
-            self.mark = self.ending = self.cursor = None
+            self.mark = self.cursor = None
             old.reset()
             old.focus_out()
             old.set_client_widget(None)
@@ -70,36 +83,30 @@ class InputMethod:
     def retrieve(self, ctx):
         if ctx is not self.context:
             return False
-        self.ticket = None
-        if not self.available():
+        if self.signal(Signal.RETRIEVE, available=self.available())[0] != Decision.READ:
             return False
         data = surrounding(self.window)
         if data is None:
             return False
-        self.ticket, _, anchor, focus, text = data
+        ticket, _, anchor, focus, text = data
+        self.signal(Signal.TICKET, value=ticket)
         ctx.set_surrounding_with_selection(text, -1, focus, anchor)
         return True
 
     def delete(self, ctx, offset, count):
         if ctx is not self.context:
             return False
-        ticket, self.ticket = self.ticket, None
-        if self.mark or not self.available():
-            return False
-        if ticket is None:
-            # A direct request is meaningful only inside this filtered key.
-            if not self.filtering:
-                return False
+        op, ticket = self.signal(Signal.DELETE, available=self.available())
+        if op == Decision.READ:
             data = surrounding(self.window)
             if data is None:
                 return False
             ticket = data[0]
+        elif op != Decision.USE:
+            return False
         if not delete_surrounding(self.window, ticket, offset, count):
             return False
-        # The platform already removed its conversion span. Selecting a
-        # second word here would replace text next to the original span.
-        self.reconvert = False
-        self.handled = True
+        self.signal(Signal.DELETED)
         self.redraw(True)
         return True
 
@@ -113,32 +120,26 @@ class InputMethod:
             self.reset()
 
     def refuse(self):
-        self.handled = True
         self.reset()
         self.notify("Could not insert composed text. Check the selection and draft length.")
 
-    def start(self, ctx, *, direct=False):
-        if ctx is not self.context:
-            return
-        self.handled = True
-        self.ending = None
-        if not self.mark:
-            convert = self.reconvert and not direct
-            self.reconvert = False
-            if convert and not self.available():
-                self.refuse()
-                return
-            self.mark = Composition.begin(self.window, reconvert=convert)
+    def begin(self, op):
+        if op == Decision.REFUSE:
+            self.refuse()
+        elif op in (Decision.BEGIN, Decision.CONVERT):
+            self.mark = Composition.begin(self.window, reconvert=op == Decision.CONVERT)
             if not self.mark:
                 self.refuse()
-            elif convert:
-                self.ticket = None
+            elif op == Decision.CONVERT:
                 self.redraw(False)
 
+    def start(self, ctx):
+        if ctx is self.context:
+            self.begin(self.signal(Signal.START, available=self.available())[0])
+
     def changed(self, ctx):
-        if ctx is not self.context or not self.mark:
+        if ctx is not self.context or self.signal(Signal.CHANGE)[0] != Decision.HANDLE:
             return
-        self.handled = True
         text, attrs, cursor = ctx.get_preedit_string()
         if self.mark.preedit(self.window, text, cursor, clauses=platform_runs(text, attrs), pango=True):
             self.redraw(False)
@@ -148,53 +149,48 @@ class InputMethod:
     def commit(self, ctx, text):
         if ctx is not self.context:
             return
+        op, _ = self.signal(Signal.COMMIT)
+        if op == Decision.IGNORE:
+            return
+        self.begin(op)
         if not self.mark:
-            # A plain key can commit without a preedit. A delayed callback
-            # without its original selection must never open a new one.
-            if not self.filtering:
-                return
-            self.start(ctx, direct=True)
-            if not self.mark:
-                return
-        self.handled = True
+            return
         changed = self.mark.commit(self.window, text)
         if changed is None:
             self.refuse()
         else:
-            self.ending = self.mark = None
+            self.signal(Signal.COMMITTED)
+            self.mark = None
             self.redraw(changed)
 
     def end(self, ctx):
-        if ctx is self.context and self.mark:
-            self.handled = True
-            self.ending = self.mark
-            if not self.filtering:
-                self.defer(self.finish, self.mark)
+        if ctx is self.context:
+            op, token = self.signal(Signal.END)
+            if op == Decision.DEFER:
+                self.defer(self.finish, token)
 
-    def finish(self, mark):
-        # GTK emits preedit-end before the commit in the same event.
-        if mark and mark is self.ending and mark is self.mark:
+    def finish(self, token):
+        if self.context and self.signal(Signal.FINISH, value=token)[0] == Decision.RESET:
             self.cancel()
         return False
 
-    def filter(self, event, *, enter=False, escape=False, undo=None, reconvert=False):
+    def apply(self, op):
+        if op in (Decision.RESET, Decision.HISTORY):
+            self.reset(history=op == Decision.HISTORY)
+        return op != Decision.IGNORE
+
+    def filter(self, event, *, treatment=1, cancel_miss=False):
         if self.context is None or event is None:
             return False
-        marked = self.mark is not None
-        if marked and (escape or undo is not None):
-            self.reset(history=undo is not None)
+        if self.apply(self.signal(Signal.FILTER, value=treatment)[0]):
             return True
-        self.handled = False
-        self.reconvert = reconvert and not marked
-        self.filtering = True
+        consumed = False
         try:
             consumed = self.context.filter_keypress(event)
         finally:
-            self.reconvert = self.filtering = False
-            self.finish(self.ending)
-        if not consumed and not self.handled and enter and marked:
-            self.cancel()
-        return consumed or self.handled or (enter and marked)
+            op, _ = self.signal(Signal.RESULT, consumed=bool(consumed), cancel_miss=cancel_miss)
+            handled = self.apply(op)
+        return handled
 
     def place(self, rect, rectangle):
         if self.context and rect and rect != self.cursor:

@@ -45,11 +45,8 @@
   # The platform supplies the measured height and the caret midpoint
   # in whole logical points. Return the local origin in 128ths so that
   # centering within a viewport of an odd number of 64ths is exact.
-  proc viewport_fallback() {
-    let hit = load32(packet,4);
+  proc viewport_position(hit,total,middle) {
     let pane = viewport_slot(hit);
-    let total = load32(packet,8)*64;
-    let middle = load32(packet,12);
     if total > 2147483647 || (middle != 4294967295 && middle > 33554431) || np[hit] < 0 {
       fail("invalid viewport measurement");
     }
@@ -63,6 +60,62 @@
     prompt_scroll[pane] = offset_;
     var origin = -2*offset_;
     if total < view && viewport_detached(hit) == 0 { origin = view-total; }
+    return origin;
+  }
+
+  proc pointer_signed(point_) {
+    if point_>=2147483648 { return point_-4294967296; }
+    return point_;
+  }
+
+  proc fallback_edge(at_):f64 {
+    let value_=from_bits64(load64(out,at_));
+    if !isfinite(value_) || value_<f64(-33554432) || value_>f64(33554432) {
+      fail("invalid viewport edge");
+    }
+    return value_;
+  }
+
+  # Convert measured glyph coordinates only after the pane has applied
+  # manual scroll or automatic reveal. Keep the clip in logical points.
+  proc fallback_caret(hit_,total_) {
+    let x_=pointer_signed(load32(out,0));
+    let y_=pointer_signed(load32(out,4));
+    let h_=pointer_signed(load32(out,8));
+    var left_=fallback_edge(16);
+    var top_=fallback_edge(24);
+    var right_=fallback_edge(32);
+    var bottom_=fallback_edge(40);
+    if load32(packet,12)!=0 || load32(out,12)!=0 || h_<0 || 2*y_+h_<0 ||
+       left_>right_ || top_>bottom_ { fail("invalid viewport caret"); }
+    let origin_=viewport_position(hit_,total_,(2*y_+h_)/2048);
+    let baseline_=f64(snap(nfy[hit_]))/f64(64)+f64(origin_)/f64(128);
+    let cx_=f64(snap(nfx[hit_]))/f64(64)+f64(x_)/f64(1024);
+    let cy_=baseline_+f64(y_)/f64(1024);
+    if left_<cx_ { left_=cx_; }
+    if top_<cy_ { top_=cy_; }
+    if right_>cx_+1.5f64 { right_=cx_+1.5f64; }
+    let end_=cy_+f64(h_)/f64(1024);
+    if bottom_>end_ { bottom_=end_; }
+    store64(out,0,to_bits(baseline_));
+    if left_>=right_ || top_>=bottom_ {
+      var at_=8;
+      while at_<40 { store64(out,at_,u64(0)); at_=at_+8; }
+    } else {
+      store64(out,8,to_bits(left_));
+      store64(out,16,to_bits(top_));
+      store64(out,24,to_bits(right_-left_));
+      store64(out,32,to_bits(bottom_-top_));
+    }
+    write(1,out,0,40);
+    return 0;
+  }
+
+  proc viewport_fallback() {
+    let hit=load32(packet,4);
+    let total=load32(packet,8)*64;
+    if load32(packet,16)==48 { return fallback_caret(hit,total); }
+    let origin=viewport_position(hit,total,load32(packet,12));
     op = putnum(out,0,origin);
     out[op] = 10;
     op = op+1;

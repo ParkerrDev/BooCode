@@ -1,0 +1,25 @@
+  proc px_refresh() {
+    hit_node= -1;
+    task_rebind();
+    if glide_dirty==1 { glide_update(0); }
+    var slot_=0;
+    while slot_<tb_rows[st_panes] {
+      reflow_column(slot_);
+      slot_=slot_+1;
+    }
+    var i_=0;
+    while i_<nodes {
+      paint_spans[i_]=0;
+      if nrole[i_]==2 && ntext_n[i_]>0 && (nface[i_]== -1 || paint_kind[i_]==36 ||
+         (paint_kind[i_]>=11 && paint_kind[i_]<=16)) {
+        var modulus_=64;
+        if paint_kind[i_]==36 { modulus_=256; }
+        paint_spans[i_]=rich_ranges(ntext_s[i_],ntext_n[i_],0,modulus_,nface[i_]);
+      }
+      i_=i_+1;
+    }
+    hover_rebind();
+    bar_motion(0,1);
+    return paint_frame(pane_number(active_row()));
+  }
+

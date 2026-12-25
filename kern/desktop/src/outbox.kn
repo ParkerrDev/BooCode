@@ -46,7 +46,7 @@
       let at = 1+i*9;
       store64(out,at,u64(0));
       out[at+8] = 0;
-      if i < tb_rows[st_panes] && follow_position[i] > 0 {
+      if i < tb_rows[st_panes] && follow_position[i] > 0 && pane_thread(i)>0 {
         store64(out,at,u64(pane_thread(i)));
         out[at+8] = follow_position[i];
       }
@@ -80,7 +80,7 @@
     let count = load32(packet,12);
     if n < 24 || slot_ < 1 || slot_ > tb_rows[st_panes] ||
        find_table(put(name,0,"activation")) < 0 ||
-       same(nkey_s[0],nkey_n[0],put(name,0,"workspace")) == 0 { return 255; }
+       (dq_modal==0 && same(nkey_s[0],nkey_n[0],put(name,0,"workspace")) == 0) { return 255; }
     let r = slot_-1;
     let thread = bitcast_i64(load64(follow_input,8));
     let version = bitcast_i64(load64(follow_input,16));
@@ -98,7 +98,7 @@
     }
     let position = queue_position(state,count,prior,action_);
     if position < 0 || version < 0 || thread <= 0 || pane_thread(r) != thread ||
-       pane_number(r) != slot_ { return 255; }
+       (px_native != 7 && pane_number(r) != slot_) { return 255; }
     if action_ != 0 && (outbox_state[r] != state || outbox_count[r] != count ||
        follow_position[r] != prior+1 || follow_version[r] != version) { return 255; }
     var at = 24;
@@ -154,7 +154,7 @@
     if slot_ <= 4 && slot_ <= tb_rows[st_panes] && load32(packet,12) == 0 {
       let r = slot_-1;
       let pos = follow_position[r];
-      if follow_painted[r] == 1 && pos > 0 && follow_version[r] >= 0 &&
+      if pane_thread(r)>0 && follow_painted[r] == 1 && pos > 0 && follow_version[r] >= 0 &&
          (wanted == 0 || wanted == pos) {
         store64(out,0,u64(pane_thread(r)));
         store64(out,8,u64(follow_version[r]));
@@ -163,6 +163,13 @@
     }
     write(1,out,0,17);
     return 0;
+  }
+
+  proc dq_caption(at_,count_) {
+    if count_==0 { return at_; }
+    let end_=putnum(ar,put(ar,at_," · "),count_);
+    if count_==1 { return put(ar,end_," file"); }
+    return put(ar,end_," files");
   }
 
   proc follow_line(r, n) {
@@ -189,6 +196,12 @@
     shrink(made);
     min_w0(made);
     truncate(made);
+    let file_count_=dq_files[r*10+position];
+    if file_count_>0 {
+      let end_=putnum(ar,ap,file_count_);
+      if file_count_==1 { text(0,put(ar,end_," file ")); }
+      else { text(0,put(ar,end_," files ")); }
+    }
     if count > 1 {
       if position > 1 { small(put(ar, pane_key(n), "/queue-up")); }
       else { leaf(0); size(made, 32, 32); }
@@ -201,7 +214,8 @@
   }
 
   proc outbox_line(r, n) {
-    let state = outbox_state[r];
+    var state = outbox_state[r];
+    if ds_phase[r]==2 && dq_follow[r]==0 && ds_cancel[r]==0 { state=3; }
     let count = outbox_count[r];
     if state == 0 { return 0; }
     row();
@@ -221,6 +235,7 @@
     if state == 10 { end = put(ar, ap, "Queue paused"); }
     if state == 11 { end = put(ar, ap, "Review"); }
     if state == 12 { end = put(ar, ap, "Reopen session"); }
+    if state<=4 { end=dq_caption(end,dq_files[r*10]); }
     if count > 0 { end = put(ar, putnum(ar, put(ar, end, " · "), count), " queued"); }
     text(0, end);
     grow(made);

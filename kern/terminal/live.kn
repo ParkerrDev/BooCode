@@ -163,7 +163,7 @@
     let profile=cell(thread_table,4,thread);
     let offset=p*96;
     if cl[key]!=32 || cmpbytes(arena,cv[key],live_proof,offset+64,32)!=0 ||
-       cl[profile]!=provider_n || cmpbytes(arena,cv[profile],provider_name,0,provider_n)!=0 { return 0; }
+       select_profile(p)==0 || cl[profile]!=provider_n || cmpbytes(arena,cv[profile],provider_name,0,provider_n)!=0 { return 0; }
     let m=latest[thread]-1;
     let role=cell(messages,2,m);
     if cl[role]!=put(want,0,"user") || cmpbytes(arena,cv[role],want,0,4)!=0 { return 0; }
