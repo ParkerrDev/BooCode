@@ -161,17 +161,17 @@ def seed_history():
 
 
 def pane(screen, number):
-    """The words of the pane whose model is this fixture. Its name is in the
-    line below the message box, which starts where the box does."""
+    """The words of the pane whose model is this fixture. Its name is inside
+    the message box, which is as wide as the conversation above it."""
     lines = screen.text().splitlines()
-    name = f'fixture-{number} · '
-    found = next((y for y, line in enumerate(lines) if name in line), None)
+    name = f'fixture-{number} '
+    found = next((y for y, line in enumerate(lines) if name in line and '+  /  !' in line), None)
     if found is None:
         return ''
-    left = lines[found].index(name)
-    right = lines[found].find('│', left)
+    left = lines[found].rfind('│', 0, lines[found].index(name))
+    right = lines[found].find('│', left+1)
     top = next((y for y in range(found, -1, -1) if lines[y][left-1:left] == '─'), -1)
-    return '\n'.join(line[left:right if right > 0 else None] for line in lines[top+1:found+1])
+    return '\n'.join(line[left:right+1] for line in lines[top+1:found+1])
 
 
 def within(number, *words, but=None):
@@ -219,7 +219,7 @@ def run():
             session.sees(within(n, f'task-{n}', 'Working'))
         assert all(event.wait(6) for event in waiting.values()), cli("status")["threads"]
         session.send(alt('1')+b'keep')
-        session.sees(within(1, '› keep'))
+        session.sees(within(1, '│ keep'))
         session.send(b'\x1b[1;7C')
         session.sees('Columns 55%')
         first = older(session) if os.getenv("OC_TEST_HISTORY") else None
@@ -227,14 +227,14 @@ def run():
         session.sees(gone('fixture-3'))
         session.send(ctrl('c'))
         # Zoomed, it is the only pane, and the notice covers the name of its model.
-        session.sees(both('│  task-2', 'Stopped'))
+        session.sees(both('│ task-2 │', 'Stopped'))
         threads = cli("status")["threads"]
         assert {t["id"] for t in threads if t["status"] == "running"} == {1, 3, 4}
         session.send(alt('z'))
         session.sees(within(3, 'Working'))
         session.send(alt('w'))
         session.sees(gone('fixture-2'))
-        session.sees(within(1, '› keep', first or 'Working'))
+        session.sees(within(1, '│ keep', first or 'Working'))
         finish.set()
         for n in (3, 4):
             session.sees(within(n, f'Reply fixture-{n}'), 20)

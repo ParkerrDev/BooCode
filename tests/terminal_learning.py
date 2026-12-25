@@ -17,14 +17,18 @@ def terminal(project, commands, marker='Demo'):
     def plain(words):
         return re.sub(r'[\s│]+', '', words)
 
+    def written(screen):
+        """The message box is the last frame on the page."""
+        return plain(screen.text().rpartition('╭')[2])
+
     def answered(response):
-        return lambda screen: '›/brain' not in plain(screen.text()) and plain(response) in plain(screen.text())
+        return lambda screen: '/brain' not in written(screen) and plain(response) in plain(screen.text())
     try:
         session.sees(marker)
         for command, response in commands:
             # The space ends the search for a command that the slash began.
             session.send(f'/brain {command} '.encode())
-            session.sees(lambda screen: plain(f'›/brain {command}') in plain(screen.text()))
+            session.sees(lambda screen: plain(f'/brain {command}') in written(screen))
             session.send(ENTER)
             session.sees(answered(response))
         session.quit()

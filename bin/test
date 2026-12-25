@@ -45,6 +45,7 @@ python3 -B tests/phone_delivery.py "$app" > /dev/null
 python3 tests/analysis.py "$app"
 python3 tests/brain.py "$app"
 python3 -B tests/branch_actions.py "$app" > /dev/null
+python3 -B tests/title_actions.py "$app" > /dev/null
 if command -v pbraincode-engine >/dev/null; then
   engine=$(command -v pbraincode-engine)
   python3 -B tests/action_choices.py "$app"
@@ -53,6 +54,7 @@ if command -v pbraincode-engine >/dev/null; then
   python3 -B tests/skill_outputs.py "$app"
   python3 tests/action_learning.py "$app" --engine "$engine"
   python3 -B tests/action_naming.py "$app" --engine "$engine"
+  python3 -B tests/terminal_learning.py "$app" "$engine"
 fi
 python3 tests/handoff.py "$app"
 python3 tests/structured.py "$app"
