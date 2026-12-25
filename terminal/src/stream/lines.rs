@@ -201,43 +201,6 @@ pub fn unfinished(words: &str) -> bool {
     marks || number
 }
 
-/// How a language writes its remarks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tongue {
-    Plain,
-    Slash,
-    Hash,
-    Dash,
-    Diff,
-}
-
-pub fn tongue(name: &str) -> Tongue {
-    match name.to_ascii_lowercase().as_str() {
-        "diff" | "patch" => Tongue::Diff,
-        "sh" | "bash" | "zsh" | "fish" | "shell" | "console" | "py" | "python" | "rb" | "ruby"
-        | "yaml" | "yml" | "toml" | "dockerfile" | "make" | "makefile" | "perl" | "r" | "nix"
-        | "conf" | "ini" | "env" => Tongue::Hash,
-        "sql" | "lua" | "haskell" | "hs" | "elm" => Tongue::Dash,
-        "" | "text" | "txt" | "md" | "markdown" | "json" | "html" | "xml" | "css" => Tongue::Plain,
-        _ => Tongue::Slash,
-    }
-}
-
-/// The color of a line of code: remarks step back, changes stand out.
-pub fn shade(words: &str, tongue: Tongue) -> Style {
-    let begins = |mark: &str| words.starts_with(mark);
-    match tongue {
-        Tongue::Diff if begins("+") => Style::GOOD,
-        Tongue::Diff if begins("-") => Style::BAD,
-        Tongue::Diff if begins("@@") || begins("diff ") || begins("index ") => Style::MUTED,
-        Tongue::Diff => Style::PLAIN,
-        Tongue::Slash if begins("//") || begins("/*") => Style::MUTED,
-        Tongue::Hash if begins("#") => Style::MUTED,
-        Tongue::Dash if begins("--") => Style::MUTED,
-        _ => Style::CODE,
-    }
-}
-
 /// A line as it stands, with room for its tabs.
 pub fn tabs(text: &str, (from, to): (usize, usize), style: Style) -> Vec<Piece> {
     let words = part(text, from, to);

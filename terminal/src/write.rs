@@ -1,5 +1,5 @@
-//! The box a message is written in, the line under it, and the card that
-//! replaces it when the agent asks for something.
+//! The box a message is written in, with its tools, and the card that replaces
+//! it when the agent asks for something.
 //!
 //! A key that a part here used gives `Some`: `Act::Redraw` when there is
 //! nothing more to do. `None` means the key is free for `app`. What writes in
@@ -35,29 +35,28 @@ use crossterm::event::KeyEvent;
 /// Lines it needs at this width on a screen this high.
 pub fn height(pane: &Pane, width: u16, screen: u16) -> u16 {
     let width = Area::new(0, 0, width, 1).column().w;
-    let foot = line::height(pane, width, screen);
-    let above = if pane.ask.is_some() {
+    if pane.ask.is_some() {
         ask::height(pane, width, screen)
     } else {
         field::height(pane, width, screen).saturating_add(extras::height(pane, screen))
-    };
-    above.saturating_add(foot)
+    }
 }
 
 pub fn draw(canvas: &mut Canvas, area: Area, pane: &Pane, focus: bool, look: &Look) {
-    let screen = canvas.area.h;
     // In line with the conversation above.
     let area = area.column();
-    let foot = line::height(pane, area.w, screen).min(area.h);
-    let (above, below) = area.top(area.h.saturating_sub(foot));
     if pane.ask.is_some() {
-        ask::draw(canvas, above, pane, focus, look);
-    } else {
-        let (small, field) = above.top(extras::height(pane, screen));
-        extras::draw(canvas, small, pane, look);
-        field::draw(canvas, field, pane, focus, look);
+        ask::draw(canvas, area, pane, focus, look);
+        return;
     }
-    line::draw(canvas, below, pane, look);
+    let waiting = extras::height(pane, canvas.area.h);
+    let waiting = waiting.min(area.h.saturating_sub(3));
+    let field = area.top(waiting).1;
+    field::draw(canvas, field, pane, focus, look);
+    if waiting > 0 {
+        let above = area.top(waiting.saturating_add(1)).0;
+        extras::draw(canvas, above, pane, field::edge(focus, look), look);
+    }
 }
 
 pub fn key(pane: &mut Pane, key: KeyEvent) -> Option<Act> {

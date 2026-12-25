@@ -204,7 +204,7 @@ mod tests {
         let page = |rt: &mut rune::Runtime<Studio>| {
             act(rt, Action::Show(Panel::Settings));
             rt.update(|s, _| {
-                s.section = crate::settings::Page::Diagnostics;
+                s.section = crate::settings::Page::About;
                 s.read_page_data();
             });
             rt.frame(0.);

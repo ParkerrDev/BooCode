@@ -20,6 +20,13 @@ impl Style {
     pub const BAD: Self = Self(1 << 8);
     pub const LINE: Self = Self(1 << 9);
     pub const ACCENT: Self = Self(1 << 10);
+    /// In code: a word of the language, text in quotes, a number, a name for
+    /// a type or a value, and a call.
+    pub const KEY: Self = Self(1 << 11);
+    pub const STRING: Self = Self(1 << 12);
+    pub const NUMBER: Self = Self(1 << 13);
+    pub const KIND: Self = Self(1 << 14);
+    pub const CALL: Self = Self(1 << 15);
 
     pub fn and(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -117,6 +124,10 @@ pub struct Row {
     pub kind: Kind,
     /// The same line of the text goes on in the next row.
     pub wraps: bool,
+    /// It is in a box, whose right side is drawn at the end of the row.
+    pub boxed: bool,
+    /// Only decoration, which is never copied.
+    pub edge: bool,
     /// The whole source line, for rows of a table.
     pub from: u32,
     pub to: u32,
@@ -132,12 +143,12 @@ pub enum Press {
 /// A block of code in the text.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Code {
+    /// Its first row, which is the top of its box when it has one.
     pub row: usize,
     pub from: usize,
     pub to: usize,
     /// Columns that belong to the list around it.
     pub indent: usize,
-    pub name: (usize, usize),
 }
 
 #[derive(Debug, Default)]
@@ -148,6 +159,9 @@ pub struct Doc {
     pub links: Vec<String>,
     pub codes: Vec<Code>,
     pub presses: Vec<(usize, Press)>,
+    /// Columns up to the end of its boxes, and how far it stands to the right.
+    pub wide: u16,
+    pub shift: u16,
 }
 
 impl Doc {
@@ -168,6 +182,35 @@ impl Doc {
             wraps,
             ..Row::default()
         });
+    }
+
+    /// The top or the bottom of a box that is `wide` columns, after this
+    /// margin and with a name in it.
+    pub fn edge(&mut self, margin: &[Piece], name: Option<Piece>, (ends, wide): ([char; 2], u16)) {
+        let [left, right] = ends;
+        let mut row = margin.to_vec();
+        row.push(Piece::fill(left, 1, Style::LINE));
+        if let Some(name) = name {
+            row.push(Piece::fill('─', 1, Style::LINE));
+            row.push(Piece::fill(' ', 1, Style::PLAIN));
+            row.push(name);
+            row.push(Piece::fill(' ', 1, Style::PLAIN));
+        }
+        let used = row.iter().map(|p| p.width(&self.text));
+        let used = used.fold(1_u16, u16::saturating_add);
+        row.push(Piece::fill('─', wide.saturating_sub(used), Style::LINE));
+        row.push(Piece::fill(right, 1, Style::LINE));
+        self.row(&row, Kind::Text, false);
+        if let Some(row) = self.rows.last_mut() {
+            row.edge = true;
+        }
+    }
+
+    /// The rows from here on stand in a box.
+    pub fn boxed(&mut self, from: usize) {
+        for row in self.rows.iter_mut().skip(from) {
+            row.boxed = true;
+        }
     }
 
     pub fn pieces(&self, row: &Row) -> &[Piece] {

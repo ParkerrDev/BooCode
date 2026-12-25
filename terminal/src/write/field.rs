@@ -11,9 +11,13 @@ use crate::{
     model::{Pane, Write},
 };
 
-/// Columns around the text: the edges, the sign and a place for the cursor
+/// Columns around the text: the edges, a margin and a place for the cursor
 /// after a full row.
-const SIDES: u16 = 6;
+const SIDES: u16 = 5;
+/// On a screen this high there is room for air.
+const AIRY: u16 = 20;
+/// Lines a long notice may take.
+const NOTICE: usize = 3;
 
 /// Rows of text the box may show: with its edges about a third of the screen.
 fn most(screen: u16) -> u16 {
@@ -24,22 +28,97 @@ fn rows(write: &Write, room: u16) -> Vec<Row> {
     super::wrap::rows(&write.text, usize::from(room))
 }
 
+/// A notice that is too long for the edge below, in lines of its own.
+fn notice(pane: &Pane, width: u16) -> Vec<String> {
+    let words = &pane.notice;
+    if columns(words) <= width.saturating_sub(6) {
+        return Vec::new();
+    }
+    let room = usize::from(width.saturating_sub(4));
+    let rows = super::rows(words, room).take(NOTICE);
+    rows.filter_map(|(from, to)| Some(words.get(from..to)?.trim_end().to_owned()))
+        .collect()
+}
+
+/// What the box has besides the text.
+struct Around {
+    files: u16,
+    gap: u16,
+    notice: Vec<String>,
+}
+
+fn around(pane: &Pane, width: u16, screen: u16) -> Around {
+    Around {
+        files: u16::from(!pane.write.files.is_empty()),
+        gap: u16::from(screen >= AIRY),
+        notice: notice(pane, width),
+    }
+}
+
+impl Around {
+    fn said(&self) -> u16 {
+        u16::try_from(self.notice.len()).unwrap_or_default()
+    }
+
+    /// Lines it takes with the tools and the edges.
+    fn high(&self) -> u16 {
+        let own = self.files.saturating_add(self.gap);
+        own.saturating_add(self.said()).saturating_add(3)
+    }
+}
+
 pub fn height(pane: &Pane, width: u16, screen: u16) -> u16 {
     let count = rows(&pane.write, width.saturating_sub(SIDES)).len();
     let count = u16::try_from(count).unwrap_or(u16::MAX);
-    count.clamp(1, most(screen)).saturating_add(2)
+    let around = around(pane, width, screen).high();
+    count.clamp(1, most(screen)).saturating_add(around)
+}
+
+/// Brighter while the keys go here.
+pub fn edge(focus: bool, look: &Look) -> Ink {
+    Ink::new(if focus { look.muted } else { look.line })
 }
 
 pub fn draw(canvas: &mut Canvas, area: Area, pane: &Pane, focus: bool, look: &Look) {
-    let edge = if focus { look.accent } else { look.line };
-    let inner = canvas.frame(area, "", Ink::new(edge));
-    let (sign, rest) = inner.inside(1, 0).left(2);
-    let sign_ink = if focus { look.accent } else { look.muted };
-    canvas.put(sign.line(0), "›", Ink::new(sign_ink));
-    let place = Area {
-        w: area.w.saturating_sub(SIDES),
-        ..rest
+    let edge = edge(focus, look);
+    let inner = canvas.frame(area, "", edge).inside(1, 0);
+    let around = around(pane, area.w, canvas.area.h);
+    if fresh(pane) && pane.queue.is_empty() {
+        let top = area.line(0).inside(2, 0);
+        super::line::places(canvas, top, pane, look);
+    }
+    // A box that is cut short keeps the text and the tools.
+    let whole = area.h > around.high();
+    let extra = |lines: u16| if whole { lines } else { 0 };
+    let tools = u16::from(inner.h >= 2);
+    let (rest, last) = inner.top(inner.h.saturating_sub(tools));
+    super::line::draw(canvas, last.top(tools).0, pane, look);
+    let (files, rest) = rest.top(extra(around.files));
+    if files.h > 0 {
+        super::extras::files(canvas, files, &pane.write.files, look);
+    }
+    let low = extra(around.gap.saturating_add(around.said()));
+    let (place, below) = rest.top(rest.h.saturating_sub(low));
+    for (at, words) in (0..below.h).zip(&around.notice) {
+        canvas.put(below.line(at), words, Ink::new(look.text));
+    }
+    let count = text(canvas, place, pane, focus, look);
+    let bottom = area.line(area.h.saturating_sub(1)).inside(2, 0);
+    let room = if count.is_empty() {
+        bottom
+    } else {
+        let x = canvas.put_right(bottom, &count, Ink::new(look.muted));
+        bottom.left(x.saturating_sub(bottom.x)).0
     };
+    if !pane.notice.is_empty() && around.notice.is_empty() {
+        canvas.put(room, &format!(" {} ", pane.notice), Ink::new(look.text));
+    }
+}
+
+/// The words, and the cursor in them. Returns which row it is on when not all
+/// of them fit.
+fn text(canvas: &mut Canvas, place: Area, pane: &Pane, focus: bool, look: &Look) -> String {
+    let place = place.left(place.w.saturating_sub(1)).0;
     let write = &pane.write;
     let rows = rows(write, place.w);
     let at = super::text::settle(&write.text, write.at);
@@ -53,17 +132,17 @@ pub fn draw(canvas: &mut Canvas, area: Area, pane: &Pane, focus: bool, look: &Lo
     for (line, row) in (0..place.h).zip(rows.iter().skip(top)) {
         row_of_text(canvas, place.line(line), (write, *row), look);
     }
-    if rows.len() > count {
-        let words = format!(" {} of {} ", here.saturating_add(1), rows.len());
-        let bottom = area.line(area.h.saturating_sub(1)).inside(2, 0);
-        canvas.put_right(bottom, &words, Ink::new(look.muted));
-    }
     if focus && place.h > 0 {
         let row = rows.get(here).copied().unwrap_or_default();
         let column = column_of(&write.text, row, at).min(usize::from(place.w));
         let x = place.x.saturating_add(u16::try_from(column).unwrap_or(0));
         let line = u16::try_from(here.saturating_sub(top)).unwrap_or(0);
         canvas.cursor = Some((x, place.y.saturating_add(line)));
+    }
+    if rows.len() > count {
+        format!(" {} of {} ", here.saturating_add(1), rows.len())
+    } else {
+        String::new()
     }
 }
 
@@ -75,14 +154,14 @@ fn top(before: usize, here: usize, (shown, all): (usize, usize)) -> usize {
 }
 
 fn hint(pane: &Pane, room: u16) -> &'static str {
-    let words = if working(pane) {
+    let [long, short] = if working(pane) {
         ["Write a follow-up, it waits for this turn", "Follow up"]
-    } else if fresh(pane) {
-        ["Ask anything, @ for files, / for commands", "Ask anything"]
     } else {
-        ["Reply, @ for files, / for commands", "Reply"]
+        [
+            "Ask anything. @ files, $ skills, / commands",
+            "Ask anything",
+        ]
     };
-    let [long, short] = words;
     if columns(long) <= room { long } else { short }
 }
 

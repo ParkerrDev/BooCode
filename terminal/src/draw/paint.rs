@@ -84,6 +84,8 @@ fn near_ground(ground: u32, page: u32) -> u8 {
     }
 }
 
+/// Colors and weight of a cell. The page itself has no color of its own, so
+/// the terminal shows what it has there: a picture, or the windows behind it.
 fn pen(out: &mut Vec<u8>, cell: &Cell, page: u32, depth: Depth) -> Result<()> {
     let Ink {
         color,
@@ -100,15 +102,20 @@ fn pen(out: &mut Vec<u8>, cell: &Cell, page: u32, depth: Depth) -> Result<()> {
     }
     match depth {
         Depth::Full => {
-            for (code, color) in [(38, color), (48, cell.ground)] {
+            let ground = Some(cell.ground).filter(|g| *g != page);
+            for (code, color) in [(38, Some(color)), (48, ground)] {
+                let Some(color) = color else { continue };
                 let [_, r, g, b] = color.to_be_bytes();
                 write!(out, ";{code};2;{r};{g};{b}")?;
             }
             write!(out, "m")?;
         }
         Depth::Few => {
-            let (color, ground) = (near(color), near_ground(cell.ground, page));
-            write!(out, ";38;5;{color};48;5;{ground}m")?;
+            write!(out, ";38;5;{}", near(color))?;
+            if cell.ground != page {
+                write!(out, ";48;5;{}", near_ground(cell.ground, page))?;
+            }
+            write!(out, "m")?;
         }
         Depth::None => write!(out, "m")?,
     }

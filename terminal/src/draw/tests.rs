@@ -81,8 +81,8 @@ fn colors_follow_the_terminal() {
     );
     let mut c = canvas(2);
     c.put(c.area, "a", Ink::new(0x00ff_0000).bold());
-    assert!(sent(&c, None, Depth::Full).contains("[0;1;38;2;255;0;0;48;2;0;0;0ma"));
-    assert!(sent(&c, None, Depth::Few).contains("[0;1;38;5;196;48;5;16ma"));
+    assert!(sent(&c, None, Depth::Full).contains("[0;1;38;2;255;0;0ma"));
+    assert!(sent(&c, None, Depth::Few).contains("[0;1;38;5;196ma"));
     assert!(sent(&c, None, Depth::None).contains("[0;1ma"));
 }
 
@@ -92,7 +92,21 @@ fn a_raised_row_shows_with_few_colors() {
     c.put(c.area, "a", Ink::new(1).on(0x001c_1d28));
     let out = sent(&c, None, Depth::Few);
     let grounds = out.matches("48;5;").count();
-    assert_eq!(grounds, 2, "{out:?}");
+    assert_eq!(grounds, 1, "{out:?}");
+}
+
+/// The terminal keeps its own background, clear or with a picture.
+#[test]
+fn the_page_leaves_the_ground_to_the_terminal() {
+    let mut c = Canvas::new(8, 2, 0x00ff_ffff, 0x001a_1b26);
+    c.put(c.area, "words", Ink::new(1));
+    c.fill(Area::new(0, 1, 8, 1), 0x001a_1b26);
+    for depth in [Depth::Full, Depth::Few] {
+        let out = sent(&c, None, depth);
+        assert!(!out.contains(";48;"), "{out:?}");
+    }
+    c.fill(Area::new(0, 1, 2, 1), 0x0030_3040);
+    assert!(sent(&c, None, Depth::Full).contains(";48;2;48;48;64m"));
 }
 
 #[test]

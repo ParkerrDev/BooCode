@@ -28,7 +28,7 @@ pub fn percent(used: f32) -> String {
 pub fn bar(canvas: &mut Canvas, area: Area, used: f32, look: &Look) {
     let (full, rest) = area.line(0).left(part(used, area.w));
     let line = |area: Area| "━".repeat(usize::from(area.w));
-    canvas.put(full, &line(full), Ink::new(look.level(used)));
+    canvas.put(full, &line(full), Ink::new(look.muted));
     canvas.put(rest, &line(rest), Ink::new(look.line));
 }
 

@@ -1,6 +1,7 @@
 //! Markdown, block by block. After every block that can not change any more
 //! the place is kept, so a reply that grows is only read again from there.
 use super::{
+    code::{self, Lang},
     doc::{Code, Doc, Kind, Piece, Style, part},
     inline::Inline,
     lines::{self, Line},
@@ -11,6 +12,8 @@ use super::{
 /// A paragraph longer than this is laid out in parts.
 const LONGEST: usize = 16_384;
 const DEEPEST: usize = 8;
+/// Code in less room than this has no box.
+const BOX: u16 = 16;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Level {
@@ -26,7 +29,8 @@ struct Fence {
     mark: u8,
     count: usize,
     indent: usize,
-    kind: lines::Tongue,
+    lang: Lang,
+    boxed: bool,
 }
 
 /// A block that is longer than what is read at once.
@@ -91,6 +95,7 @@ pub fn read(doc: &mut Doc, save: &mut Save, width: u16, live: bool) {
     doc.pieces.truncate(save.pieces);
     doc.links.truncate(save.links);
     doc.codes.truncate(save.codes);
+    doc.wide = width;
     let mut reader = Reader {
         doc,
         width: width.max(4),
@@ -116,6 +121,8 @@ pub fn read(doc: &mut Doc, save: &mut Save, width: u16, live: bool) {
             reader.keep(save);
         }
     }
+    // The rest of the code is on its way, and its box is drawn anyway.
+    reader.close();
 }
 
 impl Reader<'_> {
@@ -244,13 +251,15 @@ impl Reader<'_> {
 
     fn fence(&mut self, line: &Line, open: (u8, usize, usize), name: (usize, usize)) {
         let (mark, count, indent) = open;
-        let kind = lines::tongue(part(&self.doc.text, name.0, name.1));
+        let lang = code::lang(part(&self.doc.text, name.0, name.1));
         self.before(true);
+        let boxed = self.room() >= BOX;
         self.state.fence = Some(Fence {
             mark,
             count,
             indent,
-            kind,
+            lang,
+            boxed,
         });
         self.state.at = line.next;
         self.doc.codes.push(Code {
@@ -258,8 +267,24 @@ impl Reader<'_> {
             from: line.next,
             to: line.next,
             indent,
-            name,
         });
+        if boxed {
+            let named = Piece::source(name.0, name.1, Style::MUTED);
+            let wide = named.width(&self.doc.text);
+            // The button for copying needs its room at the right.
+            let fits = wide > 0 && wide.saturating_add(13) <= self.room();
+            let (margin, _) = self.margins();
+            let ends = (['╭', '╮'], self.width);
+            self.doc.edge(&margin, fits.then_some(named), ends);
+        }
+    }
+
+    /// Ends a block of code, and its box with it.
+    fn close(&mut self) {
+        if self.state.fence.take().is_some_and(|f| f.boxed) {
+            let (margin, _) = self.margins();
+            self.doc.edge(&margin, None, (['╰', '╯'], self.width));
+        }
     }
 
     fn heading(&mut self, line: &Line, from: usize) {
@@ -558,7 +583,7 @@ impl Reader<'_> {
         if self.state.quote == 0 {
             from = line.from;
         } else if quote == 0 {
-            self.state.fence = None;
+            self.close();
             self.state.gap = true;
             return;
         }
@@ -572,7 +597,7 @@ impl Reader<'_> {
         let words = words.trim();
         let same = words.bytes().all(|b| b == fence.mark);
         if same && words.len() >= fence.count {
-            self.state.fence = None;
+            self.close();
             self.state.gap = true;
             self.state.at = line.next;
             return;
@@ -581,7 +606,7 @@ impl Reader<'_> {
             self.state.at = line.next;
             return;
         }
-        let style = lines::shade(words, fence.kind);
+        let style = code::whole(words, fence.lang);
         self.code_row(line, first, style);
     }
 
@@ -595,17 +620,34 @@ impl Reader<'_> {
         {
             code.to = line.to;
         }
+        let boxed = self.state.fence.is_some_and(|f| f.boxed);
         let (mut first, mut rest) = self.margins();
-        first.push(Piece::fill(' ', 2, Style::PLAIN));
+        if boxed {
+            let side = [
+                Piece::fill('│', 1, Style::LINE),
+                Piece::fill(' ', 1, Style::PLAIN),
+            ];
+            first.extend(side);
+            rest.extend(side);
+        } else {
+            first.push(Piece::fill(' ', 2, Style::PLAIN));
+        }
         rest.push(Piece::fill('↳', 1, Style::FAINT));
         rest.push(Piece::fill(' ', 1, Style::PLAIN));
-        let run = lines::tabs(&self.doc.text, (from, line.to), style);
+        let mut run = lines::tabs(&self.doc.text, (from, line.to), style);
+        if let Some(fence) = self.state.fence.filter(|_| style == Style::PLAIN) {
+            run = code::color(&self.doc.text, run, (from, line.to), fence.lang);
+        }
         let margin = Margin {
             first: if carried { &rest } else { &first },
             rest: &rest,
         };
         let rows = self.doc.rows.len();
-        wrap(self.doc, &run, margin, (self.width, Kind::Code));
+        let room = self.width.saturating_sub(if boxed { 2 } else { 0 });
+        wrap(self.doc, &run, margin, (room, Kind::Code));
+        if boxed {
+            self.doc.boxed(rows);
+        }
         if line.long {
             self.again(rows, Carry::Code(style));
         }

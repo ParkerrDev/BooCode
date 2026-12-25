@@ -1,5 +1,5 @@
 //! Invented threads on the real screen, without a store. For looking at it.
-use super::{keys::TWICE, term, view::View};
+use super::{ground::Ground, keys::TWICE, term, view::View};
 use crate::{
     act::{Act, Over},
     draw::Look,
@@ -20,8 +20,8 @@ use std::{
 };
 
 /// The view of one of the samples.
-pub fn view(name: &str) -> Result<View> {
-    let mut view = View::new(Look::new(omarchycode::palette("system")));
+pub fn view(name: &str, look: Look) -> Result<View> {
+    let mut view = View::new(look);
     view.screen = samples::screen();
     match name {
         "" | "all" => {}
@@ -160,9 +160,11 @@ fn paste(view: &mut View, text: &str) -> Option<Act> {
 }
 
 pub fn run(name: &str) -> Result<()> {
-    let mut view = view(name)?;
-    let (tx, rx) = sync_channel(64);
+    let theme = omarchycode::palette("system");
+    let mut view = view(name, Look::new(theme))?;
+    let (tx, rx) = sync_channel(256);
     let term = term::Term::enter()?;
+    view.look = Ground::ask(&tx).look(theme);
     term::heed(tx.clone())?;
     term::listen(tx);
     let mut before = None;

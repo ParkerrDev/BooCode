@@ -187,7 +187,7 @@ fn guess(entry: Option<&Entry>, width: u16) -> usize {
     let width = usize::from(width).max(8);
     let rows = |size: usize| size.checked_div(width).unwrap_or_default();
     match entry {
-        Some(Entry::Said { body, .. }) => rows(body.len()).min(12).saturating_add(2),
+        Some(Entry::Said { body, .. }) => rows(body.len()).min(12).saturating_add(4),
         Some(Entry::Reply { body, .. }) => {
             let rows = rows(body.len());
             rows.saturating_add(rows / 2).saturating_add(3)
@@ -380,7 +380,7 @@ impl Cache {
             Some(Entry::Said { body, files, .. }) => {
                 if !slot.holds(body) {
                     let whole = self.more.contains(&(slot.key, None));
-                    slot.doc = plain::said(body, files, width.saturating_sub(3), whole);
+                    slot.doc = plain::said(body, files, width, whole);
                     slot.raw = Some(body.clone());
                     slot.done = true;
                 }
@@ -423,7 +423,7 @@ impl Cache {
                 show: Show::Spin,
                 ..Piece::source(0, 0, Style::ACCENT)
             },
-            Piece::fill(' ', 1, Style::PLAIN),
+            Piece::fill(' ', 2, Style::PLAIN),
             words,
         ];
         slot.doc.row(&row, Kind::Text, false);

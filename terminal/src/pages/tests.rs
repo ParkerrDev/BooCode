@@ -233,3 +233,21 @@ fn a_very_large_diff_stays_quick() {
     assert!(text.contains("value_38999"), "{text}");
     assert!(started.elapsed().as_millis() < 1500);
 }
+
+/// The terminal's own background shows, and the first line leads back.
+#[test]
+fn the_pages_leave_the_ground_to_the_terminal() {
+    let look = shots::look("dark");
+    let (mut canvas, area) = shots::blank(120, 40, &look);
+    draw_changes(&mut canvas, area, &samples::changes(), &look);
+    assert!(canvas.rows().flatten().all(|c| c.ground == look.ground));
+    let back = Act::Page(crate::model::Page::Threads);
+    assert_eq!(canvas.hit(1, 0), Some(&back));
+    let (mut canvas, area) = shots::blank(120, 40, &look);
+    draw_usage(&mut canvas, area, &samples::usage(), &look);
+    assert_eq!(canvas.hit(2, 0), Some(&back));
+    // Only a part of a bar can stand on the color of the next part.
+    let bare = |c: &&crate::draw::Cell| !('\u{2581}'..='\u{2588}').contains(&c.symbol);
+    let mut rest = canvas.rows().flatten().filter(bare);
+    assert!(rest.all(|c| c.ground == look.ground));
+}

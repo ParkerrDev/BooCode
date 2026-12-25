@@ -34,6 +34,10 @@ fn the_box() {
     let wide = (96, 16);
     shoot(&written(""), wide, "dark", "write-empty");
     shoot(&samples::pane(), wide, "dark", "write-working");
+    for theme in ["dark", "black", "light"] {
+        let name = format!("write-tall-{theme}");
+        shoot(&samples::pane(), (96, 26), theme, &name);
+    }
     let mut full = written(LONG);
     full.write.files = vec!["notes/ports.md".to_owned(), "plan.png".to_owned()];
     full.write.mark = Some(33);
@@ -63,6 +67,16 @@ fn the_question() {
     let lines: Vec<String> = (1..=30)
         .map(|n| format!("install -m 644 build/part-{n}.conf /etc/orchard/part-{n}.conf"))
         .collect();
+    let root = Pane {
+        ask: samples::asking().ask.map(|ask| Ask {
+            need: Need::Root,
+            ..ask
+        }),
+        ..samples::asking()
+    };
+    for theme in ["dark", "black", "light"] {
+        shoot(&root, (96, 26), theme, &format!("ask-tall-{theme}"));
+    }
     let long = Pane {
         ask: Some(Ask {
             what: lines.join("\n"),

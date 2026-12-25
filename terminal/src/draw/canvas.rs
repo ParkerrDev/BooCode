@@ -338,9 +338,10 @@ impl Canvas {
         Some(whole)
     }
 
-    /// Lights a place up. Grounds that mean something stay as they are.
+    /// Lights a place up: its quiet words and lines get brighter. The ground
+    /// stays the terminal's own.
     pub fn light(&mut self, area: Area, look: &Look, words: bool) {
-        let (low, high) = (look.soft(look.text, 6), look.soft(look.text, 14));
+        let high = look.soft(look.text, 14);
         for y in area.y..area.bottom().min(self.area.h) {
             for x in area.x..area.right().min(self.area.w) {
                 let Some(cell) = self.cell(x, y) else {
@@ -348,10 +349,14 @@ impl Canvas {
                 };
                 if cell.ground == look.raised {
                     cell.ground = high;
-                } else if cell.ground == look.ground || cell.ground == look.rail {
-                    cell.ground = low;
                 }
-                if words && cell.ink.color == look.faint {
+                let color = cell.ink.color;
+                let edge = matches!(cell.symbol, '─' | '│' | '╭' | '╮' | '╰' | '╯');
+                if edge {
+                    cell.ink.color = look.bright(color);
+                } else if color == look.line || (color == look.faint && !words) {
+                    cell.ink.color = look.muted;
+                } else if words && (color == look.faint || color == look.muted) {
                     cell.ink.color = look.text;
                 }
             }

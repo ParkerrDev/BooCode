@@ -36,6 +36,9 @@ impl App {
         let found = at.and_then(|id| cards.iter().position(|c| c.id == id));
         rail.at = found.unwrap_or(rail.at).min(cards.len().saturating_sub(1));
         rail.cards = cards;
+        let own = self.board.projects.iter();
+        let own = own.filter(|p| !self.board.loose.contains(&p.id));
+        rail.projects = own.map(|p| (p.id, p.name.clone())).collect();
         self.fill_panes();
         self.fill_aside();
     }
@@ -50,6 +53,7 @@ impl App {
             let mut card = known.unwrap_or_else(|| Card {
                 id,
                 project: pane.card.project.clone(),
+                agent: pane.card.agent.clone(),
                 branch: pane.card.branch.clone(),
                 computer: pane.card.computer.clone(),
                 ..Card::default()

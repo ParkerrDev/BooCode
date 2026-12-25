@@ -87,7 +87,10 @@ pub fn bare(over: &Over) -> bool {
 
 pub fn kind(over: &Over) -> Kind {
     match over {
-        Over::Palette => list("Search threads and commands", "No threads yet", 76),
+        Over::Palette => Kind {
+            foot: "↑↓ move, enter open, alt+enter beside, esc close",
+            ..list("Search threads and commands", "No threads yet", 76)
+        },
         Over::Models => list("Search models", "No account is connected yet", 64),
         Over::Projects => list("Search projects", "No projects yet", 64),
         Over::Files => list("Search files", "This folder has no files", 72),
@@ -248,7 +251,8 @@ fn foot_height(sheet: &Sheet, kind: &Kind, (w, airy): (u16, bool)) -> u16 {
     if !kind.foot.is_empty() {
         return match (sheet.rows.is_empty(), airy) {
             (true, _) => 0,
-            (false, false) => 1,
+            // These keys are known elsewhere, and there is no room to say so.
+            (false, false) => u16::from(sheet.kind == Over::Queue),
             (false, true) => 2,
         };
     }

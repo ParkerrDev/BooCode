@@ -1,5 +1,8 @@
 //! Rectangles of cells, and how text in them looks.
 
+/// Columns of a conversation at most.
+const WIDEST: u16 = 100;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Area {
     pub x: u16,
@@ -35,8 +38,8 @@ impl Area {
         }
     }
 
-    /// The column of a pane that its words, its box and its status share.
-    /// Longer lines are hard to read.
+    /// The column of a pane that its words and its box share, in the middle of
+    /// a wide one. Longer lines are hard to read.
     pub fn column(self) -> Self {
         let side = if self.w >= 60 {
             2
@@ -44,8 +47,10 @@ impl Area {
             u16::from(self.w >= 30)
         };
         let inner = self.inside(side, 0);
+        let w = inner.w.min(WIDEST);
         Self {
-            w: inner.w.min(120),
+            x: inner.x.saturating_add(inner.w.saturating_sub(w) / 2),
+            w,
             ..inner
         }
     }

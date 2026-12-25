@@ -1,9 +1,9 @@
 //! The conversation drawn on a canvas and read back.
 use super::{Cache, View, draw, key};
 use crate::{
-    act::Act,
+    act::{Act, Over},
     draw::Canvas,
-    model::{Entry, Pane, Step, StepKind},
+    model::{Card, Entry, Pane, Step, StepKind},
     samples, shots,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -15,6 +15,7 @@ struct Lab {
     size: (u16, u16),
     theme: &'static str,
     focused: bool,
+    sides: (bool, bool),
 }
 
 impl Lab {
@@ -25,6 +26,7 @@ impl Lab {
             size: (w, h),
             theme: "black",
             focused: false,
+            sides: (true, true),
         }
     }
 
@@ -40,6 +42,7 @@ impl Lab {
                 .started
                 .map(|s| s.checked_add(Duration::from_secs(78)).unwrap_or(s)),
             focused: self.focused,
+            sides: self.sides,
         };
         self.pane.back = draw(&mut canvas, area, &view, &mut self.cache);
         canvas
@@ -99,6 +102,22 @@ fn reply(body: &str) -> Pane {
     }
 }
 
+/// A thread in which nothing was said yet.
+fn new() -> Pane {
+    Pane {
+        entries: Vec::new(),
+        older: false,
+        started: None,
+        here: "Desk".to_owned(),
+        card: Card {
+            title: "New thread".to_owned(),
+            project: "orchard".to_owned(),
+            ..Card::default()
+        },
+        ..samples::pane()
+    }
+}
+
 /// The rows of a reply, without the title and the blank rows above.
 fn drawn(body: &str, w: u16) -> String {
     let text = Lab::new(reply(body), w, 60).text();
@@ -111,10 +130,22 @@ const HOSTILE: &str = "\u{1b}[31mred\u{1b}[0m \u{1b}]0;title\u{7}after \u{1b}]8;
 
 #[test]
 fn pictures() {
-    for (theme, w, h) in [("dark", 84, 62), ("light", 84, 62), ("black", 46, 40)] {
+    for (theme, w, h) in [
+        ("dark", 110, 84),
+        ("light", 84, 84),
+        ("black", 60, 50),
+        ("dark", 40, 50),
+    ] {
         let mut lab = Lab::new(samples::pane(), w, h);
         lab.theme = theme;
-        shots::save(&lab.frame(), &format!("stream-{theme}"));
+        lab.pane.here = "Desk".to_owned();
+        lab.sides = (w > 100, w > 100);
+        shots::save(&lab.frame(), &format!("stream-{theme}-{w}"));
+    }
+    for (theme, w, h) in [("dark", 100, 30), ("light", 60, 14), ("dark", 40, 9)] {
+        let mut lab = Lab::new(new(), w, h);
+        lab.theme = theme;
+        shots::save(&lab.frame(), &format!("stream-new-{theme}-{w}"));
     }
     let mut lab = Lab::new(samples::pane(), 100, 34);
     lab.focused = true;
@@ -259,7 +290,7 @@ fn streaming_does_not_jump() {
         ("so **bold wor", "so bold wor"),
         ("run `npm te", "run npm te"),
         ("text\n\n``", "text"),
-        ("```rust\nlet a", "  let a"),
+        ("```rust\nlet a", " │ let a "),
         ("see [the guide](https://exa", "see the guide"),
         ("| Where | Be", "Where │ Be\n ──────┼───"),
         ("| Where | Before |\n|--", "Where │ Before\n ──────┼───────"),
@@ -272,6 +303,16 @@ fn streaming_does_not_jump() {
         assert!(!text.contains(['`', '*', '[']), "{part}: {text}");
     }
 }
+
+const BOXED: &str = "text
+
+╭─────────────────────────────────────── copy ─╮
+│ x                                            │
+│                                              │
+│   y                                          │
+╰──────────────────────────────────────────────╯
+
+text";
 
 #[test]
 fn markdown_reads_well() {
@@ -288,10 +329,7 @@ fn markdown_reads_well() {
         ("- a\n  1. b\n- c", "• a\n  1. b\n• c"),
         ("Title\n===\nwords", "Title\nwords"),
         ("> a\n> b\n\nc", "│ a b\n\nc"),
-        (
-            "text\n```\nx\n\n  y\n```\ntext",
-            "text\n\n  x\n\n    y\n\ntext",
-        ),
+        ("text\n```\nx\n\n  y\n```\ntext", BOXED),
         ("# One\ntext\n\n\n\ntext", "One\ntext\n\ntext"),
         ("| a |\n|---|\n| b \\| c |", "a\n─────\nb | c"),
         ("-not a list\n#nor a head", "-not a list #nor a head"),
@@ -384,7 +422,7 @@ fn what_is_copied_is_what_was_written() {
         "if true; then\n\techo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n  fi"
     );
     assert_eq!(
-        dragged(body, 60, "a │", "4"),
+        dragged(body, 60, "a │ b", "4"),
         "| a | b |\n|---|---|\n| 1 | **2** |\n| 3 | 4 |"
     );
     assert_eq!(dragged(body, 60, "3 │ 4", "4"), "3 4");
@@ -498,7 +536,7 @@ fn opening_a_step_keeps_its_line() {
     let _ = lab.frame();
     lab.pane.entries.push(Entry::Reply {
         id: 90,
-        body: "short".to_owned(),
+        body: "short\n\nand\n\nthree".to_owned(),
     });
     let at = find(&mut lab, "Ran 3 commands");
     lab.act(Some(&Act::Fold {
@@ -596,7 +634,7 @@ fn links_and_buttons_answer_the_mouse() {
     assert_eq!(lab.frame().hit(at.0, at.1), Some(&link));
     let at = find(&mut lab, "const port");
     lab.cache.press(at.0, at.1, 1);
-    let at = find(&mut lab, "copy code");
+    let at = find(&mut lab, " copy ");
     let canvas = lab.frame();
     let Some(Act::Copy(code)) = canvas.hit(at.0, at.1) else {
         return assert_eq!(canvas.text(), "a button");
@@ -686,13 +724,13 @@ fn a_long_message_folds() {
         ..Pane::default()
     };
     let mut lab = Lab::new(pane, 60, 60);
-    assert!(lab.text().contains("Show full message") && !lab.text().contains("end"));
+    assert!(lab.text().contains("Show full message") && !lab.text().contains("│ end"));
     let more = Act::More {
         message: 5,
         step: None,
     };
     assert_eq!(lab.press(KeyCode::Char('o')), Some(more));
-    assert!(lab.text().contains("end\n") && lab.text().contains("Show less"));
+    assert!(lab.text().contains("│ end ") && lab.text().contains("Show less"));
 }
 
 /// A reply that is done gets another number, and the view stays.
@@ -772,5 +810,185 @@ fn large_conversations_stay_quick() {
             drop(lab.frame());
         });
         assert!(each < Duration::from_millis(100), "{name} {each:?}");
+    }
+}
+
+fn asked(body: &str) -> Pane {
+    Pane {
+        entries: vec![Entry::Said {
+            id: 1,
+            body: body.to_owned(),
+            files: vec!["notes/ports.md".to_owned()],
+        }],
+        ..Pane::default()
+    }
+}
+
+/// The columns of a line where something begins and ends.
+fn ends(line: &str) -> (u16, u16) {
+    let lead = line.len().saturating_sub(line.trim_start().len());
+    let wide = crate::draw::columns(line);
+    (u16::try_from(lead).unwrap_or_default(), wide)
+}
+
+#[test]
+fn what_you_wrote_stands_in_a_bubble_at_the_right() {
+    let long = "words that go on for a while ".repeat(9);
+    for (body, w) in [
+        ("hi", 100),
+        ("hi", 40),
+        ("日本語 👩\u{200d}💻 e\u{301}", 60),
+        (long.as_str(), 100),
+        (long.as_str(), 40),
+        (long.as_str(), 20),
+    ] {
+        let mut lab = Lab::new(asked(body), w, 40);
+        let canvas = lab.frame();
+        let text = canvas.text();
+        let bubble: Vec<&str> = text.lines().filter(|l| l.contains(['│', '─'])).collect();
+        let places: Vec<(u16, u16)> = bubble.iter().map(|l| ends(l)).collect();
+        assert!(bubble.len() > 3, "{text}");
+        assert!(places.iter().all(|p| Some(p) == places.first()), "{text}");
+        let (from, to) = places.first().copied().unwrap_or_default();
+        let column = canvas.area.column();
+        assert_eq!(to, column.right(), "{text}");
+        let wide = to.saturating_sub(from);
+        assert!(w < 40 || wide <= column.w * 3 / 4 + 1, "{text}");
+        assert!(body.len() > 9 || wide == 14, "{text}");
+        // It begins at the top, and nothing is painted behind it.
+        assert!(
+            text.lines().nth(2).is_some_and(|l| l.contains('╭')),
+            "{text}"
+        );
+        let ground = shots::look("black").ground;
+        assert!(canvas.rows().flatten().all(|cell| cell.ground == ground));
+    }
+}
+
+#[test]
+fn no_frame_is_copied() {
+    let words = "One line that is long enough to wrap in its bubble.\n\n  two";
+    let mut lab = Lab::new(asked(words), 40, 30);
+    let (a, b) = (find(&mut lab, "One line"), find(&mut lab, "two"));
+    // From the frame at the left to the frame at the right.
+    lab.cache.press(a.0.saturating_sub(2), a.1, 1);
+    let _ = lab.cache.drag(39, b.1);
+    assert_eq!(lab.cache.selection(&lab.pane).as_deref(), Some(words));
+    lab.cache.press(a.0, a.1, 3);
+    assert_eq!(
+        lab.cache.selection(&lab.pane).as_deref(),
+        words.lines().next()
+    );
+    // All of a reply, the tops and bottoms of its boxes included.
+    let body = "before\n\n```rust\nlet a = 1;\n\n\tlet b = \"two\";\n```\n\nafter";
+    let mut lab = Lab::new(reply(body), 60, 30);
+    let end = find(&mut lab, "after");
+    lab.cache.press(0, 0, 1);
+    let _ = lab.cache.drag(59, end.1);
+    assert_eq!(
+        lab.cache.selection(&lab.pane).as_deref(),
+        Some("before\n\nlet a = 1;\n\n\tlet b = \"two\";\n\nafter")
+    );
+    let steps = Entry::Steps {
+        id: 2,
+        steps: vec![Step {
+            kind: StepKind::Command,
+            title: "ls".to_owned(),
+            output: "a.txt\nb.txt".to_owned(),
+            open: true,
+            ..Step::default()
+        }],
+        open: true,
+    };
+    lab.pane.entries = vec![steps];
+    let (a, b) = (find(&mut lab, "a.txt"), find(&mut lab, "b.txt"));
+    lab.cache.press(0, a.1, 1);
+    let _ = lab.cache.drag(59, b.1);
+    assert_eq!(
+        lab.cache.selection(&lab.pane).as_deref(),
+        Some("a.txt\nb.txt")
+    );
+}
+
+#[test]
+fn code_stands_in_a_box_with_its_language() {
+    let long = "x".repeat(70);
+    let body =
+        format!("- one\n  ```sh\n  echo {long}\n  ```\n\n> ```\n> quoted\n> ```\n\n```\nopen");
+    for w in [30, 60, 100] {
+        let mut lab = Lab::new(reply(&body), w, 40);
+        let canvas = lab.frame();
+        let text = canvas.text();
+        let (_, right) = ends(text.lines().find(|l| l.contains("sh")).unwrap_or_default());
+        let boxed = text
+            .lines()
+            .filter(|l| l.contains(['╭', '╯']) || l.ends_with('│'));
+        let boxed: Vec<&str> = boxed.collect();
+        assert!(boxed.iter().all(|l| ends(l).1 == right), "{text}");
+        for part in ["╭─ sh ─", "│ echo", "│ quoted", "│ open"] {
+            assert!(text.contains(part), "{part} in {text}");
+        }
+        assert_eq!(text.matches('╭').count(), 3, "{text}");
+        assert_eq!(text.matches('╰').count(), 3, "{text}");
+        assert_eq!(text.matches(" copy ").count(), 3, "{text}");
+    }
+    // Too narrow for a box, the code still shows.
+    let text = Lab::new(reply(&body), 14, 60).text();
+    assert!(!text.contains('╭') && text.contains("open"), "{text}");
+}
+
+#[test]
+fn the_title_says_where_it_works() {
+    let mut lab = Lab::new(samples::pane(), 120, 30);
+    lab.pane.card.computer = Some("Studio".to_owned());
+    let line = |lab: &mut Lab| lab.text().lines().next().unwrap_or_default().to_owned();
+    let title = "Read the port from the environment";
+    let wide = line(&mut lab);
+    let places = ["orchard", "Studio", "port-env", title].map(|w| wide.find(w));
+    assert!(
+        places.is_sorted() && places.iter().all(Option::is_some),
+        "{wide}"
+    );
+    let mut left = 4;
+    for w in (12..120).rev() {
+        lab.size.0 = w;
+        let now = line(&mut lab);
+        let shown = ["port-env", "Studio", "orchard"].map(|w| now.contains(w));
+        let count = shown.iter().filter(|s| **s).count();
+        assert!(count <= left, "{now}");
+        // The branch goes first, the project last.
+        assert!(shown.is_sorted(), "{now}");
+        assert!(now.contains("Read the"), "{now}");
+        left = count;
+    }
+    assert_eq!(left, 0);
+    lab.size.0 = 90;
+    lab.sides = (false, false);
+    let canvas = lab.frame();
+    assert_eq!(canvas.hit(1, 0), Some(&Act::ToggleRail));
+    assert_eq!(canvas.hit(88, 0), Some(&Act::ToggleAside));
+}
+
+#[test]
+fn a_new_thread_offers_its_place() {
+    let mut lab = Lab::new(new(), 100, 30);
+    let canvas = lab.frame();
+    assert!(canvas.text().contains("What should we work on?"));
+    for (words, over) in [("orchard", Over::Projects), ("Desk", Over::Computers)] {
+        let rows: Vec<u16> = (0..30)
+            .filter(|y| (0..100).any(|x| canvas.hit(x, *y) == Some(&Act::Over(over.clone()))))
+            .collect();
+        assert_eq!(rows, [0], "{words}");
+    }
+    lab.pane.card.project.clear();
+    // The box below says so. The title says what there is.
+    assert!(!lab.text().contains("No project"));
+    lab.pane.entries = asked("hello").entries;
+    let text = lab.text();
+    assert!(!text.contains("What should"), "{text}");
+    for w in 0..60 {
+        for h in 0..20 {
+            drop(Lab::new(new(), w, h).frame());
+        }
     }
 }

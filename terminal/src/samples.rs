@@ -28,6 +28,7 @@ pub fn empty() -> Screen {
     let mut screen = screen();
     screen.rail.cards.clear();
     screen.rail.meters.clear();
+    screen.rail.projects.clear();
     screen.panes.clear();
     screen.aside = Aside::default();
     screen
@@ -54,6 +55,7 @@ fn card(id: i64, title: &str, project: &str, state: State, time: &str) -> Card {
         id,
         title: title.to_owned(),
         project: project.to_owned(),
+        agent: if id % 4 == 1 { "codex" } else { "claude" }.to_owned(),
         branch: Some("master".to_owned()),
         state,
         time: time.to_owned(),
@@ -142,6 +144,9 @@ fn rail() -> Rail {
         at: 1,
         top: 0,
         meters: meters(),
+        projects: [(1, "orchard"), (2, "lantern"), (3, "meadow")]
+            .map(|(id, name)| (id, name.to_owned()))
+            .into(),
         ..Rail::default()
     }
 }
@@ -289,6 +294,7 @@ pub fn pane() -> Pane {
         effort: Some("High".to_owned()),
         access: "Full access".to_owned(),
         context: Some(0.24),
+        here: "Desk".to_owned(),
         ..Pane::default()
     }
 }
@@ -314,6 +320,7 @@ pub fn asking() -> Pane {
         model: "GPT 6.1 Codex".to_owned(),
         access: "Full access".to_owned(),
         context: Some(0.08),
+        here: "Desk".to_owned(),
         ..Pane::default()
     }
 }

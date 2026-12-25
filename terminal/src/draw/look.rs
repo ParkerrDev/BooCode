@@ -3,8 +3,9 @@ use omarchycode::Palette;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
+    /// What the terminal has behind everything. Cells with this ground are
+    /// left to the terminal, so its own background shows, clear or not.
     pub ground: u32,
-    pub rail: u32,
     /// Under a selected row or a message of the person.
     pub raised: u32,
     pub line: u32,
@@ -16,6 +17,12 @@ pub struct Look {
     pub warn: u32,
     pub bad: u32,
     pub code: u32,
+    /// In code: words of the language, text in quotes, numbers, types, calls.
+    pub key: u32,
+    pub string: u32,
+    pub number: u32,
+    pub kind: u32,
+    pub call: u32,
 }
 
 /// One color over another; `share` is out of 100.
@@ -45,7 +52,6 @@ impl Look {
         let pick = |night, day| if light(p.background) { day } else { night };
         Self {
             ground: p.background,
-            rail: p.rail,
             raised: mix(p.text, p.background, 9),
             line: mix(p.text, p.background, 22),
             text: p.text,
@@ -56,7 +62,31 @@ impl Look {
             warn: pick(0x00e0_af68, 0x00bb_4d00),
             bad: p.error,
             code: pick(0x007d_cfff, 0x0000_7197),
+            key: pick(0x00c7_a5f5, 0x0076_3fb5),
+            string: pick(0x00a6_d189, 0x0040_7a1f),
+            number: pick(0x00f0_ac75, 0x00a3_5200),
+            kind: pick(0x0056_c8ab, 0x0000_7a5f),
+            call: pick(0x0082_aaff, 0x001b_4ed8),
         }
+    }
+
+    /// The chosen theme on what the terminal has behind it. A theme for the
+    /// other kind of ground could not be read there, so its opposite is used.
+    pub fn on(theme: Palette, ground: Option<u32>) -> Self {
+        let Some(ground) = ground else {
+            return Self::new(theme);
+        };
+        let fits = light(theme.background) == light(ground);
+        let other = if light(ground) { "light" } else { "black" };
+        let theme = if fits {
+            theme
+        } else {
+            omarchycode::palette(other)
+        };
+        Self::new(Palette {
+            background: ground,
+            ..theme
+        })
     }
 }
 
@@ -86,15 +116,9 @@ impl Look {
         }
     }
 
-    /// How full something is: only what is nearly used up warns.
-    pub fn level(&self, used: f32) -> u32 {
-        if used >= 0.95 {
-            self.bad
-        } else if used >= 0.8 {
-            self.warn
-        } else {
-            self.good
-        }
+    /// This color, closer to the text.
+    pub fn bright(&self, color: u32) -> u32 {
+        mix(self.text, color, 40)
     }
 
     /// This color, closer to the ground.

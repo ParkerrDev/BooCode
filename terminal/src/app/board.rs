@@ -62,6 +62,8 @@ struct Reader {
     computers: BTreeMap<String, String>,
     drafts: BTreeSet<i64>,
     now: i64,
+    /// The program behind each account.
+    programs: BTreeMap<String, String>,
 }
 
 /// Reads everything again. `drafts` are threads with something unsent here.
@@ -83,6 +85,7 @@ pub fn read(store: &Store, drafts: &BTreeSet<i64>) -> Result<Board> {
         computers: names(store, &elsewhere),
         drafts,
         now: clock::unix(),
+        programs: programs(store)?,
     };
     let (meters, notes) = limits(store, &snapshot.providers).unwrap_or_default();
     let mut board = Board {
@@ -114,6 +117,15 @@ pub fn read(store: &Store, drafts: &BTreeSet<i64>) -> Result<Board> {
     board.tasks = reader.tasks;
     board.offset = reader.sidebar.offset;
     Ok(board)
+}
+
+/// The file name of the program each account runs with.
+fn programs(store: &Store) -> Result<BTreeMap<String, String>> {
+    let all = store.profiles()?.into_iter().map(|p| {
+        let program = p.command.rsplit('/').next().unwrap_or_default();
+        (p.name, program.to_owned())
+    });
+    Ok(all.collect())
 }
 
 /// What each computer is called here: the name of its pairing first.
@@ -187,6 +199,7 @@ impl Reader {
             id: t.id,
             title: t.title.clone(),
             project: project.map_or_else(String::new, |p| p.name.clone()),
+            agent: self.agent(&t.provider),
             branch: self.branch(t).filter(|_| !chat),
             computer: origin.map(|at| self.computer(&at.device)),
             state,
@@ -200,6 +213,13 @@ impl Reader {
             ..Card::default()
         };
         Row { card, when, active }
+    }
+
+    /// The program, or the account's own name where nobody knows it here.
+    fn agent(&self, account: &str) -> String {
+        let program = self.programs.get(account).map(String::as_str);
+        let named = program.filter(|p| !p.is_empty() && account != "ChatGPT");
+        named.unwrap_or(account).to_owned()
     }
 
     fn computer(&self, device: &str) -> String {
@@ -246,6 +266,7 @@ impl Reader {
             id,
             title: t.title.clone(),
             project: if t.loose { "" } else { t.project.as_str() }.to_owned(),
+            agent: self.agent(&t.provider),
             branch: t.branch.clone().filter(|_| !t.loose),
             computer: Some(self.computer(&list.device)),
             state,

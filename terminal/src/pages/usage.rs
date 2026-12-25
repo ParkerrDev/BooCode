@@ -1,6 +1,6 @@
 //! What was used: a large number, the days, programs, models and limits.
 use super::{
-    Hint, Usage, Used,
+    Hint, Usage, Used, back, card,
     chart::{self, Chart},
     choice, digits,
     figures::{percent, period_label, tokens, usd},
@@ -106,11 +106,10 @@ impl Paint<'_> {
 
     fn head(&self, canvas: &mut Canvas, line: Area) {
         let look = self.look;
-        let short = line.w < 74;
+        let short = line.w < 78;
         let mut room = line;
-        if line.w >= 42 {
-            canvas.put(line, "Usage", Ink::new(look.text).bold());
-            room = line.left(7).1;
+        if line.w >= 44 {
+            room = back(canvas, line, "Usage", look).left(2).1;
         }
         for (words, tokens) in [("Cost", false), ("Tokens", true)] {
             let rest = choice(canvas, room, (words, self.usage.tokens == tokens), look);
@@ -241,30 +240,33 @@ impl Paint<'_> {
 
     fn days(&self, canvas: &mut Canvas, area: Area) {
         let look = self.look;
+        let inner = area.inside(2, 1);
         let chart = self.chart();
         let unit = if self.usage.days == 1 { "hour" } else { "day" };
-        let unit = match chart.joined(area.w) {
+        let unit = match chart.joined(inner.w) {
             1 => unit.to_owned(),
             n => format!("{n} {unit}s"),
         };
         let what = if self.usage.tokens { "Tokens" } else { "Cost" };
-        let line = area.line(0);
-        let ink = Ink::new(look.text).bold();
-        let end = canvas.put(line, &format!("{what} by {unit}"), ink);
-        let after = line.left(end.saturating_sub(line.x).saturating_add(2)).1;
-        let body = area.top(if area.h > 10 { 2 } else { 1 }).1;
+        card(canvas, area, &format!("{what} by {unit}"), look);
         if self.total() <= 0.0 {
-            canvas.put(body, "Nothing to show for this time.", Ink::new(look.muted));
+            canvas.put(
+                inner,
+                "Nothing to show for this time.",
+                Ink::new(look.muted),
+            );
             return;
         }
+        let line = inner.line(0);
         if let Some(at) = self.marked() {
-            self.one_day(canvas, after, at);
+            self.one_day(canvas, line, at);
         } else {
             let words = self.about_days();
-            if columns(&words) <= after.w {
-                canvas.put(after, &words, Ink::new(look.muted));
+            if columns(&words) <= line.w {
+                canvas.put(line, &words, Ink::new(look.muted));
             }
         }
+        let body = inner.top(if inner.h > 10 { 2 } else { 1 }).1;
         chart::draw(canvas, body, &chart, look);
     }
 
@@ -320,21 +322,26 @@ impl Paint<'_> {
             ("Output", kinds.output),
         ];
         let cols: u16 = if area.w >= 72 { 4 } else { 2 };
-        let wide = area.w.checked_div(cols).unwrap_or(area.w);
-        for (at, (name, count)) in (0_u16..).zip(list) {
-            let col = at.checked_rem(cols).unwrap_or_default();
-            let row = at.checked_div(cols).unwrap_or_default().saturating_mul(3);
-            let own = area
-                .left(col.saturating_mul(wide))
-                .1
-                .left(wide)
-                .0
-                .top(row)
-                .1;
-            canvas.put(own.line(0), name, Ink::new(self.look.muted));
-            canvas.put(own.line(1), &tokens(count), Ink::new(self.look.text).bold());
+        // One column stays free between two cards.
+        let wide = area.w.saturating_add(1).checked_div(cols);
+        let wide = wide.unwrap_or(area.w);
+        for (n, (name, count)) in (0_u16..).zip(list) {
+            let col = n.checked_rem(cols).unwrap_or_default();
+            let row = n.checked_div(cols).unwrap_or_default().saturating_mul(3);
+            let own = area.top(row).1.top(3).0;
+            let own = own.left(col.saturating_mul(wide)).1;
+            let own = if col.saturating_add(1) == cols {
+                own
+            } else {
+                own.left(wide.saturating_sub(1)).0
+            };
+            card(canvas, own, "", self.look);
+            let edge = own.line(0).inside(2, 0);
+            canvas.put(edge, &format!(" {name} "), Ink::new(self.look.muted));
+            let ink = Ink::new(self.look.text).bold();
+            canvas.put(own.inside(3, 1), &tokens(count), ink);
         }
-        if cols == 4 { 2 } else { 5 }
+        if cols == 4 { 3 } else { 6 }
     }
 
     fn models(&self, canvas: &mut Canvas, area: Area) -> u16 {
@@ -350,7 +357,6 @@ impl Paint<'_> {
         });
         all.truncate(40);
         let head = area.line(0);
-        canvas.put(head, "By model", Ink::new(look.text).bold());
         let rest = right(canvas, head, 8, ("Tokens", muted));
         let rest = right(canvas, rest, 8, ("Share", muted));
         if !self.usage.tokens {
@@ -382,21 +388,19 @@ impl Paint<'_> {
             if bar.w >= 6 && most > 0.0 && self.value(used) > 0.0 {
                 let part = self.value(used) / most * f64::from(bar.w);
                 let wide = usize::try_from(count(part.max(1.0))).unwrap_or(1);
-                canvas.put(bar, &"━".repeat(wide), Ink::new(color));
+                canvas.put(bar, &"━".repeat(wide), muted);
             }
         }
         u16::try_from(all.len()).unwrap_or(40).saturating_add(1)
     }
 
     fn limits(&self, canvas: &mut Canvas, area: Area) -> u16 {
-        let area = area.left(64).0;
         let meters = &self.usage.meters;
         let notes = &self.usage.notes;
         if meters.is_empty() && notes.is_empty() {
             return 0;
         }
         let head = area.line(0);
-        canvas.put(head, "Limits", Ink::new(self.look.text).bold());
         if !meters.is_empty() {
             canvas.put_right(head, "resets in", Ink::new(self.look.muted));
         }
@@ -415,55 +419,76 @@ impl Paint<'_> {
         used.saturating_add(u16::try_from(said).unwrap_or(20))
     }
 
+    /// A card as high as what `part` draws in it. Returns its lines.
+    fn boxed(
+        &self,
+        canvas: &mut Canvas,
+        area: Area,
+        name: &str,
+        part: impl Fn(&Self, &mut Canvas, Area) -> u16,
+    ) -> u16 {
+        let lines = part(self, canvas, area.inside(2, 1));
+        if lines == 0 {
+            return 0;
+        }
+        let high = lines.saturating_add(2);
+        card(canvas, area.top(high).0, name, self.look);
+        high
+    }
+
+    /// The large number, and each program below it.
+    fn total_of(&self, canvas: &mut Canvas, area: Area, large: bool) -> u16 {
+        let lines = self.number(canvas, area, large);
+        lines.saturating_add(self.programs(canvas, area.top(lines).1))
+    }
+
     /// Everything below the first line. Returns the lines it took.
     fn body(&self, canvas: &mut Canvas, area: Area, high: u16) -> u16 {
-        let mut y;
-        if area.w >= WIDE {
+        let y = if area.w >= WIDE {
             let (side, rest) = area.left(SIDE);
-            let lines = self.number(canvas, side, true);
-            let own = lines.saturating_add(self.programs(canvas, side.top(lines).1));
-            // The chart takes what the lines below it leave.
-            let count = |n: usize| u16::try_from(n.min(40)).unwrap_or(40).saturating_add(1);
-            let (models, limits) = (
-                count(self.usage.models.len()),
-                count(
-                    self.usage
-                        .meters
-                        .len()
-                        .saturating_add(self.usage.notes.len()),
-                ),
-            );
-            let low = if area.w >= TWO {
-                models.max(limits)
-            } else {
-                models.saturating_add(limits)
-            };
-            let tall = own.max(high.saturating_sub(low.saturating_add(9)).clamp(12, 30));
-            self.days(canvas, rest.left(4).1.top(tall).0);
-            y = tall.saturating_add(1);
+            let own = self.total_of(canvas, side.inside(2, 1), true);
+            let most = high.saturating_sub(self.low(area.w)).clamp(14, 30);
+            // Both cards end on the same line.
+            let tall = own.saturating_add(2).max(most);
+            card(canvas, side.top(tall).0, "Used", self.look);
+            self.days(canvas, rest.left(1).1.top(tall).0);
+            tall
         } else {
-            y = self.number(canvas, area, high >= 30 && area.w >= 60);
-            y = y
-                .saturating_add(self.programs(canvas, area.top(y).1))
-                .saturating_add(1);
-            let tall = (high / 3).clamp(8, 14);
-            self.days(canvas, area.top(y).1.top(tall).0);
-            y = y.saturating_add(tall).saturating_add(1);
-        }
-        y = y
-            .saturating_add(self.kinds(canvas, area.top(y).1))
-            .saturating_add(1);
+            let large = high >= 30 && area.w >= 60;
+            let own = self.boxed(canvas, area, "Used", |own, canvas, area| {
+                own.total_of(canvas, area, large)
+            });
+            let tall = (high / 3).clamp(10, 16);
+            self.days(canvas, area.top(own).1.top(tall).0);
+            own.saturating_add(tall)
+        };
+        let y = y.saturating_add(self.kinds(canvas, area.top(y).1));
         let rest = area.top(y).1;
         if area.w >= TWO {
-            let (models, limits) = rest.left(rest.w.saturating_sub(50));
-            let models = self.models(canvas, models);
-            y.saturating_add(models.max(self.limits(canvas, limits.left(6).1)))
+            let (left, right) = rest.left(rest.w.saturating_sub(56));
+            let models = self.boxed(canvas, left, "By model", Self::models);
+            let limits = self.boxed(canvas, right.left(1).1, "Limits", Self::limits);
+            y.saturating_add(models.max(limits))
         } else {
-            y = y
-                .saturating_add(self.models(canvas, rest))
-                .saturating_add(1);
-            y.saturating_add(self.limits(canvas, area.top(y).1))
+            let y = y.saturating_add(self.boxed(canvas, rest, "By model", Self::models));
+            let limits = area.top(y).1;
+            y.saturating_add(self.boxed(canvas, limits, "Limits", Self::limits))
         }
+    }
+
+    /// Lines the cards below the chart take, and the head and foot. The chart
+    /// has what they leave.
+    fn low(&self, wide: u16) -> u16 {
+        let count = |n: usize| u16::try_from(n.min(40)).unwrap_or(40).saturating_add(3);
+        let usage = self.usage;
+        let limits = count(usage.meters.len().saturating_add(usage.notes.len()));
+        let models = count(usage.models.len());
+        let low = if wide >= TWO {
+            models.max(limits)
+        } else {
+            models.saturating_add(limits)
+        };
+        low.saturating_add(8)
     }
 }
 
@@ -507,7 +532,9 @@ pub fn draw(canvas: &mut Canvas, area: Area, usage: &Usage, look: &Look) {
                 "Nothing was used in this time.",
                 Ink::new(look.muted),
             );
-            paint.limits(&mut long, whole.top(2).1).saturating_add(2)
+            let limits = whole.top(2).1;
+            let lines = paint.boxed(&mut long, limits, "Limits", Paint::limits);
+            lines.saturating_add(2)
         } else {
             paint.body(&mut long, whole, area.h)
         };

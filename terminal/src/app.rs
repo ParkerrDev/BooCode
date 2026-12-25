@@ -9,6 +9,7 @@ mod desk;
 mod far;
 mod fill;
 mod follow;
+mod ground;
 mod hover;
 mod keys;
 mod lay;
@@ -101,6 +102,8 @@ pub struct App {
     choose: choose::State,
     versions: versions::State,
     seat: Option<omarchycode::seat::Seat>,
+    /// What the terminal has behind the window.
+    ground: ground::Ground,
     /// The last turn when the palette was opened, for taking it back.
     point: Option<omarchycode::RewindPoint>,
     /// Since when it waits for messages that just left, before it ends.
@@ -158,6 +161,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
     };
     let term = term::Term::enter()?;
+    app.stand_on(ground::Ground::ask(&tx))?;
     term::heed(tx.clone())?;
     term::listen(tx);
     let result = app.interact(&rx, &bell);
@@ -214,6 +218,7 @@ impl App {
             choose: choose::State::default(),
             versions: versions::State::default(),
             seat: None,
+            ground: ground::Ground::default(),
             point: None,
             parting: None,
             reading: messages::Reading::default(),
@@ -230,6 +235,14 @@ impl App {
             bell: false,
             early: false,
         })
+    }
+
+    /// Colors that fit what the terminal has behind them.
+    fn stand_on(&mut self, ground: ground::Ground) -> Result<()> {
+        let theme = omarchycode::palette(&self.store.settings()?.theme);
+        self.ground = ground;
+        self.view.look = ground.look(theme);
+        Ok(())
     }
 
     /// When the loop has to look around although nothing happened. Without

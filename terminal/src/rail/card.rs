@@ -1,56 +1,139 @@
-//! The two lines of a thread, and what goes when there is no room.
-use super::Paint;
+//! A thread in the list, as the desktop's card has it: its name and time,
+//! then where it runs, and what goes when there is no room.
+use super::{Paint, rows::Row};
 use crate::{
     act::Act,
-    draw::{Area, Canvas, Ink, Look, columns, spinner},
+    draw::{Area, Canvas, Icon, Ink, Look, brand, columns, spinner},
     model::{Card, State},
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Columns a branch keeps before something else has to go.
-const BRANCH: u16 = 8;
-const BETWEEN: &str = " · ";
+const BRANCH: u16 = 9;
 
-pub fn mark(state: State, beat: usize, look: &Look) -> (&'static str, u32) {
-    match state {
-        State::Working => (spinner(beat), look.accent),
-        State::Waiting => ("!", look.warn),
-        State::Fresh => ("●", look.good),
-        State::Failed => ("×", look.bad),
-        State::Idle | State::Draft => (" ", look.faint),
-    }
-}
-
-/// Idle threads step back, what changed stands out.
-fn title(card: &Card, on: bool, look: &Look) -> Ink {
-    let ink = Ink::new(look.text);
-    if on || !matches!(card.state, State::Idle | State::Draft) {
-        ink.bold()
-    } else {
-        ink
-    }
-}
-
-/// The part of a card at the right of its margin.
-fn body(line: Area) -> Area {
+/// The part of a line inside a border, or where a border would be.
+pub fn flat(line: Area) -> Area {
     let (_, rest) = line.left(3);
-    rest.left(rest.w.saturating_sub(1)).0
+    rest.left(rest.w.saturating_sub(3)).0
 }
 
-pub fn first(canvas: &mut Canvas, line: Area, card: &Card, paint: &Paint, on: bool) {
+/// The border of a card has the color of its project, brighter when open.
+fn edge(card: &Card, paint: &Paint, on: bool) -> u32 {
     let look = paint.look;
-    let agents = paint.agents_work(card);
-    let (sign, color) = match card.state {
-        State::Idle | State::Fresh | State::Draft if agents => ("○", look.accent),
-        state => mark(state, paint.beat, look),
-    };
-    canvas.put(line.left(1).1.left(1).0, sign, Ink::new(color));
-    let room = body(line);
-    let rename = paint.rail.rename.as_ref().filter(|r| r.thread == card.id);
-    if let Some(rename) = rename {
-        field(canvas, room, &rename.write, look);
+    let open = paint.open == Some(card.id);
+    let hue = if card.project.is_empty() {
+        look.muted
     } else {
-        canvas.put(room, &card.title, title(card, on, look));
+        look.hue(&card.project)
+    };
+    if on {
+        look.accent
+    } else if open {
+        hue
+    } else {
+        look.soft(hue, 34)
+    }
+}
+
+/// Any line of a card, its border included.
+pub fn draw(canvas: &mut Canvas, line: Area, row: Row, paint: &Paint) {
+    let Some(card) = row.card().and_then(|at| paint.card(at)) else {
+        return;
+    };
+    let on = paint.on.is_some_and(|stop| row.of(stop, paint.rail));
+    let lead = paint.on.map(|stop| super::holds(stop, row.card()));
+    let color = Ink::new(edge(card, paint, lead == Some(true)));
+    let (_, frame) = line.left(1);
+    let frame = frame.left(frame.w.saturating_sub(1)).0;
+    let across = "─".repeat(usize::from(frame.w.saturating_sub(2)));
+    match row {
+        Row::Top(_) => {
+            canvas.put(frame, &format!("╭{across}╮"), color);
+        }
+        Row::Bottom(_) => {
+            canvas.put(frame, &format!("╰{across}╯"), color);
+        }
+        Row::Thin(_) => {
+            if on || paint.open == Some(card.id) {
+                canvas.put(frame, "▌", color);
+            }
+        }
+        _ if paint.boxed => {
+            canvas.put(frame, "│", color);
+            canvas.put_right(frame, "│", color);
+        }
+        _ => {
+            canvas.put(frame, "▌", color);
+        }
+    }
+    let room = flat(line);
+    let mut act = open(card);
+    match row {
+        Row::Title(_) => first(canvas, room, card, paint, on),
+        Row::Facts(_) => second(canvas, room, card, paint),
+        Row::Thin(_) => thin(canvas, room, card, paint),
+        Row::More(_, count) => {
+            let words = format!("{count} more");
+            canvas.put(room.left(2).1, &words, Ink::new(paint.look.muted));
+        }
+        Row::Agent(at, _) => {
+            if let Some(agent) = paint.card(at) {
+                inner(canvas, room, agent, (paint, on));
+                act = open(agent);
+            }
+        }
+        _ => {}
+    }
+    canvas.zone(line, act);
+}
+
+/// How it stands with a thread, at the right of its name.
+fn status(card: &Card, paint: &Paint) -> Vec<(String, Ink)> {
+    let look = paint.look;
+    let time = (card.time.clone(), Ink::new(look.muted));
+    let mark = |sign: &str, color| vec![(format!("{sign} "), Ink::new(color)), time.clone()];
+    match card.state {
+        State::Working => mark(spinner(paint.beat), look.accent),
+        State::Waiting => vec![("Approval".to_owned(), Ink::new(look.warn))],
+        State::Failed => vec![("Failed".to_owned(), Ink::new(look.bad))],
+        _ if paint.agents_work(card) => mark(spinner(paint.beat), look.muted),
+        State::Fresh => mark("●", look.good),
+        State::Draft => vec![("Draft".to_owned(), Ink::new(look.muted).italic())],
+        State::Idle => vec![time],
+    }
+}
+
+/// Writes these against the right edge and returns what is left before them.
+fn right(canvas: &mut Canvas, mut room: Area, words: &[(String, Ink)], gap: u16) -> Area {
+    for (words, ink) in words.iter().rev().filter(|(w, _)| !w.is_empty()) {
+        let x = canvas.put_right(room, words, *ink);
+        room.w = x.saturating_sub(room.x).saturating_sub(gap);
+    }
+    room
+}
+
+fn first(canvas: &mut Canvas, room: Area, card: &Card, paint: &Paint, on: bool) {
+    let look = paint.look;
+    let room = right(canvas, room, &status(card, paint), 0);
+    let room = room.left(room.w.saturating_sub(1)).0;
+    let ink = Ink::new(look.text);
+    let bold = on || paint.open == Some(card.id) || card.state == State::Fresh;
+    title(
+        canvas,
+        room,
+        card,
+        (paint, if bold { ink.bold() } else { ink }),
+    );
+}
+
+/// The name, or the field in which it is being changed.
+fn title(canvas: &mut Canvas, room: Area, card: &Card, (paint, ink): (&Paint, Ink)) {
+    let rename = paint.rail.rename.as_ref().filter(|r| r.thread == card.id);
+    match rename {
+        Some(rename) => field(canvas, room, &rename.write, paint.look),
+        None => {
+            canvas.put(room, &card.title, ink);
+        }
     }
 }
 
@@ -73,75 +156,69 @@ fn field(canvas: &mut Canvas, room: Area, write: &crate::model::Write, look: &Lo
     canvas.cursor = Some((room.x.saturating_add(wide), room.y));
 }
 
-/// What a second line has, the most useful first.
-struct Facts<'a> {
-    left: Vec<(&'a str, Ink)>,
+/// What a second line has, from the left and from the right.
+#[derive(Default)]
+struct Facts {
+    left: Vec<(String, Ink)>,
     right: Vec<(String, Ink)>,
+    /// The last one at the left is a branch, which can be cut.
+    cut: bool,
 }
 
-impl Facts<'_> {
+impl Facts {
     /// Columns it needs when the branch is as short as it can be.
-    fn need(&self, branch: Option<usize>) -> u16 {
-        let gap = columns(BETWEEN);
+    fn need(&self) -> u16 {
+        let last = self.left.len().checked_sub(1).filter(|_| self.cut);
         let left = self.left.iter().enumerate().map(|(n, (words, _))| {
             let wide = columns(words);
-            let wide = if branch == Some(n) {
+            let wide = if last == Some(n) {
                 wide.min(BRANCH)
             } else {
                 wide
             };
-            wide.saturating_add(if n > 0 { gap } else { 0 })
+            wide.saturating_add(2)
         });
-        let right = self
-            .right
-            .iter()
-            .map(|(words, _)| columns(words).saturating_add(1));
-        left.chain(right).fold(0, u16::saturating_add)
+        let right = self.right.iter();
+        let right = right.map(|(words, _)| columns(words).saturating_add(1));
+        let all = left.chain(right).fold(0, u16::saturating_add);
+        all.saturating_sub(1)
     }
 }
 
-/// Takes facts away until the rest fits: issues first, then the branch, the
-/// pull request, the tasks, the computer. Project and time stay.
-fn facts<'a>(card: &'a Card, look: &Look, room: u16) -> Facts<'a> {
+/// Takes facts away until the rest fits: issues first, then the pull request,
+/// the branch, the tasks, the computer. What works in it stays.
+fn facts(card: &Card, paint: &Paint, room: u16) -> Facts {
+    let look = paint.look;
     let muted = Ink::new(look.muted);
-    let draft = card.state == State::Draft;
+    let with = |icon: Icon, words: &str| (icon.with(words), muted);
+    let here = paint.rail.computer.as_str();
+    let computer = card.computer.as_deref().unwrap_or(here);
+    let project = Some(card.project.as_str()).filter(|p| paint.rail.recent && !p.is_empty());
+    let (mark, color) = brand(&card.agent);
     let mut keep = [true; 5];
-    let mut found = Facts {
-        left: Vec::new(),
-        right: Vec::new(),
-    };
+    let mut found = Facts::default();
     for step in 0..=keep.len() {
-        let [issue, branch, pull, tasks, computer] = keep;
-        let some = |on: bool, words: Option<&'a str>, ink| {
-            words.filter(|w| on && !w.is_empty()).map(|w| (w, ink))
-        };
-        let place = some(branch, card.branch.as_deref(), muted);
-        let place = if draft {
-            Some(("Draft", muted.italic()))
-        } else {
-            place
-        };
+        let [issue, pull, branch, tasks, device] = keep;
+        let place = card.branch.as_deref().filter(|_| branch);
         let left = [
-            some(true, Some(&card.project), Ink::new(look.hue(&card.project))),
-            some(computer, card.computer.as_deref(), muted),
-            place,
+            project.map(|p| (p.to_owned(), Ink::new(look.hue(p)))),
+            (device && !computer.is_empty()).then(|| with(Icon::Computer, computer)),
+            place.map(|b| with(Icon::Branch, b)),
         ];
         let done = card.tasks.map(|(done, all)| format!("{done}/{all}"));
+        let number = card.pull.clone().filter(|_| pull);
         let right = [
             done.filter(|_| tasks).map(|t| (t, muted)),
             card.issue.clone().filter(|_| issue).map(|t| (t, muted)),
-            card.pull
-                .clone()
-                .filter(|_| pull)
-                .map(|t| (t, Ink::new(look.good))),
-            Some((card.time.clone(), muted)).filter(|(t, _)| !t.is_empty()),
+            number.map(|t| (t, Ink::new(look.good))),
+            (!mark.is_empty()).then(|| (mark.clone(), Ink::new(color.unwrap_or(look.text)))),
         ];
         found = Facts {
             left: left.into_iter().flatten().collect(),
             right: right.into_iter().flatten().collect(),
+            cut: place.is_some(),
         };
-        let last = found.left.len().checked_sub(1).filter(|_| branch);
-        if found.need(last) <= room {
+        if found.need() <= room {
             break;
         }
         if let Some(gone) = keep.get_mut(step) {
@@ -151,57 +228,44 @@ fn facts<'a>(card: &'a Card, look: &Look, room: u16) -> Facts<'a> {
     found
 }
 
-pub fn second(canvas: &mut Canvas, line: Area, card: &Card, look: &Look) {
-    let mut room = body(line);
-    let found = facts(card, look, room.w);
-    // Two columns between the facts at the right, where nothing is cut for it.
-    let more = u16::try_from(found.right.len()).unwrap_or_default();
-    let gap = if found.need(None).saturating_add(more) <= room.w {
-        2
-    } else {
-        1
-    };
-    for (words, ink) in found.right.iter().rev() {
-        let x = canvas.put_right(room, words, *ink);
-        room.w = x.saturating_sub(room.x).saturating_sub(gap);
-    }
-    for (n, (words, ink)) in found.left.iter().enumerate() {
-        if n > 0 {
-            let end = canvas.put(room, BETWEEN, Ink::new(look.faint));
-            room = room.left(end.saturating_sub(room.x)).1;
-        }
+fn second(canvas: &mut Canvas, room: Area, card: &Card, paint: &Paint) {
+    let found = facts(card, paint, room.w);
+    let mut room = right(canvas, room, &found.right, 1);
+    for (words, ink) in &found.left {
         let end = canvas.put(room, words, *ink);
-        room = room.left(end.saturating_sub(room.x)).1;
+        room = room.left(end.saturating_sub(room.x).saturating_add(2)).1;
     }
 }
 
-/// An agent below its thread, or a thread that is done with: one line.
-pub fn single(canvas: &mut Canvas, line: Area, card: &Card, paint: &Paint, inner: bool) {
+/// An agent inside the card of its thread.
+fn inner(canvas: &mut Canvas, room: Area, card: &Card, (paint, on): (&Paint, bool)) {
     let look = paint.look;
-    let mut room = body(line);
-    let (sign, color) = mark(card.state, paint.beat, look);
-    if inner {
-        let sign = if card.state == State::Idle {
-            "✓"
-        } else {
-            sign
-        };
-        canvas.put(room.left(1).0, sign, Ink::new(color));
-        room = room.left(2).1;
+    let (sign, color) = match card.state {
+        State::Working => (spinner(paint.beat), look.accent),
+        State::Waiting => ("!", look.warn),
+        State::Failed => ("×", look.bad),
+        State::Idle | State::Fresh | State::Draft => ("✓", look.muted),
+    };
+    canvas.put(room.left(1).0, sign, Ink::new(color));
+    let time = [(card.time.clone(), Ink::new(look.muted))];
+    let room = right(canvas, room.left(2).1, &time, 1);
+    let ink = if on || paint.open == Some(card.id) {
+        Ink::new(look.text).bold()
     } else {
-        canvas.put(line.left(1).1.left(1).0, sign, Ink::new(color));
-    }
-    let x = canvas.put_right(room, &card.time, Ink::new(look.muted));
-    room.w = x.saturating_sub(room.x).saturating_sub(1);
-    let rename = paint.rail.rename.as_ref().filter(|r| r.thread == card.id);
-    if let Some(rename) = rename {
-        field(canvas, room, &rename.write, look);
-    } else {
-        canvas.put(room, &card.title, Ink::new(look.muted));
-    }
+        Ink::new(look.muted)
+    };
+    title(canvas, room, card, (paint, ink));
 }
 
-pub fn open(card: &Card) -> Act {
+/// A thread that is done with, on one line.
+fn thin(canvas: &mut Canvas, room: Area, card: &Card, paint: &Paint) {
+    let muted = Ink::new(paint.look.muted);
+    let time = [(card.time.clone(), muted)];
+    let room = right(canvas, room, &time, 1);
+    title(canvas, room, card, (paint, muted));
+}
+
+fn open(card: &Card) -> Act {
     Act::Open {
         thread: card.id,
         beside: false,

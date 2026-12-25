@@ -2,7 +2,7 @@
 use super::{
     View,
     cache::{Cache, Key, Shown},
-    doc::{Kind, Piece, Press, Show, Style},
+    doc::{Piece, Press, Show, Style},
     select::Spot,
 };
 use crate::{
@@ -21,6 +21,11 @@ fn ink(style: Style, look: &Look) -> Ink {
         (Style::LINE, look.line),
         (Style::FAINT, look.faint),
         (Style::CODE, look.code),
+        (Style::KEY, look.key),
+        (Style::STRING, look.string),
+        (Style::NUMBER, look.number),
+        (Style::KIND, look.kind),
+        (Style::CALL, look.call),
         (Style::MUTED.and(Style::STRUCK), look.muted),
     ];
     let color = colors.iter().find(|(s, _)| style.has(*s));
@@ -40,20 +45,10 @@ fn ink(style: Style, look: &Look) -> Ink {
 /// The conversation, below its title.
 pub fn rows(canvas: &mut Canvas, area: Area, view: &View<'_>, cache: &mut Cache) {
     cache.shown.clear();
-    let rest = cache.slots.iter().skip(cache.was.slot);
-    let count = rest.fold(0_usize, |sum, s| sum.saturating_add(s.height()));
-    let count = count.saturating_sub(cache.was.row);
-    // A short conversation stands at the bottom, above the composer.
-    let lead = usize::from(area.h).saturating_sub(count);
-    let lead = u16::try_from(lead).unwrap_or_default();
     let (mut slot, mut row) = (cache.was.slot, cache.was.row);
-    for y in lead..area.h {
-        let Some(height) = cache.slots.get(slot).map(super::cache::Slot::height) else {
+    for y in 0..area.h {
+        let Some((height, inset)) = cache.slots.get(slot).map(|s| (s.height(), s.doc.shift)) else {
             break;
-        };
-        let inset = match cache.slots.get(slot).map(|s| s.key) {
-            Some(Key::Said(_)) => 2,
-            _ => 0,
         };
         cache.shown.push(Shown {
             y: area.y.saturating_add(y),
@@ -84,9 +79,11 @@ fn draw_row(canvas: &mut Canvas, line: Area, view: &View<'_>, (cache, at): (&Cac
         actions(canvas, line, view, (cache, at.slot));
         return;
     };
-    if matches!(slot.key, Key::Said(_)) {
-        canvas.fill(line, look.raised);
-        canvas.put(line, "▌", Ink::new(look.accent));
+    if row.boxed
+        && let Some(side) = slot.doc.wide.checked_sub(1)
+    {
+        let place = Area::new(at.x.saturating_add(side), at.y, 1, 1);
+        canvas.put(place, "│", Ink::new(look.line));
     }
     let mut x = at.x;
     for piece in slot.doc.pieces(row) {
@@ -113,15 +110,17 @@ fn draw_row(canvas: &mut Canvas, line: Area, view: &View<'_>, (cache, at): (&Cac
     {
         canvas.zone(line, act(message, press));
     }
-    if let Some((from, to)) = cache.chosen(Spot {
-        slot: at.slot,
-        row: at.row,
-        column: 0,
-    }) {
+    if !row.edge
+        && let Some((from, to)) = cache.chosen(Spot {
+            slot: at.slot,
+            row: at.row,
+            column: 0,
+        })
+    {
         let end = x.saturating_sub(at.x).max(1);
-        // The room before the words is not part of them.
+        // What is drawn before the words is not part of them.
         let pieces = slot.doc.pieces(row).iter();
-        let lead = pieces.take_while(|p| p.blank() && p.to == p.from);
+        let lead = pieces.take_while(|p| p.show != Show::Source && p.to == p.from);
         let lead = lead.map(|p| p.width(&slot.doc.text)).sum::<u16>();
         let from = if lead < end { from.max(lead) } else { from };
         let (from, to) = (from.min(end), to.min(end));
@@ -168,6 +167,35 @@ fn mark(canvas: &mut Canvas, line: Area, view: &View<'_>, (cache, at): (&Cache, 
     canvas.put(place, "▎", Ink::new(view.look.muted));
 }
 
+/// What can be done with this message, and what the buttons say. While the
+/// keys are here each begins with its letter.
+fn offers((id, body, own): (i64, &str, bool), thread: i64, keys: bool) -> Vec<(String, Act)> {
+    let list = [
+        ("copy", Some(Act::Copy(body.to_owned()))),
+        ("quote", Some(Act::Quote(body.to_owned()))),
+        (
+            "reuse",
+            (own && id > 0).then_some(Act::Reuse { message: id }),
+        ),
+        (
+            "fork",
+            (id > 0).then_some(Act::Fork {
+                thread,
+                message: id,
+            }),
+        ),
+    ];
+    let list = list.into_iter().filter_map(|(name, act)| {
+        let words = if keys {
+            format!("{} {name}", name.get(..1).unwrap_or_default())
+        } else {
+            name.to_owned()
+        };
+        Some((words, act?))
+    });
+    list.collect()
+}
+
 /// What can be done with a message, in the room below it. It shows where
 /// the last click was and where the keys are.
 fn actions(canvas: &mut Canvas, line: Area, view: &View<'_>, (cache, at): (&Cache, usize)) {
@@ -184,29 +212,20 @@ fn actions(canvas: &mut Canvas, line: Area, view: &View<'_>, (cache, at): (&Cach
         Entry::Reply { id, body } => (*id, body, false),
         _ => return,
     };
-    let mut x = line.x.saturating_add(if own { 2 } else { 0 });
-    let list = [
-        ("copy", Some(Act::Copy(body.clone()))),
-        ("quote", Some(Act::Quote(body.clone()))),
-        (
-            "reuse",
-            (own && id > 0).then_some(Act::Reuse { message: id }),
-        ),
-        (
-            "fork",
-            (id > 0).then_some(Act::Fork {
-                thread,
-                message: id,
-            }),
-        ),
-    ];
-    for (name, act) in list {
-        let Some(act) = act else { continue };
-        let words = if keys {
-            format!("{} {name}", name.get(..1).unwrap_or_default())
-        } else {
-            name.to_owned()
-        };
+    let list = offers((id, body, own), thread, keys);
+    let wide = list
+        .iter()
+        .map(|(words, _)| columns(words).saturating_add(3));
+    let wide = wide.fold(0_u16, u16::saturating_add).saturating_sub(3);
+    // Below a bubble they end where it ends.
+    let mut x = if own {
+        line.right()
+            .saturating_sub(wide.saturating_add(1))
+            .max(line.x)
+    } else {
+        line.x
+    };
+    for (words, act) in list {
         let width = columns(&words);
         if x.saturating_add(width) > line.right() {
             break;
@@ -244,35 +263,30 @@ pub fn latest(canvas: &mut Canvas, area: Area, look: &Look, fresh: bool) {
     let x = area.x.saturating_add(area.w.saturating_sub(width) / 2);
     let place = Area::new(x, area.bottom().saturating_sub(1), width, 1);
     let color = if fresh { look.accent } else { look.muted };
-    canvas.fill(place, look.raised);
+    canvas.fill(place, look.ground);
     canvas.put(place, words, Ink::new(color));
     canvas.zone(place, Act::Latest);
 }
 
-/// The copy button of a block of code, on the blank row above it.
+/// The copy button of every block of code, in the top of its box.
 pub fn codes(canvas: &mut Canvas, area: Area, look: &Look, cache: &Cache) {
-    let Some(at) = cache.pointed else { return };
-    let Some(slot) = cache.slots.get(at) else {
-        return;
-    };
-    for shown in cache.shown.iter().filter(|s| s.slot == at) {
-        let below = shown.row.saturating_add(1);
-        let Some(code) = slot.doc.codes.iter().find(|c| c.row == below) else {
+    const WORDS: &str = " copy ";
+    for shown in &cache.shown {
+        let Some(slot) = cache.slots.get(shown.slot) else {
             continue;
         };
-        if slot
-            .doc
-            .rows
-            .get(below)
-            .is_none_or(|r| r.kind != Kind::Code)
-        {
+        if slot.doc.rows.get(shown.row).is_none_or(|r| !r.edge) {
             continue;
         }
-        let name = super::doc::part(&slot.doc.text, code.name.0, code.name.1);
-        let words = format!("{name}  copy code");
-        let line = Area::new(area.x, shown.y, area.w, 1);
-        let x = canvas.put_right(line, words.trim_start(), Ink::new(look.faint));
-        let place = Area::new(x, shown.y, area.right().saturating_sub(x), 1);
+        // They are in the order of their rows.
+        let codes = &slot.doc.codes;
+        let at = codes.partition_point(|c| c.row < shown.row);
+        let Some(code) = codes.get(at).filter(|c| c.row == shown.row) else {
+            continue;
+        };
+        let line = Area::new(area.x, shown.y, area.w.saturating_sub(2), 1);
+        let x = canvas.put_right(line, WORDS, Ink::new(look.muted));
+        let place = Area::new(x, shown.y, columns(WORDS), 1);
         canvas.zone(place, Act::Copy(slot.doc.code(code)));
     }
 }

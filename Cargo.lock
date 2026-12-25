@@ -2895,6 +2895,7 @@ dependencies = [
  "omarchycode",
  "omarchycode-remote",
  "rusqlite",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "signal-hook",

@@ -92,6 +92,19 @@ fn name(ask: &Ask, width: u16) -> u64 {
     hash.finish()
 }
 
+/// Lines of the answers: buttons side by side where the screen has the room,
+/// or one below the other.
+fn offers(answers: &[Answer], width: u16, screen: u16) -> (u16, bool) {
+    let wide = answers.iter().map(button).fold(0, u16::saturating_add);
+    let buttons = screen >= 24 && wide <= width.saturating_sub(4);
+    (if buttons { 3 } else { count(answers) }, buttons)
+}
+
+/// Columns of one answer as a button, with the gap after it.
+fn button(answer: &Answer) -> u16 {
+    columns(answer.words).saturating_add(7)
+}
+
 /// Room for the request in a card of this size. The blank line before the
 /// answers goes first when it is tight.
 fn body(card: u16, answers: u16) -> (u16, u16) {
@@ -106,7 +119,7 @@ fn count(answers: &[Answer]) -> u16 {
 
 pub fn height(pane: &Pane, width: u16, screen: u16) -> u16 {
     let Some(ask) = &pane.ask else { return 0 };
-    let offered = count(&answers(ask, pane.thread));
+    let (offered, _) = offers(&answers(ask, pane.thread), width, screen);
     let (words, _) = request(ask);
     let lines = rows(&words, usize::from(width.saturating_sub(4))).len();
     let lines = u16::try_from(lines).unwrap_or(u16::MAX);
@@ -116,19 +129,46 @@ pub fn height(pane: &Pane, width: u16, screen: u16) -> u16 {
 
 pub fn draw(canvas: &mut Canvas, area: Area, pane: &Pane, focus: bool, look: &Look) {
     let Some(ask) = &pane.ask else { return };
-    let edge = if focus { look.warn } else { look.line };
+    let edge = if focus {
+        look.warn
+    } else {
+        look.soft(look.warn, 45)
+    };
     canvas.frame(area, "", Ink::new(edge));
     let title = format!(" {} ", head(ask));
     canvas.put(
-        area.line(0).inside(1, 0),
+        area.line(0).inside(2, 0),
         &title,
-        Ink::new(look.text).bold(),
+        Ink::new(look.warn).bold(),
     );
     let offered = answers(ask, pane.thread);
     let inner = area.inside(2, 1);
-    let (lines, blank) = body(area.h, count(&offered));
+    let (high, buttons) = offers(&offered, area.w, canvas.area.h);
+    let (lines, blank) = body(area.h, high);
     let (words, below) = inner.top(lines);
     let read = show(canvas, words, pane, look);
+    under(canvas, area, (pane, read), look);
+    let list = below.top(blank).1;
+    let on = chosen(pane, ask);
+    let full = read.seen >= read.lines;
+    let mut room = list;
+    for (at, answer) in offered.iter().enumerate() {
+        let state = (on == Some(at), full || !answer.yes);
+        if buttons {
+            let (own, rest) = room.left(button(answer));
+            press(canvas, own, (at, answer), state, look);
+            room = rest;
+        } else {
+            option(canvas, room.line(0), (at, answer), state, look);
+            room = room.top(1).1;
+        }
+    }
+}
+
+/// In the lower edge: what the app has to say, and how much is left to read.
+fn under(canvas: &mut Canvas, area: Area, (pane, read): (&Pane, Read), look: &Look) {
+    let bottom = area.line(area.h.saturating_sub(1)).inside(2, 0);
+    let mut room = bottom;
     if read.lines > read.page {
         let last = read.top.saturating_add(read.page).min(read.lines);
         let left = read.lines.saturating_sub(last);
@@ -137,23 +177,40 @@ pub fn draw(canvas: &mut Canvas, area: Area, pane: &Pane, focus: bool, look: &Lo
         } else {
             format!(" All {} lines, pgup ", read.lines)
         };
-        let bottom = area.line(area.h.saturating_sub(1)).inside(1, 0);
-        canvas.put_right(bottom, &note, Ink::new(look.muted));
+        let x = canvas.put_right(bottom, &note, Ink::new(look.muted));
+        room = bottom.left(x.saturating_sub(bottom.x)).0;
     }
-    let list = below.top(blank).1;
-    let on = chosen(pane, ask);
-    let full = read.seen >= read.lines;
-    for (at, answer) in offered.iter().enumerate() {
-        let Ok(line) = u16::try_from(at) else { return };
-        let free = full || !answer.yes;
-        option(
-            canvas,
-            list.line(line),
-            (at, answer),
-            (on == Some(at), free),
-            look,
-        );
+    if !pane.notice.is_empty() {
+        canvas.put(room, &format!(" {} ", pane.notice), Ink::new(look.text));
     }
+}
+
+/// An answer as a button with its number.
+fn press(
+    canvas: &mut Canvas,
+    own: Area,
+    (at, answer): (usize, &Answer),
+    (on, free): (bool, bool),
+    look: &Look,
+) {
+    let own = own.left(own.w.saturating_sub(1)).0;
+    if own.h < 3 {
+        return;
+    }
+    let edge = if on { look.text } else { look.line };
+    let inner = canvas.frame(own, "", Ink::new(edge)).inside(1, 0);
+    let ink = Ink::new(if free { look.text } else { look.faint });
+    canvas.put(inner, answer.words, if on { ink.bold() } else { ink });
+    let number = at.saturating_add(1).to_string();
+    canvas.put_right(inner, &number, Ink::new(look.muted));
+    canvas.zone(
+        own,
+        if free {
+            answer.act.clone()
+        } else {
+            Act::Redraw
+        },
+    );
 }
 
 /// Draws the request from where it is scrolled to, and notes which lines have
@@ -223,8 +280,9 @@ fn option(
         w: line.w.saturating_add(2),
         ..line
     };
+    let (mark, line) = line.left(2);
     if on {
-        canvas.fill(bar, look.raised);
+        canvas.put(mark, "›", Ink::new(look.warn).bold());
     }
     let (number, words) = line.left(3);
     canvas.put(
@@ -298,8 +356,10 @@ pub fn key(pane: &mut Pane, key: KeyEvent) -> Option<Act> {
         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
     let alt = key.modifiers == KeyModifiers::ALT;
     let picked = match key.code {
-        KeyCode::Up if plain => Some(on.map_or(last, |n| n.saturating_sub(1))),
-        KeyCode::Down if plain => Some(on.map_or(0, |n| n.saturating_add(1).min(last))),
+        KeyCode::Up | KeyCode::Left if plain => Some(on.map_or(last, |n| n.saturating_sub(1))),
+        KeyCode::Down | KeyCode::Right if plain => {
+            Some(on.map_or(0, |n| n.saturating_add(1).min(last)))
+        }
         KeyCode::PageUp => return scroll(pane, far.saturating_neg()).then_some(Act::Redraw),
         KeyCode::PageDown => return scroll(pane, far).then_some(Act::Redraw),
         KeyCode::Char(' ') if plain => {

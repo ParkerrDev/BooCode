@@ -30,7 +30,6 @@ pub enum Side {
     Tasks,
     Agents,
     Queue,
-    Usage,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,6 +52,8 @@ pub struct Card {
     pub title: String,
     /// Empty for a chat without a project.
     pub project: String,
+    /// The program that works in it, for its mark: `claude`, `codex`.
+    pub agent: String,
     pub branch: Option<String>,
     /// Another computer it runs on.
     pub computer: Option<String>,
@@ -77,6 +78,10 @@ pub struct Rail {
     pub at: usize,
     pub top: usize,
     pub meters: Vec<Meter>,
+    /// The person's projects, in their order.
+    pub projects: Vec<(i64, String)>,
+    /// One list by time instead of one for each project.
+    pub recent: bool,
     /// Groups that are not as they start: settled and snoozed start folded.
     pub turned: Vec<Group>,
     /// The title that is being changed where it stands, in the list.
@@ -89,13 +94,28 @@ pub struct Rail {
     pub high: Cell<u16>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
-    Needs,
-    Working,
-    Recent,
+    /// Every thread, the last one worked on first.
+    All,
+    /// Chats without a project.
+    Loose,
+    /// The threads of a project, by its name.
+    Project(u64),
+    /// Projects without threads.
+    Bare,
     Snoozed,
     Settled,
+}
+
+impl Group {
+    pub fn project(name: &str) -> Self {
+        let start = 0xcbf2_9ce4_8422_2325_u64;
+        let hash = name.bytes().fold(start, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+        Self::Project(hash)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -241,8 +261,8 @@ pub struct Aside {
     pub at: usize,
     pub loose: bool,
     pub high: Cell<u16>,
-    /// Queued messages and meters it showed when it was last drawn.
-    pub beside: Cell<(usize, usize)>,
+    /// Queued messages it showed when it was last drawn.
+    pub waits: Cell<usize>,
 }
 
 #[derive(Clone, Debug, Default)]

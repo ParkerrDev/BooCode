@@ -36,15 +36,14 @@ fn it_shows_what_the_thread_has() {
         "-4",
         "2/4",
         "2 running",
-        "resets in",
     ] {
         assert!(text.contains(words), "{words} in\n{text}");
     }
     screen.focus = Focus::Aside;
-    screen.aside.closed = vec![Side::Place, Side::Usage];
+    screen.aside.closed = vec![Side::Place];
     let text = picture(&screen, (36, 35), "dark", "folded");
     assert!(
-        text.contains("▸ Changes") && !text.contains("server.ts"),
+        text.contains("Changes") && !text.contains("server.ts"),
         "{text}"
     );
     let text = picture(&samples::empty(), (36, 24), "dark", "empty");
@@ -125,7 +124,7 @@ fn agents_stand_below_what_started_them() {
         text.contains("Task 50") && text.contains("78 more"),
         "{text}"
     );
-    let all = rows::rows(&screen.aside, rows::Beside::default());
+    let all = rows::rows(&screen.aside, 0);
     assert!(all.len() < 80);
 }
 
@@ -135,7 +134,7 @@ fn the_wheel_stops_at_both_ends() {
     let first = picture(&screen, (36, 12), "dark", "");
     scroll(&mut screen.aside, 500);
     let last = picture(&screen, (36, 12), "dark", "");
-    assert!(last.contains("96%"), "{last}");
+    assert!(last.contains("pull request"), "{last}");
     scroll(&mut screen.aside, -1);
     assert_ne!(picture(&screen, (36, 12), "dark", ""), last);
     scroll(&mut screen.aside, -500);

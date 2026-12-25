@@ -119,6 +119,9 @@ struct Layout {
     zoom: bool,
     columns: u16,
     rows: u16,
+    /// The list is by time.
+    #[serde(default)]
+    recent: bool,
     drafts: BTreeMap<i64, Entry>,
 }
 
@@ -130,6 +133,7 @@ impl Default for Layout {
             zoom: false,
             columns: 50,
             rows: 50,
+            recent: false,
             drafts: BTreeMap::new(),
         }
     }
@@ -173,6 +177,7 @@ pub struct Shape {
     pub zoom: bool,
     pub columns: u16,
     pub rows: u16,
+    pub recent: bool,
 }
 
 pub struct Saved {
@@ -217,6 +222,7 @@ impl Saved {
             zoom: self.layout.zoom,
             columns: self.layout.columns,
             rows: self.layout.rows,
+            recent: self.layout.recent,
         }
     }
 
@@ -248,6 +254,7 @@ impl Saved {
         layout.zoom = shape.zoom;
         layout.columns = shape.columns;
         layout.rows = shape.rows;
+        layout.recent = shape.recent;
         for (id, kept) in panes {
             let entry = Entry::of(kept);
             if entry.written() || !entry.at.following() {

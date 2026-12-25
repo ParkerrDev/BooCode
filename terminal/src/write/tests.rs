@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     act::{Act, Over, Waiting},
-    draw::{Area, Canvas},
+    draw::{Area, Canvas, Icon, columns},
     model::{Ask, Entry, Need, Pane, State, Write},
     shots,
 };
@@ -408,19 +408,19 @@ fn a_dropped_path_is_a_file_and_the_rest_is_text() {
 #[test]
 fn the_box_grows_to_a_third_and_the_cursor_is_in_it() {
     let mut pane = talked();
-    assert_eq!(height(&pane, 60, 30), 4);
+    assert_eq!(height(&pane, 60, 30), 5);
     type_in(&mut pane, "日本 ");
     let canvas = show(&pane, 60, 30);
-    assert_eq!(canvas.cursor, Some((11, 27)));
+    assert_eq!(canvas.cursor, Some((9, 26)));
     for _ in 0..40 {
         press(&mut pane, KeyCode::Char('j'), CTRL);
     }
-    assert_eq!(height(&pane, 60, 30), 11);
+    assert_eq!(height(&pane, 60, 30), 12);
     let canvas = show(&pane, 60, 30);
-    assert_eq!(canvas.cursor, Some((6, 27)));
+    assert_eq!(canvas.cursor, Some((4, 26)));
     assert!(canvas.text().contains("41 of 41"));
     press(&mut pane, KeyCode::Home, CTRL);
-    assert_eq!(show(&pane, 60, 30).cursor, Some((6, 20)));
+    assert_eq!(show(&pane, 60, 30).cursor, Some((4, 19)));
 }
 
 #[test]
@@ -435,11 +435,11 @@ fn a_click_places_the_cursor_and_a_drag_selects() {
         modifiers: NONE,
     };
     let left = MouseButton::Left;
-    assert!(mouse(&mut pane, at(MouseEventKind::Down(left), 10)).is_some());
+    assert!(mouse(&mut pane, at(MouseEventKind::Down(left), 8)).is_some());
     assert_eq!(pane.write.at, 5);
-    mouse(&mut pane, at(MouseEventKind::Drag(left), 14));
+    mouse(&mut pane, at(MouseEventKind::Drag(left), 12));
     assert_eq!(pane.write.chosen_text(), Some("日本"));
-    mouse(&mut pane, at(MouseEventKind::Up(left), 14));
+    mouse(&mut pane, at(MouseEventKind::Up(left), 12));
     assert_eq!(mouse(&mut pane, at(MouseEventKind::Drag(left), 2)), None);
 }
 
@@ -451,7 +451,7 @@ fn files_and_waiting_messages_can_be_taken_away() {
     let canvas = show(&pane, 60, 30);
     let text = canvas.text();
     assert!(text.contains("Message 2") && text.contains("and 3 more"));
-    let find = |y: u16| {
+    let hits = |y: u16| {
         let acts = (0..60).filter_map(|x| canvas.hit(x, y).cloned());
         acts.collect::<Vec<_>>()
     };
@@ -459,8 +459,10 @@ fn files_and_waiting_messages_can_be_taken_away() {
         at: 1,
         what: Waiting::Drop,
     };
-    assert!(find(23).contains(&drop));
-    assert!(find(25).contains(&Act::Detach(1)));
+    let line = |words| find(&canvas, words).map_or(0, |(_, y)| y);
+    assert!(hits(line("Message 2")).contains(&drop));
+    assert!(hits(line("two.md")).contains(&Act::Detach(1)));
+    assert!(text.contains('┴'), "the messages stand on the box");
     assert!(show(&pane, 40, 12).text().contains("Queued 5"));
     assert_eq!(
         press(&mut pane, KeyCode::Backspace, NONE),
@@ -468,26 +470,115 @@ fn files_and_waiting_messages_can_be_taken_away() {
     );
 }
 
+/// The place of the first cell on the canvas that shows this.
+fn find(canvas: &Canvas, words: &str) -> Option<(u16, u16)> {
+    let text = canvas.text();
+    let (y, line) = (0..).zip(text.lines()).find(|(_, l)| l.contains(words))?;
+    let before = line.split(words).next().unwrap_or_default();
+    Some((columns(before), y))
+}
+
+fn acts(canvas: &Canvas, words: &str) -> Option<Act> {
+    let (x, y) = find(canvas, words)?;
+    canvas.hit(x, y).cloned()
+}
+
 #[test]
-fn the_line_names_everything_first_and_is_short_later() {
+fn access_is_spelled_out_until_the_first_message() {
     let mut pane = talked();
-    let line = show(&pane, 76, 24).text();
-    assert!(line.contains("Claude Opus 5.6 · High · Full access · ? help"));
-    assert!(line.contains("24% context"));
-    let low = show(&pane, 40, 12).text();
-    assert!(low.contains("Full access"), "{low}");
-    pane.model = "A model with a very long name indeed".to_owned();
-    assert!(show(&pane, 40, 12).text().contains("Full access"));
+    let full = Icon::Full.words();
+    let over = |over| Some(Act::Over(over));
+    let later = show(&pane, 76, 24);
+    assert!(!later.text().contains("Full access"), "{}", later.text());
+    assert_eq!(acts(&later, full), over(Over::Access));
+    assert!(later.text().contains("24% context"));
     pane.entries.clear();
-    let first = show(&pane, 110, 30).text();
-    for words in [
-        "Project None",
-        "Computer",
-        "Model A",
-        "Effort High",
-        "Access Full",
-    ] {
-        assert!(first.contains(words), "{words} in {first}");
+    pane.card.project = "orchard".to_owned();
+    pane.here = "Desk".to_owned();
+    for (w, h) in [(110, 30), (76, 24), (60, 24), (40, 12)] {
+        let first = show(&pane, w, h);
+        let text = first.text();
+        assert_eq!(acts(&first, "Full access"), over(Over::Access), "{text}");
+        assert_eq!(acts(&first, "Claude Opus"), over(Over::Models), "{text}");
+        assert_eq!(acts(&first, "orchard"), over(Over::Projects), "{text}");
+        assert_eq!(acts(&first, "Desk"), over(Over::Computers), "{text}");
+    }
+    pane.access = "Project only".to_owned();
+    let text = show(&pane, 76, 24).text();
+    assert!(text.contains(&format!("{}  Project only", Icon::Guarded.words())));
+}
+
+#[test]
+fn what_matters_least_leaves_a_narrow_box_first() {
+    let mut pane = talked();
+    let order = [
+        "24% context".to_owned(),
+        Icon::Prompts.words().to_owned(),
+        "High".to_owned(),
+        Icon::Attach.words().to_owned(),
+    ];
+    let mut before = order.len();
+    for w in (20..=76).rev() {
+        let text = show(&pane, w, 24).text();
+        let there = order.iter().rev().take_while(|o| text.contains(*o)).count();
+        assert!(there <= before, "{w}: {text}");
+        before = there;
+        let kept = text.contains(Icon::Full.words()) && text.contains('↑');
+        assert!(kept && text.contains("Claude"), "{w}: {text}");
+    }
+    assert_eq!(before, 0);
+    pane.model = "A model with a very long name indeed".to_owned();
+    let text = show(&pane, 40, 12).text();
+    assert!(text.contains("A model with") && text.contains(Icon::Full.words()));
+}
+
+#[test]
+fn the_button_sends_and_stops_only_while_nothing_is_written() {
+    let mut pane = talked();
+    let idle = show(&pane, 60, 24);
+    assert!(!matches!(acts(&idle, "↑"), Some(Act::Send { .. })));
+    pane.card.state = State::Working;
+    let runs = show(&pane, 60, 24);
+    assert_eq!(acts(&runs, "■"), Some(Act::Stop));
+    assert!(!runs.text().contains('↑'));
+    type_in(&mut pane, "go on");
+    let typed = show(&pane, 60, 24);
+    assert_eq!(acts(&typed, "↑"), Some(Act::Send { queue: false }));
+    assert!(!typed.text().contains('■'));
+}
+
+#[test]
+fn a_notice_is_read_whole_in_the_edge_or_above_it() {
+    let mut pane = talked();
+    let before = height(&pane, 60, 24);
+    pane.notice = "Attached plan.md".to_owned();
+    assert_eq!(height(&pane, 60, 24), before);
+    let text = show(&pane, 60, 24).text();
+    assert!(text.lines().last().is_some_and(|l| l.contains("plan.md ─")));
+    let long = "This message is a good deal longer than the lower edge of the box is wide";
+    long.clone_into(&mut pane.notice);
+    assert_eq!(height(&pane, 60, 24), before.saturating_add(2));
+    let text = show(&pane, 60, 24).text();
+    assert!(
+        text.contains("This message") && text.contains("is wide"),
+        "{text}"
+    );
+    pane.ask = asks(1).ask;
+    "Not now".clone_into(&mut pane.notice);
+    assert!(show(&pane, 60, 24).text().contains("Not now"));
+}
+
+/// The terminal's own background shows wherever nothing is chosen.
+#[test]
+fn nothing_at_rest_has_a_ground() {
+    let look = shots::look("dark");
+    let mut waiting = talked();
+    waiting.queue = vec!["Then the tests".to_owned()];
+    waiting.write.files = vec!["/a/one.md".to_owned()];
+    waiting.write.files.clear();
+    for pane in [talked(), waiting, asks(4), Pane::default()] {
+        let canvas = show(&pane, 80, 30);
+        assert!(canvas.rows().flatten().all(|c| c.ground == look.ground));
     }
 }
 

@@ -9,7 +9,7 @@ use crate::{
     act::{Act, Over, Waiting},
     aside,
     draw::{Area, Canvas, Ink, Look},
-    model::{Entry, Focus, Page, PaneKey, Screen},
+    model::{Entry, Focus, Page, PaneKey, Screen, Side},
     over::{self, Sheet},
     pages, rail, stream, write,
 };
@@ -197,6 +197,7 @@ impl View {
             beat: self.screen.beat,
             now: Some(Instant::now()),
             focused: active && focus == Focus::Stream && self.sheet.is_none(),
+            sides: (self.screen.rail_shown, self.screen.aside_shown),
         };
         pane.back = stream::draw(canvas, top, &shown, cache);
         let mine = active && focus == Focus::Write && self.sheet.is_none();
@@ -249,6 +250,7 @@ impl View {
                     cache.more(message, step);
                 }
             }
+            Act::Recent(recent) => rail::sort(&mut self.screen.rail, recent),
             Act::Scroll(lines) => {
                 let pane = self.screen.panes.get(self.screen.active);
                 if let Some(key) = pane.map(|p| p.key) {
@@ -260,26 +262,31 @@ impl View {
                     pane.back = 0;
                 }
             }
-            Act::Period(at) => {
-                // The page counts back from the newest one.
-                let last = self.usage.periods.len().saturating_sub(1);
-                let back = last.saturating_sub(at);
-                let marked = &mut self.usage.at;
-                *marked = Some(back).filter(|back| *marked != Some(*back));
-            }
-            Act::Section(side) => {
-                let closed = &mut self.screen.aside.closed;
-                let before = closed.len();
-                closed.retain(|open| *open != side);
-                if closed.len() == before {
-                    closed.push(side);
-                }
-            }
+            Act::Period(at) => self.period(at),
+            Act::Section(side) => self.section(side),
             Act::Put(words) => return self.put(&words),
             other => return Some(other),
         }
         self.settle();
         None
+    }
+
+    /// Marks a period of the usage, or no longer.
+    fn period(&mut self, at: usize) {
+        // The page counts back from the newest one.
+        let last = self.usage.periods.len().saturating_sub(1);
+        let back = last.saturating_sub(at);
+        let marked = &mut self.usage.at;
+        *marked = Some(back).filter(|back| *marked != Some(*back));
+    }
+
+    fn section(&mut self, side: Side) {
+        let closed = &mut self.screen.aside.closed;
+        let before = closed.len();
+        closed.retain(|open| *open != side);
+        if closed.len() == before {
+            closed.push(side);
+        }
     }
 
     fn put(&mut self, words: &str) -> Option<Act> {

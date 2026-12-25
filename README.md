@@ -47,8 +47,8 @@ hook and workspace remain installed. See [crash review](docs/crashes.md)
 and [browser setup](docs/browser-check.md).
 
 [System](desktop/system.png) follows the Omarchy palette, including the logo and primary
-actions. The terminal refreshes its palette with Ctrl+R. On a machine without
-an Omarchy palette, System uses the dark fallback. **Pure black** is the default for a new workspace. It uses a black canvas,
+actions. The terminal app does too, and leaves the background to your
+terminal. On a machine without an Omarchy palette, System uses the dark fallback. **Pure black** is the default for a new workspace. It uses a black canvas,
 white text and a blue Send button. Existing choices stay in place. Preferences
 are under Ctrl+Comma or `boocode settings black`. The launcher's accent
 follows Omarchy. The [Boo mark](assets/boo.svg) appears on the desktop,
@@ -181,13 +181,13 @@ changed on another device, nothing is sent and your draft stays.
 
 While an agent works, **Enter** puts your message in line, up to eight per
 thread. **Send now** on a waiting message stops the agent and sends that one
-instead. **Ctrl+Shift+Enter** on the desktop and **Ctrl+S** in the terminal
+instead. **Ctrl+Shift+Enter** on the desktop and **Alt+G** in the terminal
 do it for what you just typed. **Escape** takes the newest one back. In the
-terminal, select one with **Up/Down**, move it with **Ctrl+Up/Down** and pause
-or resume with **Ctrl+G**. After a restart, waiting messages stay paused.
+terminal, **Alt+Q** lists them, **Ctrl+Up/Down** moves one and **Alt+H** holds
+or releases them all. After a restart, waiting messages stay paused.
 
-To change a waiting message, click its pencil or press **Ctrl+O** on the
-selected terminal entry. It keeps its files and its place in line. **Escape**
+To change a waiting message, click its pencil or press **Enter** on it
+in the terminal's list. It keeps its files and its place in line. **Escape**
 cancels your edit.
 
 On iPhone, drafts are back when you open the app again. If someone else replied, tap **Refresh** and review the conversation
@@ -315,7 +315,7 @@ versioned release. The source installer works independently.
 
 ## Start over
 
-**Settings > Maintenance > Factory reset** restarts BooCode on its welcome page,
+**Settings > About > Factory reset** restarts BooCode on its welcome page,
 as a new person sees it. Nothing is deleted: threads, accounts, settings and
 paired devices move to a dated folder in `~/.local/share/omarchycode/backups`.
 Agents have to be done and terminals closed first. It can be repeated as often as you like.
@@ -354,25 +354,25 @@ for later** on the desktop to add a project draft for your next sync.
 
 | Action | Desktop | Terminal |
 | --- | --- | --- |
-| Start a new pane | Ctrl+T, **Split pane** in the title's menu, or drag a thread onto a pane | Ctrl+N or Ctrl+B then % |
+| Start a new pane | Ctrl+T, **Split pane** in the title's menu, or drag a thread onto a pane | Ctrl+\, or Alt+Enter on a thread in Ctrl+K |
 | Move a pane to a terminal, or bring it back | Ctrl+Shift+T | Not available |
-| Focus a pane | Ctrl+1 to Ctrl+4 | Tab or Ctrl+B then 1 to 4 |
-| Maximize or restore | Ctrl+M | Ctrl+Z |
-| Resize a split | Drag a divider, Ctrl+[ or Ctrl+] for columns, Ctrl+- or Ctrl+= for rows | Ctrl+B then arrow keys |
-| Reset split sizes | Ctrl+0 | Ctrl+B then 0 |
-| Pass the thread to another provider | Pick it in the model picker | Ctrl+D |
-| Send now, even while the agent works | Ctrl+Shift+Enter | Ctrl+S |
-| Inspect usage windows and resets | Open the provider menu | Ctrl+L |
-| Review and restore a file | Project changes or Conversation history, then File history | Ctrl+K, then File history |
-| Search projects, threads and messages | Ctrl+Shift+F or Search in the sidebar | `boocode find TEXT` in a shell |
-| Copy a thread's reference | Ctrl+Shift+C, or the thread's menu | Ctrl+K, Open a conversation, then Ctrl+R |
-| Read older or newer messages | Older, Newer, Latest | Ctrl+B then Page Up or Page Down, End for latest |
-| Search keyboard shortcuts and run one | Ctrl+K | Not available |
-| Reuse a prompt | Ctrl+Shift+K | Ctrl+P, then type to filter |
-| Edit a message | Pencil, then Ctrl+Enter | Ctrl+E, choose a message, then Enter |
-| Review Git changes | Ctrl+G | `boocode changes PROJECT` in a shell |
-| Close the pane | Ctrl+W | Ctrl+W |
-| Refresh | Ctrl+R | Ctrl+R |
+| Focus a pane | Ctrl+1 to Ctrl+4 | Alt+1 to Alt+4, or F6 for the next |
+| Maximize or restore | Ctrl+M | Alt+Z |
+| Resize a split | Drag a divider, Ctrl+[ or Ctrl+] for columns, Ctrl+- or Ctrl+= for rows | Ctrl+Alt+arrow keys |
+| Reset split sizes | Ctrl+0 | Alt+0 |
+| Pass the thread to another provider | Pick it in the model picker | Ctrl+L |
+| Send now, even while the agent works | Ctrl+Shift+Enter | Alt+G |
+| Inspect usage windows and resets | Open the provider menu | Alt+S |
+| Review and restore a file | Project changes or Conversation history, then File history | Alt+V |
+| Search projects, threads and messages | Ctrl+Shift+F or Search in the sidebar | Ctrl+K |
+| Copy a thread's reference | Ctrl+Shift+C, or the thread's menu | Ctrl+K, then Alt+X on the thread |
+| Read older or newer messages | Older, Newer, Latest | Page Up and Page Down, Ctrl+End for the newest |
+| Search keyboard shortcuts and run one | Ctrl+K | F1 |
+| Reuse a prompt | Ctrl+Shift+K | Alt+R, then type to filter |
+| Edit a message | Pencil, then Ctrl+Enter | Ctrl+F, choose a message, then Enter |
+| Review Git changes | Ctrl+G | Ctrl+G |
+| Close the pane | Ctrl+W | Alt+W |
+| Refresh | Ctrl+R | F5 |
 | Exit and stop local jobs | Ctrl+Q | Ctrl+Q |
 
 ### Open in terminal
@@ -394,23 +394,25 @@ The program is `omarchycode-terminal`, also installed as `boocode-terminal`,
 `p3code-terminal`, `tasto-terminal` and `pbraincode-terminal`. Pass it up to four
 threads, or `--page usage` or `--page changes`. It uses the same workspace.
 
-Run `boocode tui` or pass up to four thread IDs. **Ctrl+T** attaches a
-copy of a file by path. Relative paths start at the thread's working
-folder or the first project folder. **Ctrl+U** clears the current draft
-and its attachments. Ctrl+C stops the focused terminal agent or clears
-an idle draft when the queue is empty. In the terminal, Ctrl+K opens commands for
-choosing an account, delegating, or opening an existing conversation.
-Page Up, Page Down and the mouse wheel scroll a pane. Home shows the
-start of its current page. Use Ctrl+B then Page Up or Page Down to jump a
-page at a time. End or sending a prompt returns to the live conversation.
-Ctrl+N cycles through enabled providers. A short terminal shows just the
-focused pane. Tab still switches panes. Desktop users can choose a provider in
-the composer. In the terminal, Ctrl+D opens a child thread with recent
-context. Both agents can write to the same checkout. For isolation,
-choose a single folder and use Ctrl+G to create a worktree on a new branch.
+Run `boocode tui` or pass up to four thread IDs. It looks like the desktop app:
+threads by project or by time at the left, the conversation in the middle, the
+folder's changes, tasks and agents at the right. The colors come from your theme
+and the background is your terminal's own, see-through or not.
+
+Everything can be clicked. **F1** lists every key and **Ctrl+K** finds threads
+and commands. **Ctrl+B** hides the threads, **Ctrl+R** the panel. F7 and F8 move
+the keys there, and Tab in the threads changes between Projects and Recent.
+**Ctrl+T** attaches a copy of a file by path. Relative paths start at the
+thread's working folder or the first project folder. **Ctrl+C** stops the agent
+or clears an idle draft. **Alt+T** hands work to another agent in a child thread
+with recent context. Both agents can write to the same checkout.
+
+The small pictures need a Nerd Font, which Omarchy, Kitty, Ghostty and WezTerm
+have. `BOOCODE_ICONS=0` shows plain characters instead, `BOOCODE_ICONS=1` always
+shows the pictures.
 
 Choose the project's name above a desktop thread or **Choose working folder**
-in Ctrl+K in the terminal. Selecting one folder directs the next agent turn,
+with Alt+C in the terminal. Selecting one folder directs the next agent turn,
 terminal, diff and worktree to that folder. Child threads inherit the choice.
 Use **All project folders** to include every root again. A missing folder
 blocks a launch in that scope. Earlier conversation text stays in context.
@@ -436,11 +438,10 @@ of a conversation to edit, then Ctrl+Enter to save. Undo restores the
 previous text. Editing never runs a tool. The next turn can include up
 to 32 recent messages, 32,768 characters per message and 96 KiB of
 formatted history overall. Reuse an older prompt to bring it back into
-context. In the terminal, press Ctrl+E and type to filter. Page Down and
-Page Up move through older and newer matches. Home returns to the latest
-matches. For large replies, `boocode edit MESSAGE -` reads up to 2 MiB
+context. In the terminal, press Ctrl+F and type to filter. For large
+replies, `boocode edit MESSAGE -` reads up to 2 MiB
 from stdin. User prompts and their revisions stay within 128 KiB.
-Ctrl+U there undoes a revision. Inside the editor it clears the text.
+Alt+U there undoes a revision and Alt+Y brings it back.
 Enter saves the change. Esc cancels.
 
 On desktop, the [short lines beside the conversation](desktop/turns.png)
@@ -550,8 +551,8 @@ with the thread's title: click it to open the thread, or press Backspace to
 remove it. The sent prompt carries the chip as a Markdown link with that
 title, and a saved draft keeps it.
 
-In the terminal, press Ctrl+K and choose **Open a conversation**. Select a
-thread and press Ctrl+R for its reference or Ctrl+L for its link. The
+In the terminal, press Ctrl+K and choose a thread, then press Alt+X for its
+link. The
 terminal copies with OSC 52, so it needs a terminal that allows clipboard
 writes. A link pasted into a terminal draft becomes a Markdown link with
 the thread's title. `boocode open LINK` and `boocode tui LINK` open the thread
@@ -582,9 +583,7 @@ Choose **Older**, **Newer** or **Latest** to move through a long thread on
 desktop or iPhone. The desktop reads up to 128 messages per pane at a time
 and saves the open page on quit. A new send returns to the live conversation.
 
-Open **Earlier versions** in the desktop or phone editor, or press Ctrl+R in
-the terminal editor. Use Left and Right in the terminal to browse versions
-and Up and Down to scroll. Esc returns to the draft. Viewing an older
+Open **Earlier versions** in the desktop or phone editor. Viewing an older
 version leaves both the draft and the saved text intact.
 Use `boocode revisions MESSAGE`
 to inspect older versions. Page backwards with `boocode messages THREAD BEFORE`,
@@ -793,10 +792,8 @@ separate account folder needs its own usage file or an explicit
 never inherits another subscription's totals. When copying profiles to an
 older client, remove the optional `usage_account` field first.
 
-In the terminal, **Ctrl+L** opens all usage windows and reset credits,
-even with four panes open. Use the arrows, Page Up, Page Down, Home or End
-to scroll. The list refreshes every two seconds while open. Press **R**
-for an immediate refresh and **Esc** to return to your draft.
+In the terminal, **Alt+S** opens the usage of every account with its resets.
+**Esc** returns to your draft.
 
 ### Usage statistics
 

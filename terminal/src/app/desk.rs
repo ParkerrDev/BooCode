@@ -126,6 +126,7 @@ fn blank_card(thread: &Thread) -> Card {
     Card {
         id: thread.id,
         title: thread.title.clone(),
+        agent: thread.provider.clone(),
         parent: thread.parent,
         ..Card::default()
     }
@@ -197,6 +198,7 @@ impl App {
         let shape = self.saved.shape();
         self.view.wish.columns = shape.columns;
         self.view.wish.rows = shape.rows;
+        self.view.screen.rail.recent = shape.recent;
         if !asked && let Some(at) = self.slots.iter().position(|s| s.id() == shape.focus) {
             self.view.screen.active = at;
             self.view.wish.zoom = shape.zoom && self.slots.len() > 1;
@@ -507,6 +509,7 @@ impl App {
             zoom: self.view.wish.zoom,
             columns: self.view.wish.columns,
             rows: self.view.wish.rows,
+            recent: self.view.screen.rail.recent,
         };
         let panes = self.slots.iter().zip(&self.view.screen.panes);
         let panes = panes.map(|(slot, pane)| (slot.id(), slot.kept(pane)));
@@ -540,7 +543,7 @@ impl App {
     /// Reads the list and every open thread again.
     pub fn reload(&mut self) -> Result<()> {
         let settings = self.store.settings()?;
-        self.view.look = crate::draw::Look::new(omarchycode::palette(&settings.theme));
+        self.view.look = self.ground.look(omarchycode::palette(&settings.theme));
         self.loader.board(self.written());
         for slot in self.slots.iter().chain(self.parked.iter().map(|(s, _)| s)) {
             self.loader.leaf(slot.id(), slot.pages);

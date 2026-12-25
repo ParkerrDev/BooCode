@@ -557,7 +557,6 @@ impl Studio {
         ];
         list.child(section(c, "Running", running))
             .child(section(c, "Support", self.support_rows()))
-            .child(section(c, "Start over", self.fresh_rows()))
     }
 
     fn support_rows(&self) -> [El; 2] {
@@ -642,24 +641,26 @@ impl Studio {
                 super::rows::toggle("follow-t3-on", title, follow, c, act),
             )
         });
-        let mut list = list.child(section(
-            c,
-            "BooCode",
-            [
-                self.version_row(),
-                Line::new("system", "System", &system).show(c, row()),
-                jump(
-                    "welcome",
-                    "Welcome page",
-                    "Open the setup steps shown on first start.",
-                    c,
-                    Action::Show(Panel::Welcome),
-                ),
-            ]
-            .into_iter()
-            .chain(follow)
-            .chain(self.t3_link_rows()),
-        ));
+        let mut list = list
+            .child(section(
+                c,
+                "BooCode",
+                [
+                    self.version_row(),
+                    Line::new("system", "System", &system).show(c, row()),
+                    jump(
+                        "welcome",
+                        "Welcome page",
+                        "Open the setup steps shown on first start.",
+                        c,
+                        Action::Show(Panel::Welcome),
+                    ),
+                ]
+                .into_iter()
+                .chain(follow)
+                .chain(self.t3_link_rows()),
+            ))
+            .child(section(c, "Start over", self.fresh_rows()));
         if let Some(notes) = self.update.changes() {
             let mut body = col().padding(16.).gap(8.);
             for line in notes {
@@ -690,7 +691,6 @@ impl Studio {
     /// Settings reads what its open page shows, whether it was chosen or restored.
     pub fn read_page_data(&mut self) {
         match self.section {
-            Page::Diagnostics => self.read_earlier(),
             Page::Voice => self.discover_voices(),
             Page::Devices => {
                 self.read_devices();
@@ -698,7 +698,10 @@ impl Studio {
             }
             Page::Access => self.open_access(),
             Page::Usage => self.read_statistics(),
-            Page::About => self.read_t3_link(),
+            Page::About => {
+                self.read_t3_link();
+                self.read_earlier();
+            }
             Page::Skills => {
                 self.read_sync();
                 self.read_abilities_page();

@@ -1,6 +1,6 @@
 //! What changed: the files at the left and the diff of one of them.
 use super::{
-    Changes, Hint,
+    Changes, Hint, back, card,
     diff::{self, Kind, Line, Tone},
     hints,
 };
@@ -81,9 +81,6 @@ impl Paint<'_> {
             Kind::Removed => ("-", Some(look.bad)),
             _ => ("", None),
         };
-        if let Some(color) = color {
-            canvas.fill(area, look.soft(color, 13));
-        }
         let (gutter, room) = area.left(GUTTER);
         if row.from == 0 {
             let number = line.number.map_or_else(String::new, |n| n.to_string());
@@ -102,10 +99,10 @@ impl Paint<'_> {
                 continue;
             };
             let ink = match tone {
-                Tone::Plain => Ink::new(look.text),
+                Tone::Plain => Ink::new(color.unwrap_or(look.text)),
                 Tone::Comment => Ink::new(look.muted),
-                Tone::Text => Ink::new(look.code),
-                Tone::Word => Ink::new(look.accent),
+                Tone::Text => Ink::new(look.string),
+                Tone::Word => Ink::new(look.key),
             };
             let x = canvas.put(room, part, ink);
             room = room.left(x.saturating_sub(room.x)).1;
@@ -170,12 +167,16 @@ fn files(canvas: &mut Canvas, area: Area, changes: &Changes, look: &Look) {
     for (y, (at, file)) in (0..area.h).zip(shown) {
         let line = area.line(y);
         if at == changes.at {
-            canvas.fill(line, look.raised);
             canvas.put(line, "▌", Ink::new(look.accent));
         }
-        let inner = line.left(1).1;
+        let inner = line.left(2).1;
         let inner = inner.left(inner.w.saturating_sub(1)).0;
         changed(canvas, inner, file, look);
+        if at == changes.at {
+            let room = plus(canvas, inner, (file.added, file.removed), look);
+            let name = file.path.rsplit('/').next().unwrap_or_default();
+            canvas.put(room, name, Ink::new(look.text).bold());
+        }
         canvas.zone(line, Act::File(at));
     }
 }
@@ -190,16 +191,45 @@ fn head(canvas: &mut Canvas, line: Area, changes: &Changes, look: &Look) {
     let words = format!("{count} file{}", if count == 1 { "" } else { "s" });
     let x = canvas.put_right(rest, &words, Ink::new(look.muted));
     let title = line.left(x.saturating_sub(line.x).saturating_sub(2)).0;
-    let title = Area {
-        w: title.w.min(rest.w),
-        ..title
-    };
     let words = if changes.title.is_empty() {
         "Changes"
     } else {
         &changes.title
     };
-    canvas.put(title, words, Ink::new(look.text).bold());
+    back(canvas, title, words, look);
+}
+
+/// The outline of what is read, with the name of the file and how much of it
+/// changed in the upper edge. Returns the room in it.
+fn frame(canvas: &mut Canvas, area: Area, changes: &Changes, look: &Look) -> Area {
+    let Some(file) = changes.files.get(changes.at) else {
+        return area;
+    };
+    let at = changes.at.saturating_add(1);
+    let name = format!("{at}/{}  {}", changes.files.len(), file.path);
+    // A low window has no lines to spare for an outline.
+    if area.h < 12 {
+        let (line, rest) = area.top(1);
+        let room = plus(canvas, line, (file.added, file.removed), look);
+        canvas.put(room, &name, Ink::new(look.text).bold());
+        return rest;
+    }
+    card(canvas, area, "", look);
+    let edge = area.line(0).inside(2, 0);
+    let count = |sign: char, n: usize| match n {
+        0 => String::new(),
+        n => format!("{sign}{n} "),
+    };
+    let blank = count('+', file.added) + &count('-', file.removed);
+    if !blank.is_empty() {
+        canvas.put_right(edge, &format!(" {blank}"), Ink::new(look.muted));
+        let inside = edge.inside(1, 0);
+        plus(canvas, inside, (file.added, file.removed), look);
+    }
+    let room = edge.w.saturating_sub(columns(&blank)).saturating_sub(2);
+    let ink = Ink::new(look.text).bold();
+    canvas.put(edge.left(room).0, &format!(" {name} "), ink);
+    area.inside(1, 1)
 }
 
 pub fn draw(canvas: &mut Canvas, area: Area, changes: &Changes, look: &Look) {
@@ -217,23 +247,18 @@ pub fn draw(canvas: &mut Canvas, area: Area, changes: &Changes, look: &Look) {
             "Nothing changed in this folder.",
             Ink::new(look.muted),
         );
-    } else if area.w >= WIDE {
-        let (list, right) = body.left(FILES);
-        files(canvas, list, changes, look);
-        canvas.rule(right.left(1).0, look.line);
-        read(canvas, right.left(2).1, changes, look);
     } else {
-        let (name, rest) = body.top(1);
-        if let Some(file) = changes.files.get(changes.at) {
-            canvas.fill(name, look.raised);
-            let at = changes.at.saturating_add(1);
-            let words = format!("{at}/{}", changes.files.len());
-            let inner = name.inside(1, 0);
-            let x = canvas.put_right(inner, &words, Ink::new(look.muted));
-            let room = inner.left(x.saturating_sub(inner.x).saturating_sub(2)).0;
-            changed(canvas, room, file, look);
-        }
-        read(canvas, rest, changes, look);
+        let body = body.inside(1, 0);
+        let page = if area.w >= WIDE {
+            let (list, right) = body.left(FILES);
+            card(canvas, list, "Files", look);
+            files(canvas, list.inside(1, 1), changes, look);
+            right.left(1).1
+        } else {
+            body
+        };
+        let page = frame(canvas, page, changes, look);
+        read(canvas, page, changes, look);
     }
     let all = [
         Hint("esc", "close", Some(KeyCode::Esc)),

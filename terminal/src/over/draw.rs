@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     act::{Act, Over},
-    draw::{Area, Canvas, Ink, Look, columns},
+    draw::{Area, Canvas, Icon, Ink, Look, columns},
 };
 
 pub fn draw(canvas: &mut Canvas, sheet: &Sheet, look: &Look) {
@@ -17,14 +17,20 @@ pub fn draw(canvas: &mut Canvas, sheet: &Sheet, look: &Look) {
     canvas.zone(screen, Act::CloseOver);
     canvas.zone(plan.area, Act::Redraw);
     canvas.fill(plan.area, look.ground);
-    canvas.frame(plan.area, "", Ink::new(look.accent));
+    canvas.frame(plan.area, "", Ink::new(look.line));
     if !kind.title.is_empty() {
-        let edge = plan.area.line(0).inside(1, 0);
+        let edge = plan.area.line(0).inside(2, 0);
         let title = format!(" {} ", kind.title);
         canvas.put(edge, &title, Ink::new(look.text).bold());
     }
     if plan.search.h > 0 {
         search(canvas, plan.search, (sheet, &kind), look);
+        if plan.list.y > plan.search.bottom() {
+            across(canvas, plan.area, plan.search.bottom(), look);
+        }
+    }
+    if plan.foot.h > 1 {
+        across(canvas, plan.area, plan.foot.y, look);
     }
     let lines = lines(sheet, plan.airy);
     let room = usize::from(plan.list.h);
@@ -54,6 +60,13 @@ pub fn draw(canvas: &mut Canvas, sheet: &Sheet, look: &Look) {
     }
     below(canvas, &plan, lines.len().saturating_sub(first), look);
     foot(canvas, &plan, (sheet, &kind), look);
+}
+
+/// A line through the box that parts what is typed from what is found.
+fn across(canvas: &mut Canvas, area: Area, y: u16, look: &Look) {
+    let line = area.line(y.saturating_sub(area.y));
+    let words = "─".repeat(usize::from(line.w.saturating_sub(2)));
+    canvas.put(line, &format!("├{words}┤"), Ink::new(look.line));
 }
 
 /// How many lines there are under the last one shown.
@@ -97,6 +110,11 @@ fn search(canvas: &mut Canvas, line: Area, (sheet, kind): (&Sheet, &Kind), look:
     let start = canvas.put_right(line, &count, Ink::new(look.muted));
     let room = start.saturating_sub(line.x).saturating_sub(2);
     let (mut field, _) = line.left(room);
+    if !bare(&sheet.kind) {
+        canvas.put(field, Icon::Search.words(), Ink::new(look.muted));
+        field = field.left(3).1;
+    }
+    let start = field;
     if let Some(sign) = super::keys::sign(&sheet.kind) {
         canvas.put(field, sign, Ink::new(look.accent));
         field = field.left(1).1;
@@ -119,7 +137,7 @@ fn search(canvas: &mut Canvas, line: Area, (sheet, kind): (&Sheet, &Kind), look:
     canvas.put(field, text.get(from..).unwrap_or(text), Ink::new(look.text));
     if from > 0 {
         // The cursor has moved on, and what is before it goes on to the left.
-        canvas.put(line.left(1).0, "…", Ink::new(look.muted));
+        canvas.put(start.left(1).0, "…", Ink::new(look.muted));
     }
     let column = columns(before.get(from..).unwrap_or_default());
     canvas.cursor = Some((field.x.saturating_add(column), field.y));

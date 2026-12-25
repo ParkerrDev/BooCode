@@ -1,13 +1,15 @@
 //! Tool calls: folded into one line, open as a list, and each with what it
 //! wrote.
 use super::{
-    clean,
-    doc::{Doc, Kind, Piece, Press, Style, columns, glyphs},
-    lines::{self, Tongue},
-    plain,
+    clean, code,
+    doc::{Doc, Kind, Piece, Press, Show, Style, columns, glyphs},
+    lines, plain,
     wrap::{Margin, wrap},
 };
-use crate::model::{Step, StepKind};
+use crate::{
+    draw::Icon,
+    model::{Step, StepKind},
+};
 use std::collections::BTreeSet;
 
 /// Lines of an output that show before all of it is asked for.
@@ -104,20 +106,33 @@ fn sentence(words: &[(String, usize)], others: usize) -> String {
     first.into_iter().chain(chars).collect()
 }
 
-/// What stands before the title: `$`, `Read`.
+/// What stands before the title.
 fn verb(step: &Step) -> &'static str {
     match (step.kind, step.running) {
-        (StepKind::Command, _) => "$",
+        (StepKind::Command, false) => "Ran",
+        (StepKind::Command, true) => "Running",
         (StepKind::Read, false) => "Read",
         (StepKind::Read, true) => "Reading",
-        (StepKind::Change, false) if step.failed => "Change",
-        (StepKind::Change, false) => "Changed",
-        (StepKind::Change, true) => "Changing",
+        (StepKind::Change, false) if step.failed => "Edit",
+        (StepKind::Change, false) => "Edited",
+        (StepKind::Change, true) => "Editing",
         (StepKind::Search, false) => "Searched",
         (StepKind::Search, true) => "Searching",
         (StepKind::Agent, _) => "Agent",
         (StepKind::Other, _) => "",
     }
+}
+
+fn icon(kind: StepKind) -> char {
+    let icon = match kind {
+        StepKind::Command => Icon::Command,
+        StepKind::Read => Icon::Read,
+        StepKind::Change => Icon::Edit,
+        StepKind::Search => Icon::Search,
+        StepKind::Agent => Icon::Agent,
+        StepKind::Other => return '·',
+    };
+    icon.words().chars().next().unwrap_or('·')
 }
 
 struct List<'a> {
@@ -137,14 +152,15 @@ pub fn steps(steps: &[Step], open: bool, width: u16, more: &dyn Fn(usize) -> boo
         more,
     };
     if steps.len() == 1 {
-        list.step(0, 0);
+        list.step(0);
         return list.doc;
     }
     let done = steps.iter().filter(|s| !s.running);
     if open {
         list.head(&steps.iter(), true);
+        list.rule();
         for at in 0..steps.len() {
-            list.step(at, 2);
+            list.step(at);
         }
         return list.doc;
     }
@@ -153,21 +169,33 @@ pub fn steps(steps: &[Step], open: bool, width: u16, more: &dyn Fn(usize) -> boo
     }
     let running = steps.iter().enumerate().filter(|(_, s)| s.running);
     for (at, _) in running.take(AT_ONCE) {
-        list.step(at, 0);
+        list.step(at);
     }
     list.doc
 }
 
 impl List<'_> {
     fn arrow(open: bool) -> Piece {
-        Piece::fill(if open { '▾' } else { '▸' }, 1, Style::MUTED)
+        let icon = if open { Icon::Open } else { Icon::Closed };
+        let icon = icon.words().chars().next().unwrap_or('▸');
+        Piece::fill(icon, 1, Style::FAINT)
+    }
+
+    /// Between the line of all steps and the steps.
+    fn rule(&mut self) {
+        let line = [Piece::fill('─', self.width, Style::LINE)];
+        self.doc.row(&line, Kind::Text, false);
+        if let Some(row) = self.doc.rows.last_mut() {
+            row.edge = true;
+        }
     }
 
     /// The one line all steps fold into.
     fn head<'a>(&mut self, steps: &(impl Iterator<Item = &'a Step> + Clone), open: bool) {
         let sum = |of: fn(&Step) -> usize| steps.clone().map(of).fold(0, usize::saturating_add);
         let failed = steps.clone().filter(|s| s.failed).count();
-        let mut tail = self.changed(sum(|s| s.added), sum(|s| s.removed));
+        let mut tail = vec![Self::arrow(open)];
+        tail.extend(self.changed(sum(|s| s.added), sum(|s| s.removed)));
         if failed > 0 {
             tail.push(self.doc.say(&format!("{failed} failed"), Style::BAD));
         }
@@ -177,7 +205,7 @@ impl List<'_> {
         self.doc
             .presses
             .push((self.doc.rows.len(), Press::Fold(None)));
-        self.line(&[Self::arrow(open)], &[title], &tail);
+        self.line(None, &[title], &tail);
     }
 
     fn changed(&mut self, added: usize, removed: usize) -> Vec<Piece> {
@@ -198,18 +226,28 @@ impl List<'_> {
     }
 
     /// A row with a mark, words that are cut to fit, and an end that is not.
-    fn line(&mut self, mark: &[Piece], words: &[Piece], tail: &[Piece]) {
+    fn line(&mut self, mark: Option<Piece>, words: &[Piece], tail: &[Piece]) {
         // Where it is too tight for both, the words are what counts.
         let tight = self.ends(tail).saturating_add(12) > self.width;
-        let tail = if tight { &[] } else { tail };
+        let arrow = tail.first().is_some_and(|p| p.show != Show::Source);
+        let kept = if tight {
+            usize::from(arrow)
+        } else {
+            tail.len()
+        };
+        let tail = tail.get(..kept).unwrap_or_default();
         let end = self.ends(tail);
         let text = &self.doc.text;
-        let marks = mark.iter().map(|p| p.width(text));
-        let marks = marks.fold(1_u16, u16::saturating_add);
+        let marks = if mark.is_some() { 3 } else { 0 };
         let mut room = self.width.saturating_sub(marks).saturating_sub(end).max(4);
-        let mut row = mark.to_vec();
-        for word in words {
-            row.push(Piece::fill(' ', 1, Style::PLAIN));
+        let mut row = Vec::new();
+        if let Some(mark) = mark {
+            row.extend([mark, Piece::fill(' ', 2, Style::PLAIN)]);
+        }
+        for (n, word) in words.iter().enumerate() {
+            if n > 0 {
+                row.push(Piece::fill(' ', 1, Style::PLAIN));
+            }
             let cut = shorten(text, *word, room);
             room = room.saturating_sub(cut.width(text)).saturating_sub(1);
             row.push(cut);
@@ -219,43 +257,40 @@ impl List<'_> {
             }
         }
         for (n, piece) in tail.iter().enumerate() {
-            // `+2 -1` belongs together.
-            let near = n == 1 && piece.words(&self.doc.text).starts_with('-');
+            // `+2 -1` belongs together, and the arrow to its words.
+            let less = n > 0 && piece.words(&self.doc.text).starts_with('-');
+            let near = less || piece.show != Show::Source;
             row.push(Piece::fill(' ', if near { 1 } else { 2 }, Style::PLAIN));
             row.push(*piece);
         }
         self.doc.row(&row, Kind::Text, false);
     }
 
-    fn step(&mut self, at: usize, indent: u16) {
+    fn step(&mut self, at: usize) {
         let Some(step) = self.steps.get(at) else {
             return;
         };
         let output = clean::clean(step.output.trim_end());
         let fold = !output.trim().is_empty();
-        let mut mark = Vec::new();
-        if indent > 0 {
-            mark.push(Piece::fill(' ', indent, Style::PLAIN));
-        }
-        mark.push(if step.running {
+        let mark = if step.running {
             Piece {
-                show: super::doc::Show::Spin,
+                show: Show::Spin,
                 ..Piece::source(0, 0, Style::ACCENT)
             }
-        } else if fold {
-            Self::arrow(step.open)
         } else {
-            Piece::fill('·', 1, Style::FAINT)
-        });
+            Piece::fill(icon(step.kind), 1, Style::MUTED)
+        };
         let mut words = Vec::new();
         let verb = verb(step);
         if !verb.is_empty() {
             words.push(self.doc.say(verb, Style::MUTED));
         }
-        let strong = step.running || step.open;
-        let style = if strong { Style::PLAIN } else { Style::MUTED };
-        words.push(self.doc.say(&clean::line(&step.title), style));
-        let mut tail = self.changed(step.added, step.removed);
+        words.push(self.doc.say(&clean::line(&step.title), Style::PLAIN));
+        let mut tail = Vec::new();
+        if fold {
+            tail.push(Self::arrow(step.open));
+        }
+        tail.extend(self.changed(step.added, step.removed));
         if step.failed {
             tail.push(self.doc.say("failed", Style::BAD));
         }
@@ -263,15 +298,15 @@ impl List<'_> {
             let press = (self.doc.rows.len(), Press::Fold(Some(at)));
             self.doc.presses.push(press);
         }
-        self.line(&mark, &words, &tail);
+        self.line(Some(mark), &words, &tail);
         if step.open && fold {
-            self.output(at, &output, indent.saturating_add(2));
+            self.output(at, &output);
         }
     }
 
-    /// What a step wrote. A command says the most at its end, a file at its
-    /// beginning.
-    fn output(&mut self, at: usize, output: &str, indent: u16) {
+    /// What a step wrote, beside a line. A command says the most at its end,
+    /// a file at its beginning.
+    fn output(&mut self, at: usize, output: &str) {
         let Some(step) = self.steps.get(at) else {
             return;
         };
@@ -287,19 +322,19 @@ impl List<'_> {
         let skip = if end { hidden } else { 0 };
         let note = (hidden > 0).then(|| counted(hidden, "more line", "more lines"));
         if let Some(note) = note.as_ref().filter(|_| end) {
-            self.note(note, at, indent);
+            self.note(note, at);
         }
         let diff = step.kind == StepKind::Change;
         let shown = count.saturating_sub(hidden);
         for line in output.lines().skip(skip).take(shown) {
-            let style = match lines::shade(line, Tongue::Diff) {
+            let style = match code::change(line) {
                 shade if diff && shade != Style::PLAIN => shade,
                 _ => Style::MUTED,
             };
             let piece = self.doc.say(line, style);
             let (from, to) = (super::doc::large(piece.from), super::doc::large(piece.to));
             let run = lines::tabs(&self.doc.text, (from, to), style);
-            let room = [Piece::fill(' ', indent, Style::PLAIN)];
+            let room = Self::side();
             let margin = Margin {
                 first: &room,
                 rest: &room,
@@ -307,14 +342,22 @@ impl List<'_> {
             wrap(&mut self.doc, &run, margin, (self.width, Kind::Code));
         }
         if let Some(note) = note.filter(|_| !end) {
-            self.note(&note, at, indent);
+            self.note(&note, at);
         } else if all && count > SHORT {
-            self.note("Show less", at, indent);
+            self.note("Show less", at);
         }
     }
 
-    fn note(&mut self, words: &str, at: usize, indent: u16) {
-        plain::press(&mut self.doc, words, Press::More(Some(at)), indent);
+    /// The line beside an output, under the mark of its step.
+    fn side() -> [Piece; 2] {
+        [
+            Piece::fill('│', 1, Style::LINE),
+            Piece::fill(' ', 2, Style::PLAIN),
+        ]
+    }
+
+    fn note(&mut self, words: &str, at: usize) {
+        plain::press(&mut self.doc, words, Press::More(Some(at)), &Self::side());
     }
 }
 

@@ -4,11 +4,11 @@ use crate::draw::Area;
 
 /// Smaller than this and nothing can be read.
 pub const SMALLEST: (u16, u16) = (40, 12);
-const RAIL: u16 = 34;
+const RAIL: u16 = 38;
 const ASIDE: u16 = 36;
 /// From these widths on, the panel and the list have room beside the panes.
-const WITH_ASIDE: u16 = 110;
-const WITH_RAIL: u16 = 80;
+const WITH_ASIDE: u16 = 124;
+const WITH_RAIL: u16 = 84;
 /// Panes stand side by side from this width on.
 const BESIDE: u16 = 100;
 /// Lines a pane needs above another one.
@@ -186,9 +186,9 @@ mod tests {
     fn the_sides_leave_a_narrow_window_and_can_be_called_over_it() {
         let at = |w, wish| places((w, 30), wish, 1, 0);
         let wish = Wish::default();
-        assert!(at(110, wish).aside.is_some() && at(110, wish).rail.is_some());
-        assert!(at(109, wish).aside.is_none() && at(80, wish).rail.is_some());
-        assert_eq!(at(79, wish).panes, [(0, Area::new(0, 0, 79, 30))]);
+        assert!(at(124, wish).aside.is_some() && at(124, wish).rail.is_some());
+        assert!(at(123, wish).aside.is_none() && at(84, wish).rail.is_some());
+        assert_eq!(at(83, wish).panes, [(0, Area::new(0, 0, 83, 30))]);
         let called = Wish {
             called: Some(Called::Aside),
             ..wish

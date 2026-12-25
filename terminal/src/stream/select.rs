@@ -239,6 +239,9 @@ fn taken(doc: &Doc, first: (usize, u16), last: (usize, u16), out: &mut String) {
     let mut before: Option<(usize, &Row)> = None;
     for at in first.0..=end {
         let Some(row) = doc.rows.get(at) else { break };
+        if row.edge {
+            continue;
+        }
         if across && row.kind == Kind::Table {
             // More than one row of a table: its lines as they were written.
             let new = before.is_none_or(|(_, b)| b.from != row.from || b.kind != Kind::Table);

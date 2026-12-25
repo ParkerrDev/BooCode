@@ -50,6 +50,9 @@ class Screen:
         self.modes = {}
         self.seen = set()
         self.copied = []
+        # What it is asked, and grounds that hide the terminal's own.
+        self.answers = []
+        self.grounds = set()
 
     def feed(self, data):
         data = self.rest + data
@@ -85,6 +88,12 @@ class Screen:
         if command is not None:
             if command.startswith(b'52;c;'):
                 self.copied.append(command[5:])
+            elif command == b'11;?':
+                self.answers.append(b'\x1b]11;rgb:1a1a/1b1b/2626\x1b\\')
+        elif name == b'c':
+            self.answers.append(b'\x1b[?62;22c')
+        elif name == b'm':
+            self.grounds.update(re.findall(rb'48;2;[0-9]+;[0-9]+;[0-9]+|48;5;[0-9]+', numbers))
         elif name in (b'h', b'l'):
             for mode in numbers.split(b';'):
                 key = (private+mode).decode()
@@ -96,7 +105,7 @@ class Screen:
             self.y, self.x = y-1, x-1
         elif name == b'J':
             self.cells = [[' ']*self.columns for _ in range(self.rows)]
-        elif name not in (b'm', b'u', b'q'):
+        elif name not in (b'u', b'q'):
             raise RuntimeError(f'Unexpected sequence {found.group()!r}')
 
     def write(self, words):
@@ -157,6 +166,8 @@ class Session:
                 raise
             return False
         self.screen.feed(data)
+        while self.screen.answers:
+            self.send(self.screen.answers.pop(0))
         return bool(data)
 
     def send(self, data):
@@ -224,7 +235,7 @@ def both(*words):
 
 def box(words):
     """The message box holds this, up to its end."""
-    pattern = re.compile(re.escape('› '+words)+r'\s*│')
+    pattern = re.compile(re.escape('│ '+words)+r'\s*│')
     return lambda screen: bool(pattern.search(screen.text()))
 
 
@@ -596,7 +607,7 @@ def command(words, marker):
     none of them puts them in the message."""
     def written(screen):
         shown = re.sub(r'[\s│]+', '', screen.text())
-        return '›'+re.sub(r'\s+', '', words) in shown and 'Commands' not in screen.text()
+        return re.sub(r'\s+', '', words) in shown and 'Commands' not in screen.text()
     return [(words.encode()+b' ', written), (ENTER, marker)]
 
 
@@ -617,10 +628,10 @@ def panes(root):
         *command('/brain help', 'Local project only'),
         *command('/brain run private', 'Nothing was sent'),
         (b'hello\r', lambda s: s.text().count('hello') > 2),
-        (ctrl('\\'), 'New thread with'), (b'Birch\r', 'Model Birch'),
-        (ctrl('\\'), 'New thread with'), (b'Cedar\r', 'Model Cedar'),
-        (alt('t'), 'Get help from'), (b'Dune\r', 'Model Dune'),
-        (click(120, 4), None), (ZOOM, lambda s: 'Model Birch' in s.text() and 'Model Dune' not in s.text()),
+        (ctrl('\\'), 'New thread with'), (b'Birch\r', 'B Birch'),
+        (ctrl('\\'), 'New thread with'), (b'Cedar\r', 'C Cedar'),
+        (alt('t'), 'Get help from'), (b'Dune\r', 'D Dune'),
+        (click(120, 4), None), (ZOOM, lambda s: 'B Birch' in s.text() and 'D Dune' not in s.text()),
         (bracketed('paste\nsecond'), 'second'), (ENTER, lambda s: s.text().count('second') > 1),
         (b'', gone('Working')),
     ], columns=180)
@@ -628,7 +639,7 @@ def panes(root):
     saved = json.loads(session.read_text())
     assert saved['focus'] == 2 and saved['zoom'], saved
     exercise(root, [
-        (b'', 'Birch ·'), (ZOOM, 'Model Dune'), (WIDER, None), (b'unsent', box('unsent'))], columns=180)
+        (b'', 'B Birch'), (ZOOM, 'D Dune'), (WIDER, None), (b'unsent', box('unsent'))], columns=180)
     saved = json.loads(session.read_text())
     assert saved['focus'] == 2 and saved['columns'] == 55 and not saved['zoom'], saved
     print('PASS local commands, four panes, delegation, click, zoom, sizes and pasted lines')
@@ -840,13 +851,13 @@ def heavy_page(root):
     cat(root)
     session = root/'terminal-1.json'
     exercise(root, [(b'', READY), (b'kept', box('kept')), (ctrl('\\'), 'New thread with'), (b'\r', None),
-                    (b'', lambda s: s.text().count('Model Echo') == 2), (b'parked', box('parked'))], columns=180)
+                    (b'', lambda s: s.text().count('E Echo') == 2), (b'parked', box('parked'))], columns=180)
     insert(root, 2, 'assistant', ['x' * (2 * 1024 * 1024 + 1)])
     with sqlite3.connect(root/'state.db') as db:
         db.execute("update threads set title=case id when 2 then 'Heavy one' else 'Light one' end")
     exercise(root, [
         (b'', box('kept')), (ctrl('k'), PALETTE), (b'Heavy one', '1 of '),
-        (ENTER, both('x' * 50, '› parked')), (ctrl('k'), PALETTE), (b'Light one', '1 of '),
+        (ENTER, both('x' * 50, '│ parked')), (ctrl('k'), PALETTE), (b'Light one', '1 of '),
         (ENTER, box('kept')), (b'!', box('kept!'))], threads=(1,))
     with sqlite3.connect(root/'state.db') as db:
         db.execute('delete from messages where thread=2')
@@ -860,7 +871,7 @@ def small(root):
     exercise(root, [(b'', 'Make this window'), (b'hidden', None), (lambda: time.sleep(.2), 'Make this window')],
              threads=(2,), rows=3, columns=40)
     assert unsent(root, 2)['draft'] == 'parked'
-    exercise(root, [(b'', box('parked')), (ctrl('k'), PALETTE), (b'usage\r', 'Nothing was used'),
+    exercise(root, [(b'', box('parked')), (ctrl('k'), 'Search threads'), (b'usage\r', 'Nothing was used'),
                     (ESC, box('parked')), (alt('m'), 'Archive'), (ESC, box('parked'))],
              threads=(2,), rows=12, columns=40)
     failed = subprocess.run([*COMMAND, '1'], env=environ(root), stdin=subprocess.DEVNULL,
@@ -911,7 +922,7 @@ def branches(root):
         (ctrl('s'), lambda s: s.text().count('replay') > 2), (b'', gone('Working')),
         (alt('l'), 'Branches'), (b'', 'The original'), (b'initial', None), (ENTER, 'initial'),
         # The list keeps the branch, the conversation has let go of it.
-        (b'', lambda s: all('replay' not in line[34:] for line in s.text().split('\n'))),
+        (b'', lambda s: all('replay' not in line[38:] for line in s.text().split('\n'))),
     ])
     assert json.loads((root/'terminal-1.json').read_text())['focus'] == 1
     with sqlite3.connect(root/'state.db') as db:
@@ -993,7 +1004,7 @@ def typed_ahead(root):
     cat(root)
     exercise(root, [
         (b'', READY), (b'kept', box('kept')), (ctrl('\\'), 'New thread with'), (ENTER, None),
-        (b'', lambda s: s.text().count('Model Echo') == 2), (b'parked', box('parked'))], columns=180)
+        (b'', lambda s: s.text().count('E Echo') == 2), (b'parked', box('parked'))], columns=180)
     with sqlite3.connect(root/'state.db') as db:
         db.execute("update threads set title=case id when 2 then 'Second one' else 'First one' end")
     exercise(root, [(b'', box('kept')), (ctrl('k')+b'Second one\r', box('parked')),
@@ -1010,7 +1021,7 @@ def cursor(root):
                 place = screen.cursor()
                 return place is not None and place[0].endswith(before) and place[1] == under
             session.sees(marker)
-        at('› ', 'A')
+        at('│ ', 'A')
         session.send('aλ漢b'.encode())
         at('aλ漢b', ' ')
         session.send(b'\x1b[D\x1b[D')
@@ -1034,7 +1045,7 @@ def ending(root):
     for number, words in ((signal.SIGTERM, 'one'), (signal.SIGHUP, 'two'), (signal.SIGINT, 'three')):
         session = Session(root)
         try:
-            session.sees('›')
+            session.sees('Projects  Recent')
             session.send(ctrl('u')+words.encode())
             session.sees(box(words))
             session.job.send_signal(number)

@@ -226,7 +226,10 @@ fn a_message_that_may_be_there_waits_and_leaves_once_it_is_found() -> Result<()>
     assert!(rig.draft().is_empty(), "it came back to the box");
     let text = rig.text();
     assert!(text.contains("Unsure   Pay the invoice"), "{text}");
-    assert!(text.contains("It may have arrived on ") && text.contains("Send again"));
+    assert!(
+        text.contains("It may have arrived on ") && text.contains("Send again"),
+        "{text}"
+    );
     // Neither the queue key nor opening it for a change sends it.
     assert!(rig.press(KeyCode::Char('h'), ALT).is_err());
     let edit = Act::Queued {

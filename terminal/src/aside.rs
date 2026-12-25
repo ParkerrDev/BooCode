@@ -1,4 +1,4 @@
-//! The panel at the right: the folder, tasks, agents, what waits, and usage.
+//! The panel at the right: the folder, tasks, agents and what waits.
 //! A section that has nothing is not there.
 mod rows;
 #[cfg(test)]
@@ -6,61 +6,53 @@ mod tests;
 
 use crate::{
     act::Act,
-    draw::{Area, Canvas, Ink, Look, bar, columns, percent, spinner},
+    draw::{Area, Canvas, Icon, Ink, Look, bar, columns, percent, spinner},
     model::{Aside, Card, Changed, Focus, Meter, Screen, Side, State, TaskState},
     rail::foot::hints,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use rows::{Beside, Row};
+use rows::Row;
 
 struct Paint<'a> {
     aside: &'a Aside,
     queue: &'a [String],
-    meters: &'a [Meter],
     look: &'a Look,
     beat: usize,
 }
 
 pub fn draw(canvas: &mut Canvas, area: Area, screen: &Screen, look: &Look) {
-    let (edge, body) = area.left(1);
     canvas.fill(area, look.ground);
-    canvas.rule(edge, look.line);
     let keys = screen.focus == Focus::Aside;
     let queue = screen.panes.get(screen.active).map(|p| p.queue.as_slice());
     let paint = Paint {
         aside: &screen.aside,
         queue: queue.unwrap_or_default(),
-        meters: &screen.rail.meters,
         look,
         beat: screen.beat,
     };
-    let beside = Beside {
-        queue: paint.queue.len(),
-        meters: paint.meters.len(),
-    };
-    paint.aside.beside.set((beside.queue, beside.meters));
+    let waits = paint.queue.len();
+    paint.aside.waits.set(waits);
     let low = u16::from(keys).saturating_mul(if area.h >= 16 { 2 } else { 1 });
-    let (list, foot) = body.top(body.h.saturating_sub(low));
+    let (list, foot) = area.top(area.h.saturating_sub(low));
     paint.aside.high.set(list.h);
-    let rows = rows::rows(paint.aside, beside);
+    let rows = rows::rows(paint.aside, waits);
     let on = keys.then(|| line_of(&rows, paint.aside)).flatten();
     let wanted = on.filter(|_| !paint.aside.loose);
     let room = usize::from(list.h);
     let top = rows::follow(rows.len(), wanted, paint.aside.top, room);
     let shown = (top..).zip(rows.iter().skip(top));
     for (line, (at, row)) in (0..list.h).map(|at| list.line(at)).zip(shown) {
-        if on == Some(at) {
-            canvas.fill(line, look.raised);
-            canvas.put(line, "▌", Ink::new(look.accent));
-        }
         paint.row(canvas, line, row);
+        if on == Some(at) {
+            canvas.put(line.left(1).0, "▌", Ink::new(look.accent));
+        }
         if let Some(act) = row.act(paint.aside) {
             canvas.zone(line, act);
         }
     }
-    let close = body.line(0).left(body.w.saturating_sub(3)).1;
+    let close = area.line(0).left(area.w.saturating_sub(4)).1;
     canvas.fill(close, look.ground);
-    canvas.put(close.left(1).1, "»", Ink::new(look.muted));
+    canvas.put(close.left(1).1, Icon::Aside.words(), Ink::new(look.muted));
     canvas.zone(close, Act::ToggleAside);
     if keys {
         let line = foot.line(low.saturating_sub(1));
@@ -75,13 +67,12 @@ fn line_of(rows: &[Row], aside: &Aside) -> Option<usize> {
     stops.get(aside.at).or(stops.last()).copied()
 }
 
-fn side(side: Side) -> &'static str {
+fn side(side: Side) -> (Icon, &'static str) {
     match side {
-        Side::Place => "Changes",
-        Side::Tasks => "Tasks",
-        Side::Agents => "Agents",
-        Side::Queue => "Queue",
-        Side::Usage => "Usage",
+        Side::Place => (Icon::Changes, "Changes"),
+        Side::Tasks => (Icon::Tasks, "Tasks"),
+        Side::Agents => (Icon::Agent, "Agents"),
+        Side::Queue => (Icon::Queue, "Queue"),
     }
 }
 
@@ -94,24 +85,41 @@ fn split(path: &str) -> (&str, &str) {
 impl Paint<'_> {
     fn row(&self, canvas: &mut Canvas, line: Area, row: &Row) {
         let look = self.look;
-        let (sign, text) = line.left(1).1.left(2);
-        let text = text.left(text.w.saturating_sub(1)).0;
-        let muted = Ink::new(look.muted);
+        let (text, muted) = (Ink::new(look.text), Ink::new(look.muted));
+        let room = inner(line);
         match row {
             Row::Gap => {}
+            Row::End => self.end(canvas, line),
+            Row::Name(side) => self.name(canvas, line, *side),
             Row::Folder => {
-                let room = line.left(1).1.left(line.w.saturating_sub(5)).0;
+                let room = fact(canvas, room, Icon::Folder, look);
+                let room = room.left(room.w.saturating_sub(2)).0;
                 canvas.put(room, &shorter(&self.aside.folder, room.w), muted);
             }
             Row::Branch => {
                 let words = self.aside.branch.as_deref().unwrap_or_default();
-                canvas.put(inner(line), words, Ink::new(look.text));
+                let room = fact(canvas, room, Icon::Branch, look);
+                canvas.put(room, words, text);
             }
-            Row::Pull => self.pull(canvas, inner(line)),
-            Row::Name(side) => self.name(canvas, inner(line), *side),
+            Row::Pull => self.pull(canvas, room),
+            _ => {
+                let color = Ink::new(look.line);
+                canvas.put(line.left(1).1, "│", color);
+                canvas.put_right(line, "│", color);
+                self.inside(canvas, room, row);
+            }
+        }
+    }
+
+    /// A line of an open section.
+    fn inside(&self, canvas: &mut Canvas, room: Area, row: &Row) {
+        let look = self.look;
+        let (text, muted) = (Ink::new(look.text), Ink::new(look.muted));
+        let (sign, rest) = room.left(2);
+        match row {
             Row::File(at) => {
                 if let Some(file) = self.aside.changed.get(*at) {
-                    changed(canvas, inner(line), file, look);
+                    changed(canvas, room, file, look);
                 }
             }
             Row::Task(at) => {
@@ -119,33 +127,32 @@ impl Paint<'_> {
                     let (mark, color) = self.task(*state);
                     canvas.put(sign.left(1).0, mark, Ink::new(color));
                     let done = *state == TaskState::Done;
-                    canvas.put(text, words, if done { muted } else { Ink::new(look.text) });
+                    canvas.put(rest, words, if done { muted } else { text });
                 }
             }
             Row::Agent(at, deep) => {
                 if let Some(card) = self.aside.agents.get(*at) {
-                    self.agent(canvas, inner(line), card, *deep);
+                    self.agent(canvas, room, card, *deep);
                 }
             }
             Row::Queued(at) => {
-                canvas.put(
-                    sign,
-                    &at.saturating_add(1).to_string(),
-                    Ink::new(look.faint),
-                );
+                let number = at.saturating_add(1).to_string();
+                canvas.put(sign, &number, Ink::new(look.faint));
                 let words = self.queue.get(*at).map(String::as_str);
-                canvas.put(text, words.unwrap_or_default(), Ink::new(look.text));
+                canvas.put(rest, words.unwrap_or_default(), text);
             }
-            Row::Meter(at) => meter(canvas, inner(line), (self.meters, *at), look),
             Row::More(count, side) => {
-                let room = if *side == Side::Place {
-                    inner(line)
-                } else {
-                    text
-                };
+                let room = if *side == Side::Place { room } else { rest };
                 canvas.put(room, &format!("{count} more"), muted);
             }
+            _ => {}
         }
+    }
+
+    fn end(&self, canvas: &mut Canvas, line: Area) {
+        let (_, frame) = line.left(1);
+        let across = "─".repeat(usize::from(frame.w.saturating_sub(2)));
+        canvas.put(frame, &format!("╰{across}╯"), Ink::new(self.look.line));
     }
 
     fn task(&self, state: TaskState) -> (&'static str, u32) {
@@ -180,47 +187,69 @@ impl Paint<'_> {
         }
     }
 
-    /// A section's name, and at the right what it comes to.
-    fn name(&self, canvas: &mut Canvas, room: Area, which: Side) {
+    /// The upper edge of a section: its name, and at the right what it comes
+    /// to. A folded one is only that.
+    fn name(&self, canvas: &mut Canvas, line: Area, which: Side) {
+        let look = self.look;
+        let edge = Ink::new(look.line);
+        let (_, frame) = line.left(1);
+        let open = rows::open(self.aside, which);
+        let (left, right) = if open { ("╭", "╮") } else { ("╶", "╴") };
+        let across = "─".repeat(usize::from(frame.w.saturating_sub(2)));
+        canvas.put(frame, &format!("{left}{across}{right}"), edge);
+        let mut room = frame.left(2).1;
+        room.w = room.w.saturating_sub(2);
+        if room.w < 6 {
+            return;
+        }
+        let (icon, words) = side(which);
+        let icon = if open { icon } else { Icon::Closed };
+        let mark = format!(" {}", icon.with(""));
+        let end = canvas.put(room, &mark, Ink::new(look.muted));
+        let rest = room.left(end.saturating_sub(room.x)).1;
+        let end = canvas.put(rest, &format!("{words} "), Ink::new(look.text).bold());
+        let rest = rest.left(end.saturating_sub(rest.x)).1;
+        self.sum(canvas, rest, which);
+    }
+
+    /// What a section comes to, on its upper edge.
+    fn sum(&self, canvas: &mut Canvas, room: Area, which: Side) {
         let look = self.look;
         let muted = Ink::new(look.muted);
-        let folded = self.aside.closed.contains(&which);
-        let words = if folded {
-            format!("▸ {}", side(which))
-        } else {
-            side(which).to_owned()
-        };
-        canvas.put(room, &words, muted);
-        let working = |c: &&Card| c.state == State::Working;
-        match which {
+        let words: Vec<(String, Ink)> = match which {
             Side::Place => {
-                let sum = |of: fn(&Changed) -> usize| {
-                    self.aside
-                        .changed
-                        .iter()
-                        .map(of)
-                        .fold(0, usize::saturating_add)
+                let files = &self.aside.changed;
+                let sum =
+                    |of: fn(&Changed) -> usize| files.iter().map(of).fold(0, usize::saturating_add);
+                let (added, removed) = (sum(|c| c.added), sum(|c| c.removed));
+                let some = |n: usize, sign, color| {
+                    (n > 0).then(|| (format!("{sign}{n}"), Ink::new(color)))
                 };
-                plus(canvas, room, (sum(|c| c.added), sum(|c| c.removed)), look);
+                let both = [some(added, '+', look.good), some(removed, '-', look.bad)];
+                both.into_iter().flatten().collect()
             }
             Side::Tasks => {
                 let all = &self.aside.tasks;
                 let done = all.iter().filter(|(_, s)| *s == TaskState::Done).count();
-                canvas.put_right(room, &format!("{done}/{}", all.len()), muted);
+                vec![(format!("{done}/{}", all.len()), muted)]
             }
-            Side::Agents => match self.aside.agents.iter().filter(working).count() {
-                0 => {}
-                n => {
-                    canvas.put_right(room, &format!("{n} running"), Ink::new(look.accent));
+            Side::Agents => {
+                let agents = self.aside.agents.iter();
+                match agents.filter(|c| c.state == State::Working).count() {
+                    0 => Vec::new(),
+                    n => vec![(format!("{n} running"), Ink::new(look.accent))],
                 }
-            },
-            Side::Queue => {
-                canvas.put_right(room, &self.queue.len().to_string(), muted);
             }
-            Side::Usage if self.meters.iter().any(|m| m.resets.is_some()) && !folded => {
-                canvas.put_right(room, "resets in", muted);
+            Side::Queue => vec![(self.queue.len().to_string(), muted)],
+        };
+        let mut rest = room;
+        for (words, ink) in words.iter().rev() {
+            if columns(words).saturating_add(2) > rest.w {
+                break;
             }
-            Side::Usage => {}
+            // The words stand free of the edge at both sides.
+            let x = canvas.put_right(rest, &format!(" {words} "), *ink);
+            rest.w = x.saturating_add(1).saturating_sub(rest.x);
         }
     }
 
@@ -263,12 +292,7 @@ pub fn meter(canvas: &mut Canvas, room: Area, (all, at): (&[Meter], usize), look
     rest.w = rest
         .w
         .saturating_sub(later.unwrap_or_default().saturating_add(1));
-    let color = if meter.used >= 0.8 {
-        look.level(meter.used)
-    } else {
-        look.muted
-    };
-    canvas.put_right(rest, &percent(meter.used), Ink::new(color));
+    canvas.put_right(rest, &percent(meter.used), Ink::new(look.muted));
     let line = rest.left(1).1;
     bar(
         canvas,
@@ -279,8 +303,14 @@ pub fn meter(canvas: &mut Canvas, room: Area, (all, at): (&[Meter], usize), look
 }
 
 fn inner(line: Area) -> Area {
-    let (_, room) = line.left(1);
-    room.left(room.w.saturating_sub(1)).0
+    let (_, room) = line.left(3);
+    room.left(room.w.saturating_sub(2)).0
+}
+
+/// A picture before a fact. Returns the room after it.
+fn fact(canvas: &mut Canvas, room: Area, icon: Icon, look: &Look) -> Area {
+    canvas.put(room, icon.words(), Ink::new(look.muted));
+    room.left(icon.room()).1
 }
 
 /// A long folder keeps its end, which says more.
@@ -323,8 +353,7 @@ pub fn changed(canvas: &mut Canvas, room: Area, file: &Changed, look: &Look) {
 
 /// The wheel. Down is positive.
 pub fn scroll(aside: &mut Aside, lines: i32) {
-    let (queue, meters) = aside.beside.get();
-    let count = rows::rows(aside, Beside { queue, meters }).len();
+    let count = rows::rows(aside, aside.waits.get()).len();
     let most = count.saturating_sub(usize::from(aside.high.get()));
     let by = usize::try_from(lines.unsigned_abs()).unwrap_or(usize::MAX);
     let top = if lines < 0 {
@@ -340,8 +369,7 @@ pub fn key(aside: &mut Aside, key: KeyEvent) -> Option<Act> {
     if key.modifiers.contains(KeyModifiers::CONTROL) {
         return None;
     }
-    let (queue, meters) = aside.beside.get();
-    let rows = rows::rows(aside, Beside { queue, meters });
+    let rows = rows::rows(aside, aside.waits.get());
     let count = rows.iter().filter(|r| r.stops(aside)).count();
     let last = count.saturating_sub(1);
     let page = usize::from(aside.high.get() / 2).max(1);

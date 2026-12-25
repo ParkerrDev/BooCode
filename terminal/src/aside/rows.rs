@@ -18,12 +18,13 @@ pub enum Row {
     Branch,
     Pull,
     Name(Side),
+    /// The lower edge of an open section.
+    End,
     File(usize),
     Task(usize),
     /// An agent, and how many agents it is under.
     Agent(usize, u16),
     Queued(usize),
-    Meter(usize),
     /// So many more, and where to see them.
     More(usize, Side),
 }
@@ -40,11 +41,10 @@ impl Row {
                 beside: false,
             },
             Self::Queued(_) | Self::More(_, Side::Queue) => Act::Over(Over::Queue),
-            Self::Meter(_) => Act::Page(Page::Usage),
             Self::More(_, Side::Place) => Act::Page(Page::Changes),
             Self::Folder => Act::Copy(aside.folder.clone()),
             Self::Branch => Act::Copy(aside.branch.clone()?),
-            Self::Gap | Self::Task(_) | Self::More(..) => return None,
+            Self::Gap | Self::End | Self::Task(_) | Self::More(..) => return None,
         })
     }
 
@@ -54,14 +54,7 @@ impl Row {
     }
 }
 
-/// How much waits in the queue and how many meters there are.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Beside {
-    pub queue: usize,
-    pub meters: usize,
-}
-
-fn open(aside: &Aside, side: Side) -> bool {
+pub fn open(aside: &Aside, side: Side) -> bool {
     !aside.closed.contains(&side)
 }
 
@@ -75,9 +68,6 @@ impl Lines<'_> {
     fn section(&mut self, side: Side, (count, most): (usize, usize), row: impl Fn(usize) -> Row) {
         if count == 0 {
             return;
-        }
-        if !self.rows.is_empty() {
-            self.rows.push(Row::Gap);
         }
         self.rows.push(Row::Name(side));
         if !open(self.aside, side) {
@@ -93,10 +83,12 @@ impl Lines<'_> {
         if shown < count {
             self.rows.push(Row::More(count.saturating_sub(shown), side));
         }
+        self.rows.push(Row::End);
     }
 }
 
-pub fn rows(aside: &Aside, beside: Beside) -> Vec<Row> {
+/// `waits` messages are in the queue.
+pub fn rows(aside: &Aside, waits: usize) -> Vec<Row> {
     let mut rows = Vec::new();
     if !aside.folder.is_empty() {
         rows.push(Row::Folder);
@@ -106,6 +98,9 @@ pub fn rows(aside: &Aside, beside: Beside) -> Vec<Row> {
     }
     if aside.pull.is_some() {
         rows.push(Row::Pull);
+    }
+    if !rows.is_empty() {
+        rows.push(Row::Gap);
     }
     let mut lines = Lines { rows, aside };
     lines.section(Side::Place, (aside.changed.len(), FILES), Row::File);
@@ -118,8 +113,7 @@ pub fn rows(aside: &Aside, beside: Beside) -> Vec<Row> {
         let (card, deep) = agents.get(at).copied().unwrap_or_default();
         Row::Agent(card, deep)
     });
-    lines.section(Side::Queue, (beside.queue, 5), Row::Queued);
-    lines.section(Side::Usage, (beside.meters, 12), Row::Meter);
+    lines.section(Side::Queue, (waits, 5), Row::Queued);
     lines.rows
 }
 

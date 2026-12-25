@@ -85,6 +85,8 @@ pub enum Act {
     Section(Side),
     /// Fold or unfold a group of threads: `rail::turn`.
     Group(Group),
+    /// The list by time, or by project.
+    Recent(bool),
     /// The changes page, at this file of `Aside::changed`.
     File(usize),
     /// Reads the usage page again for the last 1, 7, 30 or 90 days.

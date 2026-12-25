@@ -10,7 +10,9 @@
 mod blocks;
 mod cache;
 mod clean;
+mod code;
 mod doc;
+mod empty;
 mod inline;
 mod keys;
 mod lines;
@@ -43,12 +45,14 @@ pub struct View<'a> {
     pub now: Option<Instant>,
     /// The keys go to this conversation.
     pub focused: bool,
+    /// The list at the left and the panel at the right can be seen.
+    pub sides: (bool, bool),
 }
 
 /// Draws the conversation and returns how many rows are below the view.
 pub fn draw(canvas: &mut Canvas, area: Area, view: &View<'_>, cache: &mut Cache) -> usize {
     let inner = area.column();
-    title::draw(canvas, inner.line(0), view);
+    title::draw(canvas, area.line(0), view);
     let (_, body) = inner.top(if area.h >= 10 { 2 } else { 1 });
     if body.w == 0 || body.h == 0 {
         return view.pane.back;
@@ -56,6 +60,10 @@ pub fn draw(canvas: &mut Canvas, area: Area, view: &View<'_>, cache: &mut Cache)
     cache.sync(view.pane, body.w);
     cache.working(&working(view));
     cache.keep_folds(view.pane);
+    if empty::draw(canvas, body, view) {
+        cache.shown.clear();
+        return 0;
+    }
     let back = cache.place(view.pane, usize::from(body.h));
     paint::rows(canvas, body, view, cache);
     paint::codes(canvas, body, view.look, cache);

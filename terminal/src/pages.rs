@@ -12,6 +12,7 @@ mod usage;
 use crate::{
     act::Act,
     draw::{Area, Canvas, Ink, Look, columns},
+    model::Page,
 };
 use crossterm::event::KeyCode;
 use std::cell::Cell;
@@ -108,9 +109,26 @@ fn hints(canvas: &mut Canvas, line: Area, all: &[Hint], look: &Look) {
 fn choice(canvas: &mut Canvas, room: Area, (words, on): (&str, bool), look: &Look) -> Area {
     let (own, rest) = room.left(columns(words).saturating_add(2));
     let ink = Ink::new(if on { look.text } else { look.muted });
-    if on {
-        canvas.fill(own, look.raised);
-    }
-    canvas.put(own.left(1).1, words, if on { ink.bold() } else { ink });
+    let ink = if on { ink.bold().under() } else { ink };
+    canvas.put(own.left(1).1, words, ink);
     rest
+}
+
+/// The way back and the name of the page. Returns what is right of them.
+fn back(canvas: &mut Canvas, line: Area, name: &str, look: &Look) -> Area {
+    canvas.put(line, "‹", Ink::new(look.muted));
+    let words = line.left(2).1;
+    let end = canvas.put(words, name, Ink::new(look.text).bold());
+    let (own, rest) = line.left(end.saturating_sub(line.x));
+    canvas.zone(own, Act::Page(Page::Threads));
+    rest
+}
+
+/// The outline of a card, with its name in the upper edge.
+fn card(canvas: &mut Canvas, area: Area, name: &str, look: &Look) {
+    canvas.frame(area, "", Ink::new(look.line));
+    if !name.is_empty() && area.h > 1 {
+        let edge = area.line(0).inside(2, 0);
+        canvas.put(edge, &format!(" {name} "), Ink::new(look.text).bold());
+    }
 }

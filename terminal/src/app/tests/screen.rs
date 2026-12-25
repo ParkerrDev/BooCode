@@ -153,10 +153,11 @@ fn the_box_and_the_words_share_their_edges() -> Result<()> {
         "all", "empty", "asking", "many", "panes", "usage", "changes",
     ] {
         for (w, h) in sizes {
-            let mut view = super::super::sample::view(name)?;
+            let mut view = super::super::sample::view(name, crate::shots::look("dark"))?;
             view.resize((w, h));
-            let canvas = view.draw();
-            crate::shots::save(canvas, &format!("screen-{name}-{w}"));
+            let canvas = view.draw().clone();
+            let left = view.boxes.first().map(|(_, area)| area.column().x);
+            crate::shots::save(&canvas, &format!("screen-{name}-{w}"));
             let text = canvas.text();
             let at = |words: &str| {
                 let line = text.lines().rfind(|l| l.contains(words))?;
@@ -164,8 +165,9 @@ fn the_box_and_the_words_share_their_edges() -> Result<()> {
                 Some(crate::draw::columns(from))
             };
             if name == "all" {
-                assert_eq!(at("╭"), at("Claude Opus"), "{text}");
-                assert_eq!(at("╭"), at("▌"), "{text}");
+                let tools = left.map(|x| x.saturating_add(2));
+                assert_eq!(tools, at(crate::draw::Icon::Attach.words()), "{text}");
+                assert_eq!(left, at("⠴  Working"), "{text}");
             }
         }
     }

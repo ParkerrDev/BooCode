@@ -1,7 +1,7 @@
-//! Small lines above the box: attached files and messages that wait.
+//! Messages that wait, on top of the box, and the files that go with the next.
 use crate::{
     act::{Act, Over, Waiting},
-    draw::{Area, Canvas, Ink, Look, columns},
+    draw::{Area, Canvas, Icon, Ink, Look, columns},
     model::Pane,
 };
 
@@ -28,17 +28,35 @@ fn doubt(pane: &Pane, at: usize) -> Option<&str> {
     words.filter(|words| !words.is_empty())
 }
 
+/// Waiting messages get an outline where the screen has the room.
+fn framed(screen: u16) -> bool {
+    screen >= 20
+}
+
 pub fn height(pane: &Pane, screen: u16) -> u16 {
     let (lines, more) = shown(pane, screen);
+    if lines == 0 {
+        return 0;
+    }
     let unsure = (0..lines).filter(|at| doubt(pane, *at).is_some()).count();
     u16::try_from(lines.saturating_add(unsure))
         .unwrap_or(u16::MAX)
         .saturating_add(u16::from(more))
-        .saturating_add(u16::from(!pane.write.files.is_empty()))
+        .saturating_add(u16::from(framed(screen)))
 }
 
-pub fn draw(canvas: &mut Canvas, area: Area, pane: &Pane, look: &Look) {
+/// Draws the messages that wait. `area` reaches one line into the box below,
+/// where the outline of both meets.
+pub fn draw(canvas: &mut Canvas, area: Area, pane: &Pane, edge: Ink, look: &Look) {
     let (lines, more) = shown(pane, canvas.area.h);
+    if lines == 0 || area.h < 2 {
+        return;
+    }
+    let area = if framed(canvas.area.h) {
+        outline(canvas, area.inside(2, 0), edge, look)
+    } else {
+        area.top(area.h.saturating_sub(1)).0.inside(2, 0)
+    };
     let mut at = 0_u16;
     for (index, words) in pane.queue.iter().enumerate().take(lines) {
         let besides = pane.queue.len().saturating_sub(1);
@@ -66,11 +84,20 @@ pub fn draw(canvas: &mut Canvas, area: Area, pane: &Pane, look: &Look) {
         let (_, rest) = line.left(9);
         canvas.put(rest, &words, Ink::new(look.muted));
         canvas.zone(line, Act::Over(Over::Queue));
-        at = at.saturating_add(1);
     }
-    if !pane.write.files.is_empty() {
-        files(canvas, area.line(at), &pane.write.files, look);
-    }
+}
+
+/// Three sides of a box that stands on the edge of the one below. Returns the
+/// room in it.
+fn outline(canvas: &mut Canvas, area: Area, edge: Ink, look: &Look) -> Area {
+    let inner = canvas.frame(area, "", Ink::new(look.line));
+    let foot = area.line(area.h.saturating_sub(1));
+    let (corner, rest) = foot.left(1);
+    canvas.put(corner, "┴", edge);
+    let (flat, end) = rest.left(rest.w.saturating_sub(1));
+    canvas.put(flat, &"─".repeat(usize::from(flat.w)), edge);
+    canvas.put(end, "┴", edge);
+    inner.inside(1, 0)
 }
 
 fn waiting(canvas: &mut Canvas, line: Area, (at, name, words): (usize, &str, &str), look: &Look) {
@@ -99,7 +126,10 @@ fn again(canvas: &mut Canvas, line: Area, (at, why): (usize, &str), look: &Look)
     let used = start.saturating_sub(line.x);
     canvas.zone(line.left(used).1, act);
     let room = line.left(used.saturating_sub(2)).0;
-    canvas.put(room.left(9).1, why, Ink::new(look.muted));
+    // Below the words of the message, or from the start where that is tight.
+    let below = room.left(9).1;
+    let room = if columns(why) > below.w { room } else { below };
+    canvas.put(room, why, Ink::new(look.muted));
 }
 
 /// A cross in the middle of three columns.
@@ -110,10 +140,8 @@ fn remove(canvas: &mut Canvas, place: Area, act: Act, look: &Look) {
 
 /// The names of the files in one line, each with a cross. What does not fit is
 /// counted.
-fn files(canvas: &mut Canvas, line: Area, files: &[String], look: &Look) {
+pub fn files(canvas: &mut Canvas, line: Area, files: &[String], look: &Look) {
     let mut left = line;
-    canvas.put(left, "Files", Ink::new(look.muted));
-    left = left.left(9).1;
     for (at, path) in files.iter().enumerate() {
         let rest = files.len().saturating_sub(at).saturating_sub(1);
         let more = format!("+{rest}");
@@ -123,14 +151,15 @@ fn files(canvas: &mut Canvas, line: Area, files: &[String], look: &Look) {
             0
         };
         let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-        let room = left.w.saturating_sub(keep).saturating_sub(4);
+        let room = left.w.saturating_sub(keep).saturating_sub(6);
         let wide = columns(name).min(room);
         if wide < columns(name).min(6) {
             let count = format!("+{}", rest.saturating_add(1));
             canvas.put(left, &count, Ink::new(look.muted));
             return;
         }
-        let (word, after) = left.left(wide);
+        canvas.put(left, Icon::Attach.words(), Ink::new(look.muted));
+        let (word, after) = left.left(2).1.left(wide);
         canvas.put(word, name, Ink::new(look.text));
         let (cross, after) = after.left(3);
         remove(canvas, cross, Act::Detach(at), look);

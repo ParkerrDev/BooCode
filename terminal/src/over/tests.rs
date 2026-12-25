@@ -208,3 +208,14 @@ fn ten_thousand_files_are_searched_at_once() {
     show(&sheet, 80, 24);
     assert!(start.elapsed().as_secs() < 3);
 }
+
+/// What is chosen is the only row with a ground of its own.
+#[test]
+fn a_box_leaves_the_ground_to_the_terminal() {
+    let look = shots::look("dark");
+    for sheet in all() {
+        let canvas = show(&sheet, 90, 30);
+        let own = |row: &&[crate::draw::Cell]| row.iter().any(|c| c.ground != look.ground);
+        assert!(canvas.rows().filter(own).count() <= 1, "{:?}", sheet.kind);
+    }
+}
