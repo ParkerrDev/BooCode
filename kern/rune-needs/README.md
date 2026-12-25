@@ -400,6 +400,86 @@ mutants failed with E34. Two task mutants changed a mark anchor and
 a contextual form. Font parsing, loops and floating-point operations
 are tested by replay.
 
+## Latin accents and hard breaks in mixed fields
+
+Shared Rune `9cf92a7` adds flag 8 to the existing two-face field
+preparation. It builds on hard-break support in `d72d156`, `9059061`
+and `becc818`. Keep the verified read-only Noto Sans Arabic Regular
+and Inter Regular bank. No new assets, system font discovery or
+text normalization are needed.
+
+| Last argument to `rw_prepare` or `nv_prepare` | Hard breaks | Latin accents |
+| --- | --- | --- |
+| 0 or 1 | LF | Off |
+| 4 or 5 | LF, CR, CRLF, U+2028, U+2029 and empty text | Off |
+| 8 or 9 | LF | On |
+| 12 or 13 | All five and empty text | On |
+
+The odd choice in each row enables emergency wrapping. On the
+desktop mixed-field path using `nv_prepare(n,0,18,14,width_,5)`,
+use 13 to enable accents. Keep the original field eligibility checks
+and invalidate cached geometry when flags change. All paint, click,
+selection and key operations must use this one preparation. Respect
+the 4096-byte field and 512-grapheme Inter run limits. Discard the
+entire result on nonzero status.
+
+For `ب e\u0301\r\nx\u0301` the valid stops are 0, 2, 3, 6, 8 and 11.
+A composed e acute uses one glyph spanning the original three bytes.
+The x and acute use two glyphs and one editing atom. Draw the mark
+from the pen after the base advance. Keep the supplied signed offsets.
+End on the first hard row stops at byte 6. The CRLF is one zero-width
+atom. No operation may place focus inside that pair. Empty fields
+keep Rune's space metrics with a single editable position at zero.
+
+The accent path covers 205 precomposed letters and 177 canonical
+pairs on ASCII letters. Inter's mark anchors handle a single remaining
+grave or acute, including dotless j. U+0149 has no reviewed glyph.
+Other uncomposed Latin marks, stacked accents, Hebrew, tabs, isolates
+and substitutions spanning editing atoms still require fallback.
+These checks cover plain layout and editing geometry. They do not
+exercise a desktop window, raster output, IME or text transfer.
+
+### Reproduce the comparison
+
+The [replay](replay.py) runs both frozen profiles on x86-64 and
+emulated ARM64. `--rust` rebuilds the desktop probes. Adding
+`--rtl-stress` runs the neighboring-letter sweep. The verified
+command used the existing desktop dependency cache.
+
+```sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+P3_DESKTOP_DEPS="$HOME/.cache/p3-agents/desktop/target/debug/deps" \
+  kern/rune-needs/check --rust --rtl-stress
+```
+
+For direct full-record comparisons use the hit and visual probes built
+at both pins as described in the wrapped layout and keyboard sections.
+The hit executable goes first. The original bytes go to each Rust
+probe with only the emergency wrapping bit. The native tasks receive
+all flags. The two editors keep separate soft End results.
+
+```sh
+. kern/env.sh
+export TMPDIR=/var/tmp CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_NET_OFFLINE=true
+export RUNE_ROOT="$HOME/.cache/p3-agents/rune/r6310"
+export PYTHONPATH="$KERN_TREE"
+work="$HOME/.cache/p3-agents/rune/work"
+probes=(--rust17 "$work/rtl_wrap/ref17" "$work/rtl_nav/ref17"
+        --rust18 "$work/rtl_wrap/ref18" "$work/rtl_nav/ref18")
+bin/guard python3 -B -m rune.rtl_nav.test_accents "${probes[@]}" --pairs
+bin/guard python3 -B -m rune.rtl_nav.test_hard "${probes[@]}"
+```
+
+Each version on each target matched 872 accent layouts, then 340
+fields with 713 rows, 4928 caret placements, 37464 pointer hits,
+18776 directed selections and 184140 keys in 66528 sequences. The
+sweep checked 11960 more layouts. The hard-break suite separately
+matched 441 layouts and 315534 keys per version and target. The 36
+strict wrap laws include seven new flag and letter rules. Five rule
+mutations failed with E34. Replay detected two glyph mutations,
+13 whole-field fallbacks and 24 invalid positions in the query and
+keyboard interfaces.
+
 ## Wrapped RTL fields
 
 Use shared `rune/rtl_wrap/wrap.kn` for plain multiline fields with the
@@ -477,7 +557,8 @@ x = 24.413 to 46.709 from y = 21 to 49, rounded to three decimals.
 
 The extension accepts printable ASCII, U+060C, U+061B, U+061F and
 U+066A through U+066C alongside the existing Arabic subset. It leaves
-accented Latin, isolates, tabs, CRLF and stacked marks on fallback.
+isolates, tabs and stacked marks on fallback. For accented Latin and
+CRLF use the [additional flags](#latin-accents-and-hard-breaks-in-mixed-fields).
 Neither reviewed face covers the 27 Hebrew letters U+05D0 through
 U+05EA. Both Rust probes returned glyph zero even though the advances
 were positive. Inter runs longer than 512 graphemes and substitutions

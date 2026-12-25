@@ -279,6 +279,13 @@ def main():
             rtl.extend(["--rust18", folder/"rtl"])
         subprocess.run(rtl, cwd=ROOT, check=True,
                        env=dict(os.environ, RUNE_ROOT=str(checkout)))
+        accents = [sys.executable, "-B", "-m", "rune.rtl_nav.test_accents"]
+        if args.rust:
+            accents.extend(["--rust18", folder/"bidi_hit", folder/"visual"])
+        if args.rtl_stress:
+            accents.append("--pairs")
+        subprocess.run(accents, cwd=ROOT, check=True,
+                       env=dict(os.environ, RUNE_ROOT=str(checkout)))
         wrapped = [sys.executable, "-B", RUNE/"rtl_wrap/test_wrap.py"]
         if args.rust:
             wrapped.extend(["--rust18", folder/"bidi_hit"])
