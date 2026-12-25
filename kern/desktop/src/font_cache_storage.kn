@@ -1,0 +1,8 @@
+  # Font data and lookup offsets are immutable for the life of the task.
+  # Store unscaled font units and glyph IDs so pixel sizes can share them.
+  words cmap_keys[2048];
+  words cmap_values[2048];
+  words kern_keys[16384];
+  words kern_values[16384];
+  words cover_keys[4096];
+  buf cover_values[4096];
