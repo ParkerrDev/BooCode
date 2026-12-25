@@ -413,10 +413,7 @@ impl Studio {
                 .center()
                 .gap(8.)
                 .child(self.project_mark(pane.target.project, 30.))
-                .child(project)
-                .children(
-                    (!self.devices.computers.list.is_empty()).then(|| self.device_top(pane)),
-                );
+                .child(project);
         }
         if pane.organizing() {
             return col()
@@ -1108,8 +1105,7 @@ impl Studio {
                 .min_w(0.)
                 .shrink(),
         );
-        // In a narrow pane the model's name needs that room itself.
-        if let Some(effort) = effort.filter(|_| self.has_room_for_all(pane)) {
+        if let Some(effort) = effort {
             trigger = trigger.child(self.effort_mark(provider, model_id, effort));
         }
         if provider == pane.provider && self.fast_on(pane) {
@@ -1272,6 +1268,7 @@ impl Studio {
             )
             .children(self.prompt_panels(pane))
             .child(card)
+            .children(self.place_strip(pane))
     }
 }
 
@@ -1386,20 +1383,18 @@ impl Studio {
         let n = pane.number;
         let away = self.is_away(pane);
         let shown = |part: &str| !self.extend.hides(part);
-        // "/" and "!" open these two as well, so they make room first.
-        let room = self.has_room_for_all(pane);
-        let prompts = (shown("prompts") && room).then(|| {
+        let prompts = (shown("prompts")).then(|| {
             let show = Action::InPane(n, PaneAction::Show(Panel::Catalog));
-            let words = ("prompts", "Prompts", "Prompt catalog");
+            let words = ("prompts", "Prompt catalog");
             self.prompt_tool(pane, words, Icon::Catalog, show)
         });
-        let actions = (shown("actions") && !away && room).then(|| {
+        let actions = (shown("actions") && !away).then(|| {
             let show = Action::InPane(n, PaneAction::Show(Panel::Actions));
-            let words = ("actions", "Actions", "Actions  !");
+            let words = ("actions", "Actions  !");
             self.prompt_tool(pane, words, Icon::Actions, show)
         });
         let select = Action::InPane(n, PaneAction::File(crate::files::Input::Select));
-        let attach = ("attach", "Attach", "Attach files");
+        let attach = ("attach", "Attach files");
         let own = n == self.active.number;
         row()
             .center_y()
@@ -1407,7 +1402,7 @@ impl Studio {
             .child(self.prompt_tool(pane, attach, Icon::Clip, select))
             .children(prompts)
             .children(actions)
-            .children((!away).then(|| self.access_tool(pane)))
+            .children(self.access_tool(pane))
             .children(
                 (own && shown("history"))
                     .then(|| self.typed_button(n))

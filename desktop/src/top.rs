@@ -86,7 +86,7 @@ impl Studio {
         // With more panes each says it in its own title.
         let one = self.others.is_empty();
         header = header
-            .children(one.then(|| self.device_top(&self.active)))
+            .children(self.device_top(&self.active).filter(|_| one))
             .children(self.branch_button());
         if self.others.is_empty() {
             header = header.child(self.title_part(rail));

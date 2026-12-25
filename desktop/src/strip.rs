@@ -1,5 +1,6 @@
-//! Which computer a thread runs on, beside its project at the top, and how far
-//! its agents go, among the prompt's tools.
+//! Which computer a thread runs on and how far its agents go. Under the prompt
+//! until the first message is sent, as in T3 Code. After that the computer
+//! stands beside the project and the access among the prompt's tools.
 use crate::{
     Action, Panel, Studio,
     access::{about, mark, name},
@@ -7,45 +8,53 @@ use crate::{
     devices::computers::{Act, act},
     layout::{Pane, PaneAction},
 };
-use rune::{El, text};
-
-/// A narrower pane has no room for every tool beside the access level's words.
-const TOOLS: f32 = 405.;
-/// A narrower pane spells out the access level and nothing else.
-const SPELLED: f32 = 700.;
+use rune::{El, el, row, text};
 
 impl Studio {
-    /// Beside the project at the top, from the first moment of a thread.
-    pub fn device_top(&self, pane: &Pane) -> El {
-        self.device_button(pane, true).shrink().min_w(28.)
+    /// Under the prompt until the first message is sent, while both are still
+    /// a choice to make.
+    pub fn place_strip(&self, pane: &Pane) -> Option<El> {
+        self.unsent(pane).then(|| {
+            row()
+                .key(format!("pane-{}/strip", pane.number))
+                .w_full()
+                .max_w(self.column_width())
+                .h(28.)
+                .px(4.)
+                .center_y()
+                .gap(8.)
+                .child(self.device_button(pane).shrink().min_w(28.))
+                .child(el().grow(1.))
+                .children(
+                    (!self.is_away(pane)).then(|| self.access_button(pane, true).shrink_by(0.)),
+                )
+        })
     }
 
-    /// Among the prompt's tools. It is spelled out until the first message is
-    /// sent, while it is still a choice to make. After that its icon will do.
-    pub fn access_tool(&self, pane: &Pane) -> El {
-        self.access_button(pane, self.unsent(pane)).shrink_by(0.)
+    /// Beside the project at the top once a thread has begun.
+    pub fn device_top(&self, pane: &Pane) -> Option<El> {
+        (!self.unsent(pane)).then(|| self.device_button(pane).shrink().min_w(28.))
     }
 
-    /// The other tools of the prompt, spelled out as long as the access level
-    /// is, where there is room for that.
+    /// Among the prompt's tools once a thread has begun.
+    pub fn access_tool(&self, pane: &Pane) -> Option<El> {
+        (!self.unsent(pane) && !self.is_away(pane))
+            .then(|| self.access_button(pane, false).shrink_by(0.))
+    }
+
+    /// The other tools of the prompt are icons, their names come on hover.
     pub fn prompt_tool(
         &self,
         pane: &Pane,
-        (key, word, help): (&str, &str, &str),
+        (key, help): (&str, &str),
         icon: Icon,
         action: Action,
     ) -> El {
-        let named = self.unsent(pane) && self.places.fits(pane.number, SPELLED);
-        self.strip_button((pane, key, named), icon, (word, help.to_owned()), action)
+        self.strip_button((pane, key, false), icon, ("", help.to_owned()), action)
             .shrink_by(0.)
     }
 
-    /// Whether every tool fits beside the words of the access level.
-    pub fn has_room_for_all(&self, pane: &Pane) -> bool {
-        !self.unsent(pane) || self.places.fits(pane.number, TOOLS)
-    }
-
-    fn device_button(&self, pane: &Pane, named: bool) -> El {
+    fn device_button(&self, pane: &Pane) -> El {
         let (name, silent) = self.runs_on(pane);
         let words = match silent {
             Some(_) => format!("{name}, offline"),
@@ -56,7 +65,7 @@ impl Studio {
             None => format!("Runs on {name}"),
         };
         let open = act(Act::Over(pane.number));
-        self.strip_button((pane, "device", named), Icon::Laptop, (&words, help), open)
+        self.strip_button((pane, "device", true), Icon::Laptop, (&words, help), open)
     }
 
     fn access_button(&self, pane: &Pane, named: bool) -> El {
@@ -142,10 +151,10 @@ mod tests {
         found.map(|e| e.rect[2])
     }
 
-    /// Whatever a thread is called, its choices are words until something was
-    /// sent, and icons from then on.
+    /// Whatever a thread is called, the computer and the access level are words
+    /// under the prompt until something was sent. The other tools are icons.
     #[test]
-    fn the_prompt_spells_its_choices_until_the_first_message() -> Result<()> {
+    fn the_first_message_moves_the_computer_and_the_access() -> Result<()> {
         let dir = tempfile::tempdir()?;
         drop(workspace(&dir, 1)?);
         let store = omarchycode::Store::at(dir.path())?;
@@ -157,24 +166,37 @@ mod tests {
             rt.settle_all();
             rt.frame(1.);
         };
-        settle(&mut rt);
-        let tools = ["attach", "prompts", "actions", "access"];
-        let words = |rt: &rune::Runtime<crate::Studio>, pane: u8, tool: &str| {
-            wide(rt, &format!("pane-{pane}/{tool}")).is_some_and(|w| w > 50.)
+        let rect = |rt: &rune::Runtime<crate::Studio>, key: &str| {
+            let mut all = rt.elements().into_iter();
+            let found = all.find(|e| e.key.as_deref() == Some(key));
+            found.map(|e| e.rect).with_context(|| format!("no {key}"))
         };
-        for tool in tools {
-            assert!(words(&rt, 1, tool), "{tool} of a named thread");
-        }
+        let below = |rt: &rune::Runtime<crate::Studio>, pane: u8| -> Result<()> {
+            let [_, y, _, h] = rect(rt, &format!("pane-{pane}/card"))?;
+            for choice in ["device", "access"] {
+                let [_, top, w, _] = rect(rt, &format!("pane-{pane}/{choice}"))?;
+                assert!(top >= y + h, "{choice} of pane {pane} is not under it");
+                assert!(w > 50., "{choice} of pane {pane} has no words");
+            }
+            Ok(())
+        };
+        let icons = |rt: &rune::Runtime<crate::Studio>, tools: &[&str]| -> Result<()> {
+            for tool in tools {
+                let [_, _, w, _] = rect(rt, &format!("pane-1/{tool}"))?;
+                assert!(w < 40., "{tool} is {w} wide");
+            }
+            Ok(())
+        };
+        settle(&mut rt);
+        below(&rt, 1)?;
+        icons(&rt, &["attach", "prompts", "actions"])?;
         rt.paste("Draw it");
         settle(&mut rt);
-        for tool in tools {
-            assert!(words(&rt, 1, tool), "{tool} beside a draft");
-        }
+        below(&rt, 1)?;
         act(&mut rt, Action::Split);
         settle(&mut rt);
-        for pane in [1, 2] {
-            assert!(words(&rt, pane, "access"), "access in pane {pane}");
-        }
+        below(&rt, 1)?;
+        below(&rt, 2)?;
         act(&mut rt, Action::Close(2));
         crate::check::click(&mut rt, "pane-1/send")?;
         pump_until(&mut rt, |s| {
@@ -185,10 +207,13 @@ mod tests {
                     .is_some_and(|h| h.messages.len() > 1)
         })?;
         settle(&mut rt);
-        for tool in tools {
-            let icon = wide(&rt, &format!("pane-1/{tool}")).context(tool)?;
-            assert!(icon < 40., "{tool} is still {icon} wide");
-        }
+        icons(&rt, &["attach", "prompts", "actions", "access"])?;
+        let [_, y, _, h] = rect(&rt, "pane-1/card")?;
+        let [_, access, _, _] = rect(&rt, "pane-1/access")?;
+        assert!(access > y && access < y + h, "access is not in the prompt");
+        let [_, device, w, _] = rect(&rt, "pane-1/device")?;
+        assert!(device < 60. && w > 50., "the computer is not at the top");
+        assert!(rt.find("pane-1/strip").is_none());
         Ok(())
     }
 

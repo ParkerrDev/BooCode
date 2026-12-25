@@ -1,5 +1,5 @@
-//! Where a new thread runs, from the computer's name at the top, and what a
-//! thread on another computer runs on, from the model's name in the prompt.
+//! Where a new thread runs, from the computer's name under its prompt, and what
+//! a thread on another computer runs on, from the model's name in the prompt.
 use super::Input;
 use crate::{
     Action, Studio,

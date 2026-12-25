@@ -109,7 +109,7 @@ CHECKLIST = [
         ("What is new in T3 Code", "you", "Grouped under New in T3."),
         ("On the MacBook, linked", "done", ""),
         ("Threads on your other computers", "done", "Open, send, stop, approve, pick the model. They run there, beside their files."),
-        ("Start a thread on another computer", "done", "The computer's name at the top, before the first message."),
+        ("Start a thread on another computer", "done", "The computer's name under the prompt, before the first message."),
         ("No message is sent there twice", "done", "It may have arrived: then you choose Send again or Remove."),
         ("Pairing goes both ways", "done", "Sharing & access: Sync only, or Sync and threads."),
         ("Factory reset, again and again", "done", "Settings, About. Nothing is deleted, and Undo brings it back."),

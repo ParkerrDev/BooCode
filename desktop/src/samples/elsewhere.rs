@@ -139,10 +139,13 @@ fn blank(
     shot: &mut impl FnMut(&mut Runtime<Studio>, &str) -> Result<()>,
 ) -> Result<()> {
     change(rt, |s, tx| s.select(crate::Target::blank(1), tx));
-    ensure!(rt.find("pane-1/device").is_some(), "no computer at the top");
+    ensure!(
+        rt.find("pane-1/device").is_some(),
+        "no computer under the prompt"
+    );
     ensure!(
         rt.find("pane-1/access").is_some(),
-        "no access in the prompt"
+        "no access under the prompt"
     );
     shot(rt, "new-thread")?;
     change(rt, |s, _| s.sample_places());

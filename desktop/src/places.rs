@@ -284,7 +284,10 @@ impl Studio {
                     .gap(5.)
                     .center_y()
                     .children(self.project_words(pane.target.project))
-                    .child(self.device_mark(self.runs_on(pane).0).pl(3.)),
+                    .children(
+                        // Before the first message it is under the prompt.
+                        (!self.unsent(pane)).then(|| self.device_mark(self.runs_on(pane).0).pl(3.)),
+                    ),
             )
             .child(
                 row()

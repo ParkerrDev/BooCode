@@ -112,9 +112,9 @@ impl Studio {
         )
     }
 
-    /// Up from the prompt: under its end before a thread, among its tools after.
+    /// Up from the prompt: under its end at first, among its tools after.
     fn access_side(&self) -> (Side, Align, f32) {
-        let end = self.blank_draft(&self.active);
+        let end = self.unsent(&self.active);
         let align = if end { Align::End } else { Align::Center };
         (Side::Top, align, 6.)
     }

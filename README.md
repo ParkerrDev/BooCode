@@ -527,9 +527,9 @@ its recent threads are in the sidebar with its name. Open one and use it like
 any other: send, attach files, stop, answer a request, pick its model. The
 agent runs there, beside its files, and goes on when you close this window.
 
-The computer's name stands beside the project at the top. Before the first
-message, click it to start the thread on another computer and to pick one of
-its projects.
+Before the first message, the computer's name stands under the prompt. Click it
+to start the thread on another computer and to pick one of its projects. After
+that it stands beside the project at the top.
 
 What you see here is a copy of up to 2,000 messages that follows the other
 computer. Accounts, rules, files, changes, Actions and the thread's access stay
@@ -698,8 +698,9 @@ pool is out, the next provider follows. **Who takes over** in
 
 Agents have full access to this computer by default, as in T3 Code. Skills
 and MCP servers need it, since nothing can answer a permission question
-during a run. The access button among the prompt's tools, or Ctrl+Shift+A,
-changes that for one thread:
+during a run. The access button, or Ctrl+Shift+A, changes that for one thread.
+It is under the prompt of a new thread and among the prompt's tools after the
+first message:
 
 | Access | Files and network | `sudo` |
 | --- | --- | --- |

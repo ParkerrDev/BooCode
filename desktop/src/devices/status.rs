@@ -111,7 +111,7 @@ impl Studio {
             && !state.list.is_empty()
         {
             let key = format!("pane-{}/device", pane.number);
-            let place = (Side::Bottom, Align::Start, 6.);
+            let place = (Side::Top, Align::Start, 6.);
             return Some(self.attach(self.place_menu(pane), key, place));
         }
         let c = self.data.colors;
@@ -151,7 +151,13 @@ impl Studio {
             return Some(self.attach(menu, "devices-status", (Side::Top, Align::Center, 6.)));
         };
         let key = format!("pane-{}/device", pane.number);
-        Some(self.attach(menu, key, (Side::Bottom, Align::Start, 6.)))
+        // Up from under a new prompt, down from the top of a thread.
+        let side = if self.unsent(pane) {
+            Side::Top
+        } else {
+            Side::Bottom
+        };
+        Some(self.attach(menu, key, (side, Align::Start, 6.)))
     }
 
     /// The two things to do from the menu: sync everything, or manage it.
