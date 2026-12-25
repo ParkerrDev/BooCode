@@ -53,8 +53,13 @@ class Screen:
         # What it is asked, and grounds that hide the terminal's own.
         self.answers = []
         self.grounds = set()
+        # Output before this was thrown away, perhaps in the middle of a character.
+        self.cut = False
 
     def feed(self, data):
+        if self.cut and data:
+            data = data.lstrip(bytes(range(0x80, 0xc0)))
+            self.cut = False
         data = self.rest + data
         at = 0
         while at < len(data):
@@ -1110,6 +1115,7 @@ def resizing(root):
                 os.read(session.master, 1 << 20)
         while select.select([session.master], [], [], .3)[0]:
             os.read(session.master, 1 << 20)
+        session.screen.cut = True
         for rows, columns in ((12, 40), (24, 80), (50, 200)):
             session.resize(rows, columns)
             session.sees(box('draft'))
